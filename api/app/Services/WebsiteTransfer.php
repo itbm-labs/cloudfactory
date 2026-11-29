@@ -1,0 +1,569 @@
+<?php
+
+namespace App\Services;
+
+use App\Enums\AgentAction;
+use App\Enums\JobState;
+use App\Enums\Role;
+use App\Enums\WebsiteStatus;
+use App\Http\Controllers\Api\PlanController;
+use App\Models\AgentJob;
+use App\Models\Customer;
+use App\Models\Database;
+use App\Models\DatabaseServer;
+use App\Models\DatabaseToolLogin;
+use App\Models\DatabaseUser;
+use App\Models\DnsZone;
+use App\Models\Domain;
+use App\Models\Import;
+use App\Models\MailAlias;
+use App\Models\Mailbox;
+use App\Models\MailDomain;
+use App\Models\Plan;
+use App\Models\Preview;
+use App\Models\TerminalSession;
+use App\Models\UsageAlert;
+use App\Models\User;
+use App\Models\Website;
+use App\Plans\PlanAccess;
+use App\Plans\PlanFeatures;
+use App\Services\Certificates\Certificates;
+use App\Services\Dns\Zones;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
+
+/**
+ * Gives a website to a different customer: a transfer (docs/websites.md). "Move" is a move to
+ * a different server (WebsiteController::move).
+ *
+ * These go with the website, in one transaction:
+ *
+ * - the staging copies and the previews of the website;
+ * - each database server that only these websites use. It gets a free name and a free port of
+ *   the new customer when the new customer uses its name or its port;
+ * - the mail domains and the DNS zones with the name of a domain of the website, or with a name
+ *   below one, with their mailboxes, aliases and records.
+ *
+ * The rows that hang on the website go with it: domains, databases, database users, backups,
+ * cron jobs, the Git source, uptime checks, releases and the command log. The website leaves the
+ * named networks of the old customer (Website::booted). The SFTP keys of the old customer and
+ * its open usage alerts go. The certificates and the DNS accounts stay with the old customer.
+ *
+ * After the transaction, the agents get SetDatabaseServer and SetRuntime with "transfer": the
+ * agent writes the address of the new customer into the units, the hosts files and the
+ * firewall. A job that fails changes nothing in the panel: the website stays with the new
+ * customer, and the job shows the error.
+ */
+class WebsiteTransfer
+{
+    /** The agent feature of the jobs of a transfer. */
+    public const FEATURE = 'transfers';
+
+    public function __construct(private JobDispatcher $jobs, private Zones $zones, private Certificates $certificates) {}
+
+    /**
+     * Checks a transfer with no locks, so that the before hook gets only a transfer that can
+     * succeed. It gives the plan of the request, or null, and what goes with the website.
+     *
+     * @return array{0: ?Plan, 1: array<string, mixed>}
+     *
+     * @throws ValidationException
+     */
+    public function prepare(User $user, Website $website, Customer $to, ?string $planId): array
+    {
+        $requested = null;
+        if ($planId !== null) {
+            $requested = Plan::findOrFail($planId);
+            // A reseller gives only the plans that it can give, or the plan of the customer.
+            if (! $user->isAdministrator() && $planId !== $to->plan_id && ! in_array($planId, $user->customer?->givablePlanIds() ?? [], true)) {
+                throw ValidationException::withMessages(['planId' => 'Select a plan that you can give to your customers.']);
+            }
+            PlanAccess::refuseOutside($planId, $to->reseller_id, 'planId');
+        }
+
+        return [$requested, $this->check($website, $website->customer, $to, $requested)];
+    }
+
+    /**
+     * Runs the transfer: the checks with the locks, the changes and the jobs, in one
+     * transaction. The agents get the jobs after the transaction. It gives the website and
+     * the jobs, and what went with the website.
+     *
+     * @return array{0: Website, 1: list<AgentJob>, 2: array<string, mixed>}
+     *
+     * @throws ValidationException
+     */
+    public function run(Website $website, Customer $to, ?Plan $requested): array
+    {
+        return DB::transaction(function () use ($website, $to, $requested) {
+            [$from, $to] = self::lock($website->customer, $to);
+            $website = Website::findOrFail($website->id);
+            $moving = $this->check($website, $from, $to, $requested, true);
+            $jobs = [];
+            $servers = $this->moveDatabaseServers($moving['databaseServers'], $to, $moving['plan']);
+            $this->moveRows($moving, $from, $to);
+            foreach ($servers as $change) {
+                $server = $change['databaseServer'];
+                $jobs[] = $this->jobs->dispatch($server->server, AgentAction::SetDatabaseServer, ['databaseServer' => $server->forAgent(), 'transfer' => true],
+                    "Give database server {$server->name} to {$to->name}", databaseServer: $server);
+            }
+            foreach ($moving['websites'] as $each) {
+                $jobs = [...$jobs, ...$this->moveWebsite($each, $to, $moving['plans'][$each->id])];
+            }
+            foreach ($moving['zones'] as $zone) {
+                if (Zones::writeNameServers($zone)) {
+                    $jobs = [...$jobs, ...$this->zones->changed($zone, "Update the name servers of DNS zone {$zone->name}")];
+                }
+            }
+            foreach ($moving['websites']->filter(fn (Website $w) => $w->isPublic()) as $each) {
+                foreach ($each->domains as $domain) {
+                    $this->zones->websiteDomainAdded($each, $domain->name);
+                }
+            }
+            // The domains of the websites now use the certificates of the new customer.
+            foreach ($moving['websites']->pluck('server')->unique('id') as $server) {
+                $this->certificates->serverChanged($server, $from->id);
+                $this->certificates->serverChanged($server, $to->id);
+            }
+
+            return [$website->fresh(['image', 'domains', 'server', 'customer']), $jobs, [
+                'websites' => $moving['websites']->pluck('name')->values()->all(),
+                'databaseServers' => array_map(fn (array $c) => [
+                    'id' => $c['databaseServer']->id,
+                    'name' => $c['databaseServer']->name,
+                    'port' => $c['databaseServer']->port,
+                    'previousName' => $c['previousName'],
+                    'previousPort' => $c['previousPort'],
+                ], $servers),
+                'mailDomains' => $moving['mailDomains']->pluck('name')->values()->all(),
+                'dnsZones' => $moving['zones']->pluck('name')->values()->all(),
+            ]];
+        });
+    }
+
+    /**
+     * The website, its staging copies and its previews, at all depths. The website is first.
+     *
+     * @return Collection<int, Website>
+     */
+    public static function family(Website $website): Collection
+    {
+        $ids = [$website->id];
+        for ($new = $ids; $new !== [];) {
+            $new = Website::whereIn('staging_of', $new)->pluck('id')
+                ->concat(Preview::whereIn('website_id', $new)->whereNotNull('preview_website_id')->pluck('preview_website_id'))
+                ->unique()->diff($ids)->values()->all();
+            $ids = [...$ids, ...$new];
+        }
+
+        return Website::with(['customer', 'plan', 'server', 'image', 'domains'])->whereIn('id', $ids)->where('customer_id', $website->customer_id)->get()
+            ->sortBy(fn (Website $w) => [$w->id === $website->id ? 0 : 1, $w->name])->values();
+    }
+
+    /**
+     * Locks the rows of the two customers and of the resellers above them, for the checks of
+     * the limits. Customer::lockForLimits() locks one line from the top down. The two lines
+     * can share resellers, so the locks go by depth and then by ID: each line from the top
+     * down agrees with this order, and two requests cannot wait for each other.
+     *
+     * @return array{0: Customer, 1: Customer}
+     */
+    private static function lock(Customer $from, Customer $to): array
+    {
+        $order = [];
+        foreach ([$from, $to] as $customer) {
+            foreach ([...$customer->ancestors()->reverse()->values()->all(), $customer] as $depth => $each) {
+                $order[$each->id] = [$depth, $each->id];
+            }
+        }
+        asort($order);
+        foreach (array_keys($order) as $id) {
+            Customer::whereKey($id)->lockForUpdate()->first();
+        }
+
+        return [Customer::lockForLimits($from->id), Customer::lockForLimits($to->id)];
+    }
+
+    /**
+     * All checks of a transfer. It gives what goes with the website: the websites and the plan
+     * of each one, the database servers, the mail domains, the mailboxes and the DNS zones.
+     *
+     * @return array<string, mixed>
+     *
+     * @throws ValidationException
+     */
+    private function check(Website $website, Customer $from, Customer $to, ?Plan $requested, bool $locked = false): array
+    {
+        if ($to->id === $from->id) {
+            throw ValidationException::withMessages(['customerId' => "The website {$website->name} is a website of {$from->name}. Select a different customer."]);
+        }
+        if (! in_array($to->role, [Role::Owner->value, Role::Reseller->value], true)) {
+            throw ValidationException::withMessages(['customerId' => 'Select a customer with the role owner or reseller.']);
+        }
+        if ($to->isSuspended()) {
+            throw ValidationException::withMessages(['customerId' => "The customer {$to->name} is suspended. Lift the suspension, or select a different customer."]);
+        }
+        if ($from->isSuspended()) {
+            throw ValidationException::withMessages(['website' => "The customer {$from->name} is suspended. Lift the suspension before you transfer its websites."]);
+        }
+        if ($website->staging_of !== null) {
+            $source = Website::find($website->staging_of);
+            throw ValidationException::withMessages(['website' => "This website is a staging copy of {$source?->name}. Transfer that website: its staging copies go with it."]);
+        }
+        if ($preview = Preview::with('website')->where('preview_website_id', $website->id)->first()) {
+            throw ValidationException::withMessages(['website' => "This website is a preview of a pull request of {$preview->website?->name}. Transfer that website: its previews go with it."]);
+        }
+
+        $websites = self::family($website);
+        $ids = $websites->pluck('id')->all();
+        foreach ($websites as $each) {
+            if (! in_array($each->status, [WebsiteStatus::Running, WebsiteStatus::Stopped], true)) {
+                throw ValidationException::withMessages(['website' => ($each->id === $website->id ? 'Only a website that runs or that is stopped can go to a different customer.' : "The website {$each->name} goes with this website, and it is {$each->status->value}.")
+                    .' Wait until the current change is complete.']);
+            }
+            self::requireFeature($each->server->name, $each->server->hasAgentFeature(self::FEATURE));
+        }
+        if (TerminalSession::whereIn('website_id', $ids)->active()->exists()) {
+            throw ValidationException::withMessages(['website' => 'A terminal session of this website is open. Close it, or wait until it ends.']);
+        }
+        if (Import::where('customer_id', $from->id)->whereIn('status', [Import::STARTING, Import::RUNNING])->exists()) {
+            throw ValidationException::withMessages(['website' => "An import of the customer {$from->name} is in progress. Wait until it is complete."]);
+        }
+
+        $servers = $this->databaseServers($ids, $locked);
+        [$mailDomains, $zones] = self::byName($from, $websites);
+        $mailboxes = Mailbox::whereIn('mail_domain_id', $mailDomains->pluck('id'))->get(['id', 'quota_bytes']);
+        $aliases = MailAlias::whereIn('mail_domain_id', $mailDomains->pluck('id'))->pluck('id');
+        $open = AgentJob::whereIn('state', [JobState::Queued->value, JobState::Running->value])
+            ->where(fn ($q) => $q->whereIn('website_id', $ids)->orWhereIn('database_server_id', $servers->pluck('id'))->orWhereIn('dns_zone_id', $zones->pluck('id')))->exists();
+        $mailOpen = $mailDomains->isNotEmpty() && AgentJob::whereIn('state', [JobState::Queued->value, JobState::Running->value])
+            ->whereIn('action', array_map(fn (AgentAction $a) => $a->value, Mail::ACTIONS))->get(['payload'])
+            ->contains(fn (AgentJob $job) => $mailDomains->contains('id', $job->payload['mailDomainId'] ?? null)
+                || $mailboxes->contains('id', $job->payload['mailboxId'] ?? null) || $aliases->contains($job->payload['mailAliasId'] ?? null));
+        if ($open || $mailOpen) {
+            throw ValidationException::withMessages(['website' => 'A change of this website, of its database servers, of its mail or of its DNS zones is in progress. Wait until it is complete.']);
+        }
+        self::checkMail($mailDomains, $to);
+        self::checkZones($zones, $to);
+
+        // The plan of each website. A website keeps its plan when the new customer can have it.
+        $plan = $requested ?? (PlanAccess::allowedBelow($website->plan, $to->reseller_id) ? $website->plan : $to->plan);
+        $plans = [];
+        foreach ($websites as $each) {
+            $plans[$each->id] = $requested ?? ($each->id === $website->id || ! PlanAccess::allowedBelow($each->plan, $to->reseller_id) ? $plan : $each->plan);
+            self::checkFeatures($each, $to, $plans[$each->id], $websites);
+        }
+        if ($mailDomains->isNotEmpty()) {
+            self::requireSwitch($to, 'email', null, 'The website has mail domains that go with it.');
+        }
+        if ($zones->isNotEmpty()) {
+            self::requireSwitch($to, 'dns', null, 'The website has DNS zones that go with it.');
+        }
+        foreach ($servers as $server) {
+            $serverPlan = PlanAccess::allowedBelow($server->plan, $to->reseller_id) ? $server->plan : $plan;
+            $count = $server->databases()->count();
+            if ($count > $serverPlan->databases) {
+                throw ValidationException::withMessages(['planId' => "The {$serverPlan->name} plan allows {$serverPlan->databases} databases in a database server. The database server {$server->name} has {$count}."]);
+            }
+        }
+
+        // The limits of the new customer and of the resellers above it.
+        self::checkRoom($from, $to, 'websites', $websites->count(), fn (array $c) => Website::whereIn('customer_id', $c)->count(), fn (Plan $p) => (int) $p->websites);
+        self::checkRoom($from, $to, 'database servers', $servers->count(), fn (array $c) => DatabaseServer::whereIn('customer_id', $c)->count(), fn (Plan $p) => (int) $p->database_servers);
+        self::checkRoom($from, $to, 'mailboxes', $mailboxes->count(), fn (array $c) => Mailbox::whereIn('customer_id', $c)->count(), fn (Plan $p) => (int) $p->mailboxes);
+        self::checkRoom($from, $to, 'mail storage', (int) $mailboxes->sum('quota_bytes'), fn (array $c) => (int) Mailbox::whereIn('customer_id', $c)->sum('quota_bytes'), fn (Plan $p) => (int) $p->mail_storage_bytes);
+        self::checkRoom($from, $to, 'DNS zones', $zones->count(), fn (array $c) => DnsZone::whereIn('customer_id', $c)->count(), fn (Plan $p) => (int) $p->dns_zones);
+
+        return ['websites' => $websites, 'plan' => $plan, 'plans' => $plans, 'databaseServers' => $servers, 'mailDomains' => $mailDomains, 'zones' => $zones];
+    }
+
+    /**
+     * The database servers of the databases and of the database users of the websites. Each
+     * one goes with the websites, so no other website can use it. With $locked, the rows of
+     * the database servers are locked: a new database of a different website waits.
+     *
+     * @param  list<string>  $ids  The websites.
+     * @return Collection<int, DatabaseServer>
+     *
+     * @throws ValidationException
+     */
+    private function databaseServers(array $ids, bool $locked): Collection
+    {
+        $serverIds = Database::whereIn('website_id', $ids)->whereNotNull('database_server_id')->pluck('database_server_id')
+            ->concat(DatabaseUser::whereIn('website_id', $ids)->whereNotNull('database_server_id')->pluck('database_server_id'))->unique()->values();
+        $servers = DatabaseServer::with(['plan', 'server'])->whereIn('id', $serverIds)->orderBy('id')->when($locked, fn ($q) => $q->lockForUpdate())->get();
+        foreach ($servers as $server) {
+            if (! in_array($server->status, [DatabaseServer::RUNNING, DatabaseServer::STOPPED], true)) {
+                throw ValidationException::withMessages(['website' => "The database server {$server->name} of this website is {$server->status}. Wait until its current change is complete."]);
+            }
+            self::requireFeature($server->server->name, $server->server->hasAgentFeature(self::FEATURE));
+            $others = Website::whereNotIn('id', $ids)->where(fn ($q) => $q
+                ->whereIn('id', Database::where('database_server_id', $server->id)->select('website_id'))
+                ->orWhereIn('id', DatabaseUser::where('database_server_id', $server->id)->select('website_id')))
+                ->orderBy('name')->pluck('name');
+            if ($others->isNotEmpty()) {
+                throw ValidationException::withMessages(['website' => "The database server {$server->name} also has databases of ".($others->count() === 1 ? 'the website ' : 'the websites ')
+                    .$others->implode(', ').'. A database server goes with the website only when no other website uses it. Move or remove those databases first.']);
+            }
+            // A sign-in of the database tool of the old customer has a temporary user in the
+            // database server. The panel removes it with the customer of the tool.
+            if (DatabaseToolLogin::where('database_server_id', $server->id)->whereIn('status', [DatabaseToolLogin::STARTING, DatabaseToolLogin::READY])->exists()) {
+                throw ValidationException::withMessages(['website' => "The database tool has an open sign-in to the database server {$server->name}. Wait until the sign-in ends, then try again."]);
+            }
+        }
+
+        return $servers;
+    }
+
+    /**
+     * The mail domains and the DNS zones of the old customer with the name of a domain of the
+     * websites, or with a name below one.
+     *
+     * @param  Collection<int, Website>  $websites
+     * @return array{0: Collection<int, MailDomain>, 1: Collection<int, DnsZone>}
+     */
+    private static function byName(Customer $from, Collection $websites): array
+    {
+        $names = Domain::whereIn('website_id', $websites->pluck('id'))->pluck('name');
+        $ours = fn (string $name) => $names->contains(fn (string $domain) => DomainPolicy::within($name, $domain));
+
+        return [
+            MailDomain::where('customer_id', $from->id)->orderBy('name')->get()->filter(fn (MailDomain $d) => $ours($d->name))->values(),
+            DnsZone::with('account')->where('customer_id', $from->id)->orderBy('name')->get()->filter(fn (DnsZone $z) => $ours($z->name))->values(),
+        ];
+    }
+
+    /**
+     * A customer has all its mail domains on one server (Mail::host).
+     *
+     * @param  Collection<int, MailDomain>  $domains
+     *
+     * @throws ValidationException
+     */
+    private static function checkMail(Collection $domains, Customer $to): void
+    {
+        foreach ($domains as $domain) {
+            if ($domain->status === MailDomain::REMOVING) {
+                throw ValidationException::withMessages(['website' => "The panel removes the mail domain {$domain->name}. Wait until it is complete."]);
+            }
+        }
+        $server = $to->mailDomains()->with('server')->first()?->server;
+        $other = $domains->first(fn (MailDomain $d) => $server && $d->server_id !== $server->id);
+        if ($other) {
+            throw ValidationException::withMessages(['customerId' => "The customer {$to->name} has its mail domains on the server {$server->name}, and the mail domain {$other->name} is on a different server. A customer has all its mail domains on one server."]);
+        }
+    }
+
+    /**
+     * A zone at the DNS account of the old customer stays with that account. The account of
+     * the panel is for each customer.
+     *
+     * @param  Collection<int, DnsZone>  $zones
+     *
+     * @throws ValidationException
+     */
+    private static function checkZones(Collection $zones, Customer $to): void
+    {
+        foreach ($zones as $zone) {
+            if ($zone->status !== DnsZone::ACTIVE) {
+                throw ValidationException::withMessages(['website' => "The panel removes the DNS zone {$zone->name}. Wait until it is complete."]);
+            }
+            if ($zone->account && ! $zone->account->usableBy($to->id)) {
+                throw ValidationException::withMessages(['website' => "The DNS zone {$zone->name} is at the DNS account {$zone->account->name} ({$zone->account->providerName()}) of the old customer. A DNS account stays with its customer. Move the zone to the DNS servers of the panel first."]);
+            }
+        }
+    }
+
+    /**
+     * The new plan, and the plans of the resellers above the new customer, must allow each
+     * feature that a website uses.
+     *
+     * @param  Collection<int, Website>  $websites
+     *
+     * @throws ValidationException
+     */
+    private static function checkFeatures(Website $website, Customer $to, Plan $plan, Collection $websites): void
+    {
+        if ($website->wordpress()->exists()) {
+            self::requireSwitch($to, 'wordpress', $plan, "The website {$website->name} uses WordPress.");
+        }
+        if ($website->gitSource()->exists()) {
+            self::requireSwitch($to, 'git_deploys', $plan, "The website {$website->name} deploys from Git.");
+        }
+        if ($websites->contains('staging_of', $website->id)) {
+            self::requireSwitch($to, 'staging', $plan, "The website {$website->name} has a staging copy.");
+        }
+    }
+
+    /**
+     * PlanFeatures::requireFor() for the new customer, with the reason of the check before
+     * its message. A switch of a website uses the plan of the website. A switch of a customer
+     * (null) uses the plan of the customer.
+     *
+     * @throws ValidationException
+     */
+    private static function requireSwitch(Customer $to, string $key, ?Plan $plan, string $uses): void
+    {
+        try {
+            PlanFeatures::requireFor($to, $key, $plan);
+        } catch (ValidationException $e) {
+            throw ValidationException::withMessages([$plan ? 'planId' : 'customerId' => $uses.' '.($e->errors()['plan'][0] ?? '')]);
+        }
+    }
+
+    /** @throws ValidationException */
+    private static function requireFeature(string $server, bool $has): void
+    {
+        if (! $has) {
+            throw ValidationException::withMessages(['website' => "The agent on the server {$server} cannot transfer websites to a different customer. Update the agent of the server, then try again."]);
+        }
+    }
+
+    /**
+     * Refuses a transfer that does not fit in the plan of the new customer, or in the plan of a
+     * reseller above it: the number or the size of what goes with the website. The use of a
+     * reseller does not change when the old customer is below it too.
+     *
+     * @param  callable(list<string>): int  $count  The use of the customers.
+     * @param  callable(Plan): int  $limit
+     *
+     * @throws ValidationException
+     */
+    private static function checkRoom(Customer $from, Customer $to, string $noun, int $adding, callable $count, callable $limit): void
+    {
+        if ($adding === 0) {
+            return;
+        }
+        $show = fn (int $n) => $noun === 'mail storage' ? Mail::size($n) : (string) $n;
+        $allows = fn (Plan $plan) => $noun === 'mail storage' ? Mail::size($limit($plan)).' of mail storage' : $limit($plan).' '.Str::plural(Str::singular($noun), $limit($plan));
+        $used = $count([$to->id]);
+        if ($used + $adding > $limit($to->plan)) {
+            throw ValidationException::withMessages(['customerId' => "The {$to->plan->name} plan of {$to->name} allows {$allows($to->plan)}. {$to->name} has {$show($used)}, and the transfer adds {$show($adding)}."]);
+        }
+        $holders = $to->role === Role::Reseller->value ? [$to, ...$to->ancestors()->load('plan')->all()] : $to->ancestors()->load('plan')->all();
+        foreach ($holders as $reseller) {
+            $tree = $reseller->treeIds();
+            if (in_array($from->id, $tree, true)) {
+                continue;
+            }
+            $used = $count($tree);
+            if ($used + $adding > $limit($reseller->plan)) {
+                throw ValidationException::withMessages(['customerId' => "The {$reseller->plan->name} plan of the reseller {$reseller->name} allows {$allows($reseller->plan)} in total, for the reseller and its customers. They have {$show($used)}, and the transfer adds {$show($adding)}."]);
+            }
+        }
+    }
+
+    /**
+     * Gives the database servers to the new customer. A database server gets a free name and a
+     * free port of the new customer when the new customer uses its name or its port, and the
+     * plan of the website when the new customer cannot have its plan.
+     *
+     * @param  Collection<int, DatabaseServer>  $servers
+     * @return list<array{databaseServer: DatabaseServer, previousName: string, previousPort: int}>
+     *
+     * @throws ValidationException
+     */
+    private function moveDatabaseServers(Collection $servers, Customer $to, Plan $plan): array
+    {
+        $changes = [];
+        foreach ($servers as $server) {
+            $previous = ['previousName' => $server->name, 'previousPort' => $server->port];
+            $port = $server->port;
+            if (DatabaseServer::where(['customer_id' => $to->id, 'server_id' => $server->server_id, 'port' => $port])->exists()) {
+                $port = DatabaseServers::freePort($to->id, $server->server_id, $server->engine);
+                if ($port === null) {
+                    throw ValidationException::withMessages(['customerId' => "The customer {$to->name} has the maximum number of database servers of this engine on the server {$server->server->name}."]);
+                }
+            }
+            $name = $to->databaseServers()->where('name', $server->name)->exists() ? DatabaseServers::freeName($to->id, $server->engine) : $server->name;
+            $serverPlan = PlanAccess::allowedBelow($server->plan, $to->reseller_id) ? $server->plan : $plan;
+            $server->update([
+                'customer_id' => $to->id,
+                'port' => $port,
+                'name' => $name,
+                'plan_id' => $serverPlan->id,
+                ...($serverPlan->id !== $server->plan_id && $serverPlan->database_limits ? ['limits' => $serverPlan->database_limits] : []),
+            ]);
+            // The database server leaves the named networks of the old customer.
+            Networks::leave($server);
+            Networks::join($server);
+            $changes[] = ['databaseServer' => $server->fresh(['server', 'plan'])] + $previous;
+        }
+
+        return $changes;
+    }
+
+    /**
+     * The rows of the old customer that go with the website: the mail and the DNS zones, the
+     * jobs, and the open usage alerts.
+     *
+     * @param  array<string, mixed>  $moving
+     */
+    private function moveRows(array $moving, Customer $from, Customer $to): void
+    {
+        $domains = $moving['mailDomains']->pluck('id');
+        MailDomain::whereIn('id', $domains)->update(['customer_id' => $to->id]);
+        $mailboxes = Mailbox::whereIn('mail_domain_id', $domains)->pluck('id');
+        Mailbox::whereIn('id', $mailboxes)->update(['customer_id' => $to->id]);
+        MailAlias::whereIn('mail_domain_id', $domains)->update(['customer_id' => $to->id]);
+        foreach ($moving['zones'] as $zone) {
+            $zone->update(['customer_id' => $to->id]);
+            // The name servers of the zone come from the reseller of its customer (white label).
+            $zone->setRelation('customer', $to);
+        }
+        $ids = $moving['websites']->pluck('id');
+        $servers = $moving['databaseServers']->pluck('id');
+        // The jobs of the website are its history. The new customer sees them, the old one does not.
+        AgentJob::where(fn ($q) => $q->whereIn('website_id', $ids)->orWhereIn('database_server_id', $servers)->orWhereIn('dns_zone_id', $moving['zones']->pluck('id')))
+            ->update(['customer_id' => $to->id]);
+        // The new customer gets new alerts when a resource is still near its limit.
+        UsageAlert::where('customer_id', $from->id)->whereNull('resolved_at')
+            ->where(fn ($q) => $q->where(fn ($q) => $q->where('subject_type', UsageAlert::WEBSITE)->whereIn('subject_id', $ids))
+                ->orWhere(fn ($q) => $q->where('subject_type', UsageAlert::DATABASE_SERVER)->whereIn('subject_id', $servers))
+                ->orWhere(fn ($q) => $q->where('subject_type', UsageAlert::MAILBOX)->whereIn('subject_id', $mailboxes)))
+            ->update(['resolved_at' => now()]);
+    }
+
+    /**
+     * Gives one website to the new customer, with its plan, and makes its jobs. The SFTP keys
+     * are keys of the old customer, so SFTP goes off until the new customer adds its keys.
+     *
+     * @return list<AgentJob>
+     */
+    private function moveWebsite(Website $website, Customer $to, Plan $plan): array
+    {
+        $sftp = $website->sftp_enabled || ! empty($website->sftp_keys);
+        $website->update([
+            'customer_id' => $to->id,
+            'plan_id' => $plan->id,
+            // SetRuntime gives the agent only the PHP extensions that the new plan allows.
+            'extensions' => array_values(array_intersect($website->extensions, $plan->php_extensions)),
+            ...($sftp ? ['sftp_enabled' => false, 'sftp_keys' => [], 'sftp_closed_by_suspension' => false] : []),
+        ]);
+        $newPlan = $website->wasChanged('plan_id');
+        $website->setRelation('customer', $to);
+        $jobs = [$this->jobs->dispatch($website->server, AgentAction::SetRuntime, JobDispatcher::websitePayload($website) + [
+            'previousImageId' => $website->image_id,
+            'previousTag' => $website->currentTag(),
+            'transfer' => true,
+        ], "Give website {$website->name} to {$to->name}", $website)];
+        if ($newPlan) {
+            // The resource limits of the new plan. The website had no open job before the
+            // transfer, so each other queued job of the website is a job of the plan.
+            PlanController::applyPlan($this->jobs, $website, $plan);
+            $jobs = [...$jobs, ...$website->jobs()->where('id', '!=', $jobs[0]->id)->where('state', JobState::Queued->value)->oldest('id')->get()->all()];
+        }
+        if ($sftp) {
+            $jobs[] = $this->jobs->dispatch($website->server, AgentAction::SetSftp, [
+                'websiteId' => $website->id,
+                'unixUser' => $website->unix_user,
+                'enabled' => false,
+                'authorizedKeys' => [],
+            ], 'Remove the SFTP keys of the old customer', $website);
+        }
+
+        return $jobs;
+    }
+}

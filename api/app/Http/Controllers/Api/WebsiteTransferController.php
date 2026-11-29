@@ -1,0 +1,63 @@
+<?php
+
+namespace App\Http\Controllers\Api;
+
+use App\Enums\Role;
+use App\Http\Controllers\Controller;
+use App\Http\Resources\JobResource;
+use App\Http\Resources\WebsiteResource;
+use App\Models\Customer;
+use App\Services\Audit;
+use App\Services\Plugins\Events;
+use App\Services\Plugins\Hooks;
+use App\Services\WebsiteTransfer;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+
+/**
+ * G33: gives a website to a different customer (a transfer, docs/websites.md). Only an
+ * administrator, or a reseller with the two customers below it, can transfer a website. A move
+ * to a different server is WebsiteController::move.
+ */
+class WebsiteTransferController extends Controller
+{
+    use Concerns;
+
+    public function __construct(private WebsiteTransfer $transfer) {}
+
+    public function store(Request $request, string $id): JsonResponse
+    {
+        $user = $request->user();
+        abort_unless($user->isAdministrator() || $user->role === Role::Reseller, 403, 'Only an administrator or a reseller can transfer a website to a different customer.');
+        $data = $request->validate([
+            'customerId' => ['required', 'string', 'exists:customers,id'],
+            'planId' => ['sometimes', 'nullable', 'string', 'exists:plans,id'],
+        ]);
+        // A reseller sees only the websites of the customers below it.
+        $website = $this->findWebsite($request, $id);
+        $to = Customer::with('plan')->findOrFail($data['customerId']);
+        abort_unless($user->canSeeCustomer($to->id), 403, 'You can transfer a website only to a customer that you control.');
+        $from = $website->customer;
+        [$plan, $moving] = $this->transfer->prepare($user, $website, $to, $data['planId'] ?? null);
+        // A transfer moves the data of more areas than the websites.
+        foreach (['databases' => ['database servers', $moving['databaseServers']], 'mail' => ['mail domains', $moving['mailDomains']], 'dns' => ['DNS zones', $moving['zones']]] as $area => [$noun, $items]) {
+            abort_if($items->isNotEmpty() && ! $user->tokenCan("{$area}:write"), 403, "This transfer moves {$noun}. It needs a token with the scope {$area}:write.");
+        }
+        $data = ['id' => $website->id, 'name' => $website->name, 'fromCustomerId' => $from->id, 'toCustomerId' => $to->id, 'planId' => $moving['plan']->id];
+        // The plugins with the before hook can refuse the transfer.
+        app(Hooks::class)->check('website.transferring', $data, $user);
+
+        [$website, $jobs, $moved] = $this->transfer->run($website, $to, $plan);
+        // Each customer sees the transfer in its audit log.
+        foreach ([$from, $to] as $customer) {
+            Audit::record($request, 'Transferred website', "{$website->name} from {$from->name} to {$to->name}", $customer->id);
+        }
+        Events::emit(Events::WEBSITE_TRANSFERRED, [...$data, 'planId' => $website->plan_id, 'pluginId' => $user->plugin_id]);
+
+        return response()->json([
+            'website' => new WebsiteResource($website),
+            'moved' => $moved,
+            'jobs' => array_map(fn ($job) => new JobResource($job), $jobs),
+        ], 202);
+    }
+}

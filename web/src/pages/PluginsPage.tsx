@@ -45,6 +45,7 @@ const EVENT_TEXT: Record<string, string> = {
   "website.created": "A new website",
   "website.changed": "A change of a website",
   "website.removed": "A removed website",
+  "website.transferred": "A website that went to a different customer",
   "domain.added": "A new domain",
   "domain.verified": "A verified domain",
   "domain.removed": "A removed domain",
@@ -62,6 +63,7 @@ const EVENT_TEXT: Record<string, string> = {
 const HOOK_TEXT: Record<PluginHookEvent, string> = {
   "website.creating": "Make a website",
   "website.removing": "Delete a website",
+  "website.transferring": "Transfer a website to a different customer",
   "domain.adding": "Add a domain",
   "database.creating": "Make a database",
   "customer.creating": "Add a customer",

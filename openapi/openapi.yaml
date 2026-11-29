@@ -1133,6 +1133,85 @@ paths:
         '409': { description: The website moves to a different server now. }
         '422': { $ref: '#/components/responses/Invalid' }
 
+  /v1/websites/{id}/transfer:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    post:
+      tags: [Websites]
+      summary: Transfer a website to a different customer
+      description: >-
+        Only an administrator, or a reseller with the two customers below it. A move to a
+        different server is `POST /v1/websites/{id}/move`. The website keeps its ID, its
+        server, its Unix user, its domains, its databases, its backups, its cron jobs and its
+        Git source.
+
+
+        These go with the website: its staging copies and its previews, each database server
+        that only these websites use, and the mail domains and the DNS zones with the name of a
+        domain of the website or a name below one. A database server gets a free name and a
+        free port of the new customer when the new customer uses its name or its port. Then
+        change the database host in the settings of the application. The SFTP keys go, and
+        SFTP goes off. The certificates and the DNS accounts stay with the old customer.
+
+
+        The website keeps its plan when the new customer can have it. Otherwise it gets the
+        plan of the new customer, or the plan in "planId". The token needs the scope
+        `databases:write`, `mail:write` or `dns:write` when the transfer moves database servers,
+        mail domains or DNS zones. The response is 422 when: the customer is the same customer
+        or is suspended, the website is a staging copy or a preview, the website or a database
+        server changes now, a different website uses a database server of the website, a DNS
+        zone is at a DNS account of the old customer, an agent cannot do transfers, or the
+        plans of the new customer and of its resellers do not have the room or the features.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [customerId]
+              properties:
+                customerId: { type: string, description: The customer that gets the website. }
+                planId:
+                  type: [string, 'null']
+                  description: >-
+                    The plan of the website and of its staging copies and previews. A reseller
+                    can give only the plans that it can give, or the plan of the customer.
+      responses:
+        '202':
+          description: >-
+            The website is a website of the new customer. The agent changes the database
+            servers first, then the websites.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  website: { $ref: '#/components/schemas/Website' }
+                  moved:
+                    type: object
+                    description: What went with the website.
+                    properties:
+                      websites: { type: array, items: { type: string }, description: The names of the website, of its staging copies and of its previews. }
+                      databaseServers:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            id: { type: string }
+                            name: { type: string }
+                            port: { type: integer }
+                            previousName: { type: string, description: The name with the old customer. }
+                            previousPort: { type: integer, description: The port with the old customer. }
+                      mailDomains: { type: array, items: { type: string } }
+                      dnsZones: { type: array, items: { type: string } }
+                  jobs:
+                    type: array
+                    items: { $ref: '#/components/schemas/Job' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: The website moves to a different server now. }
+        '422': { $ref: '#/components/responses/Invalid' }
+
   /v1/websites/{websiteId}/domains:
     parameters:
       - { $ref: '#/components/parameters/WebsiteId' }
@@ -7907,7 +7986,7 @@ components:
     PluginEvent:
       type: string
       description: An event that a plugin can receive. The named events are changes of the audit log with one action.
-      enum: [audit.recorded, job.finished, website.created, website.changed, website.removed, domain.added, domain.verified, domain.removed, database.created, database.removed, backup.started, restore.started, deploy.started, customer.created, customer.changed, user.created, uptime.down, uptime.up]
+      enum: [audit.recorded, job.finished, website.created, website.changed, website.removed, website.transferred, domain.added, domain.verified, domain.removed, database.created, database.removed, backup.started, restore.started, deploy.started, customer.created, customer.changed, user.created, uptime.down, uptime.up]
     PluginImage:
       type: object
       description: A container image for the panel to run. The digest is necessary, so the signature of the manifest covers the image.
@@ -7918,7 +7997,7 @@ components:
     PluginHook:
       type: object
       properties:
-        event: { type: string, enum: [website.creating, website.removing, domain.adding, database.creating, customer.creating] }
+        event: { type: string, enum: [website.creating, website.removing, website.transferring, domain.adding, database.creating, customer.creating] }
         path: { type: string }
         onError: { type: string, enum: [allow, refuse], description: What the panel does when the plugin does not answer in 5 seconds. }
     PluginAction:
