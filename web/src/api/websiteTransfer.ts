@@ -1,6 +1,7 @@
-// The transfer of a website to a different customer (docs/websites.md#transfer-a-website-to-a-different-customer).
-// Only an administrator, or a reseller with the two customers below it. "Move" is a move to a
-// different server (moveWebsite in the store).
+// The transfer of a website to a different customer
+// (docs/installation.md#transfer-a-website-to-a-different-customer). Only an administrator, or
+// a reseller with the two customers below it. "Move" is a move to a different server
+// (moveWebsite in the store).
 
 import * as live from "./live";
 import { ApiError, refresh } from "./store";

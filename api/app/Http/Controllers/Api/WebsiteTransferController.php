@@ -15,7 +15,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
 /**
- * G33: gives a website to a different customer (a transfer, docs/websites.md). Only an
+ * G33: gives a website to a different customer (a transfer, docs/installation.md). Only an
  * administrator, or a reseller with the two customers below it, can transfer a website. A move
  * to a different server is WebsiteController::move.
  */

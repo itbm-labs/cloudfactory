@@ -6,7 +6,7 @@ import { transferContents, transferWebsite, type TransferResult } from "../../ap
 import { Field, FormError, Modal } from "../../components/ui";
 
 /**
- * Gives a website to a different customer (a transfer, docs/websites.md). Only an
+ * Gives a website to a different customer (a transfer, docs/installation.md). Only an
  * administrator, or a reseller with the two customers below it. The website stays on its
  * server. A move to a different server is MoveWebsiteDialog.
  */

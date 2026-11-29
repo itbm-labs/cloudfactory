@@ -35,7 +35,7 @@ use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 /**
- * Gives a website to a different customer: a transfer (docs/websites.md). "Move" is a move to
+ * Gives a website to a different customer: a transfer (docs/installation.md). "Move" is a move to
  * a different server (WebsiteController::move).
  *
  * These go with the website, in one transaction:

@@ -841,6 +841,88 @@ If the move fails, the website stays on the old server and operates there. The n
 removes what it received. Look at the jobs of the two servers on **Jobs** for the cause,
 correct it, and move the website again.
 
+#### Transfer a website to a different customer
+
+A transfer gives a website to a different customer. The website stays on its server. A move to
+a different server is a different function (see the section above).
+
+An administrator can transfer each website to each customer. A reseller can transfer a website
+of a customer below it to a different customer below it, at all depths. An owner cannot
+transfer a website.
+
+The website keeps its ID, its Unix user, its domains, its databases, its backups, its cron
+jobs, its Git source and its uptime checks. These go with the website:
+
+- Its staging copies and the previews of its pull requests.
+- Each database server of its databases. No other website can use the database server.
+- Each mail domain with the name of a domain of the website, or with a name below one, with
+  its mailboxes and aliases.
+- Each DNS zone with the name of a domain of the website, or with a name below one, with its
+  records.
+
+These do not go with the website:
+
+- The SFTP keys. SFTP goes off. The new customer adds its own keys.
+- The certificates that the old customer uploaded, and the DNS accounts of the old customer.
+- The named networks of the old customer. The website joins the network `default` of the new
+  customer.
+- The entries of the audit log. Each customer gets the entry "Transferred website".
+
+The website keeps its plan when the new customer can have it. A plan of a reseller is only for
+the customers below that reseller. When the new customer cannot have the plan, the website
+gets the plan of the new customer. You can also select a plan. A reseller can select only the
+plans that it can give.
+
+Before you transfer a website:
+
+1. Make sure that the agent of the server is of this release or later. The panel refuses the
+   transfer when an agent cannot do transfers.
+2. Make sure that no other website uses a database server of the website. Move or remove those
+   databases first.
+3. Move a DNS zone at a DNS account of the old customer to the DNS servers of the panel first.
+   A DNS account stays with its customer.
+4. Make sure that the plan of the new customer has the room for the websites, the database
+   servers, the mailboxes, the mail storage and the DNS zones that go with the website. The
+   plans of the resellers above the new customer must also have the room.
+5. Make sure that the plans include the features that the website uses, for example WordPress,
+   deploys from Git, staging copies, email and DNS.
+6. Wait until all changes of the website are complete. The website must run or be stopped.
+
+To transfer a website:
+
+1. Open the website. Open the tab **Settings**.
+2. In the card **Customer**, select **Transfer to a different customer**.
+3. Select the new customer.
+4. Optional: select a plan.
+5. Read the list of what goes with the website. Select **Transfer website**.
+
+With the CLI:
+
+```sh
+cf websites transfer shop.example.com --customer 01m7cqzs80h56kh10000000003
+```
+
+With the API: `POST /v1/websites/{id}/transfer`. A token needs the scope `databases:write`,
+`mail:write` or `dns:write` when the transfer moves database servers, mail domains or DNS
+zones.
+
+The new customer can use the name or the port of a database server of the website already.
+Then the database server gets a free name and a free port of the new customer. The panel shows
+the new name and port after the transfer. Change the database host in the settings of the
+application, for example `DB_HOST` in `wp-config.php`. The application cannot connect to the
+database server until you change it.
+
+After the transfer, the agent writes the address of the new customer into the units, the
+hosts files and the firewall of the server. The old customer cannot see the website, its
+backups or its jobs.
+
+If a job of the agent fails, the website stays with the new customer. The panel does not go
+back to the old customer, and it does not send the job again. Look at the job on **Jobs** for
+the cause, and correct it. Then change the runtime of the website, or the limits of the
+database server. The agent then writes the units again. The first step of the job gives the
+website or the database server to the new customer on the server. When the job failed in that
+step, the agent can still have the old customer. The panel cannot send that step again yet.
+
 #### Limits of a database server
 
 - **Memory.** When MariaDB or PostgreSQL uses more memory than its limit, the kernel stops

@@ -57,6 +57,17 @@ one feature. In the list **Where**, put one path on each line.
   - `web/src/pages/PlansPage.tsx`
   - `docs/plans.md`
 
+- Transfer of a website to a different customer, by an administrator or by a reseller with the two customers below it (**Settings > Customer**, `cf websites transfer` and `/v1/websites/{id}/transfer`). The staging copies, the previews, the database servers that only the website uses, and the mail domains and the DNS zones with the name of a domain of the website go with it. A database server gets a free name and a free port of the new customer when it needs them. The plans of the new customer and of the resellers above it must have the room and the features. The plugins get the hook `website.transferring` and the event `website.transferred`. Refer to [installation.md](installation.md#transfer-a-website-to-a-different-customer). Not tested on a real server: the agent writes the address of the new customer into the units, the hosts files and the firewall. Not done yet: the panel cannot send again a step of the agent that failed, and the application must get the new database host by hand
+
+  Where:
+
+  - `api/app/Services/WebsiteTransfer.php`
+  - `api/app/Http/Controllers/Api/WebsiteTransferController.php`
+  - `agent/internal/actions/instances.go`
+  - `web/src/pages/website/TransferDialog.tsx`
+  - `cli/cmd/cf/sitetransfer.go`
+  - `docs/installation.md`
+
 - Password reset by email: a link that works one time for 60 minutes, to the panel domain of the brand of the user
 
   Where: `api/app/Http/Controllers/Api/PasswordResetController.php`, `web/src/pages/PasswordResetPages.tsx`
