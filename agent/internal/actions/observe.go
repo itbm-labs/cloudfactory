@@ -203,6 +203,9 @@ func (d *Deps) FillReport(ctx context.Context, r *panel.Report) {
 	}
 	// The import jobs of an account from a different panel (imports.go).
 	r.Features = append(r.Features, "imports")
+	// The jobs of a transfer of a website to a different customer (SetRuntime and
+	// SetDatabaseServer with transfer).
+	r.Features = append(r.Features, "transfers")
 	r.DatabaseInstances = true
 	r.Services = append(r.Services, d.firewallService(ctx), d.helperService(), d.quotaService(sites), d.diskService())
 	r.Mail = d.mailReport(ctx)

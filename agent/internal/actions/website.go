@@ -847,6 +847,16 @@ func (d *Deps) runtimeChange(req *agentv1.WebsiteRequest, keep func(error)) (job
 				if err := d.syncDatabaseAccess(ctx); err != nil {
 					return err
 				}
+			} else if known != instance && req.GetTransfer() {
+				// A transfer: the website goes to a different customer. The firewall and the
+				// hosts file give it the database servers of the new customer, and the new
+				// container gets the address of that customer.
+				if _, err := d.moveDatabases(instance, w.GetId()); err != nil {
+					return err
+				}
+				if err := d.syncDatabaseAccess(ctx); err != nil {
+					return err
+				}
 			}
 			return d.pullImage(ctx, w)
 		}},

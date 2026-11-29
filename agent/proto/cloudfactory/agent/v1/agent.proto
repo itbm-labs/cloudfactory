@@ -308,6 +308,11 @@ message DatabaseServer {
 message DatabaseServerRequest {
   string job_id = 1;
   DatabaseServer database_server = 2;
+  // The database server goes to a different customer with a website (a transfer). The agent
+  // accepts the new customer and the new port of database_server, and starts the database
+  // server again on the address of the new customer. Without it, the customer and the port
+  // of a database server do not change.
+  bool transfer = 3;
 }
 
 // Email. A server with the role "email" has one mail server (Stalwart) in a container, for
@@ -513,6 +518,11 @@ message WebsiteRequest {
   // database copy and its user in wp-config.php of the copy, so that the copy never uses the
   // database of the live site.
   WordPressCopy copy_wordpress = 11;
+  // SetRuntime: the website goes to a different customer (a transfer). The agent records the
+  // website with the customer of website.database_instance, and the new container gets the
+  // address of the database servers of that customer. Without it, the customer of a website
+  // does not change.
+  bool transfer = 12;
 }
 
 // The database of the WordPress site of a staging copy.
