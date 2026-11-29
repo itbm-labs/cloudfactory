@@ -311,7 +311,8 @@ message DatabaseServerRequest {
   // The database server goes to a different customer with a website (a transfer). The agent
   // accepts the new customer and the new port of database_server, and starts the database
   // server again on the address of the new customer. Without it, the customer and the port
-  // of a database server do not change.
+  // of a database server do not change. After a request with transfer that failed, the panel
+  // sets it on the next request for the database server.
   bool transfer = 3;
 }
 
@@ -521,7 +522,8 @@ message WebsiteRequest {
   // SetRuntime: the website goes to a different customer (a transfer). The agent records the
   // website with the customer of website.database_instance, and the new container gets the
   // address of the database servers of that customer. Without it, the customer of a website
-  // does not change.
+  // does not change. After a request with transfer that failed, the panel sets it on the next
+  // SetRuntime of the website.
   bool transfer = 12;
 }
 
