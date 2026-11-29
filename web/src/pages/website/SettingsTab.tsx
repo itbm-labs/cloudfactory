@@ -6,11 +6,13 @@ import type { Limits, Website } from "../../api/types";
 import { Card, Field, FormError } from "../../components/ui";
 import { GB, MB } from "../../lib/format";
 import { DISK_LIMIT_NOT_APPLIED } from "../../lib/labels";
+import { TransferDialog } from "./TransferDialog";
 
 /** Resource limits of the website (FR-202). Only administrators can change them. */
 export function SettingsTab({ website }: { website: Website }) {
   const state = useStore();
   const isAdmin = state.session.user.role === "administrator";
+  const [transferring, setTransferring] = useState(false);
   const [form, setForm] = useState({
     vcpus: String(website.limits.vcpus),
     memory: String(website.limits.memoryBytes / MB),
@@ -82,6 +84,17 @@ export function SettingsTab({ website }: { website: Website }) {
           )}
         </div>
       </Card>
+      {/* G33: an administrator, or a reseller, gives the website to a different customer. */}
+      {(isAdmin || state.session.user.role === "reseller") && (
+        <Card title="Customer">
+          <div className="card-body">
+            <p>This website is a website of <strong>{state.customers.find((c) => c.id === website.customerId)?.name ?? "a customer"}</strong>.</p>
+            {website.stagingOf || website.previewOf
+              ? <p className="muted small" style={{ marginTop: 10 }}>A staging copy and a preview go to a different customer with their website.</p>
+              : <button type="button" className="btn" style={{ marginTop: 10 }} disabled={website.status !== "running" && website.status !== "stopped"} onClick={() => setTransferring(true)}>Transfer to a different customer</button>}
+          </div>
+        </Card>
+      )}
       <Card title="Isolation">
         <div className="card-body">
           <table className="kv">
@@ -100,6 +113,7 @@ export function SettingsTab({ website }: { website: Website }) {
         </div>
       </Card>
       </div>
+      {transferring && <TransferDialog website={website} onClose={() => setTransferring(false)} />}
     </div>
   );
 }
