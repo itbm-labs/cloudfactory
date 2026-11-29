@@ -41,7 +41,7 @@ export function TransferDialog({ website, onClose }: { website: Website; onClose
             <ul className="notice-list">
               {renamed.map((s) => (
                 <li key={s.id}>
-                  The new customer used the name or the port of the database server {s.previousName}. It is <code>{s.name}</code> on port <code>{s.port}</code> now, not <code>{s.previousName}</code> on port <code>{s.previousPort}</code>.
+                  The new customer used the name or the port of the database server {s.previousName}. It is <code className="nowrap">{s.name}</code> on port <code className="nowrap">{s.port}</code> now, not <code className="nowrap">{s.previousName}</code> on port <code className="nowrap">{s.previousPort}</code>.
                 </li>
               ))}
             </ul>
@@ -75,10 +75,10 @@ export function TransferDialog({ website, onClose }: { website: Website; onClose
           )}
         </Field>
         {targets.length === 0 && <p className="muted small">There is no other customer that you control.</p>}
-        <Field label="Plan" hint="The plan of the website, of its staging copies and of its previews." error={transfer.error?.fields.planId}>
+        <Field label="Plan" hint="The plan of the website, of its staging copies and of its previews. The website keeps its plan when the new customer can have it. If not, it gets the plan of the new customer." error={transfer.error?.fields.planId}>
           {(p) => (
             <select {...p} className="select" value={planId} onChange={(e) => setPlanId(e.target.value)}>
-              <option value="">Keep the {plan?.name ?? "current"} plan when the customer can have it</option>
+              <option value="">Keep the {plan?.name ?? "current"} plan</option>
               {plans.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
             </select>
           )}
@@ -92,8 +92,8 @@ export function TransferDialog({ website, onClose }: { website: Website; onClose
                 {goes.databaseServers.length === 1 ? "The database server" : "The database servers"} {goes.databaseServers.map((s) => s.name).join(", ")} {goes.databaseServers.length === 1 ? "goes" : "go"} with it. No other website can use {goes.databaseServers.length === 1 ? "it" : "them"}. When the new customer uses the name or the port, the panel gives a new one. Then change the database host in the settings of the application.
               </li>
             )}
-            {goes.mailDomains.length > 0 && <li>The mail domains go with it, with their mailboxes and aliases: {goes.mailDomains.map((d) => d.name).join(", ")}.</li>}
-            {goes.dnsZones.length > 0 && <li>The DNS zones go with it: {goes.dnsZones.map((z) => z.name).join(", ")}. A zone at a DNS account of the old customer cannot go.</li>}
+            {goes.mailDomains.length > 0 && <li>{goes.mailDomains.length === 1 ? "The mail domain goes with it, with its mailboxes and aliases" : "The mail domains go with it, with their mailboxes and aliases"}: {goes.mailDomains.map((d) => d.name).join(", ")}.</li>}
+            {goes.dnsZones.length > 0 && <li>{goes.dnsZones.length === 1 ? "The DNS zone goes with it" : "The DNS zones go with it"}: {goes.dnsZones.map((z) => z.name).join(", ")}. A zone at a DNS account of the old customer cannot go.</li>}
             {website.sftp?.enabled && <li>The SFTP keys of the old customer go, and SFTP goes off. The new customer adds its keys.</li>}
             <li>The old customer cannot see the website, its backups or its jobs after the transfer.</li>
           </ul>

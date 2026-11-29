@@ -54,8 +54,8 @@ describe("the transfer of a website to a different customer", () => {
       .toEqual(["Harbour Books", "Northwind Agency · reseller"]);
     // The user reads what goes with the website.
     await waitFor(() => expect(dialog.textContent).toContain("The database server mariadb-1 goes with it."));
-    expect(dialog.textContent).toContain("The mail domains go with it, with their mailboxes and aliases: cornerbakery.example.org.");
-    expect(dialog.textContent).toContain("The DNS zones go with it: cornerbakery.example.org.");
+    expect(dialog.textContent).toContain("The mail domain goes with it, with its mailboxes and aliases: cornerbakery.example.org.");
+    expect(dialog.textContent).toContain("The DNS zone goes with it: cornerbakery.example.org.");
     expect(dialog.textContent).toContain("SFTP goes off");
     fireEvent.click(within(dialog).getByRole("button", { name: "Transfer website" }));
 
