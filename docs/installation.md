@@ -856,16 +856,20 @@ jobs, its Git source and its uptime checks. These go with the website:
 - Its staging copies and the previews of its pull requests.
 - Each database server of its databases. No other website can use the database server.
 - Each mail domain with the name of a domain of the website, or with a name below one, with
-  its mailboxes and aliases.
+  its mailboxes and aliases. No other website of the old customer can have the name of the
+  mail domain, or a nearer name above it.
 - Each DNS zone with the name of a domain of the website, or with a name below one, with its
-  records.
+  records. No other website of the old customer can have a name in the zone.
 
 These do not go with the website:
 
 - The SFTP keys. SFTP goes off. The new customer adds its own keys.
 - The certificates that the old customer uploaded, and the DNS accounts of the old customer.
-- The named networks of the old customer. The website joins the network `default` of the new
-  customer.
+- The named networks of the old customer. The website and its database servers join the
+  network `default` of the new customer.
+- The records of the website in a DNS zone that stays with the old customer. They become
+  records of the old customer. The names continue to work, but the panel does not change
+  these records again. The old customer changes or removes them.
 - The entries of the audit log. Each customer gets the entry "Transferred website".
 
 The website keeps its plan when the new customer can have it. A plan of a reseller is only for
@@ -875,26 +879,47 @@ plans that it can give.
 
 Before you transfer a website:
 
-1. Make sure that the agent of the server is of this release or later. The panel refuses the
-   transfer when an agent cannot do transfers.
-2. Make sure that no other website uses a database server of the website. Move or remove those
-   databases first.
-3. Move a DNS zone at a DNS account of the old customer to the DNS servers of the panel first.
-   A DNS account stays with its customer.
-4. Make sure that the plan of the new customer has the room for the websites, the database
-   servers, the mailboxes, the mail storage and the DNS zones that go with the website. The
-   plans of the resellers above the new customer must also have the room.
-5. Make sure that the plans include the features that the website uses, for example WordPress,
-   deploys from Git, staging copies, email and DNS.
-6. Wait until all changes of the website are complete. The website must run or be stopped.
+1. Make sure that the agents of the server of the website and of the servers of its database
+   servers are of this release or later. The panel refuses the transfer when an agent cannot
+   do transfers.
+2. Make sure that the old customer and the new customer are not suspended. A customer below a
+   suspended reseller is also suspended.
+3. Make sure that no other website uses a database server of the website.
+4. Move or remove the databases of the other websites in those database servers.
+5. Make sure that no other website of the old customer has a name in a DNS zone of the website.
+6. Make sure that no other website of the old customer has the name of a mail domain of the
+   website.
+7. Transfer those other websites first, or remove their domains.
+8. Make sure that each alias and its mailbox go together, or stay together. Change or remove
+   an alias that sends to a mailbox on the other side. A forwarder can stay.
+9. Move a DNS zone at a DNS account of the old customer to the DNS servers of the panel. A
+   DNS account stays with its customer.
+10. Stop the zone transfers of each DNS zone that goes with the website. The new customer can
+    set them up again.
+11. Make sure that the mail domains of the website are on the mail server of the new customer.
+    A customer has all its mail domains on one server.
+12. Make sure that the plan of the new customer has the room for the websites, the database
+    servers, the mailboxes, the mail storage and the DNS zones that go with the website. The
+    plans of the resellers above the new customer must also have the room.
+13. Make sure that the new plan of each database server allows the number of its databases.
+14. Make sure that the plans include the features that the website uses, for example WordPress,
+    deploys from Git, staging copies, email and DNS.
+15. Wait until all changes of the website, its database servers, its mail and its DNS zones are
+    complete. The website must run or be stopped.
+16. Wait until each backup or restore of a mailbox that goes with the website is complete.
+17. Close the terminal sessions of the website.
+18. Wait until the imports of the old customer and the sign-ins of the database tool to the
+    database servers are complete.
 
 To transfer a website:
 
-1. Open the website. Open the tab **Settings**.
-2. In the card **Customer**, select **Transfer to a different customer**.
-3. Select the new customer.
-4. Optional: select a plan.
-5. Read the list of what goes with the website. Select **Transfer website**.
+1. Open the website.
+2. Open the tab **Settings**.
+3. In the card **Customer**, select **Transfer to a different customer**.
+4. Select the new customer.
+5. Optional: select a plan.
+6. Read the list of what goes with the website.
+7. Select **Transfer website**.
 
 With the CLI:
 
@@ -917,11 +942,11 @@ hosts files and the firewall of the server. The old customer cannot see the webs
 backups or its jobs.
 
 If a job of the agent fails, the website stays with the new customer. The panel does not go
-back to the old customer, and it does not send the job again. Look at the job on **Jobs** for
-the cause, and correct it. Then change the runtime of the website, or the limits of the
-database server. The agent then writes the units again. The first step of the job gives the
-website or the database server to the new customer on the server. When the job failed in that
-step, the agent can still have the old customer. The panel cannot send that step again yet.
+back to the old customer, and it does not send the job again. When the agent kept the old
+limits of a database server, the panel shows the old limits again. Look at the job on **Jobs**
+for the cause, and correct it. Then change the runtime of the website, or the limits of the
+database server. The next job of the website or of the database server gives it to the new
+customer on the server again, and the agent writes the units again.
 
 #### Limits of a database server
 

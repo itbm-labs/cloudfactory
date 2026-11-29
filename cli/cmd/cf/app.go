@@ -1065,7 +1065,14 @@ func (a *app) websites(ctx context.Context, sub string, args []string) error {
 		return a.change(ctx, http.MethodPost, "/websites", body)
 	case "set":
 		return a.websiteSet(ctx, args)
-	case "delete", "start", "stop", "restart", "staging", "retry", "move", "transfer":
+	case "delete",
+		"move",
+		"restart",
+		"retry",
+		"staging",
+		"start",
+		"stop",
+		"transfer":
 		if err := need(args, 1, "a website"); err != nil {
 			return err
 		}
