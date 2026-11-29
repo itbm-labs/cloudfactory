@@ -47,12 +47,13 @@ class WebsiteTransferController extends Controller
         // The plugins with the before hook can refuse the transfer.
         app(Hooks::class)->check('website.transferring', $data, $user);
 
-        [$website, $jobs, $moved] = $this->transfer->run($website, $to, $plan);
+        // The transfer checks the old customer again with the locks.
+        [$website, $jobs, $moved, $from] = $this->transfer->run($website, $to, $plan);
         // Each customer sees the transfer in its audit log.
         foreach ([$from, $to] as $customer) {
             Audit::record($request, 'Transferred website', "{$website->name} from {$from->name} to {$to->name}", $customer->id);
         }
-        Events::emit(Events::WEBSITE_TRANSFERRED, [...$data, 'planId' => $website->plan_id, 'pluginId' => $user->plugin_id]);
+        Events::emit(Events::WEBSITE_TRANSFERRED, [...$data, 'fromCustomerId' => $from->id, 'planId' => $website->plan_id, 'pluginId' => $user->plugin_id]);
 
         return response()->json([
             'website' => new WebsiteResource($website),

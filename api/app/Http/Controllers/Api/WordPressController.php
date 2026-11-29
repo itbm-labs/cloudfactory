@@ -13,6 +13,7 @@ use App\Models\WordPressCommand;
 use App\Models\WordPressSite;
 use App\Plans\PlanFeatures;
 use App\Services\Audit;
+use App\Services\WebsiteTransfer;
 use App\Services\WordPress;
 use App\Validation\Input;
 use App\Validation\InputRules;
@@ -58,7 +59,12 @@ class WordPressController extends Controller
             throw ValidationException::withMessages(['wordpress' => 'This website has WordPress.']);
         }
         $this->refuseBusy($website);
-        [$site, $password] = DB::transaction(fn () => WordPress::prepare($website, $data));
+        [$site, $password] = DB::transaction(function () use ($website, $data) {
+            // A transfer of the website can give it a different customer and database servers.
+            WebsiteTransfer::lockCustomerOf($website, 'wordpress');
+
+            return WordPress::prepare($website, $data);
+        });
         $job = WordPress::install($site);
         Audit::record($request, 'Installed WordPress', $website->name, $website->customer_id);
 

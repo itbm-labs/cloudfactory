@@ -61,6 +61,8 @@ class JobDispatcher
         // The members of a mail cluster share their data. A different member does the job of
         // a member that is offline.
         $server = MailClusters::target($server, $action);
+        // A step of a transfer that failed: the next job sends it again.
+        $payload = WebsiteTransfer::repeatFailedStep($action, $payload, $website, $databaseServer);
         $job = AgentJob::create([
             'server_id' => $server->id,
             'website_id' => $website?->id,

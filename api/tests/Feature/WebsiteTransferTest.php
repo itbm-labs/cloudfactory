@@ -11,6 +11,7 @@ use App\Models\Customer;
 use App\Models\Database;
 use App\Models\DatabaseServer;
 use App\Models\DnsAccount;
+use App\Models\DnsRecord;
 use App\Models\DnsZone;
 use App\Models\MailAlias;
 use App\Models\Mailbox;
@@ -29,9 +30,12 @@ use App\Models\WordPressSite;
 use App\Services\JobDispatcher;
 use App\Services\JobOutcome;
 use App\Services\Plugins\Outbound;
+use App\Services\WebsiteTransfer;
 use Illuminate\Http\Client\Request as HttpRequest;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Testing\TestResponse;
+use Illuminate\Validation\ValidationException;
 use Tests\TestCase;
 
 /**
@@ -97,6 +101,7 @@ class WebsiteTransferTest extends TestCase
         $this->actingWith($this->user());
         $office = Network::create(['customer_id' => $this->bottom->id, 'name' => 'office', 'is_default' => false]);
         NetworkMember::create(['network_id' => $office->id, 'website_id' => $this->website->id]);
+        NetworkMember::create(['network_id' => $office->id, 'database_server_id' => $this->databaseServer->id]);
         UsageAlert::create(['subject_type' => UsageAlert::WEBSITE, 'subject_id' => $this->website->id, 'customer_id' => $this->bottom->id, 'server_id' => $this->web->id,
             'resource' => 'disk', 'level' => 80, 'used' => 9, 'limit' => 10, 'percent' => 90, 'opened_at' => now()]);
 
@@ -128,6 +133,8 @@ class WebsiteTransferTest extends TestCase
         // The website leaves the networks of the old customer, and joins the network of the new one.
         $this->assertSame([Network::where(['customer_id' => $this->stranger->id, 'is_default' => true])->value('id')],
             NetworkMember::where('website_id', $website->id)->pluck('network_id')->all());
+        $this->assertSame([Network::where(['customer_id' => $this->stranger->id, 'is_default' => true])->value('id')],
+            NetworkMember::where('database_server_id', $this->databaseServer->id)->pluck('network_id')->all());
         $this->assertNotNull(UsageAlert::sole()->resolved_at);
         // Each customer sees the transfer in its audit log.
         $this->assertEqualsCanonicalizing([$this->bottom->id, $this->stranger->id],
@@ -156,6 +163,23 @@ class WebsiteTransferTest extends TestCase
         $sent = self::job(AgentAction::SetDatabaseServer)->payload['databaseServer'];
         $this->assertSame([3307, $this->stranger->id], [$sent['port'], $sent['customer']]);
         $this->assertSame('mariadb-1', $this->databaseServer->fresh()->name);
+    }
+
+    public function test_a_database_server_does_not_get_a_port_or_a_name_that_the_new_customer_uses_already(): void
+    {
+        $this->actingWith($this->user());
+        // A database server of Stranger moves to web-1, and its job of the move has port 3306.
+        $other = $this->server(['name' => 'web-2', 'agent_features' => ['transfers']]);
+        $moving = DatabaseServer::create(['customer_id' => $this->stranger->id, 'server_id' => $other->id, 'moving_to_server_id' => $this->web->id, 'plan_id' => $this->stranger->plan_id,
+            'engine' => 'mariadb', 'name' => 'mariadb-1', 'port' => 3306, 'status' => DatabaseServer::MOVING, 'limits' => ['vcpus' => 1, 'memoryBytes' => 1024 ** 3, 'diskBytes' => 5 * 1024 ** 3]]);
+        AgentJob::create(['server_id' => $this->web->id, 'database_server_id' => $moving->id, 'customer_id' => $this->stranger->id, 'action' => AgentAction::ReceiveDatabaseServer,
+            'title' => 'Receive database server mariadb-1', 'payload' => ['databaseServer' => ['port' => 3306]], 'steps' => [], 'step' => 0, 'state' => JobState::Queued]);
+        // A website of Stranger has the network name shop-db.
+        $this->website($this->stranger, $this->web, $this->website->image, 'db.example', ['unix_user' => 'shop_db']);
+
+        $this->transfer($this->stranger)->assertAccepted()
+            ->assertJsonPath('moved.databaseServers.0.name', 'mariadb-2')
+            ->assertJsonPath('moved.databaseServers.0.port', 3307);
     }
 
     public function test_a_reseller_transfers_a_website_between_the_customers_below_it(): void
@@ -232,6 +256,34 @@ class WebsiteTransferTest extends TestCase
         $shared = Database::create(['website_id' => $blog->id, 'engine' => 'mariadb', 'name' => $blog->unix_user.'_blog', 'database_server_id' => $this->databaseServer->id]);
         $this->transfer($this->stranger)->assertJsonValidationErrors(['website' => 'The database server shop-db also has databases of the website blog.example. A database server goes with the website only when no other website uses it. Move or remove those databases first.']);
         $shared->delete();
+
+        // A mailbox that goes and an alias that stays, or the opposite.
+        $staying = MailDomain::create(['customer_id' => $this->bottom->id, 'server_id' => $this->web->id, 'name' => 'bottom.example', 'status' => MailDomain::ACTIVE, 'records' => []]);
+        Mailbox::create(['customer_id' => $this->bottom->id, 'mail_domain_id' => $staying->id, 'local_part' => 'boss', 'quota_bytes' => 1024 ** 2, 'status' => 'active']);
+        $alias = MailAlias::create(['customer_id' => $this->bottom->id, 'mail_domain_id' => $staying->id, 'local_part' => 'orders', 'kind' => 'alias', 'destinations' => ['info@shop.example'], 'status' => 'active']);
+        $this->transfer($this->stranger)->assertJsonValidationErrors(['website' => 'The alias orders@bottom.example sends to the mailbox info@shop.example. Only one of them goes with the website, and an alias and its mailbox have the same customer. Change or remove the alias first.']);
+        $alias->delete();
+        $alias = MailAlias::create(['customer_id' => $this->bottom->id, 'mail_domain_id' => MailDomain::where('name', 'shop.example')->value('id'), 'local_part' => 'ceo', 'kind' => 'alias', 'destinations' => ['boss@bottom.example'], 'status' => 'active']);
+        $this->transfer($this->stranger)->assertJsonValidationErrors(['website' => 'The alias ceo@shop.example sends to the mailbox boss@bottom.example. Only one of them goes with the website, and an alias and its mailbox have the same customer. Change or remove the alias first.']);
+        $alias->delete();
+        // A forwarder can send to each address.
+        MailAlias::create(['customer_id' => $this->bottom->id, 'mail_domain_id' => $staying->id, 'local_part' => 'all', 'kind' => 'forwarder', 'destinations' => ['info@shop.example'], 'status' => 'active']);
+
+        // A backup or a restore of a mailbox that goes with the website.
+        $restore = app(JobDispatcher::class)->dispatch($this->web, AgentAction::RestoreMailbox, ['mailboxId' => Mailbox::where('local_part', 'info')->value('id')], 'Restore mailbox info@shop.example', customerId: $this->bottom->id);
+        $this->transfer($this->stranger)->assertJsonValidationErrors(['website' => 'A backup or a restore of the mailbox info@shop.example is in progress. Wait until it is complete.']);
+        $restore->update(['state' => JobState::Succeeded->value]);
+
+        // The new customer has its mail domains on a different server.
+        $mail = $this->server(['name' => 'mail-2', 'roles' => ['email']]);
+        $theirs = MailDomain::create(['customer_id' => $this->stranger->id, 'server_id' => $mail->id, 'name' => 'stranger.example', 'status' => MailDomain::ACTIVE, 'records' => []]);
+        $this->transfer($this->stranger)->assertJsonValidationErrors(['customerId' => 'The customer Stranger has its mail domains on the server mail-2, and the mail domain shop.example is on a different server. A customer has all its mail domains on one server.']);
+        $theirs->delete();
+
+        // The DNS zone sends zone transfers to secondary DNS servers of the old customer.
+        DnsZone::query()->update(['transfer_addresses' => json_encode(['198.51.100.7'])]);
+        $this->transfer($this->stranger)->assertJsonValidationErrors(['website' => 'The DNS zone shop.example sends zone transfers to secondary DNS servers of the old customer. Stop the zone transfers of the zone first. The new customer can set them up again.']);
+        DnsZone::query()->update(['transfer_addresses' => null]);
 
         // The DNS zone is at a DNS account of the old customer.
         $plugin = Plugin::create(['slug' => 'dns-cloudflare', 'name' => 'Cloudflare DNS', 'version' => '1.0.0', 'publisher' => 'Example Ltd', 'enabled' => true,
@@ -358,5 +410,97 @@ class WebsiteTransferTest extends TestCase
         $this->transfer($this->stranger)->assertAccepted()->assertJsonPath('moved.websites', ['shop.example', 'pr-3.shop.example', 'staging.shop.example']);
         $this->assertSame([$this->stranger->id], Website::whereIn('id', [$copy->id, $preview->id])->pluck('customer_id')->unique()->values()->all());
         $this->assertSame(3, AgentJob::where('action', AgentAction::SetRuntime->value)->where('state', JobState::Queued->value)->count());
+    }
+
+    public function test_a_mail_domain_or_a_zone_of_a_different_website_stays(): void
+    {
+        $this->actingWith($this->user());
+        // The website blog.shop.example of Bottom has its own mail domain, and its records are
+        // in the zone shop.example.
+        $blog = $this->website($this->bottom, $this->web, $this->website->image, 'blog.shop.example');
+        $mail = MailDomain::create(['customer_id' => $this->bottom->id, 'server_id' => $this->web->id, 'name' => 'blog.shop.example', 'status' => MailDomain::ACTIVE, 'records' => []]);
+        Mailbox::create(['customer_id' => $this->bottom->id, 'mail_domain_id' => $mail->id, 'local_part' => 'editor', 'quota_bytes' => 1024 ** 2, 'status' => 'active']);
+
+        $this->transfer($this->stranger)->assertJsonValidationErrors(['website' => 'The mail domain blog.shop.example has the name of the website blog.shop.example, and that website does not go with this website. Transfer that website first, or remove its domain.']);
+        $mail->mailboxes()->delete();
+        $mail->delete();
+        $this->transfer($this->stranger)->assertJsonValidationErrors(['website' => 'The DNS zone shop.example also has the names of the website blog.shop.example. A DNS zone goes with the website only when no other website has a name in it. Transfer that website first, or remove its domain.']);
+        // The new customer can have the zone when it has the two websites.
+        $blog->update(['customer_id' => $this->stranger->id]);
+        $this->transfer($this->stranger)->assertAccepted()->assertJsonPath('moved.dnsZones', ['shop.example']);
+    }
+
+    public function test_the_records_of_the_website_in_a_zone_that_stays_become_records_of_the_old_customer(): void
+    {
+        $this->actingWith($this->user());
+        $this->website->domains()->create(['name' => 'app.parent.example', 'kind' => 'alias', 'verification_token' => 'cf-test', 'verified_at' => now()]);
+        $parent = DnsZone::create(['customer_id' => $this->bottom->id, 'name' => 'parent.example', 'serial' => 1, 'status' => DnsZone::ACTIVE]);
+        $record = DnsRecord::create(['dns_zone_id' => $parent->id, 'name' => 'app', 'type' => 'A', 'ttl' => 300, 'value' => '203.0.113.10', 'managed' => DnsRecord::WEBSITE]);
+
+        $this->transfer($this->stranger)->assertAccepted()->assertJsonPath('moved.dnsZones', ['shop.example']);
+        // The record stays, so the name continues to work. The panel does not change it again.
+        $this->assertSame([$this->bottom->id, null, '203.0.113.10'], [$parent->fresh()->customer_id, $record->fresh()->managed, $record->fresh()->value]);
+    }
+
+    public function test_a_failed_job_gives_back_the_limits_that_the_agent_kept(): void
+    {
+        $this->actingWith($this->user());
+        $middlePlan = $this->plan(['name' => 'Middle shop', 'reseller_id' => $this->middle->id]);
+        $this->databaseServer->update(['plan_id' => $middlePlan->id]);
+        // Stranger cannot have the plan of Middle. The database server gets the plan of the website.
+        $this->bottom->plan->update(['database_limits' => ['vcpus' => 1, 'memoryBytes' => 1024 ** 3, 'diskBytes' => 2 * 1024 ** 3]]);
+        $this->transfer($this->stranger)->assertAccepted();
+        $job = self::job(AgentAction::SetDatabaseServer);
+        $this->assertSame(['limits' => ['vcpus' => 1, 'memoryBytes' => 1024 ** 3, 'diskBytes' => 5 * 1024 ** 3]], $job->payload['previous']);
+
+        // The data does not fit on the smaller disk. The agent keeps the old limits.
+        app(JobOutcome::class)->finish($job, JobState::Failed, 'the data does not fit on the smaller disk', []);
+        $server = $this->databaseServer->fresh();
+        $this->assertSame([5 * 1024 ** 3, $this->bottom->plan_id, $this->stranger->id], [$server->limits['diskBytes'], $server->plan_id, $server->customer_id]);
+    }
+
+    public function test_the_next_job_sends_a_failed_step_of_the_transfer_again(): void
+    {
+        $this->actingWith($this->user());
+        $this->transfer($this->stranger)->assertAccepted();
+        app(JobOutcome::class)->finish(self::job(AgentAction::SetDatabaseServer), JobState::Failed, 'the database server of the customer has the port 3306', []);
+        app(JobOutcome::class)->finish(self::job(AgentAction::SetRuntime), JobState::Failed, 'the disk is full', []);
+        AgentJob::where('state', JobState::Queued->value)->update(['state' => JobState::Succeeded->value]);
+        $jobs = app(JobDispatcher::class);
+        $server = $this->databaseServer->fresh();
+        $website = $this->website->fresh();
+
+        // The next change of the database server and of the runtime gives them to the new
+        // customer on the server again.
+        $again = $jobs->dispatch($this->web, AgentAction::SetDatabaseServer, ['databaseServer' => $server->forAgent()], 'Stop database server', databaseServer: $server);
+        $runtime = $jobs->dispatch($this->web, AgentAction::SetRuntime, JobDispatcher::websitePayload($website), 'Apply environment variables', $website);
+        $this->assertSame([true, true], [$again->payload['transfer'] ?? false, $runtime->payload['transfer'] ?? false]);
+        // A job that succeeds completes the transfer. The jobs after it do not send the step.
+        app(JobOutcome::class)->finish($again, JobState::Succeeded, null, []);
+        app(JobOutcome::class)->finish($runtime, JobState::Succeeded, null, []);
+        $this->assertArrayNotHasKey('transfer', $jobs->dispatch($this->web, AgentAction::SetDatabaseServer, ['databaseServer' => $server->forAgent()], 'Start database server', databaseServer: $server)->payload);
+        $this->assertArrayNotHasKey('transfer', $jobs->dispatch($this->web, AgentAction::SetRuntime, JobDispatcher::websitePayload($website), 'Apply environment variables', $website)->payload);
+    }
+
+    public function test_a_transfer_or_a_change_with_a_website_that_went_to_a_different_customer_stops(): void
+    {
+        $this->actingWith($this->user());
+        // Two requests read the website before the first transfer.
+        $stale = Website::with('customer')->findOrFail($this->website->id);
+        $this->transfer($this->stranger)->assertAccepted();
+        AgentJob::query()->update(['state' => JobState::Succeeded->value]);
+
+        foreach ([
+            fn () => app(WebsiteTransfer::class)->run($stale, $this->sibling, null),
+            fn () => WebsiteTransfer::lockCustomerOf($stale),
+        ] as $request) {
+            try {
+                DB::transaction($request);
+                $this->fail('The request did not stop.');
+            } catch (ValidationException $e) {
+                $this->assertSame(['website' => ['The website went to a different customer. Reload the page and try again.']], $e->errors());
+            }
+        }
+        $this->assertSame($this->stranger->id, $this->website->fresh()->customer_id);
     }
 }

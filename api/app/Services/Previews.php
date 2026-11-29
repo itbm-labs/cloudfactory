@@ -279,6 +279,8 @@ class Previews
         ], $request->user());
 
         $site = DB::transaction(function () use ($source, $website, $preview, $customer, $name) {
+            // A transfer can give the website to a different customer at the same time.
+            WebsiteTransfer::lockCustomerOf($website, 'name');
             WebsiteController::checkWebsiteLimit($customer);
             // As for a staging copy, the preview gets the runtime, the limits and the server of
             // the website, but not its relations, counters, flags and SFTP access.

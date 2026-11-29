@@ -1151,17 +1151,27 @@ paths:
         domain of the website or a name below one. A database server gets a free name and a
         free port of the new customer when the new customer uses its name or its port. Then
         change the database host in the settings of the application. The SFTP keys go, and
-        SFTP goes off. The certificates and the DNS accounts stay with the old customer.
+        SFTP goes off. The certificates and the DNS accounts stay with the old customer. The
+        records of the website in a DNS zone that stays with the old customer become records
+        of the old customer. When a job of the transfer fails, the next job of the website or
+        of the database server sends the failed step again.
 
 
         The website keeps its plan when the new customer can have it. Otherwise it gets the
         plan of the new customer, or the plan in "planId". The token needs the scope
         `databases:write`, `mail:write` or `dns:write` when the transfer moves database servers,
-        mail domains or DNS zones. The response is 422 when: the customer is the same customer
-        or is suspended, the website is a staging copy or a preview, the website or a database
-        server changes now, a different website uses a database server of the website, a DNS
-        zone is at a DNS account of the old customer, an agent cannot do transfers, or the
-        plans of the new customer and of its resellers do not have the room or the features.
+        mail domains or DNS zones. The response is 422 when: the new customer is the same
+        customer, does not have the role owner or reseller, or is suspended; the old customer
+        is suspended; the website is a staging copy or a preview; the website, a database
+        server, a mail domain or a DNS zone changes now, or the panel removes it; a terminal
+        session of the website, an import of the old customer, a sign-in of the database tool
+        or a backup or a restore of a mailbox is in progress; a different website uses a
+        database server, a mail domain or a DNS zone of the website; an alias and its mailbox
+        do not go together; a DNS zone is at a DNS account of the old customer, or sends zone
+        transfers; the new customer has its mail domains on a different server; an agent
+        cannot do transfers; a database server has more databases than its new plan allows;
+        the website went to a different customer during the request; or the plans of the new
+        customer and of its resellers do not have the room or the features.
       requestBody:
         required: true
         content:

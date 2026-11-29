@@ -38,6 +38,7 @@ use App\Services\Networks;
 use App\Services\Plugins\Hooks;
 use App\Services\Previews;
 use App\Services\WebsiteRemoval;
+use App\Services\WebsiteTransfer;
 use App\Services\WordPress;
 use App\Validation\Input;
 use App\Validation\InputRules;
@@ -443,7 +444,12 @@ class WebsiteController extends Controller
         // The secret of this move. Only the two agents get it.
         $token = bin2hex(random_bytes(32));
         $stopped = $website->status === WebsiteStatus::Stopped;
-        $website->update(['status' => WebsiteStatus::Moving, 'moving_to_server_id' => $to->id]);
+        // A transfer can give the website to a different customer at the same time. The jobs
+        // of the move have the customer of the website.
+        DB::transaction(function () use ($website, $to) {
+            WebsiteTransfer::refuseNewCustomer($website);
+            $website->update(['status' => WebsiteStatus::Moving, 'moving_to_server_id' => $to->id]);
+        });
         // The tunnel between the two servers. A refresh starts the jobs that make it.
         $fromAddress = Mesh::addressFor($from);
         $toAddress = Mesh::addressFor($to);
@@ -509,6 +515,8 @@ class WebsiteController extends Controller
         // The copy and its databases are one transaction: when a database server has no space
         // for the copies, the panel makes nothing.
         [$copy, $copies, $users, $credentials, $servers, $wordpress] = DB::transaction(function () use ($source, $name, $domain) {
+            // A transfer can give the website to a different customer at the same time.
+            WebsiteTransfer::lockCustomerOf($source);
             // CF-09: a staging copy is a website, so the plan limit applies.
             self::checkWebsiteLimit($source->customer);
             // Audit finding R7: the copy has no SFTP account on the server, so it does not get

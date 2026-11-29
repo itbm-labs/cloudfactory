@@ -15,6 +15,7 @@ use App\Services\DatabaseNames;
 use App\Services\DatabaseServers;
 use App\Services\JobDispatcher;
 use App\Services\Plugins\Hooks;
+use App\Services\WebsiteTransfer;
 use App\Validation\Input;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -111,6 +112,8 @@ class DatabaseController extends Controller
         // Audit finding R6: the count and the new row are in one transaction, with a lock
         // that stops two requests from passing the limit at the same time.
         [$database, $server] = DB::transaction(function () use ($website, $data, $name, $withUser, $serverId) {
+            // A transfer of the website can give it a different customer and database servers.
+            WebsiteTransfer::lockCustomerOf($website, 'name');
             // The plan of the database server gives the number of its databases.
             $server = DatabaseServers::checkSpace(DatabaseServers::forDatabase($website, $data['engine'], $serverId)[0]);
             $database = $website->databases()->create(['engine' => $data['engine'], 'name' => $name, 'database_server_id' => $server->id]);
