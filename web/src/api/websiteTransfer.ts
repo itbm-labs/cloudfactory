@@ -4,8 +4,9 @@
 // (moveWebsite in the store).
 
 import * as live from "./live";
+import { plansUnder } from "./resellerPlans";
 import { ApiError, refresh } from "./store";
-import type { Domain, State, Website } from "./types";
+import type { Customer, Domain, Plan, State, Website } from "./types";
 
 /** A database server that went with the website. The name and the port can be new. */
 export interface TransferredDatabaseServer {
@@ -40,6 +41,34 @@ export async function transferWebsite(websiteId: string, customerId: string, pla
     if (e instanceof live.LiveError) throw new ApiError(e.message, e.fields);
     throw e;
   }
+}
+
+/**
+ * The customers that can get the website: not its customer, and not a suspended customer. A
+ * customer below a suspended reseller is suspended too (Customer::isSuspended in the API).
+ */
+export function transferTargets(state: State, website: Website): Customer[] {
+  const byId = new Map(state.customers.map((c) => [c.id, c]));
+  const suspended = (c: Customer) => {
+    const seen = new Set<string>();
+    for (let x: Customer | undefined = c; x && !seen.has(x.id); x = x.resellerId ? byId.get(x.resellerId) : undefined) {
+      if (x.suspended) return true;
+      seen.add(x.id);
+    }
+    return false;
+  };
+  return state.customers.filter((c) => c.id !== website.customerId && !suspended(c)).sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/**
+ * The plans that the user can give with a transfer to a customer. An administrator gives each
+ * plan that the customer can have. A reseller gives only the plans of the provider, its own
+ * plans and the plan of the customer: not a plan that a reseller below it made.
+ */
+export function transferPlans(state: State, to: Customer | undefined): Plan[] {
+  const plans = plansUnder(state, to?.resellerId, to?.planId);
+  if (state.session.user.role === "administrator") return plans;
+  return plans.filter((p) => !p.resellerId || p.resellerId === state.session.contextId || p.id === to?.planId);
 }
 
 const within = (name: string, domains: Domain[]) => domains.some((d) => name === d.name || name.endsWith(`.${d.name}`));

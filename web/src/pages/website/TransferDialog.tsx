@@ -1,8 +1,7 @@
 import { useState } from "react";
 import { useAction, useStore } from "../../api/hooks";
-import { plansUnder } from "../../api/resellerPlans";
 import type { Website } from "../../api/types";
-import { transferContents, transferWebsite, type TransferResult } from "../../api/websiteTransfer";
+import { transferContents, transferPlans, transferTargets, transferWebsite, type TransferResult } from "../../api/websiteTransfer";
 import { Field, FormError, Modal } from "../../components/ui";
 
 /**
@@ -13,13 +12,13 @@ import { Field, FormError, Modal } from "../../components/ui";
 export function TransferDialog({ website, onClose }: { website: Website; onClose: () => void }) {
   const state = useStore();
   const from = state.customers.find((c) => c.id === website.customerId);
-  const targets = state.customers.filter((c) => c.id !== website.customerId && !c.suspended).sort((a, b) => a.name.localeCompare(b.name));
+  const targets = transferTargets(state, website);
   const [customerId, setCustomerId] = useState(targets[0]?.id ?? "");
   const [planId, setPlanId] = useState("");
   const [result, setResult] = useState<TransferResult | null>(null);
   const transfer = useAction(transferWebsite);
   const to = state.customers.find((c) => c.id === customerId);
-  const plans = plansUnder(state, to?.resellerId);
+  const plans = transferPlans(state, to);
   const plan = state.plans.find((p) => p.id === website.planId);
   const goes = transferContents(state, website);
 

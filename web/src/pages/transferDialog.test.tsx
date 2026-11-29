@@ -3,22 +3,27 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it } from "vitest";
 import { App } from "../App";
-import { getState } from "../api/store";
+import { getState, signIn } from "../api/store";
 import type { Role } from "../api/types";
-import { apiJob, fixture, reset, signedIn, website, type PanelApi } from "../test/panelApi";
+import { apiJob, EMAIL, fixture, panelApi, reset, website, type PanelApi } from "../test/panelApi";
 
 afterEach(() => {
   cleanup();
   reset();
 });
 
-const open = async (role: Role, name: string): Promise<PanelApi> => {
-  const api = await signedIn(role);
+/** Opens the settings of a website. "before" can change the answers of the API before the sign-in. */
+const open = async (role: Role, name: string, before?: (api: PanelApi) => void): Promise<PanelApi> => {
+  const api = panelApi(role);
+  before?.(api);
+  await signIn(EMAIL[role], "password");
   render(<MemoryRouter initialEntries={[`/websites/${website(name).id}/settings`]}><App /></MemoryRouter>);
   await screen.findByRole("heading", { name: "Plan" });
   return api;
 };
 const customer = (name: string) => getState().customers.find((c) => c.name === name)!;
+const options = (select: HTMLElement) => within(select).getAllByRole("option").map((o) => o.textContent);
+type Customers = { data: { id: string; name: string; role: string; resellerId: string | null; suspended: boolean; planId: string }[] };
 
 describe("the transfer of a website to a different customer", () => {
   it("is not for an owner", async () => {
@@ -84,5 +89,37 @@ describe("the transfer of a website to a different customer", () => {
 
     expect(await within(dialog).findByText("The Starter plan of Corner Bakery allows 1 website. Corner Bakery has 1, and the transfer adds 3.")).toBeTruthy();
     expect(api.changes.at(-1)?.body).toEqual({ customerId: customer("Corner Bakery").id, planId: plan.options[1].value });
+  });
+
+  it("leaves out a customer below a suspended reseller", async () => {
+    await open("administrator", "cornerbakery.example.org", (api) => {
+      api.change<Customers>("/customers", (body) => { body.data.find((c) => c.name === "Northwind Agency")!.suspended = true; });
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Transfer to a different customer" }));
+    // Harbour Books is below Northwind Agency. The API refuses a transfer to it.
+    expect(options(within(screen.getByRole("dialog")).getByLabelText("New customer"))).toEqual(["Acme Ltd"]);
+  });
+
+  it("shows a reseller only the plans that it can give", async () => {
+    // Sub Agency is a reseller below Northwind Agency, with a plan that it made.
+    await open("reseller", "cornerbakery.example.org", (api) => {
+      api.change<Customers>("/customers", (body) => {
+        const top = body.data.find((c) => c.name === "Northwind Agency")!;
+        body.data.push(
+          { ...top, id: "01m7cqzs80h56kh1000000sub1", name: "Sub Agency", resellerId: top.id },
+          { ...top, id: "01m7cqzs80h56kh1000000sub2", name: "Sub Shop", role: "owner", resellerId: "01m7cqzs80h56kh1000000sub1", planId: "01m7cqzs80tpf66h0000000001" },
+        );
+      });
+      api.change<{ data: { id: string; name: string; resellerId: string | null }[] }>("/plans", (body) => {
+        body.data.push({ ...body.data[0], id: "01m7cqzs80tpf66h000000sub1", name: "Sub plan", resellerId: "01m7cqzs80h56kh1000000sub1" });
+      });
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Transfer to a different customer" }));
+    const dialog = screen.getByRole("dialog");
+    fireEvent.change(within(dialog).getByLabelText("New customer"), { target: { value: "01m7cqzs80h56kh1000000sub2" } });
+    // The API refuses the plan of Sub Agency: Northwind Agency did not make it.
+    const plans = options(within(dialog).getByLabelText("Plan"));
+    expect(plans).toContain("Northwind Small");
+    expect(plans).not.toContain("Sub plan");
   });
 });
