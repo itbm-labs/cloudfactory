@@ -177,6 +177,27 @@ describe("the new servers at providers on the Servers page", () => {
     expect(within(dialog).getByText("The plugin of this account is off. Delete the server in the console of Hetzner.")).toBeTruthy();
   });
 
+  it("keeps the rows after a failed load, and continues to load", async () => {
+    let calls = 0;
+    let failing = false;
+    await open("/servers", (a) => a.on("GET /provider-servers", () => {
+      calls++;
+      return failing ? [502, { message: "Bad gateway" }] : fixture("administrator", "GET /provider-servers").body;
+    }));
+    await waitFor(() => row("web-4"));
+    failing = true;
+    document.dispatchEvent(new Event("visibilitychange"));
+    expect(await within(card()).findByText("Bad gateway")).toBeTruthy();
+    // The servers that wait stay in the card while the panel cannot load the list.
+    expect(within(row("web-4")).getByText("Creating at Hetzner")).toBeTruthy();
+    failing = false;
+    const before = calls;
+    document.dispatchEvent(new Event("visibilitychange"));
+    await waitFor(() => expect(calls).toBeGreaterThan(before));
+    await waitFor(() => expect(within(card()).queryByText("Bad gateway")).toBeNull());
+    expect(within(row("web-4")).getByText("Creating at Hetzner")).toBeTruthy();
+  });
+
   it("loads all servers again when a server joins", async () => {
     let loads = 0;
     const api = await open("/servers", (a) => a.on("GET /servers", () => { loads++; return fixture("administrator", "GET /servers").body; }));
@@ -349,11 +370,16 @@ describe("a server that the panel made at a provider", () => {
     expect(within(provider).getByRole("row", { name: /^ID at Hetzner/ }).textContent).toBe("ID at Hetzner61822999");
     expect(within(provider).getByText("Joined 2 minutes ago")).toBeTruthy();
     expect(within(provider).getByRole("link", { name: "Open in the console of Hetzner" }).getAttribute("href")).toBe("https://console.hetzner.com/projects/1234567/servers/61822999/overview");
+    // The card Remove this server says that the provider can also delete the server.
+    const remove = screen.getByRole("heading", { name: "Remove this server" }).closest("section")!;
+    expect(remove.textContent).toContain("The panel removes the server and its jobs from its lists. It can also delete the server at Hetzner.");
+    expect(remove.textContent).not.toContain("It does not change the server itself.");
   });
 
   it("has no card Provider for a server that joined with a join command", async () => {
     await open(() => `/servers/${server("mail-1").id}`);
-    expect(await screen.findByRole("heading", { name: "Remove this server" })).toBeTruthy();
+    const remove = (await screen.findByRole("heading", { name: "Remove this server" })).closest("section")!;
+    expect(remove.textContent).toContain("The panel removes the server and its jobs from its lists. It does not change the server itself.");
     await new Promise((r) => setTimeout(r, 50));
     expect(screen.queryByRole("heading", { name: "Provider" })).toBeNull();
   });

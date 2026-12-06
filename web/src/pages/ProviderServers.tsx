@@ -260,7 +260,11 @@ export function ProviderServersCard() {
   const list = useLoad(listProviderServers, []);
   const reload = list.reload;
   const [removing, setRemoving] = useState<ProviderServer | null>(null);
-  const rows = (list.data ?? []).filter((s) => s.state !== "joined");
+  // useLoad drops the data on an error. The card keeps the last list, so that the rows stay and
+  // the card continues to load while a server waits.
+  const [lastGood, setLastGood] = useState<ProviderServer[] | undefined>(undefined);
+  useEffect(() => { if (list.data) setLastGood(list.data); }, [list.data]);
+  const rows = (list.data ?? lastGood ?? []).filter((s) => s.state !== "joined");
   const anyWaiting = rows.some(waiting);
 
   useEffect(() => {

@@ -493,7 +493,9 @@ function ServerDetail({ id }: { id: string }) {
                   <p className="muted">
                     {sites.length > 0
                       ? `This server has ${sites.length} ${sites.length === 1 ? "website" : "websites"}. Delete the websites before you remove the server.`
-                      : "The panel removes the server and its jobs from its lists. It does not change the server itself."}
+                      : provider
+                        ? `The panel removes the server and its jobs from its lists. It can also delete the server at ${provider.providerName ?? "the provider"}.`
+                        : "The panel removes the server and its jobs from its lists. It does not change the server itself."}
                   </p>
                   <p style={{ marginTop: 12 }}>
                     {provider ? <RemoveAtProviderButton server={server} provider={provider} disabled={sites.length > 0 || busy} /> : (
