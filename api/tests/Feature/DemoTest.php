@@ -85,14 +85,14 @@ class DemoTest extends TestCase
         $this->seed(DemoSeeder::class);
 
         $this->signInAs('admin@example.com');
-        $this->getJson('/api/v1/websites?perPage=100')->assertOk()->assertJsonCount(15, 'data');
+        $this->getJson('/api/v1/websites?perPage=100')->assertOk()->assertJsonCount(16, 'data');
         $this->getJson('/api/v1/servers')->assertOk()->assertJsonCount(4, 'data');
         $this->getJson('/api/v1/mail/domains')->assertOk()->assertJsonCount(4, 'data');
 
-        // The reseller: its own website and the websites of its two customers.
+        // The reseller: its own websites and the websites of the customers below it, at all depths.
         $this->signInAs('reseller@example.com');
         $this->assertEqualsCanonicalizing(
-            ['northwind.example.com', 'reports.northwind.example.com', 'cornerbakery.example.org', 'harbourbooks.example.net', 'events.harbourbooks.example.net'],
+            ['northwind.example.com', 'reports.northwind.example.com', 'cornerbakery.example.org', 'harbourbooks.example.net', 'events.harbourbooks.example.net', 'birchflorist.example.org'],
             $this->getJson('/api/v1/websites?perPage=100')->assertOk()->json('data.*.name'),
         );
         $this->getJson('/api/v1/servers')->assertForbidden();

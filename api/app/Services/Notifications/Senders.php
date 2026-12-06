@@ -8,9 +8,11 @@ use App\Models\User;
 use App\Services\Branding;
 
 /**
- * Who sends an email to a user. The customers of a reseller get emails with the brand of the
- * reseller, through the SMTP server of the reseller when it has one. All other users get
- * emails from the panel: administrators, resellers and the direct customers of the panel.
+ * Who sends an email to a user. The users of a customer of a reseller get emails with the brand
+ * of that reseller, through the SMTP server of the reseller when it has one. A sub-reseller is a
+ * customer of its reseller, so its users get the brand of the reseller above it. All other users
+ * get emails from the panel: administrators, top-level resellers and the direct customers of the
+ * panel.
  */
 class Senders
 {

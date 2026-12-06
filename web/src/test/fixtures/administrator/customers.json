@@ -10,6 +10,7 @@
                 "role": "owner",
                 "planId": "01m7cqzs80tpf66h0000000002",
                 "resellerId": null,
+                "resellerName": null,
                 "branding": null,
                 "brandStatus": null,
                 "allowedPlanIds": null,
@@ -20,12 +21,30 @@
                 "createdAt": "2025-10-10T10:00:00+00:00"
             },
             {
+                "id": "01m7cqzs80h56kh10000000007",
+                "name": "Birch Florist",
+                "email": "hello@birchflorist.example.org",
+                "role": "owner",
+                "planId": "01m7cqzs80tpf66h0000000005",
+                "resellerId": "01m7cqzs80h56kh10000000006",
+                "resellerName": "Fjord Web Studio",
+                "branding": null,
+                "brandStatus": null,
+                "allowedPlanIds": null,
+                "suspended": false,
+                "suspendedBy": null,
+                "websites": 1,
+                "databaseServers": 0,
+                "createdAt": "2026-09-15T10:00:00+00:00"
+            },
+            {
                 "id": "01m7cqzs80h56kh10000000002",
                 "name": "Corner Bakery",
                 "email": "hello@cornerbakery.example.org",
                 "role": "owner",
                 "planId": "01m7cqzs80tpf66h0000000001",
                 "resellerId": "01m7cqzs80h56kh10000000001",
+                "resellerName": "Northwind Agency",
                 "branding": null,
                 "brandStatus": null,
                 "allowedPlanIds": null,
@@ -36,12 +55,53 @@
                 "createdAt": "2026-07-17T10:00:00+00:00"
             },
             {
+                "id": "01m7cqzs80h56kh10000000006",
+                "name": "Fjord Web Studio",
+                "email": "studio@fjordweb.example.net",
+                "role": "reseller",
+                "planId": "01m7cqzs80tpf66h0000000004",
+                "resellerId": "01m7cqzs80h56kh10000000001",
+                "resellerName": "Northwind Agency",
+                "branding": {
+                    "name": "Fjord Web",
+                    "colour": "#6d28d9"
+                },
+                "brandStatus": {
+                    "certificate": null,
+                    "panelDomain": "panel.cloudfactory.io",
+                    "panelNameServers": [
+                        "ns1.panel.example",
+                        "ns2.panel.example"
+                    ],
+                    "nameServerAddresses": {
+                        "ns1.panel.example": [
+                            "203.0.113.10",
+                            "2001:db8:10::1"
+                        ],
+                        "ns2.panel.example": [
+                            "203.0.113.20",
+                            "2001:db8:20::1"
+                        ]
+                    }
+                },
+                "allowedPlanIds": [
+                    "01m7cqzs80tpf66h0000000004",
+                    "01m7cqzs80tpf66h0000000001"
+                ],
+                "suspended": false,
+                "suspendedBy": null,
+                "websites": 0,
+                "databaseServers": 0,
+                "createdAt": "2026-08-16T10:00:00+00:00"
+            },
+            {
                 "id": "01m7cqzs80h56kh10000000003",
                 "name": "Harbour Books",
                 "email": "it@harbourbooks.example.net",
                 "role": "owner",
                 "planId": "01m7cqzs80tpf66h0000000002",
                 "resellerId": "01m7cqzs80h56kh10000000001",
+                "resellerName": "Northwind Agency",
                 "branding": null,
                 "brandStatus": null,
                 "allowedPlanIds": null,
@@ -58,6 +118,7 @@
                 "role": "owner",
                 "planId": "01m7cqzs80tpf66h0000000001",
                 "resellerId": null,
+                "resellerName": null,
                 "branding": null,
                 "brandStatus": null,
                 "allowedPlanIds": null,
@@ -74,6 +135,7 @@
                 "role": "reseller",
                 "planId": "01m7cqzs80tpf66h0000000003",
                 "resellerId": null,
+                "resellerName": null,
                 "branding": {
                     "name": "Northwind Hosting",
                     "colour": "#0f766e",

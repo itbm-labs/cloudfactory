@@ -108,6 +108,52 @@
                 }
             },
             {
+                "id": "01m7cqzs80tpf66h0000000005",
+                "name": "Fjord Mini",
+                "resellerId": "01m7cqzs80h56kh10000000006",
+                "resellerName": "Fjord Web Studio",
+                "limits": {
+                    "vcpus": 0.5,
+                    "memoryBytes": 536870912,
+                    "diskBytes": 5368709120,
+                    "diskIoBytesPerSecond": 26214400,
+                    "processes": 50,
+                    "bandwidthBytes": 53687091200
+                },
+                "websites": 2,
+                "mailboxes": 10,
+                "mailStorageBytes": 2147483648,
+                "databases": 5,
+                "phpExtensions": [
+                    "opcache",
+                    "intl",
+                    "gd",
+                    "zip",
+                    "mysqli",
+                    "pdo_mysql"
+                ],
+                "databaseServers": 1,
+                "databaseLimits": {
+                    "vcpus": 0.5,
+                    "memoryBytes": 536870912,
+                    "diskBytes": 2147483648
+                },
+                "dnsZones": 2,
+                "networks": 0,
+                "serverGroupId": null,
+                "features": {
+                    "container_images": false,
+                    "dns": true,
+                    "email": true,
+                    "git_deploys": true,
+                    "page_cache": true,
+                    "self_restore": true,
+                    "staging": true,
+                    "terminal": true,
+                    "wordpress": true
+                }
+            },
+            {
                 "id": "01m7cqzs80tpf66h0000000004",
                 "name": "Northwind Small",
                 "resellerId": "01m7cqzs80h56kh10000000001",

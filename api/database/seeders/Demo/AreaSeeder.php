@@ -3,6 +3,7 @@
 namespace Database\Seeders\Demo;
 
 use App\Models\Customer;
+use App\Models\Image;
 use App\Models\Plan;
 use App\Models\Server;
 use App\Models\User;
@@ -21,6 +22,11 @@ abstract class AreaSeeder extends Seeder
     protected function customer(string $email): Customer
     {
         return Customer::where('email', $email)->firstOrFail();
+    }
+
+    protected function image(string $name): Image
+    {
+        return Image::where('name', $name)->firstOrFail();
     }
 
     protected function plan(string $name): Plan

@@ -1,0 +1,10 @@
+{
+    "request": "GET /websites/01m7cqzs80jjfnwd000000000g/databases",
+    "status": 200,
+    "body": {
+        "prefix": "birchflo_d9c2_",
+        "databases": [],
+        "users": [],
+        "servers": []
+    }
+}

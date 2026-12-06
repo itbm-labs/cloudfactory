@@ -15,6 +15,7 @@ use App\Models\Domain;
 use App\Models\Server;
 use App\Models\User;
 use App\Models\Website;
+use App\Plans\TreeTotals;
 use App\Services\Audit;
 use App\Services\Branding;
 use App\Services\DomainPolicy;
@@ -334,17 +335,13 @@ class Zones
         if (DnsZone::where('customer_id', $customer->id)->count() >= $allowed) {
             throw ValidationException::withMessages(['name' => "The {$customer->plan->name} plan allows {$allowed} DNS ".($allowed === 1 ? 'zone' : 'zones').'.']);
         }
-        if ($customer->role === 'reseller' && self::countFor($customer) >= $allowed) {
-            throw ValidationException::withMessages(['name' => "The {$customer->plan->name} plan allows {$allowed} DNS ".($allowed === 1 ? 'zone' : 'zones').' in total, for you and your customers.']);
-        }
-        // Only the direct reseller is the provider of the customer. The message does not show the
-        // plan of a reseller above it.
-        foreach ($customer->ancestors()->load('plan') as $reseller) {
+        // The zones of the customers below a reseller count against the plan of the reseller. The
+        // message names only the resellers that the reader knows (TreeTotals::refusal).
+        $holders = $customer->role === 'reseller' ? [$customer, ...$customer->ancestors()->load('plan')->all()] : $customer->ancestors()->load('plan')->all();
+        foreach ($holders as $reseller) {
             $total = $reseller->plan->dns_zones;
-            if (DnsZone::whereIn('customer_id', $reseller->treeIds())->count() >= $total) {
-                throw ValidationException::withMessages(['name' => $reseller->id === $customer->reseller_id
-                    ? "The {$reseller->plan->name} plan of your provider allows {$total} DNS ".($total === 1 ? 'zone' : 'zones').' in total.'
-                    : 'Your provider has no space for more DNS zones.']);
+            if (self::countFor($reseller) >= $total) {
+                throw ValidationException::withMessages(['name' => TreeTotals::refusal($customer, $reseller, "allows {$total} DNS ".($total === 1 ? 'zone' : 'zones'), 'DNS zones')]);
             }
         }
     }
@@ -352,7 +349,7 @@ class Zones
     /** The number of zones that count against the plan of a customer: for a reseller, also those of the customers below it. */
     public static function countFor(Customer $customer): int
     {
-        return DnsZone::whereIn('customer_id', $customer->role === 'reseller' ? $customer->treeIds() : [$customer->id])->count();
+        return DnsZone::whereIn('customer_id', TreeTotals::ids($customer))->count();
     }
 
     /**
@@ -429,12 +426,14 @@ class Zones
     }
 
     /**
-     * A reseller changed the host names of its name servers. The zones of the reseller and of
-     * the customers below it get new NS records, and the DNS servers get the zones again.
+     * A reseller changed the host names of its name servers. The zones of the reseller and of its
+     * direct customers that are not resellers get new NS records, and the DNS servers get the
+     * zones again. A sub-reseller and its customers use the names of the sub-reseller, or of the
+     * panel (Branding::brandCustomerIds).
      */
     public function resellerNameServersChanged(Customer $reseller): void
     {
-        foreach (DnsZone::with('customer')->whereIn('customer_id', $reseller->treeIds())->where('status', DnsZone::ACTIVE)->whereNull('dns_account_id')->orderBy('name')->get() as $zone) {
+        foreach (DnsZone::with('customer')->whereIn('customer_id', Branding::brandCustomerIds($reseller))->where('status', DnsZone::ACTIVE)->whereNull('dns_account_id')->orderBy('name')->get() as $zone) {
             self::writeNameServers($zone);
             $this->changed($zone, "Update the name servers of DNS zone {$zone->name}");
         }

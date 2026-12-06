@@ -57,15 +57,17 @@ class DataTest extends TestCase
         $this->getJson('/api/v1/backup-policy')->assertJsonPath('target', 's3://backups/cloudfactory');
     }
 
-    public function test_a_reseller_adds_owners_but_not_resellers(): void
+    public function test_a_reseller_adds_owners_and_resellers_below_it(): void
     {
         $plan = $this->plan();
         $reseller = $this->customer($plan, ['name' => 'Agency', 'role' => 'reseller']);
         $this->actingWith($this->user(Role::Reseller, $reseller));
 
-        $this->postJson('/api/v1/customers', ['name' => 'Bakery', 'email' => 'b@example.com', 'role' => 'reseller', 'planId' => $plan->id])->assertJsonValidationErrors('role');
+        $this->postJson('/api/v1/customers', ['name' => 'Studio', 'email' => 's@example.com', 'role' => 'reseller', 'planId' => $plan->id])
+            ->assertCreated()->assertJsonPath('role', 'reseller')->assertJsonPath('resellerId', $reseller->id)->assertJsonPath('resellerName', 'Agency');
         $this->postJson('/api/v1/customers', ['name' => 'Bakery', 'email' => 'b@example.com', 'role' => 'owner', 'planId' => $plan->id])
             ->assertCreated()->assertJsonPath('resellerId', $reseller->id);
+        $this->postJson('/api/v1/customers', ['name' => 'Admin', 'email' => 'a@example.com', 'role' => 'administrator', 'planId' => $plan->id])->assertJsonValidationErrors('role');
     }
 
     public function test_the_audit_log_records_who_did_what(): void

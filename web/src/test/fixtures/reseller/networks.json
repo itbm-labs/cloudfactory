@@ -43,6 +43,26 @@
                     "01m7cqzs80df38970000000006"
                 ],
                 "createdAt": "2026-11-14T10:00:00+00:00"
+            },
+            {
+                "id": "01m7cqzs80cvkd1b0000000008",
+                "customerId": "01m7cqzs80h56kh10000000006",
+                "name": "default",
+                "isDefault": true,
+                "websiteIds": [],
+                "databaseServerIds": [],
+                "createdAt": "2026-11-14T10:00:00+00:00"
+            },
+            {
+                "id": "01m7cqzs80cvkd1b0000000007",
+                "customerId": "01m7cqzs80h56kh10000000007",
+                "name": "default",
+                "isDefault": true,
+                "websiteIds": [
+                    "01m7cqzs80jjfnwd000000000g"
+                ],
+                "databaseServerIds": [],
+                "createdAt": "2026-11-14T10:00:00+00:00"
             }
         ]
     }

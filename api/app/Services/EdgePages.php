@@ -236,12 +236,14 @@ final class EdgePages
     /**
      * Sends the new pages to the websites of a brand that show one now: the stopped websites
      * and the websites in maintenance mode. The other websites get the new pages with their next
-     * job. Null is the default brand: the customers with no reseller. Gives the number of jobs.
+     * job. Null is the default brand: the customers with no reseller. The customers of a
+     * reseller are the reseller and its direct customers that are not resellers
+     * (Branding::brandCustomerIds): a sub-reseller has its own brand. Gives the number of jobs.
      */
     public static function reapply(?Customer $reseller, JobDispatcher $jobs): int
     {
         $customers = $reseller
-            ? Customer::where('id', $reseller->id)->orWhere('reseller_id', $reseller->id)->pluck('id')
+            ? Branding::brandCustomerIds($reseller)
             : Customer::whereNull('reseller_id')->where('role', '!=', 'reseller')->pluck('id');
         $count = 0;
         $websites = Website::with(['server', 'customer'])->whereIn('customer_id', $customers)->whereNotNull('server_id')

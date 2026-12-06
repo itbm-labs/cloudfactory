@@ -152,13 +152,13 @@ class PlanSwitchesTest extends TestCase
 
         $this->assertTrue($website->plan->allows('terminal'));
         $this->assertFalse(PlanFeatures::allows($website, 'terminal'));
-        $this->refused($this->postJson("/api/v1/websites/{$website->id}/terminal-sessions", ['cols' => 80, 'rows' => 24]), 'The plan of the reseller does not include the web terminal and commands.');
+        $this->refused($this->postJson("/api/v1/websites/{$website->id}/terminal-sessions", ['cols' => 80, 'rows' => 24]), 'The plan of Hosting Ltd does not include the web terminal and commands.');
     }
 
     public function test_the_plan_of_each_reseller_above_the_customer_must_allow_the_switch(): void
     {
-        // Top (reseller) > Middle (reseller) > the owner. The API cannot make a reseller below
-        // a reseller yet, so the test makes the second level in the database.
+        // Top (reseller) > Middle (reseller) > the owner. The test makes the second level in the
+        // database. The owner does not know Top, so the message names its provider Middle.
         $top = $this->customer($this->plan(['name' => 'Top', 'features' => ['staging' => false]]), ['name' => 'Top', 'role' => 'reseller']);
         $middle = $this->customer($this->plan(['name' => 'Middle']), ['name' => 'Middle', 'role' => 'reseller', 'reseller_id' => $top->id]);
         $website = $this->site([], $middle);
@@ -166,7 +166,7 @@ class PlanSwitchesTest extends TestCase
 
         $this->assertSame(['Business', 'Middle', 'Top'], array_map(fn ($p) => $p->name, PlanFeatures::plansOf($website)));
         $this->assertTrue(PlanFeatures::allows($website, 'terminal'));
-        $this->refused($this->postJson("/api/v1/websites/{$website->id}/staging"), 'The plan of the reseller does not include staging copies.');
+        $this->refused($this->postJson("/api/v1/websites/{$website->id}/staging"), 'Middle cannot give staging copies now.');
         $this->assertSame(1, Website::count());
     }
 
@@ -178,7 +178,7 @@ class PlanSwitchesTest extends TestCase
         $website = $this->site(['container_images' => true], $reseller);
         $customer = $website->customer;
         $image = $this->image(['name' => 'Shop', 'family' => 'custom', 'custom' => true, 'customer_id' => $customer->id, 'reference' => 'ghcr.io/acme/shop', 'tag' => '1.4', 'digest' => 'sha256:'.str_repeat('1', 64)]);
-        $refusal = 'The plan of the reseller does not include own container images.';
+        $refusal = 'The plan of Hosting Ltd does not include own container images.';
         $this->actingWith($this->user(Role::Owner, $customer));
 
         $this->assertTrue($customer->plan->allows('container_images'));

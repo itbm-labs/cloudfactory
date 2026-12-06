@@ -15,6 +15,7 @@ use App\Models\Plan;
 use App\Models\Server;
 use App\Models\Website;
 use App\Plans\PlanAccess;
+use App\Plans\ProviderNames;
 use App\Services\Audit;
 use App\Services\DatabaseEngines;
 use App\Services\DatabaseServers;
@@ -94,7 +95,7 @@ class DatabaseServerController extends Controller
         // Only an administrator, or the reseller of the customer, selects a different plan.
         $planId = $data['planId'] ?? $customer->plan_id;
         if ($planId !== $customer->plan_id && ! WebsiteController::canChoosePlan($user, $customer, $planId)) {
-            throw ValidationException::withMessages(['planId' => 'Only an administrator or your reseller can select the plan.']);
+            throw ValidationException::withMessages(['planId' => ProviderNames::planChoiceRefusal($customer, 'select', 'database server')]);
         }
         PlanAccess::refuseOutside($planId, $customer->reseller_id, 'planId');
         if (isset($data['limits']) && ! $user->isAdministrator()) {
@@ -172,7 +173,7 @@ class DatabaseServerController extends Controller
             return response()->json(['message' => 'Only administrators can set resource limits.'], 403);
         }
         if (isset($data['planId']) && $data['planId'] !== $server->plan_id && ! WebsiteController::canChoosePlan($user, $server->customer, $data['planId'])) {
-            return response()->json(['message' => 'Only an administrator or your reseller can change the plan.'], 403);
+            return response()->json(['message' => ProviderNames::planChoiceRefusal($server->customer, 'change', 'database server')], 403);
         }
         if (isset($data['name']) && $data['name'] !== $server->name && $server->customer->databaseServers()->where('name', $data['name'])->exists()) {
             throw ValidationException::withMessages(['name' => 'This customer has a database server with this name.']);

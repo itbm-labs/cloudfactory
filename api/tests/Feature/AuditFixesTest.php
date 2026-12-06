@@ -312,8 +312,9 @@ class AuditFixesTest extends TestCase
         $this->website($customer, $server, $image, 'two.example');
         $this->actingWith($this->user());
 
+        // An administrator reads the message, so it names the reseller.
         $this->postJson('/api/v1/websites', ['name' => 'own.example', 'imageId' => $image->id, 'customerId' => $reseller->id])
-            ->assertJsonValidationErrors(['name' => 'The Small plan allows 2 websites in total, for you and your customers.']);
+            ->assertJsonValidationErrors(['name' => 'The plan of Host Ltd allows 2 websites in total.']);
     }
 
     public function test_a_plan_change_needs_space_in_the_new_plan(): void

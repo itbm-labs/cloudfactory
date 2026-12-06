@@ -65,6 +65,7 @@
         },
         "usage": {
             "websites": 9,
+            "databaseServers": 5,
             "databases": 7,
             "dnsZones": 3,
             "networks": 1,
@@ -79,7 +80,7 @@
         },
         "users": [
             {
-                "id": 14,
+                "id": 16,
                 "name": "Dev Freelancer",
                 "email": "dev@freelance.example",
                 "role": "owner",

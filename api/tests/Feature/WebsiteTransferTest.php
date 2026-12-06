@@ -333,9 +333,9 @@ class WebsiteTransferTest extends TestCase
         // The switches of a website use the plan of the website, and the plans of the resellers.
         $noWordPress = $this->plan(['name' => 'Basic', 'features' => ['wordpress' => false]]);
         $this->transfer($this->stranger, ['planId' => $noWordPress->id])
-            ->assertJsonValidationErrors(['planId' => 'The website shop.example uses WordPress. The Basic plan does not include WordPress. Ask your provider for a different plan.']);
+            ->assertJsonValidationErrors(['planId' => 'The website shop.example uses WordPress. The Basic plan does not include WordPress. Select a different plan.']);
         $this->top->plan->update(['features' => ['wordpress' => false]]);
-        $this->transfer($this->sibling)->assertJsonValidationErrors(['planId' => 'The website shop.example uses WordPress. The plan of the reseller does not include WordPress. Ask your provider.']);
+        $this->transfer($this->sibling)->assertJsonValidationErrors(['planId' => 'The website shop.example uses WordPress. The plan of Top does not include WordPress.']);
 
         // The mail of a customer uses the plan of the customer.
         $this->stranger->plan->update(['features' => ['email' => false]]);

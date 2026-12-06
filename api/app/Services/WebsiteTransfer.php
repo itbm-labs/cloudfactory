@@ -8,6 +8,7 @@ use App\Enums\Role;
 use App\Enums\WebsiteStatus;
 use App\Http\Controllers\Api\MailBackupController;
 use App\Http\Controllers\Api\PlanController;
+use App\Http\Controllers\Api\WebsiteController;
 use App\Models\AgentJob;
 use App\Models\Customer;
 use App\Models\Database;
@@ -29,6 +30,7 @@ use App\Models\User;
 use App\Models\Website;
 use App\Plans\PlanAccess;
 use App\Plans\PlanFeatures;
+use App\Plans\ProviderNames;
 use App\Services\Certificates\Certificates;
 use App\Services\Dns\Zones;
 use Illuminate\Support\Collection;
@@ -78,6 +80,13 @@ class WebsiteTransfer
      * Checks a transfer with no locks, so that the before hook gets only a transfer that can
      * succeed. It gives the plan of the request, or null, and what goes with the website.
      *
+     * Only an administrator or the direct reseller of the new customer selects a different
+     * plan, as for a new website (WebsiteController::canChoosePlan). With no plan, a different
+     * reseller above the new customer cannot give the website a plan that the direct reseller
+     * cannot give: the website keeps its plan only when it is the plan of the new customer or a
+     * plan that the direct reseller can give. Else it gets the plan of the new customer
+     * (docs/resellers.md#transfer).
+     *
      * @return array{0: ?Plan, 1: array<string, mixed>}
      *
      * @throws ValidationException
@@ -87,11 +96,20 @@ class WebsiteTransfer
         $requested = null;
         if ($planId !== null) {
             $requested = Plan::findOrFail($planId);
-            // A reseller gives only the plans that it can give, or the plan of the customer.
-            if (! $user->isAdministrator() && $planId !== $to->plan_id && ! in_array($planId, $user->customer?->givablePlanIds() ?? [], true)) {
-                throw ValidationException::withMessages(['planId' => 'Select a plan that you can give to your customers.']);
+            // Only an administrator or the direct reseller of the customer selects a different plan,
+            // and only a plan that it can give (WebsiteController::canChoosePlan).
+            if (! $user->isAdministrator() && $planId !== $to->plan_id && ! WebsiteController::canChoosePlan($user, $to, $planId)) {
+                $message = ProviderNames::planChoiceRefusal($to, 'select', 'website');
+                throw ValidationException::withMessages(['planId' => $to->reseller_id === $user->customer_id
+                    ? $message
+                    : "{$message} Leave out the plan: the website keeps its plan, or gets the plan of {$to->name}."]);
             }
             PlanAccess::refuseOutside($planId, $to->reseller_id, 'planId');
+        } elseif (! $user->isAdministrator() && $to->reseller_id !== null && $to->reseller_id !== $user->customer_id
+            && $website->plan_id !== $to->plan_id && ! in_array($website->plan_id, $to->reseller->givablePlanIds(), true)) {
+            // The provider of the customer cannot give the plan of the website: the website gets the
+            // plan of the customer (docs/resellers.md#transfer).
+            $requested = $to->plan;
         }
 
         return [$requested, $this->check($website, $website->customer, $to, $requested)];
@@ -332,6 +350,8 @@ class WebsiteTransfer
         self::checkZones($zones, $to);
 
         // The plan of each website. A website keeps its plan when the new customer can have it.
+        // prepare() gives the plan of the customer when a reseller that is not the provider of the
+        // customer moves a website with a plan that the provider cannot give.
         $plan = $requested ?? (PlanAccess::allowedBelow($website->plan, $to->reseller_id) ? $website->plan : $to->plan);
         $plans = [];
         foreach ($websites as $each) {
