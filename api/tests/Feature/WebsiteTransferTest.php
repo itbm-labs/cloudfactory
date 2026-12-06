@@ -579,10 +579,11 @@ class WebsiteTransferTest extends TestCase
         AgentJob::query()->update(['state' => JobState::Succeeded->value]);
         $this->actingWith($this->user(Role::Owner, $this->bottom));
         $transferred = false;
-        Website::retrieved(function (Website $read) use (&$transferred) {
+        $admin = $this->user();
+        Website::retrieved(function (Website $read) use (&$transferred, $admin) {
             if (! $transferred && $read->id === $this->website->id) {
                 $transferred = true;
-                app(WebsiteTransfer::class)->run(Website::findOrFail($read->id), $this->stranger, null);
+                app(WebsiteTransfer::class)->run($admin, Website::findOrFail($read->id), $this->stranger, null);
             }
         });
 
@@ -918,10 +919,11 @@ class WebsiteTransferTest extends TestCase
         $transferred = false;
         $source = fn () => GitSource::where('website_id', $this->website->id)->first()?->only(['webhook_token_hash', 'webhook_secret', 'preview_environment']);
         $renewed = null;
-        Website::retrieved(function (Website $read) use (&$transferred, &$renewed, $source) {
+        $admin = $this->user();
+        Website::retrieved(function (Website $read) use (&$transferred, &$renewed, $source, $admin) {
             if (! $transferred && $read->id === $this->website->id) {
                 $transferred = true;
-                app(WebsiteTransfer::class)->run(Website::findOrFail($read->id), $this->stranger, null);
+                app(WebsiteTransfer::class)->run($admin, Website::findOrFail($read->id), $this->stranger, null);
                 $renewed = $source();
             }
         });
@@ -943,10 +945,11 @@ class WebsiteTransferTest extends TestCase
         $environment = Project::create(['customer_id' => $this->bottom->id, 'name' => 'Shop'])->environments()->create(['name' => 'production']);
         $this->actingWith($this->user(Role::Owner, $this->bottom));
         $transferred = false;
-        DatabaseServer::retrieved(function (DatabaseServer $read) use (&$transferred) {
+        $admin = $this->user();
+        DatabaseServer::retrieved(function (DatabaseServer $read) use (&$transferred, $admin) {
             if (! $transferred && $read->id === $this->databaseServer->id) {
                 $transferred = true;
-                app(WebsiteTransfer::class)->run(Website::findOrFail($this->website->id), $this->stranger, null);
+                app(WebsiteTransfer::class)->run($admin, Website::findOrFail($this->website->id), $this->stranger, null);
             }
         });
 
@@ -997,10 +1000,11 @@ class WebsiteTransferTest extends TestCase
         $body = json_decode(strtr(json_encode($body), $values), true);
         $this->actingWith($this->user(Role::Owner, $this->bottom));
         $transferred = false;
-        MailDomain::retrieved(function (MailDomain $read) use (&$transferred, $domain, $failed) {
+        $admin = $this->user();
+        MailDomain::retrieved(function (MailDomain $read) use (&$transferred, $domain, $failed, $admin) {
             if (! $transferred && in_array($read->id, [$domain->id, $failed->id], true)) {
                 $transferred = true;
-                app(WebsiteTransfer::class)->run(Website::findOrFail($this->website->id), $this->stranger, null);
+                app(WebsiteTransfer::class)->run($admin, Website::findOrFail($this->website->id), $this->stranger, null);
             }
         });
 

@@ -342,8 +342,9 @@ Refer to [email-notifications.md](email-notifications.md#smtp-server-and-templat
 ## Transfer
 
 An administrator or a reseller can transfer a website to a different customer. A website owner
-cannot. A reseller can transfer a website between two customers of its tree, at all depths. Its
-own account is also in its tree. The full procedure is in
+cannot. A reseller can transfer a website between two customers below it, at all depths. Its
+own account is not below it. Thus a reseller cannot transfer a website to or from its own
+account. The full procedure is in
 [installation.md](installation.md#transfer-a-website-to-a-different-customer).
 
 The plan of the website after the transfer:
@@ -357,8 +358,9 @@ The plan of the website after the transfer:
   the plan of the new customer or a plan that the direct reseller of the new customer can give.
   Else the website gets the plan of the new customer.
 
-When a reseller transfers a website to its own account, the provider of the reseller is the
-direct reseller of the new customer. The same rules apply.
+The account of a sub-reseller is below the resellers above it. Thus a reseller further up can
+transfer a website to or from that account. The provider of the sub-reseller is the direct
+reseller of that account. The same rules apply.
 
 The staging copies, the previews and the database servers that go with the website use the same
 rule as the website. Each one keeps its plan when the new customer can have that plan. After a

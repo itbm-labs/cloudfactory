@@ -565,11 +565,15 @@ class SubResellerTest extends TestCase
         $this->assertSame($shared->id, $blog->fresh()->plan_id);
         $this->assertSame([$this->bottom->id, $shared->id], [$copy->fresh()->customer_id, $copy->fresh()->plan_id]);
 
-        // The direct reseller selects a plan that it can give.
+        // The direct reseller selects a plan that it can give. Its own account is not below it,
+        // so it transfers only between the customers below it.
         $own = $this->website($this->middle, $server, $image, 'middle.example');
+        $neighbour = $this->customer($this->plan(['name' => 'Neighbour']), ['name' => 'Neighbour', 'email' => 'it@neighbour.example', 'reseller_id' => $this->middle->id]);
+        $neighbourSite = $this->website($neighbour, $server, $image, 'neighbour.example');
         $this->as(Role::Reseller, $this->middle);
-        $transfer($own, $this->bottom, ['planId' => $shared->id])->assertAccepted();
-        $this->assertSame([$this->bottom->id, $shared->id], [$own->fresh()->customer_id, $own->fresh()->plan_id]);
+        $transfer($own, $this->bottom, ['planId' => $shared->id])->assertForbidden()->assertJsonPath('message', 'A reseller can transfer a website only between the customers below it.');
+        $transfer($neighbourSite, $this->bottom, ['planId' => $shared->id])->assertAccepted();
+        $this->assertSame([$this->bottom->id, $shared->id], [$neighbourSite->fresh()->customer_id, $neighbourSite->fresh()->plan_id]);
     }
 
     public function test_the_audit_entry_of_a_transfer_names_only_the_customers_that_the_reader_knows(): void
@@ -594,8 +598,9 @@ class SubResellerTest extends TestCase
         $this->assertSame(['shop.example from a different account to Bottom'], $entries(Role::Owner, $this->bottom));
         $this->assertSame(['shop.example from Sibling to a different account'], $entries(Role::Owner, $this->sibling));
 
-        // Bottom is below Middle, and Middle is the provider of Bottom: both logs name both.
-        $this->as(Role::Reseller, $this->middle);
+        // Bottom is below Middle, and Middle is the provider of Bottom: both logs name both. The
+        // account of Middle is not below Middle, so Top transfers the website.
+        $this->as(Role::Reseller, $this->top);
         $this->postJson("/api/v1/websites/{$own->id}/transfer", ['customerId' => $this->bottom->id])->assertAccepted();
         $this->assertSame(['middle.example from Middle to Bottom', 'middle.example from Middle to Bottom', 'shop.example from a different account to Bottom'], $entries(Role::Reseller, $this->middle));
         $this->assertSame(['middle.example from Middle to Bottom', 'shop.example from a different account to Bottom'], $entries(Role::Owner, $this->bottom));

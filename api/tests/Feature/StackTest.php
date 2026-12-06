@@ -489,7 +489,7 @@ class StackTest extends TestCase
 
         $this->business->update(['websites' => 10, 'networks' => 0, 'database_servers' => 1]);
         $answer = $this->apply(self::shop())->assertStatus(422)->json('errors');
-        $this->assertSame(['The Business plan has only the network "default". Ask your provider for a plan with named networks.'], $answer['network']);
+        $this->assertSame(['The Business plan does not include named networks. Ask your provider for a different plan.'], $answer['network']);
         $this->assertSame(['The Business plan allows 1 database server.'], $answer['databaseServers']);
         $this->assertSame($before, self::rows());
         Queue::assertNothingPushed();

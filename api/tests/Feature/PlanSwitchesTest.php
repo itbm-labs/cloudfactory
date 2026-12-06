@@ -98,7 +98,7 @@ class PlanSwitchesTest extends TestCase
         $this->assertFalse($this->plan()->allows('ssh_shell'));
         $website = $this->site([], null, ['sftp_keys' => [self::KEY]]);
         $url = "/api/v1/websites/{$website->id}/sftp";
-        $this->actingWith($this->user(Role::Owner, $website->customer));
+        $owner = $this->actingWith($this->user(Role::Owner, $website->customer));
 
         $this->refused($this->putJson($url, ['enabled' => true, 'shell' => true]), 'The Business plan does not include the SSH shell.');
         // The shell needs the switch also while SFTP is off.
@@ -107,8 +107,11 @@ class PlanSwitchesTest extends TestCase
         $reseller = $this->customer($this->plan(['name' => 'Reseller']), ['name' => 'Hosting Ltd', 'role' => 'reseller']);
         $website->plan->update(['features' => ['ssh_shell' => true]]);
         $website->customer->update(['reseller_id' => $reseller->id]);
-        $this->refused($this->putJson($url, ['enabled' => true, 'shell' => true]), 'The plan of the reseller does not include the SSH shell.');
-        $this->refused($this->putJson($url, ['enabled' => false, 'shell' => true]), 'The plan of the reseller does not include the SSH shell.');
+        // A request loads the signed-in user again, with its customer below the reseller now. The
+        // owner knows its reseller, so the message names it (ProviderNames).
+        $this->actingWith($owner->fresh());
+        $this->refused($this->putJson($url, ['enabled' => true, 'shell' => true]), 'The plan of Hosting Ltd does not include the SSH shell.');
+        $this->refused($this->putJson($url, ['enabled' => false, 'shell' => true]), 'The plan of Hosting Ltd does not include the SSH shell.');
         $this->assertSame(0, AgentJob::count());
         // SFTP with no shell, and SFTP off, need no switch.
         $this->done($this->putJson($url, ['enabled' => true, 'shell' => false]));
@@ -122,7 +125,7 @@ class PlanSwitchesTest extends TestCase
         $this->assertTrue($website->fresh()->sftp_shell);
         // A request for the shell needs the switch. A request that turns on SFTP and does not
         // give the shell turns off the shell.
-        $this->refused($this->putJson($url, ['enabled' => true, 'shell' => true]), 'The plan of the reseller does not include the SSH shell.');
+        $this->refused($this->putJson($url, ['enabled' => true, 'shell' => true]), 'The plan of Hosting Ltd does not include the SSH shell.');
         $this->assertSame(0, AuditEntry::where('action', 'Turned off the SSH shell')->count());
         $this->done($this->putJson($url, ['enabled' => true]));
         $this->assertSame([true, false], [$website->fresh()->sftp_enabled, $website->fresh()->sftp_shell]);
