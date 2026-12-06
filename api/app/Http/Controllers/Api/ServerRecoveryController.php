@@ -12,7 +12,8 @@ use Illuminate\Http\Request;
 
 /**
  * G04: an administrator recovers a lost server onto different servers. The panel makes its
- * websites, database servers and mail domains again from the newest backups.
+ * websites, database servers and mail domains again from the newest backups, and its storage
+ * instances with empty buckets.
  */
 class ServerRecoveryController extends Controller
 {
@@ -38,16 +39,19 @@ class ServerRecoveryController extends Controller
     {
         $server = Server::findOrFail($id);
         $data = $request->validate([
-            'serverId' => ['required', 'string', 'max:26'],
+            'serverId' => ['sometimes', 'nullable', 'string', 'max:26'],
             'mailServerId' => ['sometimes', 'nullable', 'string', 'max:26'],
+            'storageServerId' => ['sometimes', 'nullable', 'string', 'max:26'],
         ]);
-        $target = Server::find($data['serverId']);
-        if (! $target) {
-            return response()->json(['message' => 'Select a server.', 'errors' => ['serverId' => ['Select a server.']]], 422);
-        }
-        $mailServer = isset($data['mailServerId']) ? Server::find($data['mailServerId']) : null;
-        $result = $this->recoveries->start($server, $target, $mailServer, $request->user());
-        Audit::record($request, 'Started recovery of lost server', "{$server->name} to {$target->name}".($result['recovery']->mail_server_id && $mailServer ? ", mail to {$mailServer->name}" : ''));
+        // The recovery checks only the servers that it needs (ServerRecoveries::check).
+        $find = fn (string $key) => isset($data[$key]) ? Server::find($data[$key]) : null;
+        $result = $this->recoveries->start($server, $find('serverId'), $find('mailServerId'), $find('storageServerId'), $request->user());
+        $r = $result['recovery'];
+        Audit::record($request, 'Started recovery of lost server', implode(', ', array_filter([
+            $server->name.($r->target ? " to {$r->target->name}" : ''),
+            $r->mailServer ? "mail to {$r->mailServer->name}" : null,
+            $r->storageServer ? "storage to {$r->storageServer->name}" : null,
+        ])));
 
         return response()->json([
             'recovery' => self::present($result['recovery']),
@@ -78,6 +82,8 @@ class ServerRecoveryController extends Controller
             'targetServerName' => $r->target?->name,
             'mailServerId' => $r->mail_server_id,
             'mailServerName' => $r->mailServer?->name,
+            'storageServerId' => $r->storage_server_id,
+            'storageServerName' => $r->storageServer?->name,
             'state' => $r->state,
             'step' => $r->step,
             'steps' => ServerRecoveries::STEPS,
@@ -87,6 +93,7 @@ class ServerRecoveryController extends Controller
             'databaseServers' => count($plan['databaseServers'] ?? []),
             'mailDomains' => count($plan['mailDomains'] ?? []),
             'mailboxes' => count($plan['mailboxes'] ?? []),
+            'storageInstances' => count($plan['storageInstances'] ?? []),
             'createdAt' => $r->created_at?->toIso8601String(),
             'finishedAt' => $r->finished_at?->toIso8601String(),
         ];

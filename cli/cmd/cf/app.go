@@ -636,10 +636,11 @@ Usage:
   cf servers remove SERVER [--at-provider] Removes a server that has no websites from the panel. With
                                            --at-provider, its cloud provider also deletes it.
   cf servers recovery SERVER               The parts that a recovery of a lost server makes again, or the state of the recovery.
-  cf servers recover SERVER --to SERVER [--mail-to SERVER] --yes
+  cf servers recover SERVER [--to SERVER] [--mail-to SERVER] [--storage-to SERVER] --yes
                                            Recovers an offline server that does not come back. The panel makes its
                                            websites and database servers again on --to, and its mail domains on
                                            --mail-to, from the newest backups. Each mailbox gets a new password.
+                                           Its storage instances go to --storage-to, with empty buckets.
   cf servers recover-again SERVER          Starts again the step of a recovery that failed.
   cf servers access-log SERVER [--search WORDS] [--status CODES] [--method METHODS] [--client IP|NETWORK]
                               [--since 15m|2h|7d|TIME] [--until TIME] [--limit N] [--summary]

@@ -71,12 +71,15 @@ class StorageServers
         }
     }
 
-    /** True when the server can get a new storage instance. */
+    /**
+     * True when the server can get a new storage instance. A server that does not answer
+     * cannot: its jobs wait, and a lost server keeps its storage status (ServerRecoveries).
+     */
     public static function ready(Server $s): bool
     {
         return in_array(ServerRole::Storage->value, $s->roles ?? [], true)
             && $s->storage_hostname !== null && $s->storage_status === 'running'
-            && $s->hasAgentFeature(self::FEATURE);
+            && $s->hasAgentFeature(self::FEATURE) && ! in_array($s->state, Server::DOWN, true);
     }
 
     /** @throws ValidationException */
@@ -86,6 +89,8 @@ class StorageServers
             ! in_array(ServerRole::Storage->value, $s->roles ?? [], true) => "The server {$s->name} does not have the storage role.",
             ! $s->hasAgentFeature(self::FEATURE) => "The agent on the server {$s->name} did not report that it can operate storage instances. Update the agent of the server, then try again.",
             $s->storage_status !== 'running' => "Storage on the server {$s->name} is not ready. Set up storage on the server, or wait until the setup is complete.",
+            $s->state === 'lost' => "The server {$s->name} is lost. Select a different storage server.",
+            $s->state === 'offline' => "The server {$s->name} does not answer. Wait until it reports again.",
             default => null,
         };
         if ($message !== null) {

@@ -12,6 +12,7 @@ export const RECOVERY_POLL_MS = 5000;
 const STEP: Record<RecoveryStep, string> = {
   databaseServers: "Making the database servers",
   websites: "Making the websites",
+  storage: "Making the storage instances, with empty buckets",
   databases: "Making the databases",
   users: "Making the database users",
   data: "Restoring the files and the databases",
@@ -26,13 +27,18 @@ const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : 
 
 /** The parts of a plan, for example "6 websites, 3 database servers". A part with none is not in the text. */
 const parts = (plan: RecoveryPlan) =>
-  [count(plan.websites.length, "website", "websites"), count(plan.databaseServers.length, "database server", "database servers"), count(plan.mailDomains.length, "mail domain", "mail domains")]
-    .filter((t) => !t.startsWith("0 ")).join(", ") || "no websites, database servers or mail domains";
+  [
+    count(plan.websites.length, "website", "websites"),
+    count(plan.databaseServers.length, "database server", "database servers"),
+    count(plan.mailDomains.length, "mail domain", "mail domains"),
+    count(plan.storageInstances.length, "storage instance", "storage instances"),
+  ].filter((t) => !t.startsWith("0 ")).join(", ") || "no websites, database servers, mail domains or storage instances";
 
 /**
  * G04: an administrator recovers a server that is offline and does not come back. The panel
  * makes its websites, database servers and mail domains again on different servers, from the
- * newest backups. The card shows each step while the recovery runs.
+ * newest backups, and its storage instances with empty buckets. The card shows each step while
+ * the recovery runs.
  */
 export function ServerRecoveryCard({ server }: { server: Server }) {
   const load = useLoad(() => getServerRecovery(server.id), [server.id, server.state]);
@@ -70,13 +76,17 @@ export function ServerRecoveryCard({ server }: { server: Server }) {
 }
 
 function RecoveryState({ recovery: r, busy, onRetry }: { recovery: ServerRecovery; busy: boolean; onRetry: () => void }) {
-  const where = [r.targetServerName && `the websites and the database servers are on ${r.targetServerName}`, r.mailServerName && `the mail domains are on ${r.mailServerName}`].filter(Boolean).join(", and ");
+  const where = [
+    r.targetServerName && `the websites and the database servers are on ${r.targetServerName}`,
+    r.mailServerName && `the mail domains are on ${r.mailServerName}`,
+    r.storageServerName && `the storage instances are on ${r.storageServerName}`,
+  ].filter(Boolean).join(", and ");
   return (
     <>
       {r.state === "running" && r.step && (
         <div role="status">
           <p><Status tone="info">Recovering</Status></p>
-          <p style={{ marginTop: 8 }}>Step {r.steps.indexOf(r.step) + 1} of {r.steps.length}: {STEP[r.step]}. Now {where}.</p>
+          <p style={{ marginTop: 8 }}>Step {r.steps.indexOf(r.step) + 1} of {r.steps.length}: {STEP[r.step]}.{where && ` Now ${where}.`}</p>
         </div>
       )}
       {r.state === "failed" && (
@@ -90,7 +100,7 @@ function RecoveryState({ recovery: r, busy, onRetry }: { recovery: ServerRecover
         <div role="status">
           <p><Status tone="success">Recovered</Status></p>
           <p style={{ marginTop: 8 }}>
-            The recovery is complete{r.finishedAt ? ` (${at(r.finishedAt)})` : ""}: {where}. Make sure that the DNS records of each domain at other DNS providers have the
+            The recovery is complete{r.finishedAt ? ` (${at(r.finishedAt)})` : ""}{where && `: ${where}`}. Make sure that the DNS records of each domain at other DNS providers have the
             addresses of the new servers. When the new servers have backups of all parts, you can remove this server.
           </p>
         </div>
@@ -108,13 +118,17 @@ function RecoverDialog({ server, plan, onClose, onStarted }: { server: Server; p
   const servers = useStore().servers.filter((s) => s.id !== server.id && s.state === "healthy");
   const targets = servers.filter((s) => s.roles.includes("web"));
   const mailServers = servers.filter((s) => s.mail?.status === "running");
+  const storageServers = servers.filter((s) => s.roles.includes("storage") && s.storage?.status === "running");
+  const needsTarget = plan.websites.length > 0 || plan.databaseServers.length > 0;
   const needsMail = plan.mailDomains.length > 0 && !plan.mailCluster;
+  const needsStorage = plan.storageInstances.length > 0;
   const [targetId, setTargetId] = useState(targets[0]?.id ?? "");
   const [mailId, setMailId] = useState(mailServers[0]?.id ?? "");
+  const [storageId, setStorageId] = useState(storageServers[0]?.id ?? "");
   const [sure, setSure] = useState(false);
   const [passwords, setPasswords] = useState<MailboxPassword[] | null>(null);
   const start = useAction(async () => {
-    const r = await recoverServer(server.id, targetId, needsMail ? mailId : null);
+    const r = await recoverServer(server.id, { serverId: needsTarget ? targetId : null, mailServerId: needsMail ? mailId : null, storageServerId: needsStorage ? storageId : null });
     setPasswords(r.mailboxPasswords);
     onStarted(r.recovery);
   });
@@ -126,12 +140,12 @@ function RecoverDialog({ server, plan, onClose, onStarted }: { server: Server; p
       wide
       footer={passwords
         ? <button type="button" className="btn btn-primary" onClick={onClose}>{passwords.length > 0 ? "I copied the passwords" : "Close"}</button>
-        : <><button type="button" className="btn" onClick={onClose}>Cancel</button><button type="button" className="btn btn-danger-solid" disabled={!sure || !targetId || (needsMail && !mailId) || start.busy} onClick={() => void start.run()}>Recover server</button></>}
+        : <><button type="button" className="btn" onClick={onClose}>Cancel</button><button type="button" className="btn btn-danger-solid" disabled={!sure || (needsTarget && !targetId) || (needsMail && !mailId) || (needsStorage && !storageId) || start.busy} onClick={() => void start.run()}>Recover server</button></>}
     >
       {passwords ? (
         <div role="status" className="stack-tight">
           <p><Status tone="success">The recovery started</Status></p>
-          <p>The card on the server page shows each step. The panel makes the parts of the server again in this sequence: the database servers, the websites, the data, and then the mail.</p>
+          <p>The card on the server page shows each step. The panel makes the parts of the server again in this sequence: the database servers, the websites, the storage instances, the data, and then the mail.</p>
           {passwords.length > 0 && (
             <>
               <p><strong>Each mailbox has a new password.</strong> The panel shows the passwords only now. Copy them and give them to the users of the mailboxes.</p>
@@ -152,14 +166,16 @@ function RecoverDialog({ server, plan, onClose, onStarted }: { server: Server; p
             The panel moves the parts of {server.name} to the servers that you select, and makes them again from the newest backups in the repository of {server.name}.
             The changes after the newest backups are lost.
           </p>
-          <Field label="Server for the websites and the database servers" hint="A healthy server with the web role.">
-            {(p) => (
-              <select {...p} className="select" value={targetId} onChange={(e) => setTargetId(e.target.value)}>
-                {targets.length === 0 && <option value="">No server is available</option>}
-                {targets.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-              </select>
-            )}
-          </Field>
+          {needsTarget && (
+            <Field label="Server for the websites and the database servers" hint="A healthy server with the web role.">
+              {(p) => (
+                <select {...p} className="select" value={targetId} onChange={(e) => setTargetId(e.target.value)}>
+                  {targets.length === 0 && <option value="">No server is available</option>}
+                  {targets.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+                </select>
+              )}
+            </Field>
+          )}
           {needsMail && (
             <Field label="Server for the mail domains" hint="A healthy server with email. Each mailbox gets a new password.">
               {(p) => (
@@ -171,6 +187,19 @@ function RecoverDialog({ server, plan, onClose, onStarted }: { server: Server; p
             </Field>
           )}
           {plan.mailCluster && <p className="muted">This server is a member of a mail cluster. Its mail stays on the other members of the cluster.</p>}
+          {needsStorage && (
+            <Field
+              label="Server for the storage instances"
+              hint="A healthy storage server. It must not have a storage instance of the same customers. The buckets have no backups: they come back with no objects, and the S3 endpoint changes to the host name of this server."
+            >
+              {(p) => (
+                <select {...p} className="select" value={storageId} onChange={(e) => setStorageId(e.target.value)}>
+                  {storageServers.length === 0 && <option value="">No server is available</option>}
+                  {storageServers.map((s) => <option key={s.id} value={s.id}>{s.name} ({s.storage?.hostname})</option>)}
+                </select>
+              )}
+            </Field>
+          )}
           {plan.websites.length > 0 && (
             <TableWrap>
               <table>

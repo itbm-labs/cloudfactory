@@ -9663,20 +9663,22 @@ paths:
       description: >-
         Only for a server that is offline. First the panel fences the server: the server gets the
         state `lost`, its agent cannot report again, and its open jobs fail. Then the panel moves
-        the websites and the database servers to `serverId`, and the mail domains to
-        `mailServerId`. It makes them again from the newest backups in the repository of the
-        lost server. Each mailbox gets a new password. The answer has the passwords one time
-        only. The changes cannot be undone.
+        the websites and the database servers to `serverId`, the mail domains to
+        `mailServerId`, and the storage instances to `storageServerId`. It makes them again from
+        the newest backups in the repository of the lost server. Each mailbox gets a new
+        password. The answer has the passwords one time only. The buckets have no backups: the
+        storage instances come back with the same buckets and keys, and with no objects. The
+        changes cannot be undone. The panel checks only the servers that the lost server needs.
       requestBody:
         required: true
         content:
           application/json:
             schema:
               type: object
-              required: [serverId]
               properties:
-                serverId: { type: string, description: A healthy server with the web role. }
+                serverId: { type: [string, 'null'], description: A healthy server with the web role. Necessary when the lost server has websites or database servers. }
                 mailServerId: { type: [string, 'null'], description: A healthy server with email. Necessary when the lost server has mail domains and is not a member of a mail cluster. }
+                storageServerId: { type: [string, 'null'], description: A healthy storage server with storage that is ready. Necessary when the lost server has storage instances. It must not have a storage instance of the same customers. }
       responses:
         '202':
           description: The recovery started.
@@ -16289,22 +16291,25 @@ components:
         id: { type: string }
         serverId: { type: string, description: The lost server. }
         serverName: { type: string }
-        targetServerId: { type: string, description: The server that gets the websites and the database servers. }
+        targetServerId: { type: [string, 'null'], description: The server that gets the websites and the database servers. Null when the lost server had none. }
         targetServerName: { type: [string, 'null'] }
         mailServerId: { type: [string, 'null'], description: The server that gets the mail domains. Null when the lost server had no mail domains. }
         mailServerName: { type: [string, 'null'] }
+        storageServerId: { type: [string, 'null'], description: The server that gets the storage instances. Null when the lost server had no storage instances. }
+        storageServerName: { type: [string, 'null'] }
         state: { type: string, enum: [running, failed, complete] }
-        step: { type: [string, 'null'], enum: [databaseServers, websites, databases, users, data, settings, mailDomains, mailboxes, messages, null] }
+        step: { type: [string, 'null'], enum: [databaseServers, websites, storage, databases, users, data, settings, mailDomains, mailboxes, messages, null] }
         steps: { type: array, items: { type: string } }
         error: { type: [string, 'null'], description: The job that failed and its error. }
         notes:
           type: array
           items: { type: string }
-          description: The parts with no backup, and the database users that got a new password.
+          description: The parts with no backup, the database users that got a new password, and the new S3 endpoint of the storage instances.
         websites: { type: integer }
         databaseServers: { type: integer }
         mailDomains: { type: integer }
         mailboxes: { type: integer }
+        storageInstances: { type: integer }
         createdAt: { type: string, format: date-time }
         finishedAt: { type: [string, 'null'], format: date-time }
     ServerRecoveryPlan:
@@ -16341,6 +16346,16 @@ components:
               customerId: { type: string }
               mailboxes: { type: integer }
         mailCluster: { type: boolean, description: True for a member of a mail cluster. Its mail stays on the other members. }
+        storageInstances:
+          type: array
+          description: The storage instances. The panel does not count the storage instances and the buckets that it removes.
+          items:
+            type: object
+            properties:
+              id: { type: string }
+              customerId: { type: string }
+              customerName: { type: [string, 'null'] }
+              buckets: { type: integer }
     ImageScanSettings:
       type: object
       required: [enabled]

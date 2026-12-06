@@ -192,6 +192,42 @@ its keys. If the job fails, the result depends on the step:
 You cannot remove a storage instance while a job of the storage instance, of its buckets or of
 its keys runs. Wait until the job is complete.
 
+## When a storage server is lost
+
+A storage instance operates only on its storage server. While a storage server is offline, its
+storage instances do not operate, and the panel does not put a new storage instance on it. The
+jobs of its storage instances wait until the server reports again. A job that waits for more
+than 3 hours fails.
+
+When a storage server does not come back, recover it. Refer to
+[Recover a lost server](installation.md#recover-a-lost-server). For storage, the recovery does
+these steps:
+
+1. The panel removes the records of the storage instances and the buckets that it removed when
+   the server stopped. Their data is gone with the server.
+2. It moves the other storage instances to the storage server that you select. Each storage
+   instance gets a free port on that server. Its limits do not change.
+3. The new storage server makes each storage instance, then its buckets with their CORS
+   origins, then its keys. The keys have the same access keys and secret keys. The panel key
+   does not change.
+4. When the keys are active, the websites get their storage variables again, with the new
+   endpoint.
+
+The buckets have no backups in this release. Thus the buckets come back with no objects. The
+recovery shows a note for each storage instance that has buckets.
+
+The S3 endpoint changes to the host name of the new storage server. Each storage server has its
+own host name, so the new server cannot get the host name of the lost server. The websites get
+the new endpoint. Tell the customers to change the endpoint in their other S3 clients.
+
+A customer has one storage instance on each storage server. Select a storage server that has no
+storage instance of the customers of the lost server. If no storage server is available, set up
+storage on a different server first. Refer to [Set up a storage server](#set-up-a-storage-server).
+
+When the recovery is complete, the lost server has no storage instances, and you can remove it.
+
+> Not tested on a real server: the recovery of a storage server.
+
 ## Buckets
 
 A bucket holds the objects (the files) of a customer. Each bucket is in one storage instance.

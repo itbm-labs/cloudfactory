@@ -34,11 +34,13 @@ const plan = (serverId: string): RecoveryPlan => ({
   databaseServers: [{ id: "D1", name: "mariadb-1", engine: "mariadb", customerId: "C1", databases: 2 }],
   mailDomains: [{ id: "M1", name: "acme.example.com", customerId: "C1", mailboxes: 2 }],
   mailCluster: false,
+  storageInstances: [],
 });
 const recovery = (serverId: string, change: Partial<ServerRecovery> = {}): ServerRecovery => ({
   id: "R1", serverId, serverName: "web-3", targetServerId: server("web-2").id, targetServerName: "web-2", mailServerId: server("mail-1").id, mailServerName: "mail-1",
-  state: "running", step: "websites", steps: ["databaseServers", "websites", "databases", "users", "data", "settings", "mailDomains", "mailboxes", "messages"],
-  error: null, notes: [], websites: 2, databaseServers: 1, mailDomains: 1, mailboxes: 2, createdAt: "2026-11-29T10:00:00+00:00", finishedAt: null, ...change,
+  storageServerId: null, storageServerName: null,
+  state: "running", step: "websites", steps: ["databaseServers", "websites", "storage", "databases", "users", "data", "settings", "mailDomains", "mailboxes", "messages"],
+  error: null, notes: [], websites: 2, databaseServers: 1, mailDomains: 1, mailboxes: 2, storageInstances: 0, createdAt: "2026-11-29T10:00:00+00:00", finishedAt: null, ...change,
 });
 
 /** G04: an administrator recovers a lost server onto different servers. */
@@ -68,7 +70,36 @@ describe("the recovery of a lost server", () => {
     expect(api.changes.at(-1)).toMatchObject({ method: "POST", path: `/servers/${lost.id}/recovery`, body: { serverId: server("web-2").id, mailServerId: server("mail-1").id } });
     fireEvent.click(within(dialog).getByRole("button", { name: "I copied the passwords" }));
     expect(screen.queryByRole("dialog")).toBeNull();
-    expect(card().textContent).toContain("Step 1 of 9: Making the database servers");
+    expect(card().textContent).toContain("Step 1 of 10: Making the database servers");
+  });
+
+  it("recovers a storage server onto a different storage server", async () => {
+    const lost = offline();
+    const storage = { ...plan(lost.id), websites: [], databaseServers: [], mailDomains: [], storageInstances: [{ id: "S1", customerId: "C1", customerName: "Acme", buckets: 3 }] };
+    api.on(`GET /servers/${lost.id}/recovery`, () => ({ plan: storage, recovery: null }));
+    page(lost.id);
+    await waitFor(() => expect(card().textContent).toContain("from their newest backups: 1 storage instance."));
+
+    fireEvent.click(within(card()).getByRole("button", { name: "Recover the server…" }));
+    const dialog = screen.getByRole("dialog");
+    // A server with no websites and no mail needs only a storage server.
+    expect(within(dialog).queryByLabelText("Server for the websites and the database servers")).toBeNull();
+    expect(within(dialog).queryByLabelText("Server for the mail domains")).toBeNull();
+    const select = within(dialog).getByLabelText("Server for the storage instances");
+    expect(select).toHaveProperty("value", server("web-2").id);
+    expect(within(select).getAllByRole("option").map((o) => o.textContent)).toEqual(["web-2 (s3.panel.example)"]);
+    fireEvent.click(within(dialog).getByRole("checkbox"));
+
+    const started = recovery(lost.id, { step: "storage", targetServerId: null, targetServerName: null, mailServerId: null, mailServerName: null, storageServerId: server("web-2").id, storageServerName: "web-2", storageInstances: 1 });
+    api.on(`POST /servers/${lost.id}/recovery`, () => [202, { recovery: started, mailboxPasswords: [] }]);
+    api.on(`GET /servers/${lost.id}/recovery`, () => ({ plan: null, recovery: started }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Recover server" }));
+    await waitFor(() => expect(within(dialog).getByRole("status").textContent).toContain("The recovery started"));
+    expect(api.changes.at(-1)).toMatchObject({ method: "POST", path: `/servers/${lost.id}/recovery`, body: { storageServerId: server("web-2").id } });
+    expect(Object.keys(api.changes.at(-1)!.body as object)).toEqual(["storageServerId"]);
+    fireEvent.click(within(dialog).getAllByRole("button", { name: "Close" }).at(-1)!);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(card().textContent).toContain("Step 3 of 10: Making the storage instances, with empty buckets. Now the storage instances are on web-2.");
   });
 
   it("shows the reason when the panel refuses the recovery", async () => {
@@ -90,7 +121,7 @@ describe("the recovery of a lost server", () => {
     page(lost.id);
     await waitFor(() => expect(within(card()).getByRole("alert").textContent).toContain("the snapshot is not in the repository"));
     fireEvent.click(within(card()).getByRole("button", { name: "Try again" }));
-    await waitFor(() => expect(card().textContent).toContain("Step 5 of 9: Restoring the files and the databases"));
+    await waitFor(() => expect(card().textContent).toContain("Step 6 of 10: Restoring the files and the databases"));
     expect(api.changes.at(-1)).toMatchObject({ method: "POST", path: `/servers/${lost.id}/recovery/retry` });
   });
 

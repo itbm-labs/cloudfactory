@@ -22,12 +22,17 @@ use App\Models\Server;
 use App\Models\ServerRecovery;
 use App\Models\Setting;
 use App\Models\Snapshot;
+use App\Models\StorageBucket;
+use App\Models\StorageInstance;
+use App\Models\StorageKey;
 use App\Models\Website;
 use App\Services\AgentClient;
 use App\Services\Dns\Zones;
 use App\Services\JobDispatcher;
 use App\Services\JobOutcome;
 use App\Services\ServerRecoveries;
+use App\Services\Storage\StorageOutcome;
+use App\Services\Storage\StorageWebsites;
 use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
 
@@ -307,6 +312,132 @@ class ServerRecoveryTest extends TestCase
         $this->assertSame(ServerRecovery::COMPLETE, ServerRecovery::sole()->state);
         $this->assertSame(['The lost server has no backup of the files of acme.example. The website has no files.'], ServerRecovery::sole()->notes);
         $this->assertSame($target->id, $website->fresh()->server_id);
+    }
+
+    /** A storage server with storage that is ready. */
+    private function storageServer(string $name, array $attributes = []): Server
+    {
+        return $this->server($attributes + ['name' => $name, 'roles' => ['storage'], 'storage_hostname' => "{$name}.host.example", 'storage_status' => 'running', 'agent_features' => ['storage']]);
+    }
+
+    private function storageInstance(Customer $customer, Server $server, int $port, string $status = StorageInstance::RUNNING): StorageInstance
+    {
+        return StorageInstance::create(['customer_id' => $customer->id, 'server_id' => $server->id, 'port' => $port, 'status' => $status,
+            'limits' => ['vcpus' => 1, 'memoryBytes' => 512 * 1024 ** 2, 'diskBytes' => 10 * 1024 ** 3]]);
+    }
+
+    public function test_a_lost_storage_server_moves_its_storage_instances_to_a_different_storage_server(): void
+    {
+        $acme = $this->customer();
+        $globex = $this->customer(null, ['name' => 'Globex', 'email' => 'it@globex.example']);
+        $initech = $this->customer(null, ['name' => 'Initech', 'email' => 'it@initech.example']);
+        $lost = $this->storageServer('s3-1', ['state' => 'offline']);
+        $target = $this->storageServer('s3-2');
+        $this->storageInstance($initech, $target, StorageInstance::FIRST_PORT);
+        $website = $this->website($acme, $this->server(['name' => 'web-9']), $this->image());
+
+        $instance = $this->storageInstance($acme, $lost, StorageInstance::FIRST_PORT);
+        $media = StorageBucket::create(['customer_id' => $acme->id, 'storage_instance_id' => $instance->id, 'name' => 'acme-media', 'status' => StorageBucket::READY, 'website_id' => $website->id]);
+        $logs = StorageBucket::create(['customer_id' => $acme->id, 'storage_instance_id' => $instance->id, 'name' => 'acme-logs', 'status' => StorageBucket::FAILED, 'cors_origins' => ['https://acme.example']]);
+        $old = StorageBucket::create(['customer_id' => $acme->id, 'storage_instance_id' => $instance->id, 'name' => 'acme-old', 'status' => StorageBucket::REMOVING]);
+        $key = StorageKey::create(['customer_id' => $acme->id, 'storage_instance_id' => $instance->id, 'name' => 'website', 'access_key' => 'CF'.str_repeat('A', 18),
+            'secret_key' => str_repeat('s', 40), 'status' => StorageKey::ACTIVE, 'version' => 1, 'website_id' => $website->id]);
+        $key->buckets()->attach($media->id, ['access' => 'write']);
+        $instance->update(['keys_version' => 1]);
+        $failed = $this->storageInstance($globex, $lost, StorageInstance::FIRST_PORT + 1, StorageInstance::FAILED);
+        $removed = $this->storageInstance($initech, $lost, StorageInstance::FIRST_PORT + 2, StorageInstance::REMOVING);
+        $jobs = app(JobDispatcher::class);
+        $jobs->dispatch($lost, AgentAction::DeleteStorageInstance, ['storageInstance' => $removed->id, 'previousStatus' => StorageInstance::RUNNING], 'Remove storage instance', ref: StorageOutcome::REF.$removed->id);
+        $jobs->dispatch($lost, AgentAction::DeleteStorageBucket, ['storageInstance' => $instance->forAgent(), 'bucket' => 'acme-old', 'storageBucket' => $old->id, 'previousStatus' => StorageBucket::READY, 'keysVersion' => 2],
+            'Remove bucket acme-old', ref: StorageOutcome::REF.$instance->id);
+        $this->actingWith($this->user());
+
+        $this->getJson("/api/v1/servers/{$lost->id}/recovery")
+            ->assertJsonPath('plan.storageInstances.0', ['id' => $instance->id, 'customerId' => $acme->id, 'customerName' => 'Acme Ltd', 'buckets' => 2])
+            ->assertJsonPath('plan.storageInstances.1.buckets', 0)
+            ->assertJsonCount(2, 'plan.storageInstances');
+        // A server with no websites needs no server with the web role, and no backup target.
+        Setting::put('backup_policy', ['daily' => 7, 'weekly' => 4, 'monthly' => 6, 'time' => '03:00']);
+        $this->postJson("/api/v1/servers/{$lost->id}/recovery", ['storageServerId' => $target->id])->assertAccepted()
+            ->assertJsonPath('recovery.step', 'storage')
+            ->assertJsonPath('recovery.targetServerId', null)
+            ->assertJsonPath('recovery.storageServerId', $target->id)
+            ->assertJsonPath('recovery.storageServerName', 's3-2')
+            ->assertJsonPath('recovery.storageInstances', 2);
+        $this->assertDatabaseHas('audit_entries', ['action' => 'Started recovery of lost server', 'target' => 's3-1, storage to s3-2']);
+
+        // The storage instance and the bucket that the panel removed are gone with the server.
+        // The other storage instances get the next free ports of the storage server.
+        $this->assertNull($removed->fresh());
+        $this->assertNull($old->fresh());
+        $this->assertSame([$target->id, StorageInstance::FIRST_PORT + 1, StorageInstance::STARTING], [$instance->fresh()->server_id, $instance->fresh()->port, $instance->fresh()->status]);
+        $this->assertSame([$target->id, StorageInstance::FIRST_PORT + 2, StorageInstance::STARTING], [$failed->fresh()->server_id, $failed->fresh()->port, $failed->fresh()->status]);
+        $this->assertSame([StorageBucket::CREATING, StorageBucket::CREATING], [$media->fresh()->status, $logs->fresh()->status]);
+        $this->assertFalse(AgentJob::where('server_id', $lost->id)->whereIn('state', ['queued', 'running'])->exists());
+        $this->assertSame(['SetStorageBucket', 'SetStorageBucket', 'SetStorageInstance', 'SetStorageInstance', 'SetStorageKeys', 'SetStorageKeys'], $this->open());
+        $recovery = ServerRecovery::sole();
+        foreach (AgentJob::whereIn('state', ['queued'])->get() as $job) {
+            $this->assertSame([$target->id, $recovery->id], [$job->server_id, $job->payload[ServerRecoveries::THEN]]);
+        }
+        $this->assertSame([
+            'The lost server has no backup of the buckets of Acme Ltd. The buckets are empty.',
+            'The storage instances are on s3-2 now. Their S3 endpoint is https://s3-2.host.example. The websites get the new endpoint. Tell the customers to change the endpoint in their other S3 clients.',
+        ], $recovery->notes);
+
+        // A bucket job that fails stops the recovery. "Try again" makes the bucket again.
+        $this->finishAll(AgentAction::SetStorageInstance);
+        [$first, $second] = AgentJob::where('action', AgentAction::SetStorageBucket->value)->orderBy('created_at')->get()->all();
+        // The buckets are in the order of their names. Each one has its CORS origins.
+        $this->assertSame(['acme-logs', 'acme-media'], [$first->payload['bucket'], $second->payload['bucket']]);
+        $this->assertContains('https://acme.example', $first->payload['corsOrigins']);
+        $this->finish($first->id);
+        $this->finish($second->id, JobState::Failed);
+        $this->finishAll(AgentAction::SetStorageKeys);
+        $this->assertSame([ServerRecovery::FAILED, ["storageBucket:{$media->id}"]], [$recovery->fresh()->state, $recovery->fresh()->failed]);
+        $this->assertSame(StorageBucket::FAILED, $media->fresh()->status);
+        // The website gets the new endpoint when its key is active again.
+        $this->assertSame(StorageKey::ACTIVE, $key->fresh()->status);
+        $this->assertSame('https://s3-2.host.example', StorageWebsites::variablesFor($website)['AWS_ENDPOINT']);
+        $this->assertTrue(AgentJob::where(['action' => AgentAction::SetRuntime->value, 'website_id' => $website->id, 'title' => 'Apply storage variables'])->exists());
+
+        $this->postJson("/api/v1/servers/{$lost->id}/recovery/retry")->assertAccepted();
+        $this->assertSame(StorageBucket::CREATING, $media->fresh()->status);
+        $this->finish(AgentJob::where('action', AgentAction::SetStorageBucket->value)->where('state', 'queued')->sole()->id);
+        $this->assertSame(ServerRecovery::COMPLETE, $recovery->fresh()->state);
+        $this->assertSame(StorageBucket::READY, $media->fresh()->status);
+
+        // The lost server has no storage instances now, and goes from the panel.
+        $this->deleteJson("/api/v1/servers/{$lost->id}")->assertNoContent();
+    }
+
+    public function test_a_recovery_with_storage_instances_needs_a_ready_storage_server(): void
+    {
+        $acme = $this->customer();
+        $lost = $this->storageServer('s3-1', ['state' => 'offline']);
+        $instance = $this->storageInstance($acme, $lost, StorageInstance::FIRST_PORT);
+        $taken = $this->storageServer('s3-2');
+        $this->storageInstance($acme, $taken, StorageInstance::FIRST_PORT);
+        $url = "/api/v1/servers/{$lost->id}/recovery";
+        $this->actingWith($this->user());
+
+        $message = 'This server has storage instances. Select a different storage server that is healthy and ready.';
+        $this->postJson($url, [])->assertUnprocessable()->assertJsonPath('errors.storageServerId.0', $message);
+        $this->postJson($url, ['storageServerId' => $lost->id])->assertJsonPath('errors.storageServerId.0', $message);
+        $this->postJson($url, ['storageServerId' => $this->server(['name' => 'web-2'])->id])->assertJsonPath('errors.storageServerId.0', $message);
+        $this->postJson($url, ['storageServerId' => $this->storageServer('s3-3', ['state' => 'offline'])->id])->assertJsonPath('errors.storageServerId.0', $message);
+        $this->postJson($url, ['storageServerId' => $this->storageServer('s3-4', ['storage_status' => 'failed'])->id])->assertJsonPath('errors.storageServerId.0', $message);
+        $this->postJson($url, ['storageServerId' => $taken->id])->assertUnprocessable()
+            ->assertJsonPath('errors.storageServerId.0', 'Acme Ltd has a storage instance on the server s3-2. A customer has one storage instance on each storage server. Select a different storage server.');
+
+        // A check that failed changes nothing.
+        $this->assertSame('offline', $lost->fresh()->state);
+        $this->assertSame($lost->id, $instance->fresh()->server_id);
+        $this->assertFalse(ServerRecovery::exists());
+
+        $this->postJson($url, ['storageServerId' => $this->storageServer('s3-5')->id])->assertAccepted();
+        // A lost storage server does not get a new storage instance.
+        $this->postJson('/api/v1/storage-instances', ['customerId' => $this->customer(null, ['name' => 'Globex', 'email' => 'it@globex.example'])->id, 'serverId' => $lost->id])
+            ->assertJsonValidationErrors(['serverId' => 'The server s3-1 is lost.']);
     }
 
     public function test_the_panel_checks_the_servers_before_a_recovery(): void

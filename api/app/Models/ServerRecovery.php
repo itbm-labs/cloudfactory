@@ -11,7 +11,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * G04: the recovery of a lost server (App\Services\ServerRecoveries). "plan" has the IDs of the
  * parts of the lost server, and the password hash of each mailbox until the mail server has it.
  */
-#[Fillable(['server_id', 'server_name', 'target_server_id', 'mail_server_id', 'plan', 'state', 'step', 'jobs', 'failed', 'error', 'notes', 'created_by', 'finished_at'])]
+#[Fillable(['server_id', 'server_name', 'target_server_id', 'mail_server_id', 'storage_server_id', 'plan', 'state', 'step', 'jobs', 'failed', 'error', 'notes', 'created_by', 'finished_at'])]
 class ServerRecovery extends Model
 {
     use HasUlids;
@@ -41,5 +41,10 @@ class ServerRecovery extends Model
     public function mailServer(): BelongsTo
     {
         return $this->belongsTo(Server::class, 'mail_server_id');
+    }
+
+    public function storageServer(): BelongsTo
+    {
+        return $this->belongsTo(Server::class, 'storage_server_id');
     }
 }
