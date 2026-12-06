@@ -39,6 +39,7 @@
                 "hooks": [],
                 "commands": [],
                 "dnsProviders": [],
+                "serverProviders": [],
                 "image": null,
                 "hosting": null,
                 "signedBy": {
@@ -127,6 +128,7 @@
                         ]
                     }
                 ],
+                "serverProviders": [],
                 "image": null,
                 "hosting": null,
                 "signedBy": {
@@ -138,6 +140,66 @@
                 },
                 "tokenExpiresAt": "2027-11-14T10:00:00+00:00",
                 "tokenLastUsedAt": "2026-11-14T09:58:00+00:00",
+                "deliveries": {
+                    "delivered": 0,
+                    "pending": 0,
+                    "failed": 0,
+                    "last": null
+                },
+                "createdAt": "2026-11-14T10:00:00+00:00",
+                "updatedAt": "2026-11-14T10:00:00+00:00"
+            },
+            {
+                "id": "01m7cqzs80p8bxkh0000000005",
+                "slug": "server-hetzner",
+                "name": "Hetzner Cloud servers",
+                "version": "1.0.0",
+                "publisher": "Cloudfactory",
+                "description": "Creates servers in Hetzner Cloud with the Hetzner Cloud API. Each new server installs Cloudfactory with cloud-init and joins the panel.",
+                "enabled": true,
+                "baseUrl": "http://127.0.0.1:8000/demo-plugins/server-hetzner",
+                "webhookUrl": null,
+                "scopes": [],
+                "events": [],
+                "pages": [],
+                "actions": [],
+                "hooks": [],
+                "commands": [],
+                "dnsProviders": [],
+                "serverProviders": [
+                    {
+                        "id": "hetzner",
+                        "name": "Hetzner",
+                        "path": "/servers/hetzner",
+                        "credentials": [
+                            {
+                                "id": "apiToken",
+                                "label": "API token",
+                                "secret": true,
+                                "optional": false,
+                                "hint": "An API token of the Hetzner Cloud project for the new servers, with the permission Read & Write. Make it in Hetzner Console, in Security > API tokens."
+                            },
+                            {
+                                "id": "projectId",
+                                "label": "Project ID",
+                                "secret": false,
+                                "optional": true,
+                                "hint": "The number in the address of the project in Hetzner Console. The panel then links to each server in the console."
+                            }
+                        ]
+                    }
+                ],
+                "image": null,
+                "hosting": null,
+                "signedBy": {
+                    "id": "01m7cqzs80ykv31f0000000001",
+                    "name": "Example Plugins Ltd",
+                    "fingerprint": "7300443a10085d374b81900084cc66aff2bb1586ca655ca8e822e0a8bd75add2",
+                    "publicKey": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEtykXrkZS87mmrVl4DZYQ48kHZIwQ\nShWUcmhRvdLsAv0tHGdR/OOF+Xl9rzZmYTF9cqTD+IcsSi4maihf2OvpfQ==\n-----END PUBLIC KEY-----\n",
+                    "createdAt": "2026-11-14T10:00:00+00:00"
+                },
+                "tokenExpiresAt": "2027-11-14T10:00:00+00:00",
+                "tokenLastUsedAt": "2026-11-14T09:57:00+00:00",
                 "deliveries": {
                     "delivered": 0,
                     "pending": 0,
@@ -170,6 +232,7 @@
                 "hooks": [],
                 "commands": [],
                 "dnsProviders": [],
+                "serverProviders": [],
                 "image": {
                     "ref": "ghcr.io/example-plugins/status-page:2.0.1",
                     "digest": "sha256:2e6246d6e135ac873a5cec8e61433afb058dee8fbfd0960f8ac586df9b35af92",
@@ -262,6 +325,7 @@
                     }
                 ],
                 "dnsProviders": [],
+                "serverProviders": [],
                 "image": null,
                 "hosting": null,
                 "signedBy": {
