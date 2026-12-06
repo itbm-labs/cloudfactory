@@ -11,6 +11,9 @@ use App\Models\Domain;
 use App\Models\Plan;
 use App\Models\User;
 use App\Models\Website;
+use App\Plans\MailTotals;
+use App\Plans\PlanAccess;
+use App\Plans\ResellerPlanFit;
 use App\Services\Audit;
 use App\Services\Branding;
 use App\Services\DatabaseServers;
@@ -18,9 +21,11 @@ use App\Services\Dns\Zones;
 use App\Services\DomainPolicy;
 use App\Services\EdgePages;
 use App\Services\JobDispatcher;
+use App\Services\Networks;
 use App\Services\Notifications\Notifier;
 use App\Services\PanelCertificate;
 use App\Services\Plugins\Hooks;
+use App\Services\SessionAccess;
 use App\Services\Storage\StorageLimits;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -67,7 +72,7 @@ class CustomerController extends Controller
             }
             $request->validate(['email' => ['max:255', Rule::unique('users', 'email')]], ['email.unique' => 'A user with this email exists already.']);
         }
-        self::checkPlan($user, $data['planId']);
+        self::checkPlan($user, $data['planId'], $user->role === Role::Reseller ? $user->customer_id : null);
         app(Hooks::class)->check('customer.creating', [
             'name' => $data['name'], 'email' => $data['email'], 'role' => $data['role'], 'planId' => $data['planId'],
             'resellerId' => $user->role === Role::Reseller ? $user->customer_id : null,
@@ -139,9 +144,11 @@ class CustomerController extends Controller
         if (isset($data['allowedPlanIds']) && (! $user->isAdministrator() || $customer->role !== 'reseller')) {
             return response()->json(['message' => 'Only an administrator can set the plans of a reseller.'], 403);
         }
-        if (isset($data['planId']) && $data['planId'] !== $customer->plan_id) {
-            self::checkPlan($user, $data['planId']);
-            self::checkPlanHasSpace($customer, Plan::findOrFail($data['planId']));
+        foreach ($data['allowedPlanIds'] ?? [] as $i => $planId) {
+            PlanAccess::refuseOutside($planId, $customer->id, "allowedPlanIds.{$i}");
+        }
+        if ($changesPlan) {
+            self::checkPlan($user, $data['planId'], $customer->reseller_id);
         }
         // R-06: a reseller cannot lift a suspension that an administrator set.
         if (($data['suspended'] ?? null) === false && $customer->suspended && $customer->suspended_by === 'administrator' && ! $user->isAdministrator()) {
@@ -155,20 +162,32 @@ class CustomerController extends Controller
             $data['branding'] = $this->checkBrand($data['branding'], $customer, $user);
         }
         $suspension = [];
+        $takeOver = [];
         if (isset($data['suspended']) && $data['suspended'] !== (bool) $customer->suspended) {
             $suspension = ['suspended' => $data['suspended'], 'suspended_by' => $data['suspended'] ? ($user->isAdministrator() ? 'administrator' : 'reseller') : null];
         } elseif (($data['suspended'] ?? false) && $user->isAdministrator() && $customer->suspended_by !== 'administrator') {
             // An administrator suspends a customer that its reseller suspended before: the
             // reseller can then no longer lift the suspension.
-            $customer->update(['suspended_by' => 'administrator']);
+            $takeOver = ['suspended_by' => 'administrator'];
         }
         $brandBefore = $customer->branding ?? [];
-        $customer->update(array_filter([
-            'name' => $data['name'] ?? null,
-            'plan_id' => $data['planId'] ?? null,
-            'branding' => isset($data['branding']) ? self::mergeBrand($customer->branding ?? [], $data['branding']) : null,
-            'plan_ids' => isset($data['allowedPlanIds']) ? array_values($data['allowedPlanIds']) : null,
-        ], fn ($v) => $v !== null) + $suspension);
+        // A new plan must have space for what the customer has. The check and the change are in
+        // one transaction with the locks of the limit checks (Customer::lockForLimits), so that a
+        // website, a database server or a mailbox that a different request makes at the same
+        // time cannot pass against the old plan. The lock of the new plan stops a change of its
+        // values or its deletion until the customer has it (PlanController).
+        DB::transaction(function () use ($customer, $data, $changesPlan, $suspension, $takeOver) {
+            if ($changesPlan) {
+                Customer::lockForLimits($customer->id);
+                self::checkPlanHasSpace($customer, self::lockPlan($data['planId']));
+            }
+            $customer->update(array_filter([
+                'name' => $data['name'] ?? null,
+                'plan_id' => $data['planId'] ?? null,
+                'branding' => isset($data['branding']) ? self::mergeBrand($customer->branding ?? [], $data['branding']) : null,
+                'plan_ids' => isset($data['allowedPlanIds']) ? array_values($data['allowedPlanIds']) : null,
+            ], fn ($v) => $v !== null) + $suspension + $takeOver);
+        });
         // CF-08: a suspension takes effect at once.
         if ($data['suspended'] ?? false) {
             $customer->revokeTokens();
@@ -226,14 +245,17 @@ class CustomerController extends Controller
         }
         EdgePages::suspensionChanged($jobs, $website);
         // The result of the job records the new SFTP state of the website (JobOutcome). The
-        // keys stay in the panel, so that the owner does not add them again.
-        $sftp = ['websiteId' => $website->id, 'unixUser' => $website->unix_user, 'authorizedKeys' => $website->sftp_keys ?? []];
+        // keys and the SSH shell stay in the panel, so that the owner does not set them again.
+        // The agent ignores the shell while SFTP is off, so the job of the suspension keeps it.
+        $sftp = JobDispatcher::sftpPayload($website);
         if ($suspended && $website->sftp_enabled) {
             $website->update(['sftp_closed_by_suspension' => true]);
             $jobs->dispatch($website->server, AgentAction::SetSftp, ['enabled' => false] + $sftp, "Turn off SFTP access of {$website->name} (suspended)", $website);
         } elseif (! $suspended && $website->sftp_closed_by_suspension) {
             $website->update(['sftp_closed_by_suspension' => false]);
             if (($website->sftp_keys ?? []) !== [] && $website->status !== WebsiteStatus::Failed) {
+                // SFTP goes on again: a plan or an image that does not allow the shell now turns it off.
+                $sftp['shell'] = $sftp['shell'] && SessionAccess::allowsShell($website);
                 $jobs->dispatch($website->server, AgentAction::SetSftp, ['enabled' => true] + $sftp, "Turn on SFTP access of {$website->name} (suspension ended)", $website);
             }
         }
@@ -345,21 +367,37 @@ class CustomerController extends Controller
     }
 
     /**
-     * R-07: a reseller gives its customers only the plans that the administrator set for it.
+     * R-07: a reseller gives its customers only the plans that the administrator set for it, and
+     * the plans that it made. A plan of a reseller is only for the customers below that reseller,
+     * also when an administrator selects it. $resellerId is the reseller of the customer.
      *
      * @throws ValidationException
      */
-    private static function checkPlan(User $user, string $planId): void
+    private static function checkPlan(User $user, string $planId, ?string $resellerId): void
     {
-        if ($user->role === Role::Reseller && ! in_array($planId, $user->customer->allowedPlanIds(), true)) {
-            throw ValidationException::withMessages(['planId' => 'Select a plan that your provider gives you.']);
+        if ($user->role === Role::Reseller && ! in_array($planId, $user->customer->givablePlanIds(), true)) {
+            throw ValidationException::withMessages(['planId' => 'Select a plan that your provider gives you, or a plan that you made.']);
         }
+        PlanAccess::refuseOutside($planId, $resellerId, 'planId');
     }
 
     /**
-     * Audit finding R6: a customer cannot move to a plan that allows fewer websites, or fewer
-     * database servers, than the customer has. For a reseller, those of the customers below it
-     * count too.
+     * The plan with a lock until the end of the transaction. A plan that a different request
+     * deleted is an error on planId.
+     *
+     * @throws ValidationException
+     */
+    private static function lockPlan(string $id): Plan
+    {
+        return Plan::whereKey($id)->lockForUpdate()->first()
+            ?? throw ValidationException::withMessages(['planId' => 'The selected plan does not exist.']);
+    }
+
+    /**
+     * Audit finding R6: a customer cannot move to a plan that allows fewer websites, database
+     * servers, mailboxes, DNS zones or named networks, or less mail storage, than the customer
+     * has. For a reseller, those of the customers below it count too. The caller holds the locks
+     * of Customer::lockForLimits().
      *
      * @throws ValidationException
      */
@@ -373,15 +411,25 @@ class CustomerController extends Controller
         if ($databaseServers > $plan->database_servers) {
             throw ValidationException::withMessages(['planId' => "The {$plan->name} plan allows {$plan->database_servers} database servers. {$customer->name} has {$databaseServers}."]);
         }
-        // The mailboxes of the customer itself: each customer of a reseller has its own plan.
-        $mailboxes = $customer->mailboxes()->count();
+        // The mailboxes that count against the plan: for a reseller, also those of the customers below it.
+        $mailboxes = MailTotals::countFor($customer);
         if ($mailboxes > $plan->mailboxes) {
             throw ValidationException::withMessages(['planId' => "The {$plan->name} plan allows {$plan->mailboxes} mailboxes. {$customer->name} has {$mailboxes}."]);
         }
-        if ((int) $customer->mailboxes()->sum('quota_bytes') > $plan->mail_storage_bytes) {
+        if (MailTotals::storageFor($customer) > $plan->mail_storage_bytes) {
             throw ValidationException::withMessages(['planId' => "The mailboxes of {$customer->name} are larger than the mail storage of the {$plan->name} plan."]);
         }
         StorageLimits::checkPlanHasSpace($customer, $plan);
+        $zones = Zones::countFor($customer);
+        if ($zones > $plan->dns_zones) {
+            throw ValidationException::withMessages(['planId' => "The {$plan->name} plan allows {$plan->dns_zones} DNS zones. {$customer->name} has {$zones}."]);
+        }
+        $networks = Networks::countFor($customer);
+        if ($networks > (int) $plan->networks) {
+            throw ValidationException::withMessages(['planId' => "The {$plan->name} plan allows {$plan->networks} named networks. {$customer->name} has {$networks}."]);
+        }
+        // The plans that a reseller made must fit in its new plan.
+        ResellerPlanFit::checkNewPlanOf($customer, $plan, 'planId');
     }
 
     private function find(Request $request, string $id): Customer

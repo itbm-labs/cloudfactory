@@ -6,6 +6,8 @@
             {
                 "id": "01m7cqzs80tpf66h0000000003",
                 "name": "Agency",
+                "resellerId": null,
+                "resellerName": null,
                 "limits": {
                     "vcpus": 4,
                     "memoryBytes": 4294967296,
@@ -57,6 +59,7 @@
                     "page_cache": true,
                     "php_workers": 10,
                     "self_restore": true,
+                    "ssh_shell": false,
                     "staging": true,
                     "storage_buckets": 20,
                     "storage_bytes": 107374182400,
@@ -68,6 +71,8 @@
             {
                 "id": "01m7cqzs80tpf66h0000000002",
                 "name": "Business",
+                "resellerId": null,
+                "resellerName": null,
                 "limits": {
                     "vcpus": 2,
                     "memoryBytes": 2147483648,
@@ -122,6 +127,7 @@
                     "page_cache": true,
                     "php_workers": 10,
                     "self_restore": true,
+                    "ssh_shell": false,
                     "staging": true,
                     "storage_buckets": 5,
                     "storage_bytes": 26843545600,
@@ -131,8 +137,69 @@
                 }
             },
             {
+                "id": "01m7cqzs80tpf66h0000000004",
+                "name": "Northwind Small",
+                "resellerId": "01m7cqzs80h56kh10000000001",
+                "resellerName": "Northwind Agency",
+                "limits": {
+                    "vcpus": 1,
+                    "memoryBytes": 1073741824,
+                    "diskBytes": 21474836480,
+                    "diskIoBytesPerSecond": 52428800,
+                    "processes": 100,
+                    "bandwidthBytes": 214748364800
+                },
+                "websites": 5,
+                "mailboxes": 25,
+                "mailStorageBytes": 10737418240,
+                "databases": 10,
+                "phpExtensions": [
+                    "opcache",
+                    "intl",
+                    "gd",
+                    "zip",
+                    "exif",
+                    "mysqli",
+                    "pdo_mysql"
+                ],
+                "databaseServers": 2,
+                "databaseLimits": {
+                    "vcpus": 1,
+                    "memoryBytes": 536870912,
+                    "diskBytes": 5368709120
+                },
+                "dnsZones": 5,
+                "networks": 1,
+                "serverGroupId": null,
+                "wordpressDefaults": {
+                    "plugins": [],
+                    "theme": null
+                },
+                "features": {
+                    "apps": 0,
+                    "backupsPerDay": 1,
+                    "container_images": false,
+                    "dns": true,
+                    "email": true,
+                    "git_deploys": true,
+                    "log_forwarders": 3,
+                    "page_cache": true,
+                    "php_workers": 10,
+                    "self_restore": true,
+                    "ssh_shell": false,
+                    "staging": true,
+                    "storage_buckets": 0,
+                    "storage_bytes": 10737418240,
+                    "terminal": true,
+                    "visitor_stats": true,
+                    "wordpress": true
+                }
+            },
+            {
                 "id": "01m7cqzs80tpf66h0000000001",
                 "name": "Starter",
+                "resellerId": null,
+                "resellerName": null,
                 "limits": {
                     "vcpus": 1,
                     "memoryBytes": 1073741824,
@@ -179,6 +246,7 @@
                     "page_cache": true,
                     "php_workers": 10,
                     "self_restore": true,
+                    "ssh_shell": false,
                     "staging": true,
                     "storage_buckets": 0,
                     "storage_bytes": 10737418240,

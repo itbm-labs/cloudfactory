@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/iotest"
 	"time"
 
 	"github.com/itbm/cloudfactory/agent/internal/execx"
@@ -169,6 +170,27 @@ func TestPipeAndStream(t *testing.T) {
 type iotestErr struct{}
 
 func (iotestErr) Read([]byte) (int, error) { return 0, errKnown }
+
+// An error of the gate can go through the gate again, for example the error of a command
+// whose output is the input of a second command. A runner can give the error of the input as
+// the error of the command, as execx.Fake does.
+func TestAnErrorOfTheGateGoesThroughTheGateAgain(t *testing.T) {
+	c, _ := start(t)
+	first := c.Call(context.Background(), "known", nil, nil)
+	s := &Server{Run: &execx.Fake{}, Allow: func(Command) error { return nil }}
+	done := make(chan error, 1)
+	go func() {
+		done <- s.Local().Stream(context.Background(), iotest.ErrReader(first), io.Discard, "cat")
+	}()
+	select {
+	case err := <-done:
+		if !errors.Is(err, errKnown) {
+			t.Fatalf("stream with an input that failed: %v", err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the gate did not answer")
+	}
+}
 
 func TestCallOperations(t *testing.T) {
 	for name, g := range gates(t) {
@@ -361,5 +383,195 @@ func TestClosingATerminalStopsTheCommand(t *testing.T) {
 		case <-time.After(10 * time.Second):
 			t.Fatal("the command did not stop")
 		}
+	}
+}
+
+func TestAnExecOfTheHelperSendsInputEndErrorsAndTheExitCode(t *testing.T) {
+	c, s := start(t)
+	for name, g := range map[string]Gate{"socket": c, "local": s.Local()} {
+		t.Run(name, func(t *testing.T) {
+			stdout, stderr := &lockedBuffer{}, &lockedBuffer{}
+			p, err := g.Exec(context.Background(), stdout, stderr, "sh", "-c", `echo started; cat; echo problem >&2; exit 7`)
+			if err != nil {
+				t.Fatal(err)
+			}
+			eventually(t, func() bool { return strings.Contains(stdout.String(), "started") })
+			// Binary data with the bytes of a detach key and of the end of a terminal.
+			data := []byte("data\x00\x10\x11\x04\xff\n")
+			if _, err := p.Write(data); err != nil {
+				t.Fatal(err)
+			}
+			if err := p.CloseInput(); err != nil {
+				t.Fatal(err)
+			}
+			code, err := p.Wait()
+			if err != nil || code != 7 {
+				t.Fatalf("code %d, err %v", code, err)
+			}
+			if stdout.String() != "started\n"+string(data) || stderr.String() != "problem\n" {
+				t.Fatalf("stdout %q, stderr %q", stdout.String(), stderr.String())
+			}
+			// An exit code of 0, and a command that does not read its input.
+			p, err = g.Exec(context.Background(), io.Discard, nil, "sh", "-c", "echo ignored >&2")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if code, err := p.Wait(); err != nil || code != 0 {
+				t.Fatalf("code %d, err %v", code, err)
+			}
+		})
+	}
+}
+
+func TestTheHelperRefusesAnExecThatIsNotInItsPolicy(t *testing.T) {
+	c, s := start(t)
+	for _, g := range []Gate{c, s.Local()} {
+		p, err := g.Exec(context.Background(), io.Discard, io.Discard, "bash", "-c", "id")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := p.Wait(); err == nil || !strings.Contains(err.Error(), "not in the list") {
+			t.Fatalf("got %v", err)
+		}
+	}
+	// A helper with no exec.
+	s = &Server{Run: runOnly{execx.Host{}}, Allow: func(Command) error { return nil }, UIDs: []uint32{uint32(os.Getuid())}}
+	path := filepath.Join(t.TempDir(), "gate.sock")
+	l, err := net.Listen("unix", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	go s.Serve(l)
+	for _, g := range []Gate{&Client{Path: path}, s.Local()} {
+		p, err := g.Exec(context.Background(), io.Discard, io.Discard, "sh", "-c", "true")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := p.Wait(); err == nil || !strings.Contains(err.Error(), "no exec") {
+			t.Fatalf("got %v", err)
+		}
+	}
+}
+
+// runOnly is a runner with no terminals and no exec.
+type runOnly struct{ execx.Runner }
+
+func TestClosingAnExecStopsTheCommand(t *testing.T) {
+	c, s := start(t)
+	for name, g := range map[string]Gate{"socket": c, "local": s.Local()} {
+		t.Run(name, func(t *testing.T) {
+			out := &lockedBuffer{}
+			p, err := g.Exec(context.Background(), out, io.Discard, "sh", "-c", "echo ready; sleep 60")
+			if err != nil {
+				t.Fatal(err)
+			}
+			eventually(t, func() bool { return strings.Contains(out.String(), "ready") })
+			p.Close()
+			done := make(chan struct{})
+			go func() { p.Wait(); close(done) }()
+			select {
+			case <-done:
+			case <-time.After(10 * time.Second):
+				t.Fatal("the command did not stop")
+			}
+		})
+	}
+}
+
+// A program that left the session keeps the output open after the end of the command. The
+// exit code comes after its output, and the input of the worker does not wait in that time.
+func TestAnExecWaitsForTheOutputButNotForTheInput(t *testing.T) {
+	c, s := start(t)
+	for name, g := range map[string]Gate{"socket": c, "local": s.Local()} {
+		t.Run(name, func(t *testing.T) {
+			out := &lockedBuffer{}
+			p, err := g.Exec(context.Background(), out, io.Discard, "sh", "-c", "(sleep 2; echo late) & echo started")
+			if err != nil {
+				t.Fatal(err)
+			}
+			eventually(t, func() bool { return strings.Contains(out.String(), "started") })
+			time.Sleep(200 * time.Millisecond)
+			written := make(chan error, 1)
+			go func() {
+				var err error
+				for range 3 {
+					if _, err = p.Write([]byte("keys\n")); err != nil {
+						break
+					}
+				}
+				written <- err
+			}()
+			select {
+			case err := <-written:
+				if err != nil {
+					t.Fatalf("input after the end of the command: %v", err)
+				}
+			case <-time.After(time.Second):
+				t.Fatal("the input waited for the end of the output")
+			}
+			if code, err := p.Wait(); err != nil || code != 0 || out.String() != "started\nlate\n" {
+				t.Fatalf("code %d, err %v, output %q", code, err, out.String())
+			}
+		})
+	}
+}
+
+// Only an exec has a standard error. The worker refuses such a message for a different
+// request.
+func TestAnErrorOutputOutsideAnExecIsNotValid(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "gate.sock")
+	l, err := net.Listen("unix", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	go func() {
+		conn, err := l.Accept()
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		readMessage(conn)
+		writeMessage(conn, msgErrOutput, []byte("x"))
+		writeMessage(conn, msgResponse, []byte(`{"out":"y"}`))
+	}()
+	if _, err := (&Client{Path: path}).Run(context.Background(), "echo", "y"); err == nil || !strings.Contains(err.Error(), "not valid") {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestPeerCredGivesTheUIDAndTheGID(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "peer.sock")
+	l, err := net.Listen("unix", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	accepted := make(chan net.Conn, 1)
+	go func() {
+		conn, err := l.Accept()
+		if err != nil {
+			close(accepted)
+			return
+		}
+		accepted <- conn
+	}()
+	client, err := net.Dial("unix", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+	conn, ok := <-accepted
+	if !ok {
+		t.Fatal("no connection")
+	}
+	defer conn.Close()
+	uid, gid, err := PeerCred(conn)
+	if err != nil || uid != uint32(os.Getuid()) || gid != uint32(os.Getgid()) {
+		t.Fatalf("uid %d, gid %d, err %v; want %d and %d", uid, gid, err, os.Getuid(), os.Getgid())
+	}
+	if _, _, err := PeerCred(&net.TCPConn{}); err == nil {
+		t.Fatal("a connection that is not a Unix socket gave no error")
 	}
 }

@@ -101,6 +101,8 @@ class WebsiteResource extends JsonResource
             // the SFTP container of the server.
             'sftp' => [
                 'enabled' => (bool) $this->sftp_enabled,
+                // The SSH shell in the container of the website (docs/security.md#the-ssh-shell).
+                'shell' => (bool) $this->sftp_shell,
                 'host' => $this->server ? self::sftpHost($this->server->agent_url) : null,
                 // The SFTP container of the server. An agent of release 0.1 uses SSH on port 22.
                 'port' => $this->server?->sftp_port ?? 22,

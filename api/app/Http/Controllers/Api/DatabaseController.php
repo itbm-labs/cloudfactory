@@ -11,6 +11,7 @@ use App\Models\DatabaseUser;
 use App\Models\Website;
 use App\Services\Audit;
 use App\Services\DatabaseEngines;
+use App\Services\DatabaseExtensions;
 use App\Services\DatabaseNames;
 use App\Services\DatabaseServers;
 use App\Services\JobDispatcher;
@@ -33,6 +34,9 @@ use Illuminate\Validation\ValidationException;
  * A Valkey database is one database number of a Valkey database server. It always has one user
  * with the same name. The agent gives the number, and the panel shows it when the job is
  * complete.
+ *
+ * A PostgreSQL database can have extensions, for example PostGIS and pgvector
+ * (DatabaseExtensions).
  */
 class DatabaseController extends Controller
 {
@@ -72,6 +76,8 @@ class DatabaseController extends Controller
             // keys. The number is null until the agent made the database.
             'number' => $d->number,
             'keys' => $d->key_count,
+            // PostgreSQL only: the extensions that the agent made.
+            'extensions' => $d->extensions,
         ];
     }
 
@@ -88,7 +94,9 @@ class DatabaseController extends Controller
             // The database server that gets the database. With none, the panel selects the
             // first database server of the engine that has space.
             'databaseServerId' => ['sometimes', 'nullable', 'string'],
-        ]);
+            ...DatabaseExtensions::rules(),
+        ], DatabaseExtensions::messages());
+        $extensions = DatabaseExtensions::forEngine($data['engine'], $data['extensions'] ?? []);
         $name = DatabaseNames::full($website, 'name', $data['name']);
         $withUser = $data['createUser'] ?? true;
         $serverId = $data['databaseServerId'] ?? null;
@@ -110,10 +118,11 @@ class DatabaseController extends Controller
 
         // Audit finding R6: the count and the new row are in one transaction, with a lock
         // that stops two requests from passing the limit at the same time.
-        [$database, $server] = DB::transaction(function () use ($website, $data, $name, $withUser, $serverId) {
+        [$database, $server] = DB::transaction(function () use ($website, $data, $name, $withUser, $serverId, $extensions) {
             // The plan of the database server gives the number of its databases.
             $server = DatabaseServers::checkSpace(DatabaseServers::forDatabase($website, $data['engine'], $serverId)[0]);
-            $database = $website->databases()->create(['engine' => $data['engine'], 'name' => $name, 'database_server_id' => $server->id]);
+            // The panel removes the row when the job fails, so the list is the list of the agent.
+            $database = $website->databases()->create(['engine' => $data['engine'], 'name' => $name, 'database_server_id' => $server->id, 'extensions' => $extensions]);
             if ($withUser) {
                 $user = $website->databaseUsers()->create(['engine' => $data['engine'], 'name' => $name, 'access' => 'website', 'database_server_id' => $server->id]);
                 $user->databases()->attach($database->id, ['privileges' => 'readwrite']);
@@ -135,6 +144,7 @@ class DatabaseController extends Controller
             'access' => $withUser ? 'website' : null,
             // The agent makes a database server that it does not have.
             'databaseServer' => $server->forAgent(),
+            'extensions' => $extensions,
         ]), "Create database {$name}", $website, databaseServer: $server);
         Audit::record($request, 'Created database', "{$website->name} {$name}", $website->customer_id);
 
@@ -147,6 +157,22 @@ class DatabaseController extends Controller
             ...DatabaseServers::connection($website, $server),
             'job' => new JobResource($job),
         ], 202);
+    }
+
+    /**
+     * Changes the extensions of a PostgreSQL database. The answer has the database with the
+     * extensions that it has now. The list changes when the job is complete.
+     */
+    public function update(Request $request, string $websiteId, string $databaseId): JsonResponse
+    {
+        $website = $this->findWebsite($request, $websiteId);
+        $database = $website->databases()->with('databaseServer.server')->findOrFail($databaseId);
+        abort_if($website->customer?->isSuspended() ?? false, 409, 'This customer is suspended. Lift the suspension before you change the extensions of a database.');
+        $data = $request->validate(DatabaseExtensions::rules(present: true), DatabaseExtensions::messages());
+        $job = DatabaseExtensions::change($this->jobs, $website, $database, $data['extensions']);
+        Audit::record($request, 'Changed database extensions', "{$website->name} {$database->name}: ".(implode(', ', $job->payload['extensions']) ?: 'none'), $website->customer_id);
+
+        return response()->json(['database' => self::present($database, $website), 'job' => new JobResource($job)], 202);
     }
 
     public function destroy(Request $request, string $websiteId, string $databaseId): JsonResponse

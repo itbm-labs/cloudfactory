@@ -97,6 +97,7 @@
                 ],
                 "sftp": {
                     "enabled": true,
+                    "shell": false,
                     "host": "web-2.panel.example",
                     "port": 2222,
                     "username": "cornerba_f8cd",
@@ -191,6 +192,7 @@
                 ],
                 "sftp": {
                     "enabled": false,
+                    "shell": false,
                     "host": "web-3.panel.example",
                     "port": 2222,
                     "username": "eventsha_08d5",
@@ -291,6 +293,7 @@
                 ],
                 "sftp": {
                     "enabled": false,
+                    "shell": false,
                     "host": "web-2.panel.example",
                     "port": 2222,
                     "username": "harbourb_fe76",
@@ -383,6 +386,7 @@
                 ],
                 "sftp": {
                     "enabled": false,
+                    "shell": false,
                     "host": "web-2.panel.example",
                     "port": 2222,
                     "username": "northwin_8223",
@@ -473,6 +477,7 @@
                 ],
                 "sftp": {
                     "enabled": false,
+                    "shell": false,
                     "host": "web-1.panel.example",
                     "port": 2222,
                     "username": "reportsn_bc3b",

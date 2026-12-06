@@ -3,6 +3,7 @@ import { useStore } from "../api/hooks";
 import { Topbar } from "../components/Layout";
 import { Card, Empty, Meter, PageHeader, Status, TableWrap } from "../components/ui";
 import { AccountExportsPanel } from "../features/AccountExports";
+import { GitHubAccountsCard } from "../features/GitHubApp";
 import { PlanFeatureList } from "../features/PlanFeatureFields";
 import { bytes, longDate, ratio } from "../lib/format";
 import { SecretManagersCard } from "./SecretManagers";
@@ -122,6 +123,7 @@ export function AccountPage() {
           </div>
         </Card>
         <div className="mt"><SecretManagersCard /></div>
+        <GitHubAccountsCard customerId={customer.id} />
         <div className="mt"><AccountExportsPanel customerId={customer.id} customerName={customer.name} /></div>
       </main>
     </>

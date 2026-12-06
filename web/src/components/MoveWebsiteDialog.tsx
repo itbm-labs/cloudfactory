@@ -60,7 +60,7 @@ export function MoveWebsiteDialog({ website, onClose }: { website: Website; onCl
                 The databases stay where they are. After the move, the website connects to {remote.length === 1 ? "this database server" : "these database servers"} with the network name: {remote.map((s, i) => <span key={s.id}>{i > 0 && ", "}<code>{s.networkHost ?? s.host}:{s.networkPort ?? s.port}</code></span>)}. An app that uses <code>mariadb.internal</code>, <code>postgres.internal</code> or <code>valkey.internal</code> loses the connection. Change it to the network name first.
               </li>
             )}
-            {website.sftp?.enabled && <li>The SFTP host changes to the host of the new server.</li>}
+            {website.sftp?.enabled && <li>The {website.sftp.shell ? "SFTP and SSH host" : "SFTP host"} changes to the host of the new server.</li>}
           </ul>
         </div>
       </form>

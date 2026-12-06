@@ -242,13 +242,13 @@ describe("the Packs page", () => {
     render(<MemoryRouter initialEntries={["/packs"]}><App /></MemoryRouter>);
     const card = (await screen.findByRole("heading", { name: "Joomla 1.0.0" })).closest(".card") as HTMLElement;
     expect(card.textContent).toContain("cf-app/1, installed in a new website");
-    expect(card.textContent).toContain("FrankenPHP with PHP 8.5 or 8.4; Apache + PHP-FPM with PHP 8.5 or 8.4");
+    expect(card.textContent).toContain("FrankenPHP with PHP 8.4 or 8.5; Apache + PHP-FPM with PHP 8.4 or 8.5");
     expect(card.textContent).toContain("At least 256 MiB of memory and 1024 MiB of disk space");
     expect(card.textContent).toContain("MariaDB or PostgreSQL");
-    expect(within(card).getByText("Signed by the Cloudfactory release key")).toBeTruthy();
+    expect(within(card).getByText("Signed by Example Hosting Ltd")).toBeTruthy();
     // An app pack has no images and no websites of its own: the table gives the files and the commands.
     const steps = within(card).getAllByRole("row").map((r) => r.textContent);
-    expect(steps.some((r) => r?.startsWith("Downloadhttps://github.com/joomla/joomla-cms/releases/download/6.2.1/"))).toBe(true);
+    expect(steps.some((r) => r?.startsWith("Downloadhttps://downloads.joomla.org/cms/joomla6/6-2-2/"))).toBe(true);
     expect(steps.some((r) => r?.startsWith("Set up") && r.includes("installation/joomla.php install"))).toBe(true);
     expect(steps.some((r) => r?.startsWith("Cron job") && r.includes("*/15 * * * *"))).toBe(true);
     expect(within(card).queryByText("Websites")).toBeNull();

@@ -6,6 +6,7 @@ use App\Demo\DemoAcme;
 use App\Demo\DemoAgentClient;
 use App\Demo\DemoContainerRegistry;
 use App\Demo\DemoDomainPolicy;
+use App\Demo\DemoGitHubApp;
 use App\Demo\DemoLookup;
 use App\Demo\DemoMailDns;
 use App\Demo\DemoUptimeProbe;
@@ -15,6 +16,7 @@ use App\Services\AgentClient;
 use App\Services\Certificates\Acme;
 use App\Services\Dns\Lookup;
 use App\Services\DomainPolicy;
+use App\Services\Git\GitHubApp;
 use App\Services\MailDns;
 use App\Services\Notifications\Channels\ChannelTransport;
 use App\Services\Notifications\Channels\DemoChannelTransport;
@@ -56,6 +58,8 @@ class DemoServiceProvider extends ServiceProvider
         $this->app->bind(Acme::class, fn () => self::enabled() ? new DemoAcme : Acme::fromConfig());
         // The demonstration mode asks no registry for the digest of a container image of a customer.
         $this->app->bind(ContainerRegistry::class, fn ($app) => self::enabled() ? new DemoContainerRegistry : new ContainerRegistry($app->make(Outbound::class)));
+        // The demonstration mode makes no request to GitHub.
+        $this->app->bind(GitHubApp::class, fn () => self::enabled() ? new DemoGitHubApp : new GitHubApp);
         // A zone at an external DNS provider gives its claim token, as the real provider does.
         $this->app->bind(DomainPolicy::class, fn () => self::enabled() ? new DemoDomainPolicy : new DomainPolicy);
         // The demonstration mode sends no email. It writes each email to the log.

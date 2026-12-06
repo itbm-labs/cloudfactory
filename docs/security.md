@@ -51,17 +51,21 @@ The product specification, section 6.4, gives the requirements.
   only for the administrators.
 - The container runs OpenSSH in gVisor. Root in the container starts sshd, because each session
   must change to the Unix user of its website. The container has only the capabilities
-  `SYS_CHROOT`, `SETUID`, `SETGID` and `KILL`, cannot get new privileges, and has a read-only
-  root file system.
+  `CHOWN`, `SYS_CHROOT`, `SETUID`, `SETGID` and `KILL`, cannot get new privileges, and has a
+  read-only root file system. sshd needs `CHOWN` to give the terminal of an SSH shell session
+  to the website user. Refer to [The SSH shell](#the-ssh-shell).
 - After the sign-in, the session runs as the website user, locked in the directory of the
   website (`ChrootDirectory`). The kernel of gVisor checks the file permissions, so a session
   cannot read the files of a different website. A bug in sshd after the sign-in has only the
-  permissions of the website user.
-- The container sees only the website directories in `/srv/cloudfactory/sites`. It does not
-  see the home directories, with the Podman storage of each user, or the disk image files.
+  permissions of the website user. A user with the SSH shell is locked in a different
+  directory, `/srv/cf-shell`. Refer to [The SSH shell](#the-ssh-shell).
+- The container sees only the website directories in `/srv/cloudfactory/sites`, and the
+  sockets of the SSH shell (read-only). It does not see the home directories, with the Podman
+  storage of each user, or the disk image files.
   It gets the mounts of the host below `/srv/cloudfactory/sites` (`rslave`), and it cannot
   give a mount to the host.
-- SFTP accepts SSH keys only. A key cannot open a shell, a terminal or a forwarded port.
+- SFTP accepts SSH keys only. A key of a website with no SSH shell cannot open a shell, a
+  terminal or a forwarded port. Refer to [The SSH shell](#the-ssh-shell).
 - Only a website user with at least one key is in the user list of the container. The agent
   never puts a user with a UID or GID below 1000 in the list.
 - The keys and the user list are read-only in the container. Root owns them.
@@ -70,9 +74,10 @@ The product specification, section 6.4, gives the requirements.
 - When SFTP goes off for a website, or the last key is removed, the agent stops the open SFTP
   sessions of that website user. A session does not stay open after the access is removed.
 - When a customer is suspended, the panel turns off SFTP for the websites of the customer and
-  keeps the keys. When the suspension ends, the panel turns SFTP on again for these websites.
-  The panel refuses to turn on SFTP for a suspended customer and for a website in the state
-  `failed`.
+  keeps the keys and the setting **SSH shell**. When the suspension ends, the panel turns SFTP
+  on again for these websites. A website gets its SSH shell again only when the plans and the
+  image still permit it. The panel refuses to turn on SFTP for a suspended customer and for a
+  website in the state `failed`.
 
 ## Files, logs, cron jobs, commands and deploys
 
@@ -175,6 +180,78 @@ The product specification, section 6.4, gives the requirements.
   the end of the day. The agent deletes the statistics of a website when they go off or when
   the website goes. Refer to [visitor-statistics.md](visitor-statistics.md#privacy).
 
+## The GitHub App
+
+The GitHub App is optional. With no app, the panel makes no request to GitHub. Refer to
+[github-app.md](github-app.md).
+
+- The private key, the client secret and the webhook secret of the app are encrypted with
+  `APP_KEY` in the database. No answer of the API, no job, no log line and no error message has
+  these secrets, an installation token or a GitHub user token.
+- Only an administrator with `platform:write` makes, changes or removes the app. The state value
+  of the manifest flow is random (43 characters). It is for one use, for 10 minutes, and for the
+  administrator who started the flow. The panel converts the code from GitHub with
+  `POST https://api.github.com/app-manifests/{code}/conversions`.
+- A new private key must be an RSA key of 2048 bits or more, and GitHub must accept it for the
+  same app (`GET https://api.github.com/app`). An error message never has a part of the key.
+- A customer can use a GitHub account only after the panel verified that the GitHub user who
+  connected it controls the account. The app asks for the user authorisation during the
+  installation, so GitHub gives a user authorisation code with the installation. The panel gets
+  a user token with the code, and does these checks:
+  - The installation is in `GET https://api.github.com/user/installations` of the user. GitHub
+    lists an installation when the user can access one of its repositories, so this check is
+    not sufficient.
+  - A user account: the GitHub user is the account (`GET https://api.github.com/user`).
+  - An organisation: the user has admin access to each repository of the installation. The
+    list `GET https://api.github.com/user/installations/{id}/repositories` must have each
+    repository of the installation (the total of
+    `GET https://api.github.com/installation/repositories`), and each repository must have
+    `admin`. The panel does not connect a suspended installation of an organisation, or one with
+    more than 1000 repositories.
+
+  Then the panel revokes the user token. It does not keep the token. Thus a forged
+  `installation_id` in the setup callback gives no access to the repositories of a different
+  GitHub account. A collaborator on one repository of an organisation cannot connect the other
+  repositories of the organisation.
+- The state value of a connection is random (43 characters). It is for one use, for 10 minutes,
+  for the user who started the connection, and for the customer. The panel examines again that
+  the user can see the customer and that the customer is not suspended.
+- One GitHub account belongs to one customer in the panel (`github_installations.installation_id`
+  is unique). A customer never sees or uses a GitHub account or a repository of a different
+  customer: the routes give 404, and a Git source accepts only a GitHub account of the customer
+  of the website. A token of a deploy, a branch check or the feedback is also refused when the
+  GitHub account and the website have different customers. A team member with a list of
+  websites cannot use the routes of the GitHub accounts, and cannot set or change the GitHub
+  account or the repository of a Git source.
+- The panel gets a new installation token for a deploy when it sends the job to the agent, not
+  when it makes the job. The token can only read the contents of the one repository
+  (`contents: read`), and stops after one hour. The job in the database and the job in the queue
+  do not have it. The panel examines each token that GitHub gives, and does not use a token with
+  more permissions or more repositories than it asked for.
+- The agent gives the token to Git in a read-only file in the build container of the step "Get
+  the code", not in the address, the command line or the environment. The agent removes the file
+  after the fetch. The build commands and the migration command never get the token.
+- The tokens of the commit status, the deployment and the comment are limited to the one
+  repository and to `statuses: write`, `deployments: write` or `pull_requests: write`. The panel
+  keeps them encrypted with `APP_KEY` in the cache, for a maximum of 55 minutes. A queued job of
+  the feedback has only IDs.
+- The webhook of the app accepts only a correct `X-Hub-Signature-256` of the webhook secret of
+  the app. The panel compares in constant time (`hash_equals`). It finds the Git sources by the
+  installation, the full name of the repository and the ID of the repository, never only by a
+  name. It ignores the events of an installation that no customer connected, and it never makes
+  an installation from an event. The events "deleted" and "suspend" of `installation` turn off
+  the installation. The panel ignores a delivery that it got already. If an error stops an
+  event, the panel forgets its delivery, so that **Redeliver** on GitHub can send the event
+  again.
+- The panel calls only `https://api.github.com` and `https://github.com`, with a time limit of
+  10 seconds, and follows no redirect. It never calls an address from an answer of GitHub. It
+  encodes each value in a path.
+- A log line about GitHub has the path template, the status and the request ID of GitHub. It
+  does not have a body, a header, a token, a key, a JWT or a code.
+- The comment on a pull request has only values of the panel, not the title or the branch name
+  of the pull request.
+- The demonstration mode makes no request to GitHub.
+
 ## WordPress
 
 - The agent runs WP-CLI in the gVisor container of the website, as the website user. WP-CLI
@@ -249,6 +326,10 @@ The product specification, section 6.4, gives the requirements.
   - The command log has the line that the terminal showed when the user pressed Enter. When
     a program in the shell shows its own prompt, for example a database client, the command
     log can also have the lines that the user typed there.
+  - The agent follows at most 4 lines that the user ended with Enter and that the output did
+    not show yet. The browser sends a paste in one message, and the agent reads no output
+    between the lines of one message. Thus the command log gets at most 4 commands from a
+    paste of many lines. The recording has the output of the other commands.
   - A full-screen program, for example an editor, gives no commands. The recording has its
     output.
   - A user can hide a command from the command log, for example with a script that does not
@@ -258,9 +339,14 @@ The product specification, section 6.4, gives the requirements.
   configuration file. Only the users who can see the website can read the recording.
 - When the panel does not get the commands for 2 minutes, the agent closes the terminal. Thus
   a user cannot continue to type commands that the command log does not keep.
-- When the connection closes, the agent sends `SIGHUP` to the shell, because `podman exec`
-  does not stop the process in the container. A program that the user starts with `nohup`
-  can continue to run, the same as in the container of the website.
+- The agent reports each open terminal to the panel each 30 seconds, also when it has no new
+  command. The panel checks the plan switch, the suspension of the customer and the state of
+  the website again at each report. When the panel refuses the terminal, the agent closes it.
+  When the panel does not answer for 5 minutes, the agent closes it too.
+- When the connection closes, the agent sends `SIGHUP` to the process group of the shell, and
+  `SIGKILL` after 5 seconds, because `podman exec` does not stop the process in the container.
+  A program that leaves the process group, for example with `setsid`, can continue to run, the
+  same as in the container of the website.
 - The terminal relay (`cf-panel-terminal`) is a separate container on the panel server. It has
   no capabilities and a read-only root file system. It reads only `APP_KEY`, and it has no
   connection to the database. It copies the messages between the browser and the agent and
@@ -278,6 +364,193 @@ The product specification, section 6.4, gives the requirements.
   relay port on the private service address.
 - A website can have 2 open terminals. The shell closes after 30 minutes with no input, and a
   session closes after 12 hours. The API accepts 30 new terminals each minute from one user.
+
+## The SSH shell
+
+The owner of a website can use SSH with the SFTP key of the website: a shell, a command such as
+rsync, Git, Composer or WP-CLI, and SFTP. The session runs in the container of the website.
+The command log keeps the command line of each SSH session and the commands typed in a
+terminal. These rules apply:
+
+- The SSH shell is off by default. The plan of the website must have the switch `ssh_shell`
+  (off in a new plan), SFTP must be on, and the owner must turn on **SSH shell** for the
+  website. For a customer of a reseller, the plan of the reseller must also have the switch.
+  Only a website with a built-in image of Cloudfactory can have the shell. A pack image and a
+  custom image cannot have it.
+- When the website gets a plan with the switch off, when its plan loses the switch, or when
+  the website gets a pack image or a custom image, the panel turns off the SSH shell of the
+  website. When SFTP goes on again and the plans or the image do not permit the shell, the
+  panel turns off the shell too.
+- These cases do not turn off the setting **SSH shell** of a website:
+  - The plan of the reseller does not have the switch. The panel then refuses the sessions of
+    the website. When the website gets a different plan with the switch, it keeps the
+    setting. When SFTP of the website goes on again, the panel turns off the shell.
+  - A suspension of the customer turns off SFTP. The website keeps the setting.
+  - The website moves to a different server. The new server gets the setting. When the plan
+    or the image of the website changes during the move and does not permit the shell, the
+    panel then turns off the shell on the new server.
+- The SSH service is sshd in `cf-sftp`. sshd gives the shell only to the members of the group
+  `cf-shell`. The agent puts a website user in this group only when the panel turned the shell
+  on. Each other user keeps the global settings of `images/sftp/sshd_config`: SFTP only, in the
+  directory of the website.
+- sshd locks a member of `cf-shell` in the chroot `/srv/cf-shell` and runs the forced command
+  `/cf-ssh`. The chroot has only this program and the mount point of the sockets. Root owns
+  them, and only root can change them. The login shell of the user in the container is
+  `/cf-ssh` too.
+- `/cf-ssh` is a small static program with no logic for the session. It sends the facts of the
+  session to the agent: the command, the terminal and its size, and the client address. Then
+  it copies the bytes. The agent decides what runs. `/cf-ssh` refuses a UID that is not in the
+  range of the website users.
+- The root helper makes the directory `/run/cloudfactory-ssh/<uid>` for each website user with
+  the shell. The worker of the agent owns it, its group is the group of that website user, and
+  its mode is `0750`. The worker binds the socket `ssh.sock` in it. The parent directory has
+  the mode `0711`, so a user cannot list the directories of other websites.
+- `cf-sftp` mounts `/run/cloudfactory-ssh` read-only at `/srv/cf-shell/sock`. gVisor runs with
+  `host-uds=open`: a process in the sandbox can connect to a socket of the host, but it cannot
+  make one. The SSH sockets are the only sockets of the host in the mounts of `cf-sftp`.
+- The agent identifies the website user of a session in three ways:
+  - By the path. `/cf-ssh` runs as the website user, and it can connect only to the socket in
+    the directory of its own group. The sentry of gVisor and the kernel of the host check the
+    permissions with the UID and the GID of the session.
+  - By the credentials of the peer (`SO_PEERCRED`). The UID and the GID must be the UID and
+    the GID of the website. The agent refuses the UID 0, so it refuses all sessions when gVisor
+    does not give the credentials of the session.
+  - By the panel, which approves each session.
+
+  The agent takes the website from the socket that accepted the connection, never from the
+  message of `/cf-ssh`.
+- Each session runs in the gVisor container of the website, as the website user, with the
+  limits of the website: `runuser -u <user> -- podman exec`, the same as the web terminal. The
+  firewall rules of the website user apply. The session sees the same files as the website, and
+  starts in `/app`. sshd and `/cf-ssh` do not run the command.
+- The SFTP of a member of `cf-shell` also runs in the container of the website: the SFTP server
+  of OpenSSH in the image, in `/app`, with the umask `0027`. Thus it needs the website, the
+  agent and the panel. When the website is stopped, or the agent or the panel is not available,
+  the user cannot use SFTP. When the shell goes off, the user gets the SFTP of the chroot again.
+- `podman exec` runs with no detach keys (`--detach-keys=`). Thus binary data from rsync, Git
+  or SFTP cannot detach the session.
+- The agent asks the panel before each session (`POST /api/agent/v1/ssh-sessions`). The panel
+  checks the SSH shell and SFTP of the website, the image, the plan switch, the suspension of
+  the customer, and that the website runs. The plan switch does not apply to SFTP. When the
+  panel refuses, or does not answer in 15 seconds, nothing runs, and `/cf-ssh` writes the
+  reason to stderr. sshd does not send stderr to an SFTP client, so an SFTP client sees only
+  that the connection closed.
+- The agent reports each open session to the panel each 30 seconds, also when it has no new
+  command. The panel checks the session again at each report. When the panel refuses the
+  session (409) or does not know it (404), the agent closes the session with the reason of the
+  panel. When the panel refuses the commands with a different status from 400 to 499, for
+  example 422, the agent closes the session at once. When the status is 422 or 413, the panel
+  does not keep the commands of that report. The agent writes their number to its log, and it
+  sends the end report without them. When the panel refuses the commands of the end report in
+  the same way, the agent sends the end report again with no commands. Thus the panel gets the
+  end of the session and the recording. A status 429 is not a refusal: the agent sends the
+  report again. When the panel does not answer for 5 minutes, the agent closes the session.
+  Thus a change of the plan, a change of the plan of the reseller, a suspension or a stop
+  closes the open sessions in 30 seconds. The web terminal has the same reports.
+- The panel records each SSH session: the actor `SSH key`, the client address, the mode, the
+  times, the reason of the end and the exit code. It adds the command to the command log of
+  the website, with the source `ssh`, before the command starts. A customer cannot change or
+  remove a session or its commands. The panel records the change of the SSH shell of a website
+  in the audit log, not each session.
+- The command log shows a control character in a command as an escape, for example `\n`. It
+  shows a backslash as `\\`. Thus a new line and the text `\n` give different lines. The
+  agent refuses a command that has more than 8000 characters in the command log, with the
+  escapes (`sshCommandChars` in `schema/input-rules.json`). It also refuses a command that is
+  not valid UTF-8 or that has a NUL character. Thus the command log does not cut a command line.
+- The panel removes the spaces and the invisible characters, for example U+2800, at the start
+  and at the end of each command in a report. It does not keep a command that is then empty,
+  and it keeps the other commands of the report.
+- These limits of the command log apply:
+  - A command with no terminal, for example `rsync --server …` or `git-upload-pack`, gives
+    only its command line. The command log does not have its input or its output.
+  - `ssh host sh < script` gives only `sh`. The command log does not have the script.
+  - A shell with no terminal (`ssh -T host < script`) gives the fixed line
+    `(shell with no terminal: its input is not in the log)`.
+  - With a terminal, the agent follows at most 4 lines that the client ended with Enter and
+    that the output did not show yet. `/cf-ssh` sends the input of each read to the agent in
+    one frame of at most 32 KiB. The agent reads no output between the lines of one frame.
+    Thus the command log gets at most 4 commands from each frame, for example from a paste of
+    many lines or from the input of `ssh -tt host < script`. A script of more than 32 KiB, or
+    a script that arrives in parts while the output comes back, gives more frames, and thus
+    it can give more commands. The other commands are only in the recording, which stops at
+    1 MiB.
+  - SFTP has no entry for each file operation. The panel records the session with the mode
+    `sftp`, and no command.
+  - Only the journal of `cf-sftp` has the fingerprint of the key of a session
+    (`Accepted publickey`).
+- With a terminal, the agent finds the command lines in the output, the same as in the web
+  terminal, and records the output to 1 MiB. A session with no terminal has no recording.
+- The keys of a member of `cf-shell` have the options `restrict,pty`: `restrict` turns off all
+  forwarding and `~/.ssh/rc`, and `pty` permits a terminal again. The keys of the other users
+  have `restrict`. sshd also has `DisableForwarding yes`, `PermitUserRC no` and
+  `PermitUserEnvironment no` for all users, and no `AcceptEnv`. Thus a client cannot forward a
+  port, a socket or the agent, and cannot set an environment variable, for example
+  `LD_PRELOAD`. The session gets the variables of the website, `HOME=/tmp`, and `TERM` when it
+  has a terminal. The agent checks `TERM` with the rule `terminalType`.
+- These limits apply to the sessions:
+  - A website can have 4 SSH sessions at the same time, in addition to its 2 web terminals. A
+    server can have 32 SSH sessions.
+  - A website user can have 4 connections that did not start yet, and a server 64. `/cf-ssh`
+    must send the facts of the session in 10 seconds.
+  - A session with a terminal closes after 30 minutes with no input. A session with no
+    terminal closes after 60 minutes with no data in the two directions. Each session closes
+    after 12 hours.
+  - The agent accepts 120 new SSH sessions each minute for one website, with a burst of 30.
+    When a website opens more, `/cf-ssh` writes
+    `Too many SSH sessions opened for this website. Wait a minute.`
+  - The panel accepts 150 new SSH sessions each minute for one website, and 1200 each minute
+    from one server. Thus one website can use at most 150 of the 1200 sessions of its server
+    in one minute. When the panel refuses a session for these limits, `/cf-ssh` writes the
+    reason of the panel. The agent does not ask the panel again.
+  - The panel counts a request for these limits only after the agent check (the token and the
+    client certificate). Thus a leaked token alone cannot use up the limits of a server.
+  - These limits count each session, also each SFTP session of a website with the shell.
+    Thus the agent or the panel can refuse a tool that opens many sessions, for example
+    Ansible with no pipelining, which opens some sessions for each task. Turn on pipelining
+    in Ansible.
+- These events close the SSH sessions of a website:
+  - The SSH shell or SFTP goes off, or a key goes away. The agent stops the sessions of the
+    user in `cf-sftp` (`pkill`). When the shell goes off, the root helper also removes the
+    directory of the socket, and the worker closes the socket.
+  - The website stops, or the panel removes it.
+  - The panel refuses a report of the session.
+  - A time limit ends.
+  - The agent stops or restarts.
+- When a session closes, the agent sends `SIGHUP` to the process group of the session in the
+  container, and `SIGKILL` after 5 seconds. A process that leaves the process group, for
+  example with `setsid` or a double fork, does not get these signals. It can run until the
+  container of the website starts again. This is the same as a process that the code of the
+  website starts.
+- A restart or an update of the agent closes all SSH sessions of the server, also a long rsync.
+- When an update changes the unit of `cf-sftp`, for example to a new image, the agent starts
+  `cf-sftp` again. This closes all SFTP sessions of the server. The update to the first
+  release with the SSH shell always does this, because the unit gets the mount of the sockets.
+- The exit codes 125, 126 and 127 of Podman look like the exit codes of the command.
+- A session with no terminal sends the exit code after the end of its output, as sshd does.
+  Thus a program that continues in the background and keeps stdout open also keeps the
+  session open. The session then closes when the client closes it or when a time limit ends.
+- With a terminal, the agent continues to read the output of the terminal after the command
+  ends, until no output comes for 2 seconds. While the client is slow to read the output, the
+  agent waits for it. Thus a slow client gets all the output, for example of
+  `ssh -t host cat big-file`. A program that continues in the background and writes to the
+  terminal each 2 seconds or more frequently also keeps the session open. The session then
+  closes when the client closes it or when a time limit ends.
+- When the command ends, the agent waits for a slow client to read the last output and the
+  exit code. It waits for the idle time of the session at most: 30 minutes with a terminal, 60
+  minutes with no terminal. When the agent closes a session, it waits for 5 seconds at most.
+  The end report does not wait for the client: the agent sends the reason of the end, the
+  exit code, the last commands and the recording to the panel during this wait. The session
+  counts for the limits of the sessions until the client has the exit code or the wait ends.
+- stdout and stderr of a session go through one connection. A client that stops reading
+  stderr thus also stops stdout. OpenSSH always reads the two.
+- Root in `cf-sftp` can change to each website user, and it can read and write the files of all
+  websites. With `CHOWN`, it can also change the owner of these files. With the SSH shell, root
+  in `cf-sftp` can also connect to the socket of each website that has the shell, as its
+  website user. Thus it can run commands in the container of that website, with the
+  environment variables (secrets) and the network address of the website. These items limit
+  this: only the websites with the shell have a socket, the panel checks each session, and the
+  worker of the agent writes the command log. The only full correction is one sshd for each
+  website.
 
 ## Databases
 
@@ -763,7 +1036,7 @@ helper does only the work of three lists:
 
 | List | What the worker can ask for |
 | --- | --- |
-| Commands | A program as the Unix user of a website (`runuser -u <user>`), also in a PTY for the web terminal. A command of a fixed form as the Unix user of a database server or as `cf-edge`, for example a database client in the container of that database server. Some root commands with fixed arguments: the commands of the status report, the updates of the operating system, the reboot, and restic with paths that the root helper examines. |
+| Commands | A program as the Unix user of a website (`runuser -u <user>`), also in a PTY for the web terminal and the SSH shell, or with separate pipes and an exit code for an SSH command. A command of a fixed form as the Unix user of a database server or as `cf-edge`, for example a database client in the container of that database server. Some root commands with fixed arguments: the commands of the status report, the updates of the operating system, the reboot, and restic with paths that the root helper examines. |
 | Operations | Root work that has a name, for example `user.ensure`, `unit.write`, `user.quota`, `site.resize` and `db.prepare`. Each operation has typed values, and the root helper examines each value. |
 | Connections | The admin socket of the edge proxy, and some ports on the private service address and on the database network. One of these ports is the management API of the mail server. A different one is the virus scanner of the mail: the worker only checks that it answers. |
 
@@ -822,6 +1095,10 @@ These rules apply to the three lists:
   removes that previous binary when the worker has operated for 10 minutes. Thus a person
   who can stop the worker again and again cannot make the service go back to an agent that
   is one root process.
+- The root helper makes the directory of the SSH socket of each website user with the SSH
+  shell, from the keys file of that user. The worker gives only the Unix user, the state of
+  SFTP and of the shell, and the keys. The worker binds the socket in that directory. Refer to
+  [The SSH shell](#the-ssh-shell).
 - The root helper connects the worker to the port of a website, to the HTTPS port of the edge
   proxy, to the SFTP port, to the agent port of the panel and to the terminal relay of the
   panel on the private service address.
@@ -914,6 +1191,9 @@ each row of each table.
 | Secret | How the panel keeps it |
 | --- | --- |
 | Credentials of the backup storage, for example the S3 keys: the shared key, and the key of each server | Encrypted with `APP_KEY`. The API does not show them again. The panel sends the key of a server only to that server. |
+| Private key, client secret and webhook secret of the GitHub App | Encrypted with `APP_KEY`. The API does not show them. |
+| Installation tokens of the GitHub App | A token of a deploy goes only into the request to the agent. The other tokens are encrypted with `APP_KEY` in the cache (the table `cache` by default), for a maximum of 55 minutes. |
+| GitHub user tokens of a connection | Not kept. The panel revokes the token after the check. |
 | restic repository passwords, one for each server | Encrypted with `APP_KEY`. The panel sends a password only to its server. Only an administrator can show the passwords, and the audit log records each view. |
 | TOTP secret of a user | Encrypted with `APP_KEY`. A secret that is not set up yet is encrypted in the cache. |
 | Job data, which can hold database passwords for the agent | Encrypted with `APP_KEY`. The panel removes the passwords when the job is complete. |
@@ -1114,12 +1394,19 @@ directory with mode 0700:
   reseller's customers. Only an administrator can change servers and images.
 - Only an administrator or the reseller of the customer can change the plan of a website. The
   panel checks the website limit of the plan in a database transaction, also for staging copies.
-- A reseller can give its customers only its own plan and the plans that an administrator sets
-  for it (`allowedPlanIds`). The websites of all customers of a reseller also count against the
-  website limit of the plan of the reseller.
+- A reseller can give its customers only its own plan, the plans that an administrator sets
+  for it (`allowedPlanIds`) and the plans that it made. A plan of a reseller must fit in the
+  plan of the reseller, and only the customers below that reseller can have it. The websites,
+  database servers, mailboxes, mail storage, DNS zones and named networks of all customers
+  below a reseller also count against the plan of the reseller. To make, change or delete its
+  own plans, a reseller needs the scopes `customers:write` and `platform:write`.
 - Only an administrator or the direct reseller of a customer can change the plan or the
   suspension of the customer. A reseller further up suspends the reseller between them. Thus a
   reseller below cannot lift a suspension that a reseller above set.
+- A change of a plan sends the new limits to each website of the plan. Thus the panel limits a
+  reseller to 60 plan changes in one hour. A website owner gets the status 403 for each plan ID,
+  so the answer does not tell which plans exist. An owner does not see the name of a reseller
+  above its own provider.
 - When an administrator suspends a customer, the panel deletes the API tokens of the customer.
   A suspended user cannot use the API. Only an administrator can lift a suspension that an
   administrator set. No request starts a website while its customer, or a reseller above its

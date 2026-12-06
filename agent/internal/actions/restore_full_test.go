@@ -56,7 +56,7 @@ func TestFullRestoreRestoresTheFilesAndThenTheDatabases(t *testing.T) {
 		switch {
 		case strings.Contains(c, "tar --create --file=- --directory="+staging+app+" -- ."):
 			copied = i
-		case strings.Contains(c, "mariadb --sandbox --user=cfdefiner_") && strings.HasSuffix(c, "--batch acme_x7k2_shop"):
+		case strings.Contains(c, "mariadb --sandbox --local-infile=0 --user=cfdefiner_") && strings.HasSuffix(c, "--batch acme_x7k2_shop"):
 			maria = i
 		case strings.Contains(c, "pg_restore") && strings.Contains(c, "acme_x7k2_blog"):
 			pg = i

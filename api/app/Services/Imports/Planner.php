@@ -8,6 +8,7 @@ use App\Models\Image;
 use App\Models\Import;
 use App\Models\MailDomain;
 use App\Models\Website;
+use App\Plans\MailTotals;
 use Illuminate\Support\Collection;
 
 /**
@@ -66,17 +67,14 @@ final class Planner
             ];
         }
 
-        // The mailboxes that do not fit in the plan of the customer fail.
-        $plan = $import->customer?->plan;
-        $used = $import->customer ? $import->customer->mailboxes() : null;
+        // The mailboxes that do not fit in the plan of the customer, or in the plan of a
+        // reseller above it, fail.
+        $customer = $import->customer;
 
         return [
             'websites' => $websites,
             'mailDomains' => $mail,
-            'mailSpace' => $plan && $used ? [
-                'mailboxes' => max(0, $plan->mailboxes - $used->count()),
-                'bytes' => max(0, $plan->mail_storage_bytes - (int) $used->sum('quota_bytes')),
-            ] : null,
+            'mailSpace' => $customer?->plan ? MailTotals::free($customer) : null,
             'dnsZones' => $zones,
             'images' => $images->map(fn (Image $i) => ['id' => $i->id, 'name' => $i->name, 'phpVersion' => $i->php_version])->values()->all(),
         ];

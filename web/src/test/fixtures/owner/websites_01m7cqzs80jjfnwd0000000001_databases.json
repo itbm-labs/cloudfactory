@@ -13,7 +13,8 @@
                 "port": 3306,
                 "sizeBytes": 325058560,
                 "number": null,
-                "keys": null
+                "keys": null,
+                "extensions": []
             }
         ],
         "users": [

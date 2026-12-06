@@ -13,7 +13,11 @@
                 "port": 5432,
                 "sizeBytes": 100663296,
                 "number": null,
-                "keys": null
+                "keys": null,
+                "extensions": [
+                    "pg_trgm",
+                    "vector"
+                ]
             },
             {
                 "id": "01m7cqzs803h34e2000000000b",
@@ -24,7 +28,8 @@
                 "port": 3306,
                 "sizeBytes": 171966464,
                 "number": null,
-                "keys": null
+                "keys": null,
+                "extensions": []
             },
             {
                 "id": "01m7cqzs803h34e20000000005",
@@ -35,7 +40,8 @@
                 "port": 6379,
                 "sizeBytes": 0,
                 "number": 2,
-                "keys": 227
+                "keys": 227,
+                "extensions": []
             }
         ],
         "users": [

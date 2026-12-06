@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { appImageIds, appInstallInput, emptyAppValues, listApps, type AppAdmin } from "../api/apps";
 import { useAction, useLoad, useStore } from "../api/hooks";
+import { plansUnder } from "../api/resellerPlans";
 import { ApiError, createWebsite, makeCustomer } from "../api/store";
 import type { WordPressAdmin } from "../api/types";
 import { contextCustomers } from "../api/selectors";
@@ -153,7 +154,9 @@ export function NewWebsitePage() {
   const [customer, setCustomer] = useState({ name: "", email: "" });
   const newCustomer = platform && customerId === NEW_CUSTOMER;
   const reseller = state.session.user.role === "reseller";
-  const [planId, setPlanId] = useState(() => state.customers.find((c) => c.id === customerId)?.planId ?? state.plans[0]?.id ?? "");
+  const [planId, setPlanId] = useState(() => state.customers.find((c) => c.id === customerId)?.planId ?? plansUnder(state, null)[0]?.id ?? "");
+  // A plan of a reseller is only for the customers below that reseller. A new customer has no reseller.
+  const plans = plansUnder(state, state.customers.find((c) => c.id === customerId)?.resellerId);
   // Empty: the panel selects the server by the server group and the policy of the plan
   // (docs/server-groups.md). An administrator can select a server.
   const [serverId, setServerId] = useState("");
@@ -266,7 +269,7 @@ export function NewWebsitePage() {
                   {(p) => (
                     <select {...p} className="select" value={customerId} onChange={(e) => {
                       setCustomerId(e.target.value);
-                      const plan = state.customers.find((c) => c.id === e.target.value)?.planId;
+                      const plan = state.customers.find((c) => c.id === e.target.value)?.planId ?? (plansUnder(state, null).some((x) => x.id === planId) ? planId : plansUnder(state, null)[0]?.id);
                       if (plan) setPlanId(plan);
                       // An own image belongs to one customer. The next customer gets the usual image of the application.
                       if (!image) setImageId(defaultImage(runtimes, FAMILY[application] ?? "frankenphp"));
@@ -352,7 +355,7 @@ export function NewWebsitePage() {
               {choosePlan ? (
               <fieldset className="radio-cards">
                 <legend>Plan</legend>
-                {state.plans.map((p) => (
+                {plans.map((p) => (
                   <label key={p.id} className="radio-card">
                     <input type="radio" name="plan" value={p.id} checked={planId === p.id} onChange={() => setPlanId(p.id)} />
                     <span>

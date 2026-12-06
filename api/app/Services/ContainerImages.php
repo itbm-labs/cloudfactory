@@ -34,7 +34,8 @@ final class ContainerImages
 
     /**
      * Refuses an image of a customer for a website of a different customer. A user who is not
-     * an administrator can use the image only when the plan of the customer permits it.
+     * an administrator can use the image only when the plan of the customer, and the plan of
+     * each reseller above the customer, permit it.
      */
     public static function refuseUse(Image $image, Customer $customer, User $user, string $field): void
     {
@@ -45,7 +46,7 @@ final class ContainerImages
             throw ValidationException::withMessages([$field => 'Select an image of the customer of the website.']);
         }
         if (! $user->isAdministrator()) {
-            PlanFeatures::require($customer->plan, self::FEATURE, 'The plan of the customer does not include own container images.');
+            PlanFeatures::requireFor($customer, self::FEATURE);
         }
     }
 

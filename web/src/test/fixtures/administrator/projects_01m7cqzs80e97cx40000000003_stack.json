@@ -1,0 +1,11 @@
+{
+    "request": "GET /projects/01m7cqzs80e97cx40000000003/stack",
+    "status": 200,
+    "body": {
+        "projectId": "01m7cqzs80e97cx40000000003",
+        "appliedAt": null,
+        "environment": null,
+        "file": null,
+        "members": []
+    }
+}

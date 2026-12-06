@@ -13,7 +13,8 @@
                 "port": 5432,
                 "sizeBytes": 39845888,
                 "number": null,
-                "keys": null
+                "keys": null,
+                "extensions": []
             }
         ],
         "users": [

@@ -318,7 +318,8 @@ class BackupController extends Controller
             'scope' => $data['scope'],
             'item' => $data['item'] ?? null,
             'dumpSha256' => $dumpHash,
-            ...($databaseServer ? ['databaseServer' => $databaseServer, 'customer' => $website->customer_id] : []),
+            // The PostgreSQL extensions that the dump does not have (DatabaseExtensions::ofDumps).
+            ...($databaseServer ? ['databaseServer' => $databaseServer, 'customer' => $website->customer_id, 'extensions' => $snapshot->dump_extensions[$data['item']] ?? []] : []),
             ...($databases ? ['databases' => $databases, 'customer' => $website->customer_id] : []),
             'deleteExtra' => $removeNewFiles,
             'target' => self::repository($server),
@@ -358,7 +359,9 @@ class BackupController extends Controller
 
                 continue;
             }
-            $restore[] = ['engine' => $database->engine, 'name' => $database->name, 'dumpSha256' => $hash, 'databaseServer' => $database->database_server_id];
+            $restore[] = ['engine' => $database->engine, 'name' => $database->name, 'dumpSha256' => $hash, 'databaseServer' => $database->database_server_id]
+                // The PostgreSQL extensions that the dump does not have (DatabaseExtensions::ofDumps).
+                + (($extensions = $snapshot->dump_extensions[$item] ?? []) ? ['extensions' => $extensions] : []);
         }
 
         return ['restore' => $restore, 'skipped' => $skipped];

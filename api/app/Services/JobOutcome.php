@@ -17,6 +17,7 @@ use App\Models\MailAlias;
 use App\Models\Mailbox;
 use App\Models\MailboxSnapshot;
 use App\Models\MailDomain;
+use App\Models\Plan;
 use App\Models\Release;
 use App\Models\Rollout;
 use App\Models\Snapshot;
@@ -29,6 +30,7 @@ use App\Services\Certificates\Certificates;
 use App\Services\Deploys\Deploys;
 use App\Services\Dns\Zones;
 use App\Services\Exports\AccountExports;
+use App\Services\Git\GitHubFeedback;
 use App\Services\Imports\Runner;
 use App\Services\Notifications\Notifier;
 use App\Services\Packs\Packs;
@@ -72,7 +74,10 @@ class JobOutcome
     /** The agent accepted the job. */
     public function started(AgentJob $job): void
     {
-        self::changeOpen($job, fn (AgentJob $j) => ['state' => JobState::Running, 'started_at' => $j->started_at ?? now()], queuedOnly: true);
+        if (self::changeOpen($job, fn (AgentJob $j) => ['state' => JobState::Running, 'started_at' => $j->started_at ?? now()], queuedOnly: true)) {
+            // The commit status of a deploy from a repository on GitHub.
+            GitHubFeedback::started($job);
+        }
     }
 
     /** The panel sends a job with no news to the agent again. False when the job is complete. */
@@ -124,12 +129,16 @@ class JobOutcome
             if (isset($job->payload['mailClusterId']) && in_array($job->action, [AgentAction::PrepareMailNode, AgentAction::SetMailNode, AgentAction::SetMailServer], true)) {
                 app(MailClusters::class)->finished($job, $state === JobState::Succeeded, $result);
             }
+            // The export or the import of a database dump.
+            DatabaseDumps::jobFinished($job, $state === JobState::Succeeded, $error, $result);
             // The container of Adminer and its temporary database users.
             DatabaseTools::jobFinished($job, $state === JobState::Succeeded);
             // The container of a plugin that the panel runs.
             Hosting::jobFinished($job, $state === JobState::Succeeded);
             // A preview of a pull request: the first deploy after the website, or a deploy again.
             Previews::jobFinished($job, $state === JobState::Succeeded);
+            // The commit status of a deploy, and the comment of a preview, on GitHub.
+            GitHubFeedback::jobFinished($job, $state === JobState::Succeeded);
             // The storage servers and the storage instances of the customers.
             StorageOutcome::jobFinished($job, $state === JobState::Succeeded, $result);
             // G20: the next stage of an update of the panel.
@@ -275,6 +284,7 @@ class JobOutcome
             AgentAction::SetSftp => $website?->update([
                 'sftp_enabled' => (bool) ($p['enabled'] ?? false),
                 'sftp_keys' => $p['authorizedKeys'] ?? [],
+                'sftp_shell' => (bool) $p['shell'],
             ]),
             AgentAction::ConfigureHost => $job->server->update(['gvisor_platform' => $p['gvisorPlatform'] ?? $job->server->gvisor_platform]),
             // The agent gives the new state of the certificate. The panel does not wait for the next report.
@@ -289,9 +299,12 @@ class JobOutcome
                 'certificate_expires_at' => ($result['dnsPointsHere'] ?? true) ? now()->addDays(90) : null,
             ]),
             AgentAction::Backup => $website && $this->recordSnapshot($job, $website, $p, $result),
+            AgentAction::Restore => DatabaseExtensions::restored($p),
             // Batch 1, finding 4: the panel removes the row when the item is gone from the server.
             AgentAction::CreateDatabase => $website && $this->databaseMade($website, $p, $result),
             AgentAction::DeleteDatabase => $website && $this->databaseRemoved($website, $p) && $this->continueRemoval($website, $p),
+            // A failed change keeps the list: the agent changes the extensions in one transaction.
+            AgentAction::SetDatabaseExtensions => DatabaseExtensions::applied($p),
             // The panel removes the record when the database server is gone from the server.
             AgentAction::DeleteDatabaseServer => $this->databaseServerRemoved($job),
             // The database server operates on the new server.
@@ -308,7 +321,7 @@ class JobOutcome
             AgentAction::RunCommand => self::commandRan($job, $result),
             // The shell started. The agent reports the commands and the end of the session.
             AgentAction::OpenTerminal => TerminalSession::whereKey($p['sessionId'] ?? '')->where('website_id', $job->website_id)->where('state', TerminalSession::OPENING)
-                ->update(['state' => TerminalSession::OPEN, 'started_at' => now()]),
+                ->update(['state' => TerminalSession::OPEN, 'started_at' => now(), 'seen_at' => now()]),
             AgentAction::Deploy => $website && self::deployed($job, $website, $result),
             AgentAction::ActivateRelease => $website && self::releaseLive($website, (string) ($p['releaseId'] ?? '')),
             AgentAction::Reboot => $job->server->update(['state' => 'healthy', 'reboot_required' => false]),
@@ -607,7 +620,7 @@ class JobOutcome
         }
         // The new server gets the current state of the bandwidth block.
         app(BandwidthBlocks::class)->moved($website, (bool) ($p['bandwidthBlocked'] ?? false));
-        $this->changedWhileMoving($website, (array) ($p['website'] ?? []));
+        $this->changedWhileMoving($website, (array) ($p['website'] ?? []), (bool) ($p['sftpShell'] ?? false));
         CustomerController::applySuspensionTo($jobs, $website->fresh(['server']), $website->customer->isSuspended());
 
         return true;
@@ -635,9 +648,11 @@ class JobOutcome
         }
         // The old server turned off SFTP for the move.
         if ($website->sftp_enabled && ($website->sftp_keys ?? []) !== []) {
-            $jobs->dispatch($website->server, AgentAction::SetSftp, ['websiteId' => $website->id, 'unixUser' => $website->unix_user, 'enabled' => true, 'authorizedKeys' => $website->sftp_keys],
+            $jobs->dispatch($website->server, AgentAction::SetSftp, JobDispatcher::sftpPayload($website),
                 "Turn on SFTP access of {$website->name} again", $website);
         }
+        // A change of the plan while the website moved did not turn off the SSH shell.
+        SessionAccess::revokeSsh($jobs, $website);
         $jobs->dispatch($job->server, AgentAction::DeleteWebsite, ['websiteId' => $website->id, 'unixUser' => $website->unix_user, 'databases' => [], 'databaseUsers' => [], 'moved' => true],
             "Remove the incomplete copy of {$website->name}", $website);
         Mesh::refreshLater();
@@ -650,14 +665,24 @@ class JobOutcome
 
     /**
      * A change of the plan or a rollout while the website moved went to the old server. The
-     * new server got the website from before the change, so it gets the change now.
+     * new server got the website from before the change, so it gets the change now. A change of
+     * the plan does not turn off the SSH shell while the website moves (SessionAccess::revokeSsh),
+     * so the new server gets that change now too. As in revokeSsh, the plan of the reseller does
+     * not count (SessionAccess::keepsShell).
      *
      * @param  array<string, mixed>  $sent  The website in the job of the new server.
+     * @param  bool  $sentShell  The SSH shell in the job of the new server.
      */
-    private function changedWhileMoving(Website $website, array $sent): void
+    private function changedWhileMoving(Website $website, array $sent, bool $sentShell): void
     {
-        $now = JobDispatcher::websitePayload($website->fresh(['image', 'domains']))['website'];
+        $fresh = $website->fresh(['image', 'domains']);
+        $now = JobDispatcher::websitePayload($fresh)['website'];
         $jobs = app(JobDispatcher::class);
+        $shell = $fresh->sftp_shell && SessionAccess::keepsShell($fresh);
+        if ($shell !== $sentShell) {
+            $jobs->dispatch($website->server, AgentAction::SetSftp, array_replace(JobDispatcher::sftpPayload($fresh), ['shell' => $shell]),
+                ($shell ? 'Turn on' : 'Turn off')." the SSH shell of {$website->name}", $website);
+        }
         if (($sent['limits'] ?? null) != $now['limits']) {
             $jobs->dispatch($website->server, AgentAction::SetLimits, ['websiteId' => $website->id, 'unixUser' => $website->unix_user, 'limits' => $now['limits']], 'Apply resource limits', $website);
         }
@@ -710,7 +735,8 @@ class JobOutcome
     /**
      * SetDatabaseServer failed. A change of the limits has the plan and the limits from before
      * the change in "previous": the agent kept them, for example because the data does not
-     * fit on a smaller disk. The panel records the same.
+     * fit on a smaller disk. The panel records the same. A database server keeps its current
+     * plan when the plan from before the change no longer exists.
      *
      * @param  array<string, mixed>  $p
      */
@@ -720,9 +746,10 @@ class JobOutcome
         if (! is_array($previous) || ! is_array($previous['limits'] ?? null)) {
             return;
         }
+        $planId = is_string($previous['planId'] ?? null) ? $previous['planId'] : null;
         DatabaseServer::find($job->database_server_id)?->update(array_filter([
             'limits' => $previous['limits'],
-            'plan_id' => is_string($previous['planId'] ?? null) ? $previous['planId'] : null,
+            'plan_id' => $planId !== null && Plan::whereKey($planId)->exists() ? $planId : null,
         ], fn ($v) => $v !== null));
     }
 
@@ -901,6 +928,7 @@ class JobOutcome
             'databases' => collect($p['databases'] ?? [])->map(fn ($d) => ($d['engine'] ?? '').':'.($d['name'] ?? ''))->values()->all(),
             // CF-06: the restore checks each dump against the hash from the backup.
             'dump_hashes' => self::dumpHashes($result['dumps'] ?? []),
+            'dump_extensions' => DatabaseExtensions::ofDumps($result['extensions'] ?? []),
             // G15: the password hashes of the database users, for a restore of a deleted website.
             'user_hashes' => WebsiteRebuild::userHashes($p, $result),
         ]);

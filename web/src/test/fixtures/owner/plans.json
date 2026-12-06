@@ -6,6 +6,8 @@
             {
                 "id": "01m7cqzs80tpf66h0000000002",
                 "name": "Business",
+                "resellerId": null,
+                "resellerName": null,
                 "limits": {
                     "vcpus": 2,
                     "memoryBytes": 2147483648,
@@ -60,6 +62,7 @@
                     "page_cache": true,
                     "php_workers": 10,
                     "self_restore": true,
+                    "ssh_shell": false,
                     "staging": true,
                     "storage_buckets": 5,
                     "storage_bytes": 26843545600,

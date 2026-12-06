@@ -726,6 +726,12 @@
       "echo": false,
       "message": "Use 40 letters and digits."
     },
+    "terminalType": {
+      "what": "terminal type",
+      "doc": "The terminal type (TERM) of an SSH session with a terminal, for example \"xterm-256color\". The agent uses \"xterm-256color\" for a type that does not agree.",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$",
+      "message": "Enter a terminal type of up to 64 letters, digits, \".\", \"_\", \"+\" and \"-\", for example xterm-256color."
+    },
     "timeZone": {
       "what": "time zone",
       "doc": "The name of a time zone, for example Europe/London. The panel also finds the name in the list of time zones of PHP.",
@@ -850,6 +856,23 @@
     "phpRuntimes": {
       "doc": "The built-in PHP runtimes. A PHP pack (cf-php/1) adds versions of PHP to one of them.",
       "values": ["frankenphp", "apache-php-fpm"]
+    },
+    "postgresExtensions": {
+      "doc": "The PostgreSQL extensions that a user can turn on for a database. The PostgreSQL image (images/postgresql) has each of them.",
+      "values": [
+        "btree_gin",
+        "btree_gist",
+        "citext",
+        "fuzzystrmatch",
+        "hstore",
+        "ltree",
+        "pg_trgm",
+        "pgcrypto",
+        "postgis",
+        "unaccent",
+        "uuid-ossp",
+        "vector"
+      ]
     },
     "reservedAppNames": {
       "doc": "The names that an app pack cannot have, because the panel installs these apps itself.",
@@ -1088,6 +1111,10 @@
     "signInPaths": {
       "doc": "The largest number of sign-in paths of a website.",
       "value": 20
+    },
+    "sshCommandChars": {
+      "doc": "The longest command of an SSH session, in characters. The agent refuses a longer command, so that the command log does not cut a command.",
+      "value": 8000
     },
     "storageKeyGrants": {
       "doc": "The largest number of grants of one S3 key: one grant for each bucket of a customer (the largest value of the plan limit storage_buckets).",

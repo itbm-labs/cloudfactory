@@ -23,7 +23,11 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  *   "default". 0 means that the customer has only "default".
  * - "features" are the switches and the limits of app/Plans/Features that the plan sets. Use
  *   allows() and limit(): they give the default value of a feature that the plan does not set.
+ * - "reseller_id" is the reseller that made the plan. Only the customers below that reseller
+ *   can have the plan (App\Plans\PlanAccess). Null: a plan of the provider.
  * - "server_group_id" is the server group of the new websites of the plan (App\Services\Placement).
+ *   A plan of a reseller has none: it uses the group of the plan of the reseller
+ *   (placementGroupId()).
  * - "wordpress_defaults" are the plugins and the theme of each new WordPress site of the plan
  *   (App\Plans\WordPressDefaults).
  */
@@ -39,6 +43,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'name',
     'networks',
     'php_extensions',
+    'reseller_id',
     'server_group_id',
     'websites',
     'wordpress_defaults',
@@ -75,12 +80,24 @@ class Plan extends Model
     protected static function booted(): void
     {
         static::saving(function (Plan $plan) {
-            $plan->database_servers ??= self::DEFAULT_DATABASE_SERVERS;
-            $plan->dns_zones ??= self::DEFAULT_DNS_ZONES;
-            $plan->networks ??= 0;
-            $plan->mail_storage_bytes ??= self::DEFAULT_MAIL_STORAGE;
-            $plan->database_limits ??= self::defaultDatabaseLimits($plan->limits ?? []);
+            $plan->fillDefaults();
         });
+    }
+
+    /**
+     * Gives the values of a new plan to the fields that have no value. The check of a plan of a
+     * reseller (App\Plans\ResellerPlanFit) uses it, so that it checks the values that the plan
+     * gets.
+     */
+    public function fillDefaults(): static
+    {
+        $this->database_servers ??= self::DEFAULT_DATABASE_SERVERS;
+        $this->dns_zones ??= self::DEFAULT_DNS_ZONES;
+        $this->networks ??= 0;
+        $this->mail_storage_bytes ??= self::DEFAULT_MAIL_STORAGE;
+        $this->database_limits ??= self::defaultDatabaseLimits($this->limits ?? []);
+
+        return $this;
     }
 
     /** True when the switch of the plan is on, for example allows('terminal'). */
@@ -108,10 +125,33 @@ class Plan extends Model
         return $this->hasMany(Website::class);
     }
 
+    /** The reseller that made the plan, or null for a plan of the provider. */
+    public function reseller(): BelongsTo
+    {
+        return $this->belongsTo(Customer::class, 'reseller_id');
+    }
+
     /** The server group of the new websites of the plan, or null for each server that is not reserved. */
     public function serverGroup(): BelongsTo
     {
         return $this->belongsTo(ServerGroup::class);
+    }
+
+    /**
+     * The server group that gets the new websites of the plan, or null. A plan of a reseller
+     * uses the group of the plan of the reseller, and so on up to a plan of the provider: a
+     * reseller cannot put websites on servers that its own plan does not give it.
+     */
+    public function placementGroupId(): ?string
+    {
+        $plan = $this;
+        $seen = [];
+        while ($plan !== null && $plan->reseller_id !== null && ! isset($seen[$plan->id])) {
+            $seen[$plan->id] = true;
+            $plan = Customer::find($plan->reseller_id)?->plan;
+        }
+
+        return $plan?->reseller_id === null ? $plan?->server_group_id : null;
     }
 
     /** The database servers that have this plan. */

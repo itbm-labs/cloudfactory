@@ -1045,7 +1045,9 @@ for the administrators. The agent starts the container when it starts. The conta
 OpenSSH in gVisor. It:
 
 - Locks the user in the directory of the website. The user starts in `/app`.
-- Allows only SFTP: no shell, no terminal and no forwarding.
+- Allows only SFTP: no shell, no terminal and no forwarding. The exception is a website with
+  the setting **SSH shell**. Refer to
+  [The SSH shell of a website](#the-ssh-shell-of-a-website).
 - Accepts SSH keys only. Passwords are refused.
 - Reads the SSH keys from `/etc/cloudfactory/sftp/USER.keys`. The agent writes these files.
 - Reads the website users from `/etc/cloudfactory/sftp-users`. The agent writes this
@@ -1073,6 +1075,23 @@ port there.
 Optional: the website users cannot sign in to the SSH service of the host, because they have
 no key there and a locked password. To refuse them on the host in all cases, add
 `DenyGroups cf-sites` to the SSH configuration of the host.
+
+#### The SSH shell of a website
+
+The plan switch `ssh_shell` is off in a new plan. To let the owners use SSH, turn on
+**SSH shell** in the plan (refer to [plans.md](plans.md#features)). Then the owner turns on
+**SSH shell** on the tab **SFTP and SSH** of the website. With the CLI:
+`cf sftp set WEBSITE --shell`. The same key then opens a shell or runs a command in the
+container of the website, as the website user, in `/app`. For example:
+
+```sh
+ssh -p 2200 acme_x7k2@web-01.example.com
+rsync -a -e 'ssh -p 2200' ./public/ acme_x7k2@web-01.example.com:public/
+```
+
+Only a website with a built-in image of Cloudfactory can have the shell. While the shell is
+on, SFTP also runs in the container of the website. Thus SFTP needs the website to run, and
+the agent and the panel to be available. Refer to [security.md](security.md#the-ssh-shell).
 
 ### Database servers
 

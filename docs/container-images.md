@@ -5,7 +5,8 @@ its CI pipeline pushes to GitHub Packages. This document tells you how to add an
 the panel keeps the image safe, and what the operator must know.
 
 The plan switch **Own container images** (`container_images`) permits this feature. It is off
-by default. An administrator turns it on for a plan on the **Plans** page.
+by default. An administrator turns it on for a plan on the **Plans** page. For a customer of a
+reseller, the plan of each reseller above the customer must also have the switch.
 
 When the administrator turns the switch off, the websites keep the image that they run. The
 customer can then only change the name of an image, or remove it.

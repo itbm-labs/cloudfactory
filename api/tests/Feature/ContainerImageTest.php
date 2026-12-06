@@ -153,7 +153,7 @@ class ContainerImageTest extends TestCase
         $customer = $this->customerWithImages(false);
         $this->actingWith($this->user(Role::Owner, $customer));
         $this->getJson('/api/v1/container-images')->assertOk()->assertJsonPath('canAdd', false);
-        $this->addImage()->assertJsonValidationErrors(['plan' => 'The plan of the customer does not include own container images.']);
+        $this->addImage()->assertJsonValidationErrors(['plan' => 'The Business plan does not include own container images.']);
         $this->assertSame([], $this->sent);
 
         // An administrator can add an image for the customer, but the owner cannot use it.
@@ -166,7 +166,7 @@ class ContainerImageTest extends TestCase
         $this->patchJson("/api/v1/container-images/{$id}", ['name' => 'Shop app'])->assertOk();
         $this->sent = [];
         foreach ([['tag' => '1.5'], ['containerPort' => 8080], ['command' => ['node']], ['registryPassword' => 'ghp_secret-token']] as $change) {
-            $this->patchJson("/api/v1/container-images/{$id}", $change)->assertJsonValidationErrors(['plan' => 'The plan of the customer does not include own container images.']);
+            $this->patchJson("/api/v1/container-images/{$id}", $change)->assertJsonValidationErrors(['plan' => 'The Business plan does not include own container images.']);
         }
         $this->assertSame([], $this->sent);
     }

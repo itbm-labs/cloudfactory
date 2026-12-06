@@ -167,7 +167,9 @@ type (
 	sftpIn struct {
 		User    string
 		Enabled bool
-		Keys    []string
+		// Shell gives the user the SSH shell.
+		Shell bool
+		Keys  []string
 	}
 	serverIn struct {
 		Server dbServer
@@ -550,7 +552,7 @@ func (d *Deps) RootOps() map[string]gate.Handler {
 			if err := errors.Join(errs...); err != nil {
 				return err
 			}
-			return d.setSftpKeys(ctx, in.User, in.Enabled, in.Keys)
+			return d.setSftpKeys(ctx, in.User, in.Enabled, in.Shell, in.Keys)
 		}),
 		opSftpRemove: none(func(ctx context.Context, in userIn) error {
 			if err := d.websiteUser(in.User); err != nil {

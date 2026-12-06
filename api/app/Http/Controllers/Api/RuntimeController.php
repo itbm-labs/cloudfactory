@@ -18,6 +18,7 @@ use App\Services\JobDispatcher;
 use App\Services\Previews;
 use App\Services\Projects\Variables;
 use App\Services\Secrets\Secrets;
+use App\Services\SessionAccess;
 use App\Validation\Input;
 use App\Validation\InputRules;
 use App\Validation\PhpIni;
@@ -198,6 +199,10 @@ class RuntimeController extends Controller
                 $website->image->isApp() => 'Apply runtime settings',
                 default => 'Apply PHP settings',
             }, $website);
+        }
+        // Only a built-in image can have the SSH shell (SessionAccess::imageAllowsShell).
+        if (isset($changes['image_id'])) {
+            SessionAccess::revokeSsh($this->jobs, $website);
         }
         Audit::record($request, 'Changed runtime', $website->name, $website->customer_id);
 

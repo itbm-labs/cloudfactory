@@ -115,6 +115,9 @@ func checkDeploy(req *agentv1.DeployRequest) error {
 	if err := checkDeployKey(req.GetDeployKey()); err != nil {
 		return err
 	}
+	if err := checkGitToken(req); err != nil {
+		return err
+	}
 	for _, id := range req.GetKeepReleases() {
 		if err := validate.ID(id); err != nil {
 			return err
@@ -221,8 +224,8 @@ func (d *Deps) knownHosts(unixUser string) string {
 	return filepath.Join(d.Host.Home(unixUser), ".cf-ssh")
 }
 
-// deployFiles is the directory of the short-lived files of a deploy: the private SSH key and
-// the secrets. Only the website user can read it.
+// deployFiles is the directory of the short-lived files of a deploy: the private SSH key, the
+// Git configuration with a token and the secrets. Only the website user can read it.
 func (d *Deps) deployFiles(unixUser string) string {
 	return filepath.Join(d.Host.Home(unixUser), ".cf-deploy")
 }
@@ -346,6 +349,16 @@ func (d *Deps) Deploy(req *agentv1.DeployRequest) (jobs.Job, error) {
 				if options, err = d.sshOptions(ctx, user, file, req.GetForgetHostKey()); err != nil {
 					return err
 				}
+			}
+			if token := req.GetGitToken(); token != "" {
+				tokenOptions, remove, err := d.gitTokenOptions(ctx, w, id, token)
+				if err != nil {
+					return err
+				}
+				// The build commands never get the token: the agent removes the file after the
+				// fetch.
+				defer remove()
+				options = append(options, tokenOptions...)
 			}
 			// Git never asks for a name or a password: the job has no terminal.
 			options = append(options, "--env=GIT_TERMINAL_PROMPT=0")

@@ -94,9 +94,9 @@ final class PlanFeatures
 
     /**
      * The plans that must allow a switch of a website or of a customer: the plan of the website
-     * (or of the customer), then the plan of the reseller of the customer. A reseller cannot give
-     * a feature that its own plan does not have. $plan replaces the first plan, for a new
-     * website of the customer with that plan.
+     * (or of the customer), then the plan of each reseller above the customer, nearest first. A
+     * reseller cannot give a feature that its own plan does not have. $plan replaces the first
+     * plan, for a new website of the customer with that plan.
      *
      * @return list<Plan>
      */
@@ -105,7 +105,9 @@ final class PlanFeatures
         $customer = $subject instanceof Website ? $subject->customer : $subject;
         $plans = [$plan ?? $subject->plan];
         if ($customer?->reseller_id !== null) {
-            $plans[] = $customer->reseller?->plan;
+            foreach ($customer->ancestors()->load('plan') as $reseller) {
+                $plans[] = $reseller->plan;
+            }
         }
 
         return array_values(array_filter($plans));

@@ -5,10 +5,16 @@ FROM docker.io/library/postgres:18
 # mounts the data directory at /var/lib/postgresql/data, and the user postgres cannot go through
 # the mount directory (mode 0700) to a directory below it. Thus PGDATA is the mount itself.
 ENV PGDATA=/var/lib/postgresql/data
+ARG DEBIAN_FRONTEND=noninteractive
+# The extensions that a user can turn on for a database (postgresExtensions in
+# schema/input-rules.json, docs/databases.md). pgvector and PostGIS come from the PostgreSQL
+# apt repository of the base image. The other extensions are in the base image.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends postgresql-18-pgvector postgresql-18-postgis-3 \
+ && rm -rf /var/lib/apt/lists/*
 # CVE scan, finding 3: take the security fixes that are newer than the base image. The release
 # workflow gives CF_REFRESH a new value for each build, so this step never comes from the build
 # cache.
-ARG DEBIAN_FRONTEND=noninteractive
 ARG CF_REFRESH
 RUN apt-get update \
  && apt-get upgrade -y --no-install-recommends \

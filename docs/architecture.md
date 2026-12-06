@@ -789,7 +789,8 @@ worker also have files.
 
 One SFTP container, `cf-sftp`, on each server serves all websites. It listens on port 2200 (the
 setting `sftpPort` in `/etc/cloudfactory/agent.json`). The SSH service of the host is only for
-the administrators. The image `sftp` has OpenSSH and `libnss-extrausers`.
+the administrators. The image `sftp` has OpenSSH, `libnss-extrausers` and the relay
+`/cf-ssh` of the SSH shell (refer to [The SSH shell](#the-ssh-shell)).
 
 ```text
  SFTP client ──► port 2200 ──► cf-sftp (root Podman, gVisor, bridge network)
@@ -818,6 +819,7 @@ the administrators. The image `sftp` has OpenSSH and `libnss-extrausers`.
   | `/etc/cloudfactory/sftp` (one `<user>.keys` file for each user) | `/etc/cloudfactory/sftp` | Read only |
   | `/etc/cloudfactory/sftp-users` (`passwd` and `group`) | `/var/lib/extrausers` | Read only |
   | `/var/lib/cloudfactory/sftp-host-keys` | `/etc/ssh/keys` | Read and write |
+  | `/run/cloudfactory-ssh` (one directory `<uid>` for each user with the SSH shell) | `/srv/cf-shell/sock` | Read only |
 
 - The disk image of a website is a mount below `/srv/cloudfactory/sites` (refer to
   [Disk limit of a website](#disk-limit-of-a-website)). With `rslave`, the container gets each
@@ -840,6 +842,82 @@ the administrators. The image `sftp` has OpenSSH and `libnss-extrausers`.
 - On a server from release 0.1, the agent then removes the SFTP configuration from the SSH
   service of the host. Until this step is complete, the agent reports port 22 to the panel.
   Refer to [installation.md](installation.md#servers-that-you-installed-with-release-01).
+
+### The SSH shell
+
+The owner of a website can turn on the SSH shell of the website. Then the SFTP key of the
+website also opens a shell or runs a command, for example rsync, Git, Composer or WP-CLI, in
+the container of the website. The security rules are in
+[security.md](security.md#the-ssh-shell).
+
+```text
+ SSH client ──► port 2200 ──► cf-sftp (gVisor): sshd checks the key (restrict,pty)
+                   │ Match Group cf-shell: chroot /srv/cf-shell, ForceCommand /cf-ssh
+                   ▼
+ /cf-ssh ──► /sock/<uid>/ssh.sock (/run/cloudfactory-ssh on the host, read-only)
+                   │
+                   ▼
+ worker of the agent: SO_PEERCRED, POST /api/agent/v1/ssh-sessions to the panel
+                   │
+                   ▼
+ root helper ──► runuser -u <user> -- podman exec … (container of the website)
+```
+
+Two switches turn on the shell: the plan switch `ssh_shell` (off in a new plan, refer to
+[plans.md](plans.md#features)) and the setting **SSH shell** of the website (the column
+`sftp_shell`, `sftp.shell` in the API). SFTP must be on, and the website must have a built-in
+image. The web panel has the setting on the tab **SFTP and SSH**. The CLI has
+`cf sftp set WEBSITE --shell` and `--no-shell`. The API has `shell` in
+`PUT /v1/websites/{id}/sftp`. The job `SetSftp` sends the setting to the agent (`shell`). The
+move of a website to a different server keeps it (`sftpShell` of `ReceiveWebsite`).
+
+These parts make the files and the sockets:
+
+| Item | Who makes it |
+| ---- | ------------ |
+| `/srv/cf-shell` and `/srv/cf-shell/cf-ssh` in the container | The image `sftp`. Root owns them, with the mode `0755`. |
+| `/run/cloudfactory-ssh` (mode `0711`) | The unit `cf-sftp` (`ExecStartPre`), because Podman refuses a bind mount with no source. The root helper also makes it. |
+| `/run/cloudfactory-ssh/<uid>` | The root helper, for each website user with the shell. The owner is `cf-agent`, the group is the group of the website user, and the mode is `0750`. |
+| `/run/cloudfactory-ssh/<uid>/ssh.sock` | The worker of the agent. The directory protects the socket. |
+| The key lines `restrict,pty <key>` in `/etc/cloudfactory/sftp/<user>.keys` | The root helper. The other users have `restrict <key>`. |
+| `<user>:x:<uid>:<gid>:Cloudfactory website:/:/cf-ssh` in `passwd` | The root helper. The other users have the home `/app` and the shell `/usr/sbin/nologin`. |
+| `cf-shell:x:60000:<user>,<user>` in `group` | The root helper, with the users in sorted order. The GID 60000 is outside the UID and GID ranges of the host, and it has a meaning only in the container. |
+| The session and its command | The panel, when the agent asks to open the session. |
+
+The root helper keeps the state of the shell only in these files: it finds the users with the
+shell from the first key line of each keys file. The container `cf-sftp` starts with
+`--runtime-flag=host-uds=open`. Then a process in gVisor can connect to a socket of the host
+in a mount, but it cannot make one.
+
+An SSH session goes through these steps:
+
+1. sshd checks the key, locks the user in `/srv/cf-shell` and runs `/cf-ssh`.
+2. `/cf-ssh` connects to `/sock/<uid>/ssh.sock`, and sends the facts of the session in one
+   message: `SSH_ORIGINAL_COMMAND`, whether it has a terminal, `TERM`, the size and the
+   client address. The protocol is in `agent/internal/sshwire`.
+3. The worker accepts the connection only when the UID and the GID of the peer are the UID
+   and the GID of the website of the socket. It finds the mode of the session (the table
+   below) and checks the command.
+4. The worker asks the panel to open the session (`POST /api/agent/v1/ssh-sessions`). The
+   panel makes a session of the kind `ssh`, and adds the command to the command log of the
+   website in the same transaction. When the panel refuses, nothing runs, and `/cf-ssh`
+   writes the reason to stderr.
+5. The root helper starts the command in the container of the website, in a PTY or with
+   separate pipes for stdin, stdout and stderr.
+6. `/cf-ssh` copies the bytes in the two directions. At the end, the worker sends the exit
+   code, and `/cf-ssh` exits with it. The worker sends the end of the session to the panel.
+
+| Command | Terminal | Mode | Command log at the start | Recording | Closes after |
+| ------- | -------- | ---- | ------------------------ | --------- | ------------ |
+| None | Yes | `shell` | None. The agent finds the commands in the output. | Yes | 30 minutes with no input |
+| None | No | `exec` | `(shell with no terminal: its input is not in the log)` | No | 60 minutes with no data |
+| `internal-sftp` (the SFTP subsystem) | Yes or no | `sftp` | None | No | 60 minutes with no data |
+| A different command | Yes | `command` | The command | Yes | 30 minutes with no input |
+| A different command | No | `exec` | The command | No | 60 minutes with no data |
+
+A session of the mode `sftp` runs the SFTP server of OpenSSH in the container
+(`/usr/lib/openssh/sftp-server -d /app -u 0027`). The FrankenPHP, Apache, Node.js and Python
+images have it and rsync.
 
 ## Email
 
@@ -884,7 +962,8 @@ when the user asks (`POST /v1/mail/domains/{id}/check`) and shows which records 
 
 The status report of the agent has the state of the mail server and the size of the messages
 of each mailbox. The plan of a customer gives the number of its mailboxes and the total size
-of these mailboxes.
+of these mailboxes. The mailboxes of the customers below a reseller also count against the plan
+of each reseller above them ([plans.md](plans.md#plans-of-a-reseller)).
 
 When a mailbox uses 90% of its size limit, the panel opens a usage alert (FR-603). At 98%, the
 alert becomes critical. When the mailbox uses less than 85%, the panel closes the alert. These
@@ -1873,19 +1952,28 @@ website. The command log keeps each command that the user types.
    job, and it connects to the relay. The relay sends `{"type":"paired"}` to the two sides
    when both are connected.
 3. The agent asks the root helper to start the shell in a PTY:
-   `runuser -u <user> -- podman exec -it --workdir /app <container> sh -c <script>`. The
-   script starts `bash -l`, or `sh -l` when the image has no bash.
+   `runuser -u <user> -- podman exec -it --workdir /app <container> sh -c <script>`, with
+   `--detach-keys=`, `-e TERM=xterm-256color` and `-e HOME=/tmp`. The script starts `bash -l`,
+   or `sh -l` when the image has no bash. With no detach keys, no key combination detaches
+   the shell.
 4. The relay copies each message to the other side and does not read it. A binary message
    is keys (from the browser) or output (from the shell). A text message is JSON:
    `{"type":"resize","cols":120,"rows":40}` from the browser, and
    `{"type":"exit","code":0}` from the agent when the shell ends.
 5. The agent finds the command lines in the output of the PTY (`internal/termlog`). It sends
    them to the panel each 2 seconds (`POST /api/agent/v1/terminal-sessions/{id}/commands`).
-   The panel adds each command to the command log of the website, with the source
-   `terminal`, the user and the IP address of the session.
+   A report has at most 1000 commands, and its JSON has at most 2 MiB. When more commands
+   wait, the agent sends the next report at once. The panel removes the spaces and the
+   invisible characters at the start and at the end of each command, and skips a command that
+   is then empty. It adds each other command to the command log of the website, with the
+   source `terminal`, the user and the IP address of the session.
 6. The agent also records the output in the asciicast v2 format, to 1 MiB. When the session
    ends, the agent sends the reason, the exit code, the last commands and the recording
-   (`POST /api/agent/v1/terminal-sessions/{id}/end`).
+   (`POST /api/agent/v1/terminal-sessions/{id}/end`). The commands of the end report have
+   the limits of one report, so the agent first sends the older commands in reports. When one
+   of these reports fails, for example with 409 or with no answer, the end report has the
+   oldest commands, and the agent writes the number of the other commands to its log. The
+   agent does not wait for a slow client of the SSH shell before it sends the end report.
 
 The relay is the unit `cf-panel-terminal` on the panel server. It runs `cf-terminal-relay`
 from the image of the panel API, on port 8090 in the container and on
@@ -1908,10 +1996,22 @@ Limits:
   30 minutes with no message, and after 12 hours. The agent closes a session after 12 hours.
 - When the panel does not get the commands for 2 minutes, the agent closes the terminal.
   Thus a user cannot type commands that the command log does not keep.
-- When the browser or the agent closes the connection, the agent sends `SIGHUP` to the shell.
-  `podman exec` does not stop the process in the container when its client stops.
-- A session with no end report after 12 hours and 10 minutes shows as closed, and it does not
-  count for the limit of 2.
+- The agent reports each open session each 30 seconds, also with no new command (an empty
+  list of commands). The panel then checks the session again. When the panel answers 409 or
+  404, the agent closes the session with the text of the panel. When the panel does not answer
+  for 5 minutes, the agent closes the session. The SSH shell uses the same reports.
+- When the panel refuses the commands of a report with 422 or 413, the agent closes the
+  session. The panel does not keep these commands. The agent writes their number to its log,
+  and sends the end report without them. When the panel refuses the commands of the end
+  report in the same way, the agent sends the end report again with no commands. Thus the
+  panel gets the end of the session and the recording.
+- When the browser or the agent closes the connection, the agent sends `SIGHUP` to the process
+  group of the shell, and `SIGKILL` after 5 seconds. `podman exec` does not stop the process in
+  the container when its client stops.
+- When the shell ends, the agent continues to read the output of the PTY until no output comes
+  for 2 seconds. While the browser is slow to read the output, the agent waits for it.
+- A session with no report of the agent for 10 minutes shows as closed, and it does not count
+  for the limit of 2. The panel keeps the time of the last report (`seen_at`).
 - `GET /websites/{id}/terminal-sessions/{sessionId}/recording` gives the recording as a file
   (`application/x-asciicast`). The lists do not have the recording.
 
@@ -1995,7 +2095,9 @@ The trigger of the Git source is `manual`, `webhook` or `schedule`.
   different branch, a push of a tag and a removal of the branch give `ignored`. When a
   deploy is in progress, the panel keeps the commit of the push (`deploy_queued`). When the
   deploy is complete, the panel deploys the branch again, unless the deploy got that
-  commit (`Deploys::jobFinished`).
+  commit (`Deploys::jobFinished`). A source with a GitHub account gets its events from the
+  webhook of the GitHub App, `POST /api/v1/hooks/github` (refer to
+  [github-app.md](github-app.md#the-webhook-of-the-app)).
 - **schedule:** the command `cloudfactory:check-branches` runs each minute. It finds each
   source whose check is due (`check_minutes`, the default is 5). For each server, it sends
   one request `CheckBranches` to the agent, with at most 20 checks. This request does not
@@ -2004,6 +2106,56 @@ The trigger of the Git source is `manual`, `webhook` or `schedule`.
   commit of the last release, the panel deploys that commit. The panel deploys each commit
   one time: when the deploy of a commit fails, the next check does not deploy it again. The
   panel records the time and the error of the last check in `checked_at` and `check_error`.
+  For a source with a GitHub account, the panel reads the head of the branch through the
+  GitHub API, not through the agent (`BranchChecks::checkOnGitHub`). The panel sends the
+  requests to the agents first. After the first temporary error of GitHub, it stops the GitHub
+  checks of that run and records the error on the sources that it did not check.
+
+#### Deploys from GitHub with the GitHub App
+
+An administrator can make one GitHub App for the panel. A customer connects a GitHub account,
+and a Git source then uses a repository of that account with no deploy key. Refer to
+[github-app.md](github-app.md).
+
+The tables:
+
+- `github_apps`: the app of the panel, a maximum of one row. The private key, the client
+  secret and the webhook secret are encrypted with `APP_KEY`.
+- `github_installations`: the GitHub accounts of the customers. Each row is an installation of
+  the app on a GitHub user or organisation, and belongs to one customer. The state is
+  `active`, `suspended` or `removed`.
+- `git_sources`: `github_installation_id`, `github_repository_id` and `github_repository`
+  (`OWNER/NAME`). The address of a source with a GitHub account is
+  `https://github.com/OWNER/NAME.git`. The webhook token and secret of the source stay in the
+  table, but the panel does not use them.
+- `previews.github_comment_id`: the comment of the panel on the pull request.
+- `releases.github_status_commit` and `releases.github_deployment_id`: the commit that got the
+  status `pending`, and the GitHub deployment of the deploy.
+
+The deploy:
+
+1. The panel makes the release and the job `Deploy`, as for a different source. The job has no
+   token.
+2. When the panel sends the job, `AgentClient` gets a new installation token from GitHub
+   (`GitHubApp::deployToken`). The token can only read the contents of the repository, and
+   stops after one hour. It goes into `DeployRequest.git_token`. The request has no deploy key.
+3. In the step **Get the code**, the agent writes a Git configuration file with the token. It
+   mounts the file read-only as `/run/cf-git-config` in the build container, and sets
+   `GIT_CONFIG_GLOBAL=/run/cf-git-config`. Git sends the token only to `https://github.com/`.
+4. The agent removes the file after the fetch. The build and the migration do not get the
+   token.
+
+If the panel cannot get a token, the job fails with an error that starts with "The panel
+cannot get access to the GitHub repository:". After a temporary error of GitHub, the queue
+tries again to send the job. After the last attempt, the job fails with the same error.
+
+The feedback: `GitHubFeedback` dispatches the queued jobs `ReportCommitStatus` and
+`ReportPreviewComment` when a deploy goes into the queue (`DeployController::deploy`), starts
+(`JobOutcome::started`) and ends (`JobOutcome::finish`), and when the panel makes or removes a
+preview (`Previews`). The jobs send the commit status, the GitHub deployment and the comment.
+They do nothing in the demonstration mode. While a job `DeleteWebsite` of a preview website is
+open (`GitHubFeedback::removing`), the comment says "Removed" and the GitHub deployment becomes
+`inactive`, also when a deploy of the preview ends after the removal started.
 
 ### Previews of pull requests
 
@@ -2062,6 +2214,11 @@ How the panel makes a preview:
   panel removes all preview websites.
 - A CI pipeline can make a preview with `POST /api/v1/websites/<id>/previews`, or with
   `cf previews create`. This is for a Git host that the panel does not read.
+- For a Git source with a GitHub account, the webhook of the GitHub App gives the pull request
+  events, and the preview gets the GitHub account of the source. The panel writes one comment on
+  the pull request with the address and the state of the preview, and changes it after each
+  deploy (`previews.github_comment_id`). Refer to
+  [github-app.md](github-app.md#comment-on-the-pull-request).
 - The plugin events `website.created` and `website.removed` also occur for a preview.
 
 ## WordPress sites
@@ -3119,6 +3276,24 @@ Limits of this release:
 
 In this release, a network member is a database server. A later release adds websites as
 members, private websites, and networks with a name.
+
+### Database dumps
+
+A user exports one database as a dump file, or imports a dump file into one database (refer to
+[databases.md](databases.md#export-and-import-a-dump)). The panel keeps the files in
+`CF_EXPORT_PATH/database-dumps`, with the limits of the account exports.
+
+- An export is one `ExportDatabase` job on the server of the database server. The agent sends
+  the dump with gzip to the panel while the dump command operates, in pieces of 4 MiB
+  (`PUT /api/agent/v1/database-dumps/{id}/file`), as for an account export. The server keeps no
+  copy.
+- The browser and the CLI send the file of an import to the panel in parts of 4 MiB
+  (`App\Services\Imports\PartUpload`, as for the archive of an account import). Then an
+  `ImportDatabase` job with the ID of the dump downloads the file
+  (`GET /api/agent/v1/database-dumps/{id}/file`) to `/var/lib/cloudfactory/database-dumps`, and
+  loads it as the temporary user of a restore. The worker owns this directory (mode `0700`).
+- The scheduler runs `cloudfactory:expire-database-dumps` each hour. It removes the files that
+  expired, and fails a dump with no job after a day.
 
 ## Change of runtime without downtime
 

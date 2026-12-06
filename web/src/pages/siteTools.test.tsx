@@ -412,13 +412,15 @@ describe("the deploys of a website", () => {
     const { api, id } = await open("shop.acme.example.com", "deploys");
     const answer: Deploy = {
       source: {
-        repository: "https://example.com/shop.git", branch: "main", webDirectory: ".", trigger: "manual", checkMinutes: 5, checkedAt: null, checkError: null,
+        repository: "https://example.com/shop.git", github: null, branch: "main", webDirectory: ".", trigger: "manual", checkMinutes: 5, checkedAt: null, checkError: null,
         buildCommands: ["composer install"], migrationCommand: null, deployKey: "ssh-ed25519 AAAA key", webhookUrl: "https://panel/hook", webhookSecret: "s3cret", deployQueued: false, secrets: [], secretReferences: [],
       },
       releases: [],
     };
     api.on(`PUT /websites/${id}/deploy`, () => answer);
-    fireEvent.change(await screen.findByLabelText("Repository"), { target: { value: " https://example.com/shop.git " } });
+    // The customer has a GitHub account, so the form starts with the GitHub App.
+    fireEvent.click(await screen.findByRole("radio", { name: /^A different Git host/ }));
+    fireEvent.change(screen.getByLabelText("Repository"), { target: { value: " https://example.com/shop.git " } });
     fireEvent.change(screen.getByLabelText("Web directory"), { target: { value: "" } });
     fireEvent.change(screen.getByLabelText("Build commands"), { target: { value: "composer install\n\n" } });
     fireEvent.click(screen.getByRole("button", { name: "Connect repository" }));

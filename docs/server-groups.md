@@ -128,7 +128,8 @@ gets the group and the location of its token.
 4. Select **Save plan**.
 
 The new websites of the plan go only to the servers of the group. The current websites of the
-plan stay on their servers. To move a website to a different server, use the action **Move to a
+plan stay on their servers. A plan that a reseller made has no group: its new websites go to the
+group of the plan of the reseller. To move a website to a different server, use the action **Move to a
 different server** of the website.
 
 ## Stop new websites on a server

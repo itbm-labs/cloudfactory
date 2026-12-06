@@ -95,7 +95,9 @@ Usage:
   cf secret-managers check ACCOUNT                     Sign in again with the account.
   cf secret-managers remove ACCOUNT                    Only an account that no reference uses.
   cf sftp get WEBSITE
-  cf sftp set WEBSITE [--on|--off] [--key-file FILE]... [--no-keys]
+  cf sftp set WEBSITE [--on|--off] [--shell|--no-shell] [--key-file FILE]... [--no-keys]
+                                                       --shell: a shell, commands such as rsync and Git, and SFTP run
+                                                       in the container of the website. The plan must include it.
   cf runtime revert WEBSITE
   cf files list WEBSITE [PATH]                         The file manager. A PATH starts at the directory of the website,
                                                        for example /public/index.php. Use SFTP for a file of more than 5 MB.
@@ -189,11 +191,15 @@ Usage:
   cf deploys connect WEBSITE --repository URL --branch BRANCH [--web-directory DIR]
                              [--trigger manual|webhook|schedule] [--check-minutes N]
                              [--build COMMAND]... [--no-build] [--migration COMMAND | --no-migration]
+                             [--github ACCOUNT | --no-github]
                                                        Also changes the settings. For a private repository, add the deploy key
                                                        that the command shows to the repository. The trigger schedule checks
                                                        the branch each N minutes (default 5). The migration command runs
                                                        before the switch. After a migration, the panel does not go back
                                                        when the health check fails: it sends an email.
+                                                       --github: deploy the repository OWNER/NAME of a GitHub account of the
+                                                       customer with the GitHub App. The website then needs no deploy key and
+                                                       no webhook. --no-github: deploy with a deploy key again. Give --repository.
   cf deploys secret set WEBSITE NAME [--from ACCOUNT:PATH#KEY]
                                                        An environment variable of the build commands. The value is read
                                                        from CF_SECRET or stdin. --from: the panel reads the value from a
@@ -204,6 +210,18 @@ Usage:
   cf deploys webhook WEBSITE                           Make a new webhook address and secret. The old ones stop at once.
   cf deploys activate WEBSITE RELEASE_ID               Go back to a release that is on the server.
   cf deploys disconnect WEBSITE
+  cf github app show                                   The GitHub App of the panel. Only an administrator.
+  cf github app create                                 Shows where to make the app. GitHub needs a browser for this step.
+  cf github app set [--private-key-file FILE] [--client-secret] [--webhook-secret]
+                                                       New keys of the app. The secrets are read from
+                                                       CF_GITHUB_CLIENT_SECRET, CF_GITHUB_WEBHOOK_SECRET or stdin.
+  cf github app remove                                 Forget the app. Then delete it on GitHub.
+  cf github accounts list [--customer ID]              The GitHub accounts that the customers connected.
+  cf github accounts connect [--customer ID]           Show the address that connects a GitHub account. Open it in
+                                                       the browser where you are signed in to the panel.
+  cf github accounts remove ACCOUNT                    Only an account that no website uses. ACCOUNT: login or ID.
+  cf github repositories ACCOUNT [--search TEXT]       The repositories that the app can read.
+  cf github branches ACCOUNT OWNER/NAME                The first 100 branches of a repository.
   cf security show WEBSITE                             The protection of the website in the edge proxy.
   cf security firewall WEBSITE [--mode off|detect|block] [--exclude RULE_ID]... [--include RULE_ID]... [--no-exclusions]
                                [--skip PATH]... [--no-skip]
@@ -306,8 +324,21 @@ Usage:
   cf storage keys delete KEY                           Remove a key. The websites that use it lose their access.
   cf databases list WEBSITE
   cf databases create WEBSITE --engine ENGINE --name NAME [--no-user] [--database-server DATABASE_SERVER]
+                      [--extension NAME]...
                                                        A Valkey database has a database number, and always a user with the same name.
                                                        With no database server, the panel uses the first one of the engine with space.
+                                                       A PostgreSQL database can have extensions, for example vector and postgis.
+  cf databases extensions WEBSITE DATABASE [--extension NAME]... [--none]
+                                                       Show or change the extensions of a PostgreSQL database. Give the full list:
+                                                       the server removes the extensions that are not in it. When objects use an
+                                                       extension, the change fails, and the database keeps all its extensions.
+  cf databases dumps WEBSITE DATABASE                  Show the recent exports and imports of a database.
+  cf databases export WEBSITE DATABASE [--output FILE] [--dump DUMP]
+                                                       Make a dump of a database with gzip, then download it. The panel keeps
+                                                       the file for 7 days. --dump downloads an export that is ready.
+  cf databases import WEBSITE DATABASE FILE [--replace]
+                                                       Load a dump into a MariaDB or PostgreSQL database: SQL, or SQL with gzip,
+                                                       bzip2 or zstd. --replace removes the data of the database first.
   cf databases delete WEBSITE DATABASE
   cf databases adminer WEBSITE DATABASE [--read-only]  Open a MariaDB or PostgreSQL database in Adminer, with a temporary
                                                        database user that expires after 60 minutes. The command writes an
@@ -467,6 +498,13 @@ Usage:
   cf projects remove WEBSITE                           The website leaves its project. It keeps its own variables.
   cf projects add-database-server PROJECT ENVIRONMENT DATABASE_SERVER
   cf projects remove-database-server DATABASE_SERVER
+  cf stacks preview -f FILE --project NAME [--environment NAME] [--customer ID] [--prune]
+                                                       What an apply would add, change and remove. Changes nothing.
+                                                       FILE is a JSON stack file (docs/stacks.md). "-" reads the standard input.
+  cf stacks apply -f FILE --project NAME [--environment NAME] [--customer ID] [--prune]
+                                                       Makes and changes the members of the stack, then waits for the jobs.
+                                                       --prune removes the members that the stack made and that are not in the file.
+  cf stacks get PROJECT [--file-only]                  The stack file of the project, with no values, and the state of each member.
   cf notifications list [--state STATE] [--event EVENT] [--via email|channel] [--limit N | --all]
                                                        The emails and the channel messages that the panel sent.
                                                        STATE is queued, sent, failed or skipped.
@@ -843,6 +881,8 @@ func (a *app) dispatch(ctx context.Context, args []string) error {
 		return a.networks(ctx, sub, rest)
 	case "projects", "project":
 		return a.projects(ctx, sub, rest)
+	case "stacks", "stack":
+		return a.stacks(ctx, sub, rest)
 	case "notifications", "notification":
 		return a.notifications(ctx, sub, rest)
 	case "mail-server":
@@ -904,6 +944,8 @@ func (a *app) dispatch(ctx context.Context, args []string) error {
 		return a.commands(ctx, sub, rest)
 	case "deploys", "deploy":
 		return a.deploys(ctx, sub, rest)
+	case "github":
+		return a.github(ctx, sub, rest)
 	case "security":
 		return a.security(ctx, sub, rest)
 	case "cache":
@@ -1592,7 +1634,7 @@ func (a *app) databases(ctx context.Context, sub string, args []string) error {
 				d["sizeBytes"] = nil
 			}
 		}
-		a.table(out.Databases, cols)
+		a.table(out.Databases, extensionColumn(out.Databases, cols))
 		return nil
 	case "create":
 		fs := flag.NewFlagSet("create", flag.ContinueOnError)
@@ -1600,6 +1642,7 @@ func (a *app) databases(ctx context.Context, sub string, args []string) error {
 		name := fs.String("name", "", "the database name, with or without the prefix of the website")
 		noUser := fs.Bool("no-user", false, "do not make a user with the same name")
 		server := fs.String("database-server", "", "the database server for the database. With none, the panel uses the first one of the engine with space, or makes the first one.")
+		extensions := extensionFlag(fs)
 		if err := fs.Parse(args[1:]); err != nil {
 			return err
 		}
@@ -1607,6 +1650,9 @@ func (a *app) databases(ctx context.Context, sub string, args []string) error {
 			return errors.New("a Valkey database always has a user with the same name: do not use --no-user")
 		}
 		body := map[string]any{"engine": *engine, "name": *name, "createUser": !*noUser}
+		if len(*extensions) > 0 {
+			body["extensions"] = []string(*extensions)
+		}
 		if *server != "" {
 			l, err := a.dbList(ctx, w.ID)
 			if err != nil {
@@ -1638,6 +1684,14 @@ func (a *app) databases(ctx context.Context, sub string, args []string) error {
 			return err
 		}
 		return a.change(ctx, http.MethodDelete, fmt.Sprintf("/websites/%s/databases/%v", w.ID, db["id"]), nil)
+	case "extensions":
+		return a.databaseExtensions(ctx, w.ID, args)
+	case "dumps":
+		return a.databaseDumps(ctx, w.ID, args)
+	case "export":
+		return a.databaseExport(ctx, w.ID, args)
+	case "import":
+		return a.databaseImport(ctx, w.ID, args)
 	case "adminer":
 		if err := need(args, 2, "a website and a database"); err != nil {
 			return err

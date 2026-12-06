@@ -19,7 +19,8 @@ use Illuminate\Validation\Rule;
 
 /**
  * Run a command, and the command log of a website (FR-802). The log also has the commands of
- * the web terminal (TerminalSessionController).
+ * the web terminal (TerminalSessionController) and of the SSH sessions
+ * (Agent\SshSessionController).
  *
  * The agent runs the command in the container of the website, as the Unix user of the website,
  * in the gVisor sandbox, the same as a cron job. The panel records each command before it sends
@@ -44,7 +45,7 @@ class WebsiteCommandController extends Controller
     {
         $website = $this->findWebsite($request, $websiteId);
         $data = $request->validate([
-            'source' => ['nullable', Rule::in([WebsiteCommand::SOURCE_RUN, WebsiteCommand::SOURCE_TERMINAL])],
+            'source' => ['nullable', Rule::in([WebsiteCommand::SOURCE_RUN, WebsiteCommand::SOURCE_SSH, WebsiteCommand::SOURCE_TERMINAL])],
             'sessionId' => ['nullable', 'string', 'size:26'],
             'q' => ['nullable', 'string', 'max:200'],
         ]);
@@ -128,8 +129,9 @@ class WebsiteCommandController extends Controller
         return [
             'id' => $c->id,
             'websiteId' => $c->website_id,
-            // "run" (Run a command) or "terminal" (a command in the web terminal, with no exit
-            // code and no output: the recording of the session has the output).
+            // "run" (Run a command), "terminal" (a command in the web terminal, with no exit code
+            // and no output: the recording of the session has the output) or "ssh" (a command of
+            // an SSH session, with no output).
             'source' => $c->source,
             'sessionId' => $c->terminal_session_id,
             'command' => $c->command,

@@ -3,9 +3,11 @@
 namespace App\Console\Commands;
 
 use App\Demo\DemoAgentClient;
+use App\Demo\DemoGitHubApp;
 use App\Demo\Fixtures;
 use App\Demo\StableValues;
 use App\Services\AgentClient;
+use App\Services\Git\GitHubApp;
 use Database\Seeders\DemoSeeder;
 use Illuminate\Console\Attributes\Description;
 use Illuminate\Console\Attributes\Signature;
@@ -68,6 +70,8 @@ class DemoFixtures extends Command
         $before = ['cache.default' => config('cache.default'), 'app.key' => config('app.key'), 'app.debug' => config('app.debug')];
         config(['cache.default' => 'array', 'app.key' => config('app.key') ?: 'base64:'.base64_encode(random_bytes(32)), 'app.debug' => false]);
         app()->instance(AgentClient::class, new DemoAgentClient);
+        // The fixtures make no request to GitHub.
+        app()->instance(GitHubApp::class, new DemoGitHubApp);
         StableValues::start();
         try {
             Artisan::call('migrate', ['--database' => 'fixtures', '--force' => true]);
@@ -78,6 +82,7 @@ class DemoFixtures extends Command
             StableValues::stop();
             config(['cloudfactory.agent.latest_version' => $latest] + $before);
             app()->forgetInstance(AgentClient::class);
+            app()->forgetInstance(GitHubApp::class);
             Carbon::setTestNow();
             DB::purge('fixtures');
             DB::setDefaultConnection($previous);

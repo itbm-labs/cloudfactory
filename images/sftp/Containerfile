@@ -1,19 +1,35 @@
 # The SFTP service of the websites (spec section 10). One container on each server. It runs
-# OpenSSH in gVisor, so that the SSH service of the host is only for the administrators.
-#   podman build -t sftp images/sftp
+# OpenSSH in gVisor, so that the SSH service of the host is only for the administrators. Build
+# from the repository root:
+#   podman build -f images/sftp/Containerfile -t sftp .
 # SPDX-License-Identifier: AGPL-3.0-only
+
+# The relay of the SSH shell (docs/security.md#the-ssh-shell): a small static Go program. sshd
+# starts it in the chroot /srv/cf-shell for a website user in the group cf-shell. The stage
+# copies only the packages of the relay, so that a new import fails the build and the paths of
+# the image in .github/workflows/images.yml stay correct.
+FROM --platform=$BUILDPLATFORM docker.io/library/golang:1.27.4-alpine AS helper
+ARG TARGETOS TARGETARCH
+WORKDIR /src
+COPY agent/go.mod agent/go.sum ./
+RUN go mod download
+COPY agent/internal/sshwire/ ./internal/sshwire/
+COPY agent/cmd/cf-ssh/ ./cmd/cf-ssh/
+RUN CGO_ENABLED=0 GOOS="${TARGETOS:-linux}" GOARCH="${TARGETARCH:-amd64}" go build -trimpath -ldflags "-s -w" -o /cf-ssh ./cmd/cf-ssh
+
 FROM docker.io/library/debian:13-slim
 
 ARG DEBIAN_FRONTEND=noninteractive
 # libnss-extrausers reads the website users from /var/lib/extrausers. The agent writes these
 # files on the host, and the container mounts them read-only. procps has pkill: the agent stops
-# the open sessions of a website user when the panel turns SFTP off for that user.
+# the open sessions of a website user when the panel turns SFTP or the SSH shell off for that
+# user. /srv/cf-shell/sock is the mount point of the SSH sockets of the agent.
 RUN apt-get update \
  && apt-get install -y --no-install-recommends openssh-server libnss-extrausers procps \
  && rm -rf /var/lib/apt/lists/* \
  && rm -f /etc/ssh/ssh_host_* /etc/ssh/sshd_config.d/* \
  && sed -i -E 's/^(passwd|group):.*/\1:         files extrausers/' /etc/nsswitch.conf \
- && mkdir -p /var/lib/extrausers /etc/ssh/keys /etc/cloudfactory/sftp /srv/cloudfactory/sites
+ && mkdir -p /var/lib/extrausers /etc/ssh/keys /etc/cloudfactory/sftp /srv/cloudfactory/sites /srv/cf-shell/sock
 
 # CVE scan, finding 3: take the Debian security fixes that are newer than the base image. The
 # release workflow gives CF_REFRESH a new value for each build, so this step never comes from
@@ -23,9 +39,12 @@ RUN apt-get update \
  && apt-get upgrade -y --no-install-recommends \
  && rm -rf /var/lib/apt/lists/*
 
-COPY sshd_config /etc/ssh/sshd_config
-COPY start.sh /usr/local/bin/cf-sftp-start
-RUN chmod 0644 /etc/ssh/sshd_config && chmod 0755 /usr/local/bin/cf-sftp-start
+COPY images/sftp/sshd_config /etc/ssh/sshd_config
+COPY images/sftp/start.sh /usr/local/bin/cf-sftp-start
+COPY --from=helper /cf-ssh /srv/cf-shell/cf-ssh
+# ChrootDirectory needs a root directory that root owns and that only root can write.
+RUN chmod 0644 /etc/ssh/sshd_config \
+ && chmod 0755 /usr/local/bin/cf-sftp-start /srv/cf-shell /srv/cf-shell/sock /srv/cf-shell/cf-ssh
 
 EXPOSE 2200
 STOPSIGNAL SIGTERM

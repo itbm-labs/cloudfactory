@@ -242,6 +242,10 @@ func (s *Service) SetCronJobs(_ context.Context, r *connect.Request[agentv1.SetC
 	return s.submit(s.Deps.SetCronJobs(r.Msg))
 }
 
+func (s *Service) SetDatabaseExtensions(_ context.Context, r *connect.Request[agentv1.SetDatabaseExtensionsRequest]) (*connect.Response[agentv1.JobAccepted], error) {
+	return s.submit(s.Deps.SetDatabaseExtensions(r.Msg))
+}
+
 func (s *Service) SetDatabaseServer(_ context.Context, r *connect.Request[agentv1.DatabaseServerRequest]) (*connect.Response[agentv1.JobAccepted], error) {
 	return s.submit(s.Deps.SetDatabaseServer(r.Msg))
 }

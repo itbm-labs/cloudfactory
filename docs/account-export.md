@@ -274,6 +274,10 @@ Use these steps when the destination has no import of accounts.
    pg_restore --no-owner --dbname=app websites/shop.example.com/databases/postgresql-app.pgdump
    ```
 
+   The dump has the extensions of the database, for example `postgis` and `vector`. Only a
+   superuser can make these two extensions. If the database has one of them, run `pg_restore`
+   as a superuser.
+
 6. Import each zone file from `dns/` into the DNS service.
 7. Set the environment variables, the cron jobs and the domains from `account.json`.
 

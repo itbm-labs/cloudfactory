@@ -3,6 +3,7 @@
 
 import type { ThemeChoice } from "../lib/theme";
 import type { WebsiteApp } from "./apps";
+import type { GitSourceGitHub } from "./github";
 import type { InterfacePreferences } from "./interface";
 import type { DatabaseServerProject, WebsiteProject } from "./projects";
 import type { SecretRef } from "./secrets";
@@ -204,6 +205,11 @@ export interface ResourceUse {
 
 export interface SftpAccess {
   enabled: boolean;
+  /**
+   * The SSH shell: a shell, commands such as rsync and Git, and SFTP run in the container of
+   * the website. It has effect only when SFTP is on and the plan includes the SSH shell.
+   */
+  shell: boolean;
   host: string;
   port: number;
   username: string;
@@ -983,6 +989,8 @@ export interface Database {
   /** The host name and the port that the app of the website connects to. */
   host?: string;
   port?: number;
+  /** PostgreSQL only: the extensions that the agent made in the database (docs/databases.md). */
+  extensions?: string[];
   /** Valkey only: the database number that the app selects. It is not known until the job that makes the database is complete. */
   number?: number;
   /** Valkey only: the number of keys, from the last report of the server. */
@@ -1088,6 +1096,10 @@ export interface PanelCertificate {
 export interface Plan {
   id: string;
   name: string;
+  /** The reseller that made the plan. Only the customers below it can have the plan. Null: a plan of the provider. */
+  resellerId?: string | null;
+  /** The name of that reseller. */
+  resellerName?: string | null;
   limits: Limits;
   websites: number;
   /** The number of mailboxes of a customer with the plan. */
@@ -1109,7 +1121,10 @@ export interface Plan {
    * does not give it.
    */
   networks?: number;
-  /** The server group of the new websites of the plan (api/serverGroups.ts). Null: each server that is not reserved. */
+  /**
+   * The server group of the new websites of the plan (api/serverGroups.ts). Null: each server
+   * that is not reserved. Always null for a user that is not an administrator.
+   */
   serverGroupId?: string | null;
   /** The value of each feature of the plan (api/planFeatures.ts), by the key of the feature. */
   features: Record<string, boolean | number>;
@@ -1757,9 +1772,11 @@ export interface WebsiteCommand {
   /**
    * "run": the action "Run a command". "terminal": a command that a user typed in the web
    * terminal. It has no exit code and no output: the recording of the session has the output.
+   * "ssh": a command of an SSH session. It has no output. The first command of a session with
+   * no shell gets the exit code of the session when the session ends.
    */
-  source: "run" | "terminal";
-  /** The session of the web terminal of a command from the terminal. */
+  source: "run" | "ssh" | "terminal";
+  /** The session of the web terminal or of SSH of a command from a session. */
   sessionId: string | null;
   command: string;
   /** "done": the command ran. "failed": the command did not start. */
@@ -1780,13 +1797,23 @@ export interface WebsiteCommand {
 }
 
 /** A page of the command log, the newest command first. */
-/** A session of the web terminal of a website. */
+/** A session of the web terminal or of the SSH shell of a website. */
 export interface TerminalSession {
   id: string;
   websiteId: string;
+  /** "web": the web terminal. "ssh": a session of the SSH shell. */
+  kind: "web" | "ssh";
+  /**
+   * The kind of an SSH session: "shell" (a shell with a terminal), "command" (a command with a
+   * terminal), "exec" (a command or a shell with no terminal) or "sftp". Null for the web terminal.
+   */
+  mode: "shell" | "command" | "exec" | "sftp" | null;
   /** "opening": the server connects. "failed": the terminal did not open. */
   state: "opening" | "open" | "ended" | "failed";
-  /** Who opened the terminal. A user who must not see the person gets a role name in its place. */
+  /**
+   * Who opened the terminal. A user who must not see the person gets a role name in its place.
+   * An SSH session has "SSH key", the client address and no job.
+   */
   actor: string;
   ip: string | null;
   jobId: string | null;
@@ -1794,6 +1821,7 @@ export interface TerminalSession {
   endReason: string | null;
   exitCode: number | null;
   commandCount: number;
+  /** A session with no terminal ("exec" and "sftp") has no recording. */
   hasRecording: boolean;
   /** True when the recording stopped at its maximum size (1 MiB). */
   recordingCut: boolean;
@@ -1826,6 +1854,8 @@ export type DeployTrigger = "manual" | "webhook" | "schedule";
 
 export interface GitSource {
   repository: string;
+  /** The GitHub account and the repository of a source that deploys with the GitHub App, or null. */
+  github: GitSourceGitHub | null;
   branch: string;
   /** The directory in the repository that the web server serves. */
   webDirectory: string;
@@ -1838,9 +1868,9 @@ export interface GitSource {
   buildCommands: string[];
   /** A command that changes the database. It runs before the switch. */
   migrationCommand: string | null;
-  /** The public key that gives read access to the repository. */
-  deployKey: string;
-  /** Only a token that can change websites gets the address and the secret. */
+  /** The public key that gives read access to the repository. Null for a source with a GitHub account. */
+  deployKey: string | null;
+  /** Only a token that can change websites gets the address and the secret. Null for a source with a GitHub account. */
   webhookUrl: string | null;
   webhookSecret: string | null;
   /** True when a push came during a deploy. The panel deploys it next. */
@@ -1904,6 +1934,8 @@ export interface Preview {
   /** The head branch of the pull request. */
   branch: string;
   url: string | null;
+  /** The comment of the panel on the pull request on GitHub, or null. */
+  commentUrl: string | null;
   /** The preview website. Null when the panel could not make it: "error" has the cause. */
   websiteId: string | null;
   name: string | null;

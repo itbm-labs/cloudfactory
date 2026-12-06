@@ -47,13 +47,38 @@ class AppServiceProvider extends ServiceProvider
         RateLimiter::for('mail-changes', fn (Request $request) => self::forCustomer($request, Limit::perMinute(30), 'mail-changes'));
         // A change of the panel domain of a reseller starts a certificate order (finding A8-08).
         RateLimiter::for('customer-changes', fn (Request $request) => self::forCustomer($request, Limit::perHour(60), 'customer-changes'));
+        // A change of a plan sends the new limits to each website and database server of the plan.
+        RateLimiter::for('plan-changes', fn (Request $request) => self::forCustomer($request, Limit::perHour(60), 'plan-changes'));
         // Each request of the file manager and of the logs starts a command on the server.
         RateLimiter::for('site-tools', fn (Request $request) => Limit::perMinute(300)->by('site-tools:'.($request->user()?->id ?? $request->ip())));
         // Each new certificate and each renewal starts an order at the certificate authority,
         // and Let's Encrypt limits the orders of an account.
         RateLimiter::for('certificate-changes', fn (Request $request) => self::forCustomer($request, Limit::perHour(20), 'certificate-changes'));
         RateLimiter::for('domain-checks', fn (Request $request) => self::forCustomer($request, Limit::perMinute(10), 'domain-checks'));
+        // The agent asks the panel to open each SSH session (docs/security.md#the-ssh-shell).
+        RateLimiter::for('ssh-sessions', fn (Request $request) => self::forSshSessions($request));
         Event::listen(TransactionRolledBack::class, fn () => Mesh::forgetPendingRefresh());
+    }
+
+    /**
+     * The limits of the SSH sessions that an agent opens: one for each website of the server,
+     * and one for the server. Thus some websites of one customer cannot use up the limit of the
+     * server, and the other websites can still open sessions. A request that a limit refuses
+     * does not count for the other limit.
+     *
+     * @return list<Limit>
+     */
+    private static function forSshSessions(Request $request): array
+    {
+        // The agent check (AuthenticateAgent) comes before the throttle (bootstrap/app.php), so
+        // each request here has the server of a correct token and client certificate.
+        $key = 'ssh-sessions:'.$request->attributes->get('server')?->id;
+        $website = $request->input('websiteId');
+
+        return [
+            Limit::perMinute(150)->by($key.':'.(is_string($website) ? $website : '')),
+            Limit::perMinute(1200)->by($key),
+        ];
     }
 
     private static function forCustomer(Request $request, Limit $limit, string $name): Limit

@@ -60,6 +60,9 @@ func boundary(t *testing.T) (*Deps, *execx.Fake) {
 	return d, f
 }
 
+// boundaryKey is a valid SSH key.
+const boundaryKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGb9ECWmMtLzH8r1Fd1bAQJ5gN1nT3eb0v0f5c0pZzYp"
+
 const (
 	oldDBUser  = "cf-db"
 	dbPodman   = "runuser -u cf-db -- env XDG_RUNTIME_DIR=/run/user/990 podman "
@@ -158,6 +161,17 @@ func TestTheRootHelperRunsTheCommandsOfThePolicy(t *testing.T) {
 	}
 	if len(f.Calls) == 0 {
 		t.Error("the fake runner got no command")
+	}
+	// An SSH session with no terminal: podman exec in the container of the website, as the
+	// website user.
+	argv := sessionArgv(&Site{ID: websiteID, UnixUser: "acme_x7k2"}, 20001, sessionSpec{ID: sessionID, Kind: "ssh", Mode: modeExec, Command: "rsync --server . public/"})
+	p, err := d.Gate.Exec(context.Background(), io.Discard, io.Discard, argv[0], argv[1:]...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.CloseInput()
+	if code, err := p.Wait(); err != nil || code != 0 {
+		t.Errorf("exec: %d, %v", code, err)
 	}
 }
 
@@ -415,6 +429,17 @@ func TestTheRootHelperRefusesCommandsOutsideThePolicy(t *testing.T) {
 	if err := d.Run.Stream(context.Background(), nil, nil, "cat", "/etc/shadow"); err == nil {
 		t.Error("the root helper ran cat with a stream")
 	}
+	// An exec of an SSH session has the policy of the other commands.
+	for _, argv := range [][]string{words("cat /etc/shadow"), words("runuser -u root -- sh -c id"), words("runuser -u admin_ab12 -- sh -c id")} {
+		p, err := d.Gate.Exec(context.Background(), io.Discard, io.Discard, argv[0], argv[1:]...)
+		if err == nil {
+			p.CloseInput()
+			_, err = p.Wait()
+		}
+		if err == nil {
+			t.Errorf("the root helper ran %q with pipes", argv)
+		}
+	}
 	// Only restic gets environment variables, and only the credentials of a backup target.
 	for _, tc := range []struct {
 		env  string
@@ -536,6 +561,8 @@ func TestTheRootHelperRefusesValuesOutsideTheLimits(t *testing.T) {
 
 		"SFTP keys for root":              {opSftpSet, sftpIn{User: "root", Enabled: true}},
 		"SFTP keys for an administrator":  {opSftpSet, sftpIn{User: "admin_ab12", Enabled: true}},
+		"the SSH shell for root":          {opSftpSet, sftpIn{User: "root", Enabled: true, Shell: true, Keys: []string{boundaryKey}}},
+		"the shell for an administrator":  {opSftpSet, sftpIn{User: "admin_ab12", Enabled: true, Shell: true, Keys: []string{boundaryKey}}},
 		"an SFTP key with an option":      {opSftpSet, sftpIn{User: "acme_x7k2", Enabled: true, Keys: []string{`command="id" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGb9ECWmMtLzH8r1Fd1bAQJ5gN1nT3eb0v0f5c0pZzYp`}}},
 		"an SFTP key with two lines":      {opSftpSet, sftpIn{User: "acme_x7k2", Enabled: true, Keys: []string{"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGb9ECWmMtLzH8r1Fd1bAQJ5gN1nT3eb0v0f5c0pZzYp\nroot:x:0:0::/:/bin/sh"}}},
 		"a mail host name with a line":    {opMailPrepare, mailIn{Hostname: "mail.example.net\nSTALWART_RECOVERY_MODE=1"}},
@@ -655,6 +682,10 @@ func TestTheRootHelperRefusesValuesOutsideTheLimits(t *testing.T) {
 	}
 	if len(f.Calls) != 0 {
 		t.Errorf("the root helper ran: %q", f.Calls)
+	}
+	// No user got a directory for the socket of the SSH shell.
+	if entries, err := os.ReadDir(root.sshSocketDir()); len(entries) != 0 {
+		t.Errorf("the directories of the SSH sockets: %v, %v", entries, err)
 	}
 	// The helper wrote nothing outside its directories.
 	for _, path := range []string{filepath.Join(filepath.Dir(root.DataDir), "x"), filepath.Join(root.DataDir, "x")} {

@@ -11,6 +11,7 @@ use App\Models\Mailbox;
 use App\Models\MailDomain;
 use App\Models\Server;
 use App\Models\User;
+use App\Plans\MailTotals;
 use App\Validation\Input;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
@@ -73,7 +74,7 @@ class Mail
         $server = Server::find($serverId ?? $current);
         if (! $server) {
             $withMail = Server::whereNotNull('mail_hostname')->whereNotNull('mail_status')->orderBy('name')->get()->filter(fn (Server $s) => $s->hasMail());
-            $groupId = $customer->plan?->server_group_id;
+            $groupId = $customer->plan?->placementGroupId();
             $usable = Placement::outsideReservedGroups(Server::whereKey($withMail->modelKeys())->where('accepts_websites', true), $groupId)->pluck('id');
             $server = $withMail->sortBy(fn (Server $s) => $groupId !== null && $s->server_group_id === $groupId ? 0 : 1)
                 ->first(fn (Server $s) => $usable->contains($s->id));
@@ -92,7 +93,8 @@ class Mail
 
     /**
      * Refuses a mailbox that is not in the limits of the plan of the customer: the number of
-     * mailboxes, and the total size of all mailboxes.
+     * mailboxes, and the total size of all mailboxes. The mailboxes of the customers below a
+     * reseller also count against the plan of the reseller (MailTotals).
      *
      * @throws ValidationException
      */
@@ -107,14 +109,16 @@ class Mail
         if ($quotaBytes > $free) {
             throw ValidationException::withMessages(['quotaBytes' => 'The '.$plan->name.' plan allows '.self::size($plan->mail_storage_bytes).' for all mailboxes. '.self::size(max(0, $free)).' is free.']);
         }
+        MailTotals::check($customer, $quotaBytes, $except);
     }
 
     /** The number of private keys that a mailbox keeps: the current key and the keys before it. */
     public const MAX_KEYS = 8;
 
     /**
-     * Runs the checks and the creation of an address in one transaction, with a lock on the
-     * customer. The function gets the customer with its plan.
+     * Runs the checks and the creation of an address in one transaction, with the locks on the
+     * customer and on the resellers above it (Customer::lockForLimits()). The function gets the
+     * customer with its plan.
      *
      * @template T
      *
@@ -123,7 +127,7 @@ class Mail
      */
     public static function locked(Customer $customer, callable $make): mixed
     {
-        return DB::transaction(fn () => $make(Customer::with('plan')->lockForUpdate()->findOrFail($customer->id)));
+        return DB::transaction(fn () => $make(Customer::lockForLimits($customer->id)));
     }
 
     /** The newest private keys of a text of private key blocks. The newest block is first. */

@@ -1,10 +1,12 @@
-import { useState } from "react";
+import { useId, useState } from "react";
+import { readGitHubInstallations } from "../../api/github";
 import { useAction, useLoad, useStore } from "../../api/hooks";
 import { setDeploySecretRefs, type SecretRefInput } from "../../api/secrets";
 import { activateRelease, newWebhook, readDeploy, removeDeploySecret, removeGitSource, setDeploySecret, setGitSource, startDeploy } from "../../api/store";
 import type { GitSourceInput } from "../../api/store";
 import type { DeployTrigger, GitSource, Release, Website } from "../../api/types";
 import { Card, ConfirmButton, Field, FormError, JobRow, Status, TableWrap } from "../../components/ui";
+import { GitHubConnectedNotice, GitHubLink, GitHubSourceFields, accountProblem, useGitHubConnected, type GitHubChoice } from "../../features/GitHubApp";
 import { canChangeSecretRefs, EMPTY_REF, refChange, refComplete, refErrors, SecretRefFields, SecretRefName, SourceChoice, type ValueSource } from "../../features/SecretReferences";
 import { relativeTime } from "../../lib/format";
 import { jobActive } from "../../lib/labels";
@@ -19,7 +21,7 @@ const INTERVALS = [1, 5, 15, 30, 60];
 const WENT_BACK = "the health check failed after the switch";
 
 const formOf = (s: GitSource): GitSourceInput => ({
-  repository: s.repository,
+  repository: s.github ? "" : s.repository,
   branch: s.branch,
   webDirectory: s.webDirectory,
   trigger: s.trigger,
@@ -43,12 +45,12 @@ function ReleaseState({ release }: { release: Release }) {
 /** How deploys start, for the summary of the source. */
 function TriggerText({ source }: { source: GitSource }) {
   if (source.trigger === "webhook") {
-    return <>On each push to the branch, with a signed webhook. You can also start a deploy here.{source.deployQueued && <span className="cell-sub">A push came during the current deploy. The panel deploys it next.</span>}</>;
+    return <>On each push to the branch, {source.github ? "through the GitHub App" : "with a signed webhook"}. You can also start a deploy here.{source.deployQueued && <span className="cell-sub">A push came during the current deploy. The panel deploys it next.</span>}</>;
   }
   if (source.trigger === "schedule") {
     return (
       <>
-        The panel checks the branch every {minutes(source.checkMinutes)}, and deploys each new commit.
+        The panel checks the branch{source.github ? " on GitHub" : ""} every {minutes(source.checkMinutes)}, and deploys each new commit.
         {source.checkError ? (
           <span className="cell-sub text-danger">The last check failed{source.checkedAt ? ` ${relativeTime(source.checkedAt)}` : ""}: {source.checkError}</span>
         ) : (
@@ -71,23 +73,35 @@ export function DeploysTab({ website }: { website: Website }) {
   const source = deploy.data?.source ?? null;
   const releases = deploy.data?.releases ?? [];
   const [form, setForm] = useState<GitSourceInput | null>(null);
+  // The GitHub account and the repository of the form. Null: a different Git host. Undefined:
+  // the default of the source.
+  const [github, setGitHub] = useState<GitHubChoice | null | undefined>(undefined);
   const [commands, setCommands] = useState("");
   const [secret, setSecret] = useState({ name: "", value: "" });
   const [secretSource, setSecretSource] = useState<ValueSource>("value");
   const [secretRef, setSecretRef] = useState<SecretRefInput>(EMPTY_REF);
+  // A member with a list of websites cannot read the GitHub accounts (EnsureWebsiteList).
+  const limited = Boolean(state.session.user.limitedWebsites);
+  const installations = useLoad(() => (limited ? Promise.resolve(null) : readGitHubInstallations()), [limited]);
+  const connected = useGitHubConnected();
+  const branchList = useId();
 
   const edit = (from: GitSourceInput) => {
     setForm(from);
+    setGitHub(undefined);
     setCommands(from.buildCommands.join("\n"));
   };
-  const save = useAction(async () => {
-    if (!form) return;
-    deploy.set(await setGitSource(id, { ...form, buildCommands: commands.split("\n") }));
+  const close = () => {
     setForm(null);
+    setGitHub(undefined);
+  };
+  const save = useAction(async (input: GitSourceInput) => {
+    deploy.set(await setGitSource(id, { ...input, buildCommands: commands.split("\n") }));
+    close();
   });
   const disconnect = useAction(async () => {
     await removeGitSource(id);
-    setForm(null);
+    close();
     deploy.reload();
   });
   const start = useAction((websiteId: string) => startDeploy(websiteId).then(deploy.reload));
@@ -118,6 +132,36 @@ export function DeploysTab({ website }: { website: Website }) {
   }
   const editing = form ?? (source ? null : EMPTY);
   const field = (key: keyof GitSourceInput) => save.error?.fields[key];
+  // The active GitHub accounts of the customer. With no app, the form has no GitHub choice.
+  const githubOn = Boolean(installations.data?.app);
+  const accounts = (installations.data?.data ?? []).filter((i) => i.customerId === website.customerId && i.state === "active");
+  const newAccount = connected && accounts.some((a) => a.id === connected.id) ? connected.id : null;
+  // The default: the account of the source, a GitHub account that the user connected just now,
+  // or for a new source the first account of the customer.
+  const defaultChoice: GitHubChoice | null = source?.github
+    ? { installationId: source.github.installationId, repository: source.github.repository }
+    : githubOn && (newAccount || (!source && accounts.length > 0)) ? { installationId: newAccount ?? accounts[0].id, repository: "" } : null;
+  const choice = github === undefined ? defaultChoice : github;
+  // The text for a GitHub account that cannot deploy now, for the summary.
+  const problem = source?.github ? accountProblem(source.github.state, source.github.account) : null;
+  const inputOf = (from: GitSourceInput): GitSourceInput => {
+    if (choice && limited) return { ...from, repository: choice.repository };
+    if (choice) return { ...from, repository: choice.repository, githubInstallationId: choice.installationId };
+    // The body of a source with no GitHub account does not change, unless the source has one now.
+    return source?.github ? { ...from, githubInstallationId: null } : from;
+  };
+  const ready = editing && (choice ? Boolean(choice.installationId && choice.repository.trim() && editing.branch.trim()) : Boolean(editing.repository.trim()));
+  const host = (value: "github" | "other", title: string, text: string) => (
+    <label className="radio-card">
+      <input
+        type="radio"
+        name="git-host"
+        checked={(choice !== null) === (value === "github")}
+        onChange={() => setGitHub(value === "github" ? (defaultChoice ?? { installationId: accounts[0]?.id ?? "", repository: "" }) : null)}
+      />
+      <span><strong>{title}</strong><span>{text}</span></span>
+    </label>
+  );
   const trigger = (value: DeployTrigger, title: string, text: string) => (
     <label className="radio-card">
       <input type="radio" name="trigger" checked={editing!.trigger === value} onChange={() => setForm({ ...editing!, trigger: value })} />
@@ -141,6 +185,7 @@ export function DeploysTab({ website }: { website: Website }) {
       <div className="grid-2">
         <div className="stack">
           <PreviewOfNotice website={website} />
+          <GitHubConnectedNotice connected={connected} />
           <Card
             title="Git repository"
             actions={source && !editing && (
@@ -155,7 +200,19 @@ export function DeploysTab({ website }: { website: Website }) {
               {source && !editing ? (
                 <table className="kv">
                   <tbody>
-                    <tr><th scope="row">Repository</th><td><code style={{ wordBreak: "break-all" }}>{source.repository}</code></td></tr>
+                    {source.github ? (
+                      <tr>
+                        <th scope="row">Repository</th>
+                        <td>
+                          <GitHubLink href={source.github.repositoryUrl}><code>{source.github.repository}</code></GitHubLink>
+                          {problem
+                            ? <span className="cell-sub text-danger">{problem}</span>
+                            : <span className="cell-sub">From the GitHub account {source.github.account}, with the GitHub App.</span>}
+                        </td>
+                      </tr>
+                    ) : (
+                      <tr><th scope="row">Repository</th><td><code style={{ wordBreak: "break-all" }}>{source.repository}</code></td></tr>
+                    )}
                     <tr><th scope="row">Branch</th><td><code>{source.branch}</code></td></tr>
                     <tr><th scope="row">Web directory</th><td><code>{source.webDirectory}</code><span className="cell-sub">The directory in the repository that the web server serves.</span></td></tr>
                     <tr><th scope="row">Start</th><td><TriggerText source={source} /></td></tr>
@@ -179,16 +236,41 @@ export function DeploysTab({ website }: { website: Website }) {
                     </tr>
                   </tbody>
                 </table>
+              ) : installations.loading ? (
+                <p className="muted" role="status">Loading…</p>
               ) : (
-                <form noValidate onSubmit={(e) => { e.preventDefault(); void save.run(); }}>
+                <form noValidate onSubmit={(e) => { e.preventDefault(); void save.run(inputOf(editing!)); }}>
                   <FormError error={save.error && !Object.keys(save.error.fields).length ? save.error : null} />
                   {!source && <p className="muted" style={{ marginBottom: 14 }}>Connect a Git repository, and the panel gets the code, builds it, and puts it live with no downtime.</p>}
-                  <Field label="Repository" hint="An SSH address or an HTTPS address. Use the SSH address for a private repository." error={field("repository")}>
-                    {(p) => <input {...p} className="input mono" value={editing!.repository} onChange={(e) => setForm({ ...editing!, repository: e.target.value })} placeholder="git@github.com:acme/shop.git" spellCheck={false} autoCapitalize="none" />}
-                  </Field>
+                  {githubOn && !limited && (
+                    <fieldset className="radio-cards" style={{ marginBottom: 14 }}>
+                      <legend>Where is the repository?</legend>
+                      {host("github", "GitHub, with the GitHub App", "Select a repository of a connected GitHub account. No deploy key and no webhook are necessary.")}
+                      {host("other", "A different Git host", "An SSH or HTTPS address, with a deploy key and a webhook.")}
+                    </fieldset>
+                  )}
+                  {choice ? (
+                    <GitHubSourceFields
+                      accounts={accounts}
+                      choice={choice}
+                      onChange={(next, defaultBranch) => {
+                        setGitHub(next);
+                        if (defaultBranch) setForm({ ...editing!, branch: defaultBranch });
+                      }}
+                      errors={save.error?.fields ?? {}}
+                      customerId={website.customerId}
+                      returnTo={`/websites/${id}/deploys`}
+                      fixed={limited}
+                      branchList={branchList}
+                    />
+                  ) : (
+                    <Field label="Repository" hint="An SSH address or an HTTPS address. Use the SSH address for a private repository." error={field("repository")}>
+                      {(p) => <input {...p} className="input mono" value={editing!.repository} onChange={(e) => setForm({ ...editing!, repository: e.target.value })} placeholder="git@github.com:acme/shop.git" spellCheck={false} autoCapitalize="none" />}
+                    </Field>
+                  )}
                   <div className="inline-form" style={{ marginTop: 14 }}>
                     <Field label="Branch" error={field("branch")}>
-                      {(p) => <input {...p} className="input mono" value={editing!.branch} onChange={(e) => setForm({ ...editing!, branch: e.target.value })} spellCheck={false} autoCapitalize="none" />}
+                      {(p) => <input {...p} className="input mono" list={choice && !limited ? branchList : undefined} value={editing!.branch} onChange={(e) => setForm({ ...editing!, branch: e.target.value })} spellCheck={false} autoCapitalize="none" />}
                     </Field>
                     <Field label="Web directory" hint={<>For example <code>public</code>. Type <code>.</code> for the top directory.</>} error={field("webDirectory")}>
                       {(p) => <input {...p} className="input mono" value={editing!.webDirectory} onChange={(e) => setForm({ ...editing!, webDirectory: e.target.value })} spellCheck={false} autoCapitalize="none" />}
@@ -197,8 +279,12 @@ export function DeploysTab({ website }: { website: Website }) {
                   <fieldset className="radio-cards" style={{ marginTop: 14 }}>
                     <legend>Start a deploy</legend>
                     {trigger("manual", "By hand", "Only when you select Deploy now.")}
-                    {trigger("webhook", "Webhook", "The Git host calls the panel on each push to the branch.")}
-                    {trigger("schedule", "Schedule", "The panel checks the branch for new commits. No setup on the Git host.")}
+                    {choice
+                      ? trigger("webhook", "Webhook", "GitHub sends each push to the panel through the GitHub App. No setup on GitHub.")
+                      : trigger("webhook", "Webhook", "The Git host calls the panel on each push to the branch.")}
+                    {choice
+                      ? trigger("schedule", "Schedule", "The panel checks the branch on GitHub for new commits.")
+                      : trigger("schedule", "Schedule", "The panel checks the branch for new commits. No setup on the Git host.")}
                   </fieldset>
                   {editing!.trigger === "schedule" && (
                     <div style={{ marginTop: 14 }}>
@@ -222,8 +308,8 @@ export function DeploysTab({ website }: { website: Website }) {
                     </Field>
                   </div>
                   <div className="btn-group" style={{ marginTop: 14 }}>
-                    <button type="submit" className="btn btn-primary" disabled={save.busy || !editing!.repository.trim()}>{source ? "Save" : "Connect repository"}</button>
-                    {source && <button type="button" className="btn" onClick={() => { setForm(null); save.clear(); }}>Cancel</button>}
+                    <button type="submit" className="btn btn-primary" disabled={save.busy || !ready}>{source ? "Save" : "Connect repository"}</button>
+                    {source && <button type="button" className="btn" onClick={() => { close(); save.clear(); }}>Cancel</button>}
                     {source && (
                       <ConfirmButton className="btn btn-danger" title="Disconnect the repository?" confirm="Disconnect" disabled={running} message={<p>The website keeps its live release. The panel removes the deploy key and the secrets. A push does not start a deploy.</p>} onConfirm={() => void disconnect.run()}>
                         Disconnect
@@ -234,11 +320,19 @@ export function DeploysTab({ website }: { website: Website }) {
               )}
             </div>
           </Card>
-          {source && (
+          {source?.github && (
+            <Card title="Access to the repository">
+              <div className="card-body">
+                <p className="muted">Each deploy gets a token from the GitHub App. The token can only read this repository, and it stops after one hour. No deploy key and no webhook are necessary.</p>
+                <p className="muted" style={{ marginTop: 10 }}>GitHub shows the state of each deploy on the commit and in the deployments of the repository, with the name Cloudfactory.</p>
+              </div>
+            </Card>
+          )}
+          {source && !source.github && (
             <Card title="Access to the repository">
               <div className="card-body">
                 <p className="muted" style={{ marginBottom: 10 }}>For a private repository, add this deploy key to the repository on your Git host. Give it read access only.</p>
-                <CopyField value={source.deployKey} label="Deploy key" />
+                {source.deployKey && <CopyField value={source.deployKey} label="Deploy key" />}
                 {source.trigger === "webhook" && source.webhookUrl && source.webhookSecret && (
                   <>
                     <p className="muted" style={{ margin: "16px 0 10px" }}>

@@ -125,9 +125,9 @@ func (d *Deps) SendWebsite(req *agentv1.SendWebsiteRequest) (jobs.Job, error) {
 			if err := d.power(ctx, site, "stop"); err != nil {
 				return err
 			}
-			// No SFTP session changes the files while they move. setSftpKeys closes the open
-			// sessions.
-			return d.setSftpKeys(ctx, in.User, false, nil)
+			// No SFTP or SSH session changes the files while they move. setSftpKeys closes the
+			// open sessions.
+			return d.setSftpKeys(ctx, in.User, false, false, nil)
 		}},
 		{Name: "Send files", Do: func(ctx context.Context) error {
 			err := d.sendSite(ctx, in)
@@ -245,7 +245,7 @@ func (d *Deps) ReceiveWebsite(req *agentv1.ReceiveWebsiteRequest) (jobs.Job, err
 			return d.Edge.Apply(ctx, d.edgeSite(&Site{ID: w.GetId(), Port: port, Stopped: stopped, BandwidthBlocked: req.GetBandwidthBlocked()}, w))
 		}},
 		{Name: "Set SFTP access and cron jobs", Do: func(ctx context.Context) error {
-			if err := d.setSftpKeys(ctx, user, req.GetSftpEnabled(), req.GetSftpKeys()); err != nil {
+			if err := d.setSftpKeys(ctx, user, req.GetSftpEnabled(), req.GetSftpShell(), req.GetSftpKeys()); err != nil {
 				return err
 			}
 			return d.State.SetCron(w.GetId(), entries)

@@ -1677,6 +1677,10 @@
       "valid": ["wJalrXUtnFEMIK7MDENGbPxRfiCYEXAMPLEKEY12", {"repeat": [["A", 40]]}],
       "invalid": ["", {"repeat": [["A", 39]]}, {"repeat": [["A", 41]]}, "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY", "wJalrXUtnFEMIK7MDENGbPxRfiCYEXAMPLEKEY1\n"]
     },
+    "terminalType": {
+      "valid": ["xterm-256color", "xterm", "vt100", "screen.xterm-256color", "rxvt-unicode+256", "tmux_x", "9term", {"repeat": [["a", 64]]}],
+      "invalid": ["", "-xterm", ".xterm", "xterm 256", "xterm/256color", "xterm\n", "xterm\u0000", "xterm\u001b[0m", "xterm;id", "../xterm", "caf\u00e9", {"repeat": [["a", 65]]}]
+    },
     "timeZone": {
       "valid": ["UTC", "Europe/London", "America/Argentina/Buenos_Aires", "Asia/Kolkata", "America/Port-au-Prince"],
       "invalid": ["", "/Europe", "Europe/", "Europe//London", "../etc/passwd", "Europe/London\n", "Europe London", "A/B/C/D", "Europe/London;x"]

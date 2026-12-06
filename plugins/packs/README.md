@@ -7,6 +7,7 @@ is in [docs/packs.md](../../docs/packs.md).
 | --- | --- |
 | [example-app](example-app/README.md) | An example app pack for a publisher. It adds an app for Node.js (`cf-pack/3`, `cf-app/1`). The release does not publish it. |
 | [golang](golang/README.md) | An example pack for a publisher. It adds the runtime Go (`cf-runtime/1`). |
+| [joomla](joomla/README.md) | The app Joomla, with MariaDB or PostgreSQL (`cf-pack/3`, `cf-app/1`). |
 | [mysql](mysql/README.md) | An example database pack for a publisher. It adds the engine MySQL 8.4 (`cf-pack/2`, `cf-database/1`). The release does not publish it. |
 | `php-legacy-frankenphp` | PHP 8.3 and 8.2 for FrankenPHP (`cf-php/1`). |
 | `php-legacy-apache` | PHP 8.3 and 8.2 for Apache + PHP-FPM (`cf-php/1`). |

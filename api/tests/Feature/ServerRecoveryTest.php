@@ -206,6 +206,8 @@ class ServerRecoveryTest extends TestCase
 
         // 6. The settings.
         $this->assertSame(['SetCronJobs', 'SetSftp'], $this->open());
+        // The website keeps the state of its SSH shell.
+        $this->assertFalse(AgentJob::where('action', AgentAction::SetSftp->value)->sole()->payload['shell']);
         $this->finishAll(AgentAction::SetCronJobs);
         $this->finishAll(AgentAction::SetSftp);
         // 7. The mail domain, 8. the mailboxes with the new passwords and the alias.

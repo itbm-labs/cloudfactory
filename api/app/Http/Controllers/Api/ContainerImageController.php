@@ -82,7 +82,7 @@ class ContainerImageController extends Controller
         $customer = Customer::with('plan')->findOrFail($customerId);
         self::refuseSuspended($customer);
         if (! $user->isAdministrator()) {
-            PlanFeatures::require($customer->plan, ContainerImages::FEATURE, 'The plan of the customer does not include own container images.');
+            PlanFeatures::requireFor($customer, ContainerImages::FEATURE);
         }
         if (Image::where('customer_id', $customer->id)->count() >= ContainerImages::MAX_PER_CUSTOMER) {
             throw ValidationException::withMessages(['name' => 'A customer can have '.ContainerImages::MAX_PER_CUSTOMER.' container images. Remove an image first.']);
@@ -117,7 +117,7 @@ class ContainerImageController extends Controller
      * website whose last update failed.
      *
      * A user who is not an administrator can change only the name when the plan of the
-     * customer does not permit the images of the customers.
+     * customer, or the plan of a reseller above it, does not permit the images of the customers.
      */
     public function update(Request $request, string $id): JsonResponse
     {
@@ -132,7 +132,7 @@ class ContainerImageController extends Controller
         $newLogin = array_key_exists('registryUsername', $data) || isset($data['registryPassword']);
         $resolve = isset($data['tag']) || $newLogin;
         if (! $request->user()->isAdministrator() && ($resolve || isset($data['containerPort']) || array_key_exists('command', $data))) {
-            PlanFeatures::require($image->customer?->plan, ContainerImages::FEATURE, 'The plan of the customer does not include own container images.');
+            PlanFeatures::requireFor($image->customer, ContainerImages::FEATURE);
         }
         $changes = [];
         if (isset($data['name'])) {
@@ -192,11 +192,14 @@ class ContainerImageController extends Controller
             ], true));
     }
 
-    /** True when the user can add an image: an administrator, a reseller, or a plan with the switch. */
+    /**
+     * True when the user can add an image: an administrator, a reseller, or an owner whose plan
+     * and the plans of the resellers above it have the switch.
+     */
     private static function canAdd(User $user): bool
     {
         return $user->isAdministrator() || $user->role === Role::Reseller
-            || (bool) $user->customer?->plan?->allows(ContainerImages::FEATURE);
+            || ($user->customer !== null && PlanFeatures::allows($user->customer, ContainerImages::FEATURE));
     }
 
     private static function refuseSuspended(?Customer $customer): void

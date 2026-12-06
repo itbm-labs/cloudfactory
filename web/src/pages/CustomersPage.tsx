@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { useAction, useStore } from "../api/hooks";
+import { plansUnder } from "../api/resellerPlans";
 import { addCustomer, addUser, deleteUser, resetUserPassword, setCustomer, type NewAccess } from "../api/store";
 import type { Customer, ManagedUser, PluginAction } from "../api/types";
 import { PluginActionDialog, pluginRowActions, usePluginActions } from "../components/PluginActions";
@@ -39,7 +40,9 @@ export function CustomersPage() {
 function Customers() {
   const state = useStore();
   const [open, setOpen] = useState(false);
-  const [form, setForm] = useState<Pick<Customer, "name" | "email" | "planId" | "role">>({ name: "", email: "", planId: state.plans[0]?.id ?? "", role: "owner" });
+  // A new customer of an administrator has no reseller. A new customer of a reseller can also get the plans of the reseller.
+  const plans = plansUnder(state, state.session.user.role === "administrator" ? null : state.session.contextId);
+  const [form, setForm] = useState<Pick<Customer, "name" | "email" | "planId" | "role">>({ name: "", email: "", planId: plans[0]?.id ?? "", role: "owner" });
   // Audit finding B5: the panel sends no email, so it makes the first user and shows a temporary password.
   const [createUser, setCreateUser] = useState(true);
   const [access, setAccess] = useState<NewAccess | null>(null);
@@ -103,7 +106,7 @@ function Customers() {
             <Field label="Email" hint={createUser ? "The first user signs in with this address." : "The contact address of the customer."} error={add.error?.fields.email}>{(p) => <input {...p} className="input" type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />}</Field>
             <div className="form-row" style={{ marginTop: 14 }}>
               {admin && <Field label="Role">{(p) => <select {...p} className="select" value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value as Customer["role"] })}><option value="owner">Website owner</option><option value="reseller">Reseller</option></select>}</Field>}
-              <Field label="Plan">{(p) => <select {...p} className="select" value={form.planId} onChange={(e) => setForm({ ...form, planId: e.target.value })}>{state.plans.map((pl) => <option key={pl.id} value={pl.id}>{pl.name}</option>)}</select>}</Field>
+              <Field label="Plan">{(p) => <select {...p} className="select" value={form.planId} onChange={(e) => setForm({ ...form, planId: e.target.value })}>{plans.map((pl) => <option key={pl.id} value={pl.id}>{pl.name}</option>)}</select>}</Field>
             </div>
             <label className="check" style={{ marginTop: 14 }}><input type="checkbox" checked={createUser} onChange={(e) => setCreateUser(e.target.checked)} />Make a user who can sign in</label>
             <p className="muted small">{createUser ? "The panel sends no email. It shows a temporary password one time, and you give it to the customer." : "The customer cannot sign in until you add a user in the Users section."}</p>
@@ -155,7 +158,7 @@ function PlanChangeDialog({ customer, onClose }: { customer: Customer; onClose: 
     >
       <FormError error={change.error} />
       <Field label="Plan" hint={current ? `The current plan is ${current.name}.` : undefined}>
-        {(p) => <select {...p} className="select" value={planId} onChange={(e) => setPlanId(e.target.value)}>{state.plans.map((pl) => <option key={pl.id} value={pl.id}>{pl.name}</option>)}</select>}
+        {(p) => <select {...p} className="select" value={planId} onChange={(e) => setPlanId(e.target.value)}>{plansUnder(state, customer.resellerId, customer.planId).map((pl) => <option key={pl.id} value={pl.id}>{pl.name}</option>)}</select>}
       </Field>
       {next && (
         <table className="kv" style={{ marginTop: 14 }}>

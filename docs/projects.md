@@ -26,6 +26,8 @@ container.
   with the websites of its environment.
 - A project does not change the private networks. A website connects to the members of its
   networks, as before. Refer to [private-networks.md](private-networks.md).
+- A stack file makes or changes the websites, the database servers and the network of a
+  project in one step. Refer to [stacks.md](stacks.md).
 
 ## The order of the variables
 

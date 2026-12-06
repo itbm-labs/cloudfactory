@@ -294,6 +294,9 @@ final class InputRules
     /** The secret access key of an S3 key of a storage instance. The panel makes it: 40 letters and digits. */
     public const STORAGE_SECRET_KEY = '/^(?:^[A-Za-z0-9]{40}$)/D';
 
+    /** The terminal type (TERM) of an SSH session with a terminal, for example "xterm-256color". The agent uses "xterm-256color" for a type that does not agree. */
+    public const TERMINAL_TYPE = '/^(?:^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$)/D';
+
     /** The name of a time zone, for example Europe/London. The panel also finds the name in the list of time zones of PHP. */
     public const TIME_ZONE = '/^(?:^[A-Za-z][A-Za-z0-9_+-]{0,31}(\\/[A-Za-z0-9_+-]{1,32}){0,2}$)/D';
 
@@ -427,6 +430,7 @@ final class InputRules
         'storageAccessKey' => self::STORAGE_ACCESS_KEY,
         'storageBucket' => self::STORAGE_BUCKET,
         'storageSecretKey' => self::STORAGE_SECRET_KEY,
+        'terminalType' => self::TERMINAL_TYPE,
         'timeZone' => self::TIME_ZONE,
         'tsigName' => self::TSIG_NAME,
         'tsigSecret' => self::TSIG_SECRET,
@@ -538,6 +542,7 @@ final class InputRules
         'storageAccessKey' => 'Use 20 capital letters and digits.',
         'storageBucket' => 'Use 3 to 63 lower-case letters, digits and "-". Start and end with a letter or a digit. Do not use the names filemeta, healthz, readyz and status.',
         'storageSecretKey' => 'Use 40 letters and digits.',
+        'terminalType' => 'Enter a terminal type of up to 64 letters, digits, ".", "_", "+" and "-", for example xterm-256color.',
         'timeZone' => 'Enter a time zone, for example Europe/London.',
         'tsigName' => 'Enter a key name in lower-case letters, digits, "-" and ".", for example cf-transfer.example.net.',
         'tsigSecret' => 'Enter the secret in base64, with 16 to 64 bytes.',
@@ -578,6 +583,9 @@ final class InputRules
 
     /** The built-in PHP runtimes. A PHP pack (cf-php/1) adds versions of PHP to one of them. */
     public const PHP_RUNTIMES = ['frankenphp', 'apache-php-fpm'];
+
+    /** The PostgreSQL extensions that a user can turn on for a database. The PostgreSQL image (images/postgresql) has each of them. */
+    public const POSTGRES_EXTENSIONS = ['btree_gin', 'btree_gist', 'citext', 'fuzzystrmatch', 'hstore', 'ltree', 'pg_trgm', 'pgcrypto', 'postgis', 'unaccent', 'uuid-ossp', 'vector'];
 
     /** The names that an app pack cannot have, because the panel installs these apps itself. */
     public const RESERVED_APP_NAMES = ['wordpress', 'woocommerce'];
@@ -752,6 +760,9 @@ final class InputRules
 
     /** The largest number of sign-in paths of a website. */
     public const MAX_SIGN_IN_PATHS = 20;
+
+    /** The longest command of an SSH session, in characters. The agent refuses a longer command, so that the command log does not cut a command. */
+    public const MAX_SSH_COMMAND_CHARS = 8000;
 
     /** The largest number of grants of one S3 key: one grant for each bucket of a customer (the largest value of the plan limit storage_buckets). */
     public const MAX_STORAGE_KEY_GRANTS = 1000;

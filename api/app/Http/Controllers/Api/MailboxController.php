@@ -186,7 +186,14 @@ class MailboxController extends Controller
             $changes['key_password_current'] = $old === null ? true : ($changes['key_password_current'] ?? false);
         }
         $previous = $mailbox->quota_bytes;
-        $mailbox->update($changes);
+        // A larger size: the check and the change are in one transaction, with the locks of a
+        // new mailbox (Mail::locked). Two changes at the same time cannot go above the plan.
+        Mail::locked($mailbox->customer, function (Customer $customer) use ($mailbox, $quota, $changes) {
+            if ($quota > $mailbox->quota_bytes) {
+                Mail::checkPlan($customer, $quota, $mailbox);
+            }
+            $mailbox->update($changes);
+        });
         $job = $this->jobs->dispatch($mailbox->domain->server, AgentAction::SetMailbox, self::payload($mailbox) + ['previousQuotaBytes' => $previous]
             + ($password !== null ? ['passwordHash' => Mail::hash($password)] : [])
             + ($setKey ? ['setEncryption' => true, 'publicKey' => $key] : []), "Change mailbox {$mailbox->address()}", customerId: $mailbox->customer_id);

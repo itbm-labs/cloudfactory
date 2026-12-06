@@ -88,26 +88,27 @@ class DatabaseServers
 
     /**
      * The plan of a customer limits the number of its database servers, as it limits the
-     * number of its websites. The caller holds the locks of Customer::lockForLimits().
+     * number of its websites. The caller holds the locks of Customer::lockForLimits(). $new is
+     * the number of the new database servers, for example of a stack file.
      *
      * @throws ValidationException
      */
-    public static function checkLimit(Customer $customer, string $field = 'engine'): void
+    public static function checkLimit(Customer $customer, string $field = 'engine', int $new = 1): void
     {
         $allowed = $customer->plan->database_servers;
-        if ($customer->databaseServers()->count() >= $allowed) {
+        if ($customer->databaseServers()->count() + $new > $allowed) {
             throw ValidationException::withMessages([$field => "The {$customer->plan->name} plan allows {$allowed} ".self::plural($allowed).'.']);
         }
         // As for websites, the database servers of the customers below a reseller count against
         // the plan of the reseller, with the database servers of the reseller itself.
-        if ($customer->role === 'reseller' && self::countFor($customer) >= $allowed) {
+        if ($customer->role === 'reseller' && self::countFor($customer) + $new > $allowed) {
             throw ValidationException::withMessages([$field => "The {$customer->plan->name} plan allows {$allowed} ".self::plural($allowed).' in total, for you and your customers.']);
         }
         // Only the direct reseller is the provider of the customer. The message does not show the
         // plan of a reseller above it.
         foreach ($customer->ancestors()->load('plan') as $reseller) {
             $total = $reseller->plan->database_servers;
-            if (DatabaseServer::whereIn('customer_id', $reseller->treeIds())->count() >= $total) {
+            if (DatabaseServer::whereIn('customer_id', $reseller->treeIds())->count() + $new > $total) {
                 throw ValidationException::withMessages([$field => $reseller->id === $customer->reseller_id
                     ? "The {$reseller->plan->name} plan of your provider allows {$total} ".self::plural($total).' in total.'
                     : 'Your provider has no space for more database servers.']);

@@ -13,7 +13,8 @@
                 "port": 6379,
                 "sizeBytes": 0,
                 "number": 1,
-                "keys": 18412
+                "keys": 18412,
+                "extensions": []
             },
             {
                 "id": "01m7cqzs803h34e20000000002",
@@ -24,7 +25,8 @@
                 "port": 3306,
                 "sizeBytes": 1929379840,
                 "number": null,
-                "keys": null
+                "keys": null,
+                "extensions": []
             }
         ],
         "users": [

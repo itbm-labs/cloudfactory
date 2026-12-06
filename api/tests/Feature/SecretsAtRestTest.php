@@ -2,13 +2,23 @@
 
 namespace Tests\Feature;
 
+use App\Enums\AgentAction;
 use App\Enums\JobState;
+use App\Jobs\ReportCommitStatus;
+use App\Jobs\SendJobToAgent;
 use App\Models\AgentJob;
+use App\Models\GitHubApp as GitHubAppRecord;
 use App\Models\StorageInstance;
+use App\Services\AgentClient;
+use App\Services\Git\GitHubApp;
 use App\Services\JobOutcome;
 use App\Services\Totp;
+use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Schema;
+use Tests\Support\GitHub;
 use Tests\TestCase;
 
 /**
@@ -18,6 +28,8 @@ use Tests\TestCase;
  */
 class SecretsAtRestTest extends TestCase
 {
+    use GitHub;
+
     public function test_no_secret_is_in_the_database_as_plain_text(): void
     {
         config(['session.driver' => 'database']);
@@ -78,6 +90,41 @@ class SecretsAtRestTest extends TestCase
             $this->assertStringNotContainsString($dbUser->json('password'), json_encode($job->payload));
         }
         $this->assertSecretsNotInTheDatabase($secrets, 'after the jobs');
+
+        // The GitHub App: its keys from the manifest conversion, the installation tokens that the
+        // panel keeps in the cache (here the database), and the token of a deploy.
+        config(['cache.default' => 'database', 'cloudfactory.agent.certificates' => sys_get_temp_dir().'/cloudfactory-test-pki']);
+        $website->server->update(['certificate_pem' => 'test', 'certificate_fingerprint' => str_repeat('ab', 32)]);
+        parse_str((string) parse_url($auth()->postJson('/api/v1/github/app/manifest', ['name' => 'Cloudfactory'])->assertOk()->json('url'), PHP_URL_QUERY), $query);
+        $this->fakeGitHub([
+            'https://api.github.com/app-manifests/a1b2c3/conversions' => Http::response([
+                'id' => self::APP_ID, 'slug' => 'cloudfactory', 'name' => 'Cloudfactory', 'owner' => ['login' => 'acme-hosting', 'id' => 99, 'type' => 'Organization'],
+                'html_url' => 'https://github.com/apps/cloudfactory', 'client_id' => self::CLIENT_ID, 'client_secret' => self::CLIENT_SECRET,
+                'webhook_secret' => self::WEBHOOK_SECRET, 'pem' => self::githubKey(),
+                'permissions' => ['contents' => 'read', 'deployments' => 'write', 'metadata' => 'read', 'pull_requests' => 'write', 'statuses' => 'write'], 'events' => ['pull_request', 'push'],
+            ], 201),
+            'https://web-1.internal:7443/*' => fn (Request $r) => Http::response(['jobId' => $r->data()['jobId'] ?? null]),
+        ]);
+        $auth()->postJson('/api/v1/github/app/callback', ['code' => 'a1b2c3', 'state' => $query['state']])->assertCreated();
+        $lines = array_values(array_filter(explode("\n", self::githubKey()), fn ($line) => strlen($line) === 64));
+        array_push($secrets, self::CLIENT_SECRET, self::WEBHOOK_SECRET, $lines[3], $lines[10]);
+        $this->githubSource($website, $this->githubInstallation(GitHubAppRecord::sole(), $website->customer));
+        $release = $auth()->postJson("/api/v1/websites/{$website->id}/deploy/releases")->assertAccepted()->json('release.id');
+        // The commit status and the deployment of the deploy: a token for the branch, a token for
+        // the status and a token for the deployment.
+        Queue::pushed(ReportCommitStatus::class)->each(fn (ReportCommitStatus $job) => $job->handle(app(GitHubApp::class)));
+        $this->assertCount(3, $this->issuedTokens);
+        $this->assertGreaterThan(0, DB::table('cache')->where('key', 'like', '%github:token:%')->count());
+        $deploy = AgentJob::where(['website_id' => $website->id, 'action' => AgentAction::Deploy])->sole();
+        (new SendJobToAgent($deploy->id))->handle(app(AgentClient::class));
+        $this->assertCount(4, $this->issuedTokens);
+        array_push($secrets, ...$this->issuedTokens);
+        $this->assertSecretsNotInTheDatabase($secrets, 'while the deploy runs');
+        app(JobOutcome::class)->finish($deploy->fresh(), JobState::Succeeded, null, ['commit' => self::HEAD, 'message' => 'First', 'removed' => []]);
+        Queue::pushed(ReportCommitStatus::class)->filter(fn (ReportCommitStatus $job) => $job->event === ReportCommitStatus::FINISHED)
+            ->each(fn (ReportCommitStatus $job) => $job->handle(app(GitHubApp::class)));
+        $this->assertSame('ready', DB::table('releases')->where('id', $release)->value('state'));
+        $this->assertSecretsNotInTheDatabase($secrets, 'after the deploy');
     }
 
     /** @param  list<string>  $secrets */
@@ -88,7 +135,7 @@ class SecretsAtRestTest extends TestCase
         $this->assertContains('settings', $tables);
         foreach ($tables as $table) {
             // The values only: a column can have the name "password".
-            $rows = json_encode(DB::table($table)->get()->map(fn ($row) => array_values((array) $row)));
+            $rows = json_encode(DB::table($table)->get()->map(fn ($row) => array_values((array) $row)), JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
             foreach ($secrets as $secret) {
                 $this->assertNotEmpty($secret);
                 $this->assertStringNotContainsString($secret, $rows, "The table {$table} has a secret as plain text {$when}.");

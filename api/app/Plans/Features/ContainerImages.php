@@ -21,6 +21,11 @@ final class ContainerImages extends PlanSwitch
         return 'Own container images';
     }
 
+    public function noun(): string
+    {
+        return 'own container images';
+    }
+
     public function description(): string
     {
         return 'The customer can run websites from container images of their own, from a registry. Each image runs in the gVisor sandbox with the limits of the plan.';

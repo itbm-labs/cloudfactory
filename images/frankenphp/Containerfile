@@ -34,9 +34,10 @@ RUN apt-get update \
  && apt-get purge -y libcap2-bin \
  && rm -rf /var/lib/apt/lists/*
 # Deploys from Git: the agent gets the code and runs the build commands in a container of this
-# image, so the image has Git, an SSH client and Composer.
+# image, so the image has Git, an SSH client and Composer. The SSH shell runs rsync and the SFTP
+# server of OpenSSH in the container of the website (docs/security.md#the-ssh-shell).
 RUN apt-get update \
- && apt-get install -y --no-install-recommends git openssh-client unzip \
+ && apt-get install -y --no-install-recommends git openssh-client openssh-sftp-server rsync unzip \
  && rm -rf /var/lib/apt/lists/*
 COPY --from=docker.io/library/composer:2 /usr/bin/composer /usr/local/bin/composer
 # WordPress sites (FR-206): the agent runs WP-CLI in the container of the website to install

@@ -70,7 +70,8 @@ class Placement
      */
     public static function forWebsite(Plan $plan, Image $image, bool $administrator = false, ?Carbon $now = null, ?Closure $prefer = null): ?Server
     {
-        $group = $plan->server_group_id ? ServerGroup::find($plan->server_group_id) : null;
+        $groupId = $plan->placementGroupId();
+        $group = $groupId ? ServerGroup::find($groupId) : null;
         $servers = Server::whereJsonContains('roles', 'web')->whereIn('state', Server::WORKING)->where('accepts_websites', true)
             ->when($group,
                 fn ($q) => $q->where('server_group_id', $group->id),

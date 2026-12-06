@@ -88,6 +88,16 @@ one feature. In the list **Where**, put one path on each line.
   - `cli/cmd/cf/servergroups.go`
   - `docs/server-groups.md`
 
+- Plans that resellers make for the customers below them. Each plan must fit in the plan of the reseller, and only the customers below the reseller can have it. The reseller or an administrator can delete a plan that nobody has. The mailboxes and the mail storage of all customers below a reseller count against the plan of the reseller, and the plan of each reseller above a customer must allow a switch. Refer to [plans.md](plans.md#plans-of-a-reseller)
+
+  Where:
+
+  - `api/app/Plans/ResellerPlanFit.php`
+  - `api/app/Http/Controllers/Api/PlanController.php`
+  - `api/app/Plans/MailTotals.php`
+  - `web/src/pages/PlansPage.tsx`
+  - `docs/plans.md`
+
 - Password reset by email: a link that works one time for 60 minutes, to the panel domain of the brand of the user
 
   Where: `api/app/Http/Controllers/Api/PasswordResetController.php`, `web/src/pages/PasswordResetPages.tsx`
@@ -419,6 +429,21 @@ one feature. In the list **Where**, put one path on each line.
 
   Where: `api/app/Services/Previews.php`, `api/app/Services/Deploys/PullRequest.php`, `api/app/Http/Controllers/Api/PreviewController.php`, `web/src/pages/website/PreviewsCard.tsx`, `cli/cmd/cf/previews.go`
 
+- The GitHub App: an administrator makes one GitHub App for the panel with the app manifest. A customer connects a GitHub account and selects a repository. The panel keeps a GitHub account only after it verified that the GitHub user who connected it controls the account: the user account itself, or admin access to each repository of the app on an organisation. Each deploy gets a token that can only read that repository, for one hour, and no deploy key. The webhook of the app starts the deploys and the previews. The panel shows the state of each deploy as a commit status and a GitHub deployment, and the address of each preview in one comment on the pull request. The app is optional. Not tested with a real GitHub App: the tests use fake answers of GitHub
+
+  Where:
+
+  - `api/app/Services/Git/`
+  - `api/app/Http/Controllers/Api/GitHubAppController.php`
+  - `api/app/Http/Controllers/Api/GitHubInstallationController.php`
+  - `api/app/Http/Controllers/Api/GitHubHookController.php`
+  - `api/app/Jobs/ReportCommitStatus.php`
+  - `api/app/Jobs/ReportPreviewComment.php`
+  - `agent/internal/actions/deploy.go`
+  - `web/src/features/GitHubApp.tsx`
+  - `cli/cmd/cf/github.go`
+  - [github-app.md](github-app.md)
+
 - Projects: a customer groups its websites and database servers in the environments of a project, for example `production`, `staging` and `preview`. The project and each environment have shared environment variables, encrypted in the panel. A website gets the variables of its project, then of its environment, then its own, with a maximum of 50 variables in total. A change starts a new container with no stop for each website whose variables change. A staging copy goes to the environment `staging`, and a preview to the environment `preview`. An account export puts the shared variables in the variables of each website. The page **Projects**, the card **Project** of a website, `cf projects`, `cf env --project` and `/v1/projects`. A team member with a list of websites cannot use projects. Not tested on a real server: nothing here needs a server except the new container, which is the existing job `SetRuntime`
 
   Where:
@@ -518,6 +543,31 @@ one feature. In the list **Where**, put one path on each line.
 
   Where: `api/app/Services/DatabaseTools.php`, `api/app/Http/Controllers/Api/DatabaseToolController.php`, `images/adminer`, `web/src/features/DatabasesPanel.tsx`, `cli/cmd/cf/app.go`
 
+- PostgreSQL extensions for each database: pgvector, PostGIS and 10 extensions of PostgreSQL itself. A user turns them on when it makes a PostgreSQL database, and changes them later: the dialog **Extensions** in the web panel, `cf databases create --extension`, `cf databases extensions` and `PATCH /v1/websites/{websiteId}/databases/{databaseId}`. The agent makes the extensions in one transaction, and makes PostGIS and pgvector as the superuser. When objects use an extension that the user turned off, the change fails, and the database keeps its extensions. A backup records PostGIS and pgvector with each dump, and a restore and a staging copy make them before they load the dump. The dump of an account export has all the extensions. Not tested on a real server: the image `postgresql` with PostGIS and pgvector in gVisor
+
+  Where:
+
+  - `images/postgresql/Containerfile`
+  - `api/app/Services/DatabaseExtensions.php`
+  - `agent/internal/actions/dbextensions.go`
+  - `web/src/features/DatabaseExtensions.tsx`
+  - `cli/cmd/cf/dbextensions.go`
+  - `docs/databases.md`
+
+- Export and import of a database dump: a user exports a MariaDB, PostgreSQL or pack database as a dump file with gzip and downloads it, and imports a dump file into a MariaDB or PostgreSQL database with **Replace** or **Add**. The dialog **Export or import** in the web panel, `cf databases export`, `cf databases import`, `cf databases dumps` and the routes `/v1/websites/{websiteId}/databases/{databaseId}/dumps` and `/imports`. The agent sends an export to the panel in pieces while the dump operates. The browser and the CLI send an import in parts of 4 MiB. The agent loads a dump as a user of the one database: `mariadb --sandbox --local-infile=0`, or `psql` in restricted mode in one transaction with no statements of owners and privileges and of the extensions that the superuser made. `pg_restore` writes the SQL of a dump in the custom format. Before the upload, the panel refuses a dump that is larger than the free disk space of the database server with the choice **Replace** or **Add**. It keeps an export for 7 days, and one import that did not start for each database until it gets no part for 1 day. Not tested on a real server: real dumps and restores in the database containers in gVisor
+
+  Where:
+
+  - `api/app/Services/DatabaseDumps.php`
+  - `api/app/Http/Controllers/Api/DatabaseDumpController.php`
+  - `api/app/Services/Imports/PartUpload.php`
+  - `agent/internal/actions/dbdump.go`
+  - `agent/proto/cloudfactory/agent/v1/database_dumps.proto`
+  - `web/src/features/DatabaseDumps.tsx`
+  - `web/src/api/database-dumps.ts`
+  - `cli/cmd/cf/dbdumps.go`
+  - `docs/databases.md`
+
 - OpenAPI 3.1 document, with a test that compares it to the routes
 
   Where: `openapi/`, `api/tests/Feature/OpenApiTest.php`
@@ -537,6 +587,17 @@ one feature. In the list **Where**, put one path on each line.
 - The networks of the customers: each customer has the network `default`. A website connects to each database server of its customer by the name `<name>.internal` and the usual port of the engine, on the same server and on a different server. The panel makes and removes the tunnels that the networks need. A website can have a database in a database server on a different server: the agent of that server runs the jobs for the database and its users. The agent of that server also makes the backup of such a database, as a second snapshot in its own repository. A website is also a member: a different website of its customer connects to it by the name `<unix-user>.internal` on port 80, on the same server and on a different server. A website can have no public address: a private website has no domain and answers only in its networks, and a worker runs a command of the customer and serves no HTTP. Each one is a website of the plan. Not done yet: a staging copy does not include a database on a different server, and the kind of a website cannot change. A customer can make named networks in addition to `default`, when the plan lets it (`networks` of the plan): the page **Private networks**, `cf networks` and `/v1/networks`. An administrator can move a database server to a different server: the data goes through the tunnel between the two servers, and the database server keeps its name and its member address (**Move to a different server**, `cf database-servers move` and `/v1/database-servers/{id}/move`). An administrator can also move a website to a different server: the files go through the same tunnel, and the website keeps its domains, its databases, its SFTP keys, its cron jobs and its network name (**Move to a different server**, `cf websites move` and `/v1/websites/{id}/move`). A test makes the networks at the reference size: 20 servers, 100 websites and 20 database servers
 
   Where: `agent/internal/mesh/network.go`, `agent/internal/actions/network.go`, `agent/internal/actions/move.go`, `agent/internal/actions/sitemove.go`, `api/app/Services/Networks.php`, `api/app/Services/Mesh.php`, `api/app/Http/Controllers/Api/NetworkController.php`, `api/tests/Feature/NetworkScaleTest.php`
+
+- Stacks: a customer makes or changes the websites, the database servers and the network of a project in one step, from a stack file in JSON format (`schema/stack.schema.json`). The panel checks all of the file and the plan limits first, then makes the members in one transaction and sends the jobs after the commit. The value of an environment variable can refer to the network name and the port of a different member of the stack (`${shop-db.host}`, `${shop-db.port}`). A second apply changes or adds members by name, and removes only the members that the stack made, with `prune`. The panel keeps the file with no values of the variables. The page **Projects** (**New stack**), `cf stacks` and `/v1/stacks`. A team member with a list of websites cannot use stacks. Not done yet: databases and database users in a stack, YAML files and Docker Compose files. Not tested on a real server: the start order of the containers
+
+  Where:
+
+  - `api/app/Services/Stacks`
+  - `api/app/Http/Controllers/Api/StackController.php`
+  - `schema/stack.schema.json`
+  - `web/src/pages/StackForm.tsx`
+  - `cli/cmd/cf/stacks.go`
+  - `docs/stacks.md`
 
 - Plugins: programs outside the panel with their own token and only the scopes of a signed manifest, signed webhooks for the audit, job and named events, pages in a frame with a short page token, action buttons on websites, servers and customers, before hooks that can refuse a change, `cf-NAME` commands, and plugins that the panel runs from a signed image in a gVisor container. The page **Plugins**, `cf plugins` and `/v1/plugins`
 
@@ -575,6 +636,14 @@ one feature. In the list **Where**, put one path on each line.
   - `cli/cmd/cf/apps.go`
   - [apps.md](apps.md)
 
+- App packs of Cloudfactory: app packs in `plugins/packs` that an administrator installs with no change. Joomla 6.2.2 with FrankenPHP or Apache + PHP-FPM, PHP 8.4 or 8.5, and MariaDB or PostgreSQL: the command-line installer of Joomla makes the tables, the first administrator and a public directory with only the entry files, and a cron job runs the scheduled tasks of Joomla. The tests of the agent and of the panel read each app pack of Cloudfactory. The install of Joomla with PHP 8.4 and PostgreSQL 16 was tested outside a container. Not done yet: the release does not sign the app packs, so an administrator signs them with an own key. Not tested on a real server: the install with MariaDB, and the install in a gVisor container (refer to [packs.md](packs.md#the-app-packs-of-cloudfactory))
+
+  Where:
+
+  - `plugins/packs/joomla`
+  - `agent/internal/packs/cloudfactory_apps_test.go`
+  - `api/tests/Feature/AppPacksOfCloudfactoryTest.php`
+
 - WooCommerce on install: for the application WooCommerce on the **New website** page, the panel installs WordPress and the WooCommerce plugin from WordPress.org. The install request has a list of up to 10 plugins (`wordpress.plugins`). A plugin that does not install does not stop the install: the site is ready and shows the error. Not tested on a real server: the download of a plugin from WordPress.org in a gVisor container
 
   Where:
@@ -598,6 +667,29 @@ one feature. In the list **Where**, put one path on each line.
 - SFTP for each website in its own gVisor container on port 2200: SSH keys only (no passwords), locked in the directory of the website. The agent moves servers of release 0.1 from the SSH service of the host
 
   Where: `images/sftp`, `agent/internal/actions/sftp.go`, `api/app/Http/Controllers/Api/SftpController.php`
+
+- The SSH shell: with the SFTP key, the owner of a website opens a shell, runs a command such as rsync, Git, Composer or WP-CLI, or uses SFTP, in the container of the website, as the website user. sshd in `cf-sftp` gives the members of the group `cf-shell` the relay `/cf-ssh`, which connects to a socket of the agent for each website user. The panel approves each session and keeps it with its command in the command log. A plan switch (off by default) and a setting of the website turn it on. Refer to [security.md](security.md#the-ssh-shell). Not tested on a real server:
+
+  - `connect()` from `cf-sftp` with `host-uds=open` to a socket on a read-only bind mount, the refusal of the sentry for a different website group, the UID and the GID of the peer from the gofer of gVisor (with 0, each session fails), and the seccomp filter of the gofer and AppArmor, which must permit `setreuid` and `connect`
+  - a socket that the agent binds again and a directory that the root helper makes again, through the mount with `dcache=0`, `ExecStartPre` at boot, and the sockets after a reboot and after a restart of the agent
+  - `Match Group` with the groups of `libnss-extrausers`, the forced command in the chroot with the login shell `/cf-ssh`, a PTY in `cf-sftp` with `restrict,pty` in gVisor (sshd gives the PTY to the website user with the capability `CHOWN`; it also needs `FOWNER` if the `devpts` of gVisor does not use the mount option `mode=620`, and `AUDIT_WRITE` if gVisor has the audit socket of the kernel), and `SIGWINCH` from the PTY of gVisor
+  - `podman exec -i` in gVisor: the end of stdin for rsync, `git-receive-pack` and `scp -t`, stderr apart from stdout, the exit codes, and binary data with `--detach-keys=`
+  - whether a process of `podman exec` leads its own process group in gVisor, so that the children of a session get `SIGHUP` and `SIGKILL`
+  - rsync in the two directions, `git clone` and `git push` over `ssh://…:2200`, `composer install`, `wp --ssh=`, `sftp`, `scp -O` and the `ControlMaster` of OpenSSH against the limit of 4 sessions, in the FrankenPHP and Apache images
+  - the memory of the host for each session (`runuser`, the Podman client and `conmon` in `cf-agent.service`) with 32 sessions, and `cf-sftp` with `MemoryMax=512M`
+
+  Where:
+
+  - `agent/cmd/cf-ssh`
+  - `agent/internal/actions/sitesession.go`
+  - `agent/internal/actions/ssh.go`
+  - `agent/internal/sshwire`
+  - `api/app/Http/Controllers/Agent/SshSessionController.php`
+  - `api/app/Plans/Features/SshShell.php`
+  - `api/app/Services/SessionAccess.php`
+  - `cli/cmd/cf/admin.go`
+  - `images/sftp`
+  - `web/src/pages/website/AccessTab.tsx`
 
 - Backups each night at the policy time, with retention and a weekly prune, in one repository with its own password for each server. Updates in the maintenance window. Checks for jobs and servers that stop answering
 
@@ -704,7 +796,7 @@ one feature. In the list **Where**, put one path on each line.
 
   Where: `images/node`, `images/python`, `agent/internal/actions/deploy.go`, `api/app/Http/Controllers/Api/RuntimeController.php`, `web/src/pages/website/RuntimeTab.tsx`
 
-- Images: FrankenPHP and Apache with PHP-FPM for PHP 8.4 and 8.5 (and PHP 8.2 and 8.3 in the packs of older PHP versions), Node.js and Python, the Caddy edge, the panel API and web, MariaDB, PostgreSQL, Valkey, SFTP and the mail server
+- Images: FrankenPHP and Apache with PHP-FPM for PHP 8.4 and 8.5 (and PHP 8.2 and 8.3 in the packs of older PHP versions), Node.js and Python, the Caddy edge, the panel API and web, MariaDB, PostgreSQL, Valkey, SFTP and the mail server. The FrankenPHP, Apache, Node.js and Python images have rsync and the SFTP server of OpenSSH for the SSH shell
 
   Where: `images/`
 
@@ -746,7 +838,7 @@ one feature. In the list **Where**, put one path on each line.
 
 ## Not complete
 
-- **Areas without an API**: The API of release 0.1 has no SSH shell and no system settings. The web panel has no pages for these areas. The web terminal and **Run a command** give a shell and commands in the container of a website. The CLI has no terminal.
+- **Areas without an API**: The API of release 0.1 has no system settings. The web panel has no page for this area. The web terminal, **Run a command** and the SSH shell give a shell and commands in the container of a website. The CLI has no terminal.
 
 - **File manager**: The file manager reads files up to 2 MiB and writes files up to 5 MiB. Use SFTP or an archive for large files. It cannot make a `.tar.bz2` archive or extract a `.7z` or `.rar` archive, or an archive with a password. It cannot change the owner of a file.
 
@@ -758,7 +850,9 @@ one feature. In the list **Where**, put one path on each line.
   - `web/src/features/LogSearch.tsx`
   - `web/src/features/useLiveLogs.ts`
 
-- **Deploys**: The build and the migration command run in the runtime image of the website. The PHP images have Git and Composer but not Node.js: to build front-end files with npm, use a Node.js website or build the files before the push. A website with a custom image cannot deploy from Git. A preview of a pull request does not get a copy of the databases or the files of the website, and the panel does not show its address on the pull request.
+- **Deploys**: The build and the migration command run in the runtime image of the website. The PHP images have Git and Composer but not Node.js: to build front-end files with npm, use a Node.js website or build the files before the push. A website with a custom image cannot deploy from Git. A preview of a pull request does not get a copy of the databases or the files of the website. For a Git host other than GitHub with the GitHub App, the panel does not show the address of a preview on the pull request.
+
+- **GitHub App**: The app operates only with github.com, not with GitHub Enterprise Server. The panel needs a public HTTPS address, with a certificate that GitHub trusts, for the callbacks and the webhook of the app. After a rename of a repository, change the repository of the website. The panel sends commit statuses and GitHub deployments, but no check runs. Nobody has tested the app with a real GitHub account yet: the tests use fake answers of GitHub. Refer to [github-app.md](github-app.md#limits).
 
 - **WordPress**: WP-CLI commands that need a terminal, such as `wp shell` and `wp db cli`, do not run. The restore point has the database only when the database is in a MariaDB server of the customer on the same server. In a staging copy of a multisite network, the panel does not change the domains of the sites of the network. Nobody has tested WP-CLI in a gVisor container on a real server yet.
 

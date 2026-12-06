@@ -568,6 +568,9 @@ type deployState struct {
 		Secrets          []string `json:"secrets"`
 		// The build secrets whose values are in a secret manager (docs/secret-managers.md).
 		SecretReferences []secretRef `json:"secretReferences"`
+
+		// GitHub is the GitHub account of a source that deploys with the GitHub App, or nil.
+		GitHub *gitHubSource `json:"github"`
 	} `json:"source"`
 	Releases []map[string]any `json:"releases"`
 }
@@ -582,6 +585,9 @@ func (a *app) printDeploy(d deployState) error {
 	}
 	s := d.Source
 	fmt.Fprintf(a.out, "Repository:     %s\nBranch:         %s\nWeb directory:  %s\nTrigger:        %s\n", s.Repository, s.Branch, s.WebDirectory, s.Trigger)
+	if s.GitHub != nil {
+		a.printGitHubSource(s.GitHub, s.Trigger)
+	}
 	switch s.Trigger {
 	case "schedule":
 		fmt.Fprintf(a.out, "Check:          each %d min, last %s\n", s.CheckMinutes, cell(s.CheckedAt))
@@ -596,8 +602,12 @@ func (a *app) printDeploy(d deployState) error {
 	for i, c := range s.BuildCommands {
 		fmt.Fprintf(a.out, "Build %d:        %s\n", i+1, c)
 	}
-	fmt.Fprintf(a.out, "Migration:      %s\nSecrets:        %s\nDeploy key:     %s\n", cell(s.MigrationCommand), cell(strings.Join(withRefs(s.Secrets, s.SecretReferences), ", ")), s.DeployKey)
-	if s.Trigger == "webhook" {
+	fmt.Fprintf(a.out, "Migration:      %s\nSecrets:        %s\n", cell(s.MigrationCommand), cell(strings.Join(withRefs(s.Secrets, s.SecretReferences), ", ")))
+	// A source with the GitHub App has no deploy key and no webhook of its own.
+	if s.GitHub == nil {
+		fmt.Fprintf(a.out, "Deploy key:     %s\n", s.DeployKey)
+	}
+	if s.Trigger == "webhook" && s.GitHub == nil {
 		fmt.Fprintf(a.out, "Webhook:        %s\nWebhook secret: %s\n", cell(s.WebhookURL), cell(s.WebhookSecret))
 	}
 	if len(d.Releases) > 0 {
@@ -652,6 +662,7 @@ func (a *app) deploys(ctx context.Context, sub string, args []string) error {
 		noBuild := fs.Bool("no-build", false, "remove the build commands")
 		var build multi
 		fs.Var(&build, "build", "a build command; give the option one time for each command")
+		github := addGitHubSourceFlags(fs)
 		if err := fs.Parse(args[1:]); err != nil {
 			return err
 		}
@@ -669,6 +680,13 @@ func (a *app) deploys(ctx context.Context, sub string, args []string) error {
 			}
 		} else if *repository == "" || *branch == "" {
 			return errors.New("give --repository and --branch")
+		}
+		var current *gitHubSource
+		if state.Source != nil {
+			current = state.Source.GitHub
+		}
+		if err := github.apply(ctx, a, body, current, *repository != ""); err != nil {
+			return err
 		}
 		if *webDirectory != "" {
 			body["webDirectory"] = *webDirectory

@@ -82,6 +82,13 @@
                 "default": true
             },
             {
+                "key": "ssh_shell",
+                "kind": "switch",
+                "label": "SSH shell",
+                "description": "The owner can turn on SSH access to a shell, to commands such as rsync, Git, Composer and WP-CLI, and to SFTP in the container of a website.",
+                "default": false
+            },
+            {
                 "key": "staging",
                 "kind": "switch",
                 "label": "Staging copies",

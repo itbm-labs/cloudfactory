@@ -950,7 +950,10 @@ export function readDeploy(websiteId: string): Promise<Deploy> {
 }
 
 export interface GitSourceInput {
+  /** With a GitHub account: "owner/name". Else the SSH or HTTPS address. */
   repository: string;
+  /** The GitHub account of the customer (GitHubInstallation.id), or null for none. Not set: the source keeps its account. */
+  githubInstallationId?: string | null;
   branch: string;
   webDirectory: string;
   trigger: DeployTrigger;
@@ -1043,9 +1046,12 @@ export function removePreview(websiteId: string, number: number): Promise<{ job:
 
 /**
  * Spec section 10: the SFTP access of a website. The owner signs in as the Unix
- * user of the website with an SSH key. SFTP accepts no passwords.
+ * user of the website with an SSH key. SFTP accepts no passwords. With the SSH shell, the same
+ * keys also open a shell or run a command in the container of the website. With no shell in
+ * the change, the website keeps its shell. When SFTP goes on and the plan or the image no longer
+ * permits the shell, the API turns off the shell.
  */
-export function setSftp(websiteId: string, change: { enabled: boolean; authorizedKeys: string[] }): Promise<{ job: Promise<Job> }> {
+export function setSftp(websiteId: string, change: { enabled: boolean; shell?: boolean; authorizedKeys: string[] }): Promise<{ job: Promise<Job> }> {
   const keys = change.authorizedKeys.map((k) => k.trim().replace(/\s+/g, " ")).filter(Boolean);
   const bad = keys.findIndex((k) => !SSH_KEY.test(k));
   if (bad >= 0) return Promise.reject(new ApiError("This is not an SSH public key.", { key: "Paste a public key that starts with ssh-ed25519, ssh-rsa or ecdsa-sha2." }));
@@ -1404,10 +1410,11 @@ export function setServerMailSettings(serverId: string, settings: MailSettingsIn
  * A Valkey database always has a user with the same name: the user and the database number are the database.
  * With no database server, the panel selects one, or makes the first one of the engine.
  */
-export function createDatabase(websiteId: string, engine: DatabaseEngine, name: string, createUser = true, databaseServerId?: string): Promise<string | null> {
+export function createDatabase(websiteId: string, engine: DatabaseEngine, name: string, createUser = true, databaseServerId?: string, extensions: string[] = []): Promise<string | null> {
   if (engine === "valkey") createUser = true;
   return call(async () => {
-    const r = await live.request<{ password: string | null; job: live.ApiJob }>("POST", `/websites/${websiteId}/databases`, { engine, name: name.trim(), createUser, databaseServerId: databaseServerId || undefined });
+    // Only a PostgreSQL database has extensions (api/database-extensions.ts).
+    const r = await live.request<{ password: string | null; job: live.ApiJob }>("POST", `/websites/${websiteId}/databases`, { engine, name: name.trim(), createUser, databaseServerId: databaseServerId || undefined, extensions: extensions.length ? extensions : undefined });
     void track(r.job).then(() => refresh());
     await refresh();
     return r.password;
@@ -2296,11 +2303,17 @@ export function savePlan(plan: Plan) {
     databaseLimits: plan.databaseLimits,
     dnsZones: plan.dnsZones,
     networks: plan.networks,
-    serverGroupId: plan.serverGroupId ?? null,
+    // Only an administrator selects the server group of a plan of the provider. With no value, the plan keeps its group.
+    ...(plan.serverGroupId !== undefined ? { serverGroupId: plan.serverGroupId } : {}),
     features: plan.features,
     wordpressDefaults: plan.wordpressDefaults,
   };
   return call(() => live.request(exists ? "PATCH" : "POST", exists ? `/plans/${plan.id}` : "/plans", body)).then(() => refresh());
+}
+
+/** Deletes a plan. The API refuses a plan that a customer, a website or a database server has. */
+export function deletePlan(planId: string) {
+  return call(() => live.request<void>("DELETE", `/plans/${planId}`)).then(() => refresh());
 }
 
 // Settings (FR-103, FR-104, FR-1303, FR-1813)

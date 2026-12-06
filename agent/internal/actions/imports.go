@@ -2,6 +2,7 @@ package actions
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -211,6 +212,8 @@ func (d *Deps) archive(id string) (*migrate.Archive, error) {
 // archiveWriter writes a download. It stops at the size limit and when the disk is almost
 // full, and it resets the idle timer.
 type archiveWriter struct {
+	// what names the download in the errors. Empty means "archive".
+	what    string
 	w       io.Writer
 	n       int64
 	max     int64
@@ -220,14 +223,15 @@ type archiveWriter struct {
 }
 
 func (w *archiveWriter) Write(p []byte) (int, error) {
+	what := cmp.Or(w.what, "archive")
 	if w.n+int64(len(p)) > w.max {
-		return 0, fmt.Errorf("the archive is larger than the limit of %d bytes", w.max)
+		return 0, fmt.Errorf("the %s is larger than the limit of %d bytes", what, w.max)
 	}
 	if w.n-w.checked >= 64<<20 || w.checked == 0 {
 		w.checked = max(w.n, 1)
 		var st unix.Statfs_t
 		if err := unix.Statfs(w.dir, &st); err == nil && int64(st.Bavail)*int64(st.Bsize) < importReserve {
-			return 0, errors.New("the server has too little free disk space for the archive")
+			return 0, fmt.Errorf("the server has too little free disk space for the %s", what)
 		}
 	}
 	n, err := w.w.Write(p)
@@ -392,8 +396,12 @@ func (d *Deps) streamFiles(ctx context.Context, a *migrate.Archive, dir string, 
 
 var errTarStopped = errors.New("the tar process stopped")
 
-// ImportDatabase loads a dump of the archive into a database.
+// ImportDatabase loads a dump of the archive, or a dump file of the panel, into a database.
 func (d *Deps) ImportDatabase(req *agentv1.ImportDatabaseRequest) (jobs.Job, error) {
+	if req.GetDumpId() != "" {
+		// A dump file of the panel (dbdump.go).
+		return d.importDumpFile(req)
+	}
 	id, unixUser, engine, name := req.GetImportId(), req.GetUnixUser(), req.GetEngine(), req.GetName()
 	if err := errors.Join(validate.ID(req.GetJobId()), validate.ID(id), validate.ID(req.GetWebsiteId()), validate.UnixUser(unixUser), validate.TenantDatabaseName(unixUser, name)); err != nil {
 		return jobs.Job{}, err
@@ -409,7 +417,7 @@ func (d *Deps) ImportDatabase(req *agentv1.ImportDatabaseRequest) (jobs.Job, err
 		return jobs.Job{}, errors.New("the path of the dump in the archive is not valid")
 	}
 	return jobs.Job{ID: req.GetJobId(), Key: req.GetWebsiteId(), Long: true, Steps: []jobs.Step{
-		{Name: "Check archive", Do: func(ctx context.Context) error {
+		{Name: "Get the dump", Do: func(ctx context.Context) error {
 			_, err := d.archive(id)
 			return err
 		}},
@@ -426,7 +434,7 @@ func (d *Deps) ImportDatabase(req *agentv1.ImportDatabaseRequest) (jobs.Job, err
 			if err != nil {
 				return err
 			}
-			return d.restoreDump(ctx, srv, name, func(ctx context.Context, client []string) error {
+			return d.restoreDump(ctx, srv, name, nil, func(ctx context.Context, client []string) error {
 				return migrate.WithMember(ctx, a, member, func(r io.Reader) error {
 					dump := importDump(r)
 					if f := drv.dumpFilter(); f != nil {

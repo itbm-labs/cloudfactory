@@ -34,6 +34,7 @@ enum AgentAction: string
     case DeleteStorageInstance = 'DeleteStorageInstance';
     case DeleteWebsite = 'DeleteWebsite';
     case Deploy = 'Deploy';
+    case ExportDatabase = 'ExportDatabase';
     case ExportWebsite = 'ExportWebsite';
     case ExtractArchive = 'ExtractArchive';
     // The import of an account from a different panel (docs/imports.md).
@@ -69,6 +70,7 @@ enum AgentAction: string
     case SetBandwidthBlock = 'SetBandwidthBlock';
     case SetCertificates = 'SetCertificates';
     case SetCronJobs = 'SetCronJobs';
+    case SetDatabaseExtensions = 'SetDatabaseExtensions';
     case SetDatabaseServer = 'SetDatabaseServer';
     case SetDatabaseUser = 'SetDatabaseUser';
     case SetDnsSecondaries = 'SetDnsSecondaries';
@@ -131,12 +133,15 @@ enum AgentAction: string
             // The steps after "Build" are the steps of SetRuntime: the agent starts the website
             // from the new release with no stop.
             self::Deploy => ['Get the code', 'Build', 'Migrate the database', ...self::SetRuntime->steps(), 'Remove old releases'],
+            // The export of a database dump: the agent sends the dump to the panel while it makes it.
+            self::ExportDatabase => ['Send the dump'],
             // An account export: the agent sends each part to the panel while it makes it.
             self::ExportWebsite => ['Send database dumps', 'Send files'],
             self::ExtractArchive => ['Extract the archive'],
             // A download for a server that only copies a part has no second step.
             self::FetchImport => ['Download archive', 'Read archive'],
-            self::ImportDatabase => ['Check archive', 'Load dump'],
+            // The dump comes from the archive of an account import, or from the panel.
+            self::ImportDatabase => ['Get the dump', 'Load dump'],
             self::ImportFiles => ['Check archive', 'Copy files'],
             self::ImportMail => ['Check archive', 'Copy messages'],
             // Only a Node.js or Python app does the work of "Start the app". The agent does no
@@ -172,6 +177,7 @@ enum AgentAction: string
             self::SetBandwidthBlock => ['Set edge proxy routes'],
             self::SetCertificates => ['Load certificates', 'Check certificates'],
             self::SetCronJobs => ['Save the cron jobs'],
+            self::SetDatabaseExtensions => ['Set extensions'],
             self::SetDatabaseServer => ['Start database server'],
             self::SetDatabaseUser => ['Set user and password', 'Set access to databases'],
             self::SetDnsSecondaries => ['Start DNS server', 'Set secondary DNS servers'],

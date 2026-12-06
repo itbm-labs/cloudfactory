@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useAction, useStore } from "../api/hooks";
+import { plansUnder } from "../api/resellerPlans";
 import { contextCustomers, inContext } from "../api/selectors";
 import { createDatabaseServer, deleteDatabaseServer, moveDatabaseServer, retryDatabaseServer, setDatabaseServer } from "../api/store";
 import type { Customer, DatabaseEngine, DatabaseEngineInfo, DatabaseLimits, DatabaseServer, Plan, State } from "../api/types";
@@ -332,7 +333,7 @@ function CreateDialog({ onClose }: { onClose: () => void }) {
         )}
         <div style={{ marginTop: 14 }}>
           {selectPlan
-            ? <PlanField plans={state.plans} value={planId} onChange={pickPlan} error={create.error?.fields.planId} />
+            ? <PlanField plans={plansUnder(state, customer?.resellerId)} value={planId} onChange={pickPlan} error={create.error?.fields.planId} />
             : plan && <p>Plan: <strong>{plan.name}</strong>. <span className="muted">{limitsText(plan.databaseLimits)} · {plan.databases} databases. Only an administrator or your reseller can select a different plan.</span></p>}
         </div>
         {admin && (
@@ -410,8 +411,8 @@ function ChangeDialog({ server, onClose }: { server: DatabaseServer; onClose: ()
   const change = useAction(setDatabaseServer);
   const selectPlan = canSelectPlan(state, customer);
   const plan = state.plans.find((p) => p.id === planId);
-  // The plans that the list of the user has. The plan of the database server is always in the list.
-  const plans = state.plans;
+  // The plans that the list of the user has, for the customer. The plan of the database server is always in the list.
+  const plans = plansUnder(state, customer?.resellerId, server.planId);
   const pickPlan = (id: string) => {
     setPlanId(id);
     const p = state.plans.find((x) => x.id === id);

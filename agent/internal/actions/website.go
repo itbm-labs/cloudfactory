@@ -710,7 +710,12 @@ func (d *Deps) copyDatabase(ctx context.Context, from dbServer, fromName string,
 	if err := drv.ensureDatabase(ctx, d, to, toName); err != nil {
 		return err
 	}
-	err = d.restoreDump(ctx, to, toName, func(ctx context.Context, client []string) error {
+	// The extensions that the dump does not have (docs/databases.md).
+	extensions, err := d.dumpExtensions(ctx, from, fromName)
+	if err != nil {
+		return fmt.Errorf("copy %s to %s: %w", fromName, toName, err)
+	}
+	err = d.restoreDump(ctx, to, toName, extensions, func(ctx context.Context, client []string) error {
 		dump, err := d.dumpCommand(ctx, from, fromName)
 		if err != nil {
 			return err
@@ -992,6 +997,8 @@ func (d *Deps) DeleteWebsite(req *agentv1.DeleteWebsiteRequest) (jobs.Job, error
 			if _, err := d.Host.LookupUID(user); err != nil {
 				return nil
 			}
+			// The sessions stop their commands in the container before it stops.
+			d.closeSiteSessions(sessionsOfSite(req.GetWebsiteId()), "The website was removed.")
 			// A website whose unit is not there cannot stop. The removal of the Unix user
 			// stops all its services, so the job continues (adversarial review, finding
 			// G2-03).
@@ -1141,6 +1148,10 @@ func (d *Deps) power(ctx context.Context, site *Site, action string) error {
 	}
 	if _, err := d.Host.Systemctl(ctx, site.UnixUser, "daemon-reload"); err != nil {
 		return err
+	}
+	if site.Stopped {
+		// The sessions stop their commands in the container before it stops.
+		d.closeSiteSessions(sessionsOfSite(site.ID), "The website stopped.")
 	}
 	if _, err := d.Host.Systemctl(ctx, site.UnixUser, action, u.ServiceName()); err != nil {
 		return err

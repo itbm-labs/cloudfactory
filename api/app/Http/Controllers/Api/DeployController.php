@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Enums\AgentAction;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\JobResource;
+use App\Jobs\SendJobToAgent;
 use App\Models\AgentJob;
 use App\Models\GitSource;
 use App\Models\Release;
@@ -15,6 +16,8 @@ use App\Services\Deploys\Deploys;
 use App\Services\Deploys\PullRequest;
 use App\Services\Deploys\Webhook;
 use App\Services\Deploys\WebhookEvent;
+use App\Services\Git\GitHubFeedback;
+use App\Services\Git\GitHubSources;
 use App\Services\JobDispatcher;
 use App\Services\Previews;
 use App\Services\Secrets\Secrets;
@@ -26,6 +29,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
+use Symfony\Component\HttpKernel\Exception\HttpException;
 
 /**
  * The deploys of a website from a Git repository.
@@ -39,6 +43,9 @@ use Illuminate\Validation\ValidationException;
  *
  * A deploy starts by hand, from a signed webhook of the Git host, or from a check of the
  * branch on a schedule (FR-1004, BranchChecks).
+ *
+ * A source with a GitHub account deploys with a token of the GitHub App and no deploy key, and
+ * gets its events from the webhook of the app (App\Services\Git, docs/github-app.md).
  */
 class DeployController extends Controller
 {
@@ -61,7 +68,11 @@ class DeployController extends Controller
         Previews::refuseChange($website);
         PlanFeatures::requireFor($website, 'git_deploys');
         $data = $request->validate([
-            'repository' => ['required', 'string', Input::rule('gitRepository')],
+            // GitHubSources::resolve checks the repository: an address, or "owner/name" with a GitHub account.
+            'repository' => ['required', 'string', 'max:300'],
+            // The ID of a GitHub account of the customer (github_installations), or null for no
+            // account. Not in the request: the source keeps its account.
+            'githubInstallationId' => ['sometimes', 'nullable', 'string', 'max:64'],
             'branch' => ['required', 'string', Input::rule('gitBranch')],
             // The directory in the repository that the web server serves. "." is the repository itself.
             'webDirectory' => ['sometimes', 'string', 'min:1', Input::rule('documentRoot')],
@@ -74,6 +85,27 @@ class DeployController extends Controller
             'migrationCommand' => ['sometimes', 'nullable', 'string', Input::rule('commandLine')],
         ]);
         $source = $website->gitSource;
+        self::saveSource($website, $data, $request);
+        Audit::record($request, $source ? 'Changed deploy settings' : 'Connected Git repository', $website->name, $website->customer_id);
+
+        return response()->json(self::resource($request, $website->refresh()));
+    }
+
+    /**
+     * The values of the deploy settings after a change. A setting that $data does not have
+     * keeps its current value, or gets its default. The keys of the errors are the keys of
+     * $data. With no $request, the user is the user of the current request: a stack file
+     * (docs/stacks.md) has no GitHub account, and a member with a list of websites cannot apply
+     * a stack.
+     *
+     * @param  array<string, mixed>  $data  the checked settings (update)
+     * @return array<string, mixed>
+     *
+     * @throws ValidationException|HttpException
+     */
+    public static function sourceValues(Website $website, array $data, ?Request $request = null): array
+    {
+        $source = $website->gitSource;
         // A Node.js or Python application is usually at the top of its repository.
         $webDirectory = $data['webDirectory'] ?? $source?->web_directory ?? ($website->image->isApp() ? '.' : 'public');
         // The document root of a release has the directory of the release before this directory.
@@ -81,8 +113,8 @@ class DeployController extends Controller
             throw ValidationException::withMessages(['webDirectory' => 'Enter a directory with at most 6 parts, for example public.']);
         }
         $migration = array_key_exists('migrationCommand', $data) ? trim((string) $data['migrationCommand']) : $source?->migration_command;
-        $values = [
-            'repository' => $data['repository'],
+
+        return app(GitHubSources::class)->resolve($request ?? request(), $website, $source, $data) + [
             'branch' => $data['branch'],
             'web_directory' => $webDirectory,
             'trigger' => $data['trigger'] ?? $source?->trigger ?? GitSource::MANUAL,
@@ -90,24 +122,37 @@ class DeployController extends Controller
             'build_commands' => array_values(array_map('trim', $data['buildCommands'] ?? $source?->build_commands ?? [])),
             'migration_command' => $migration === '' ? null : $migration,
         ];
+    }
+
+    /**
+     * Connects the website to a repository, or changes the deploy settings. No deploy starts.
+     *
+     * @param  array<string, mixed>  $data  the checked settings (update)
+     *
+     * @throws ValidationException|HttpException
+     */
+    public static function saveSource(Website $website, array $data, ?Request $request = null): GitSource
+    {
+        $source = $website->gitSource;
+        $values = self::sourceValues($website, $data, $request);
         // A new branch, repository or trigger gets a new check soon. The result of the last
         // check is not about the new settings.
-        if ($source && ($source->repository !== $values['repository'] || $source->branch !== $values['branch'] || $source->trigger !== $values['trigger'])) {
+        if ($source && ($source->repository !== $values['repository'] || $source->github_installation_id !== $values['github_installation_id']
+            || $source->branch !== $values['branch'] || $source->trigger !== $values['trigger'])) {
             $values += ['checked_at' => null, 'check_error' => null, 'deploy_queued' => false, 'queued_commit' => null];
         }
         if ($source) {
             $source->update($values);
-        } else {
-            $key = SshKey::generate('cloudfactory-'.$website->unix_user);
-            $website->gitSource()->create($values + GitSource::newWebhook() + [
-                'public_key' => $key['public'],
-                'private_key' => $key['private'],
-                'secrets' => [],
-            ]);
-        }
-        Audit::record($request, $source ? 'Changed deploy settings' : 'Connected Git repository', $website->name, $website->customer_id);
 
-        return response()->json(self::resource($request, $website->refresh()));
+            return $source;
+        }
+        $key = SshKey::generate('cloudfactory-'.$website->unix_user);
+
+        return $website->gitSource()->create($values + GitSource::newWebhook() + [
+            'public_key' => $key['public'],
+            'private_key' => $key['private'],
+            'secrets' => [],
+        ]);
     }
 
     /**
@@ -136,6 +181,9 @@ class DeployController extends Controller
     {
         $website = $this->changeable($request, $websiteId);
         Previews::refuseChange($website);
+        if ($this->source($website)->usesGitHubApp()) {
+            throw ValidationException::withMessages(['trigger' => 'This website gets the events of GitHub from the GitHub App. It has no webhook address of its own.']);
+        }
         $this->source($website)->update(GitSource::newWebhook());
         Audit::record($request, 'Changed webhook address', $website->name, $website->customer_id);
 
@@ -236,6 +284,10 @@ class DeployController extends Controller
         if (! Webhook::verify($request, (string) $source->webhook_secret)) {
             return response()->json(['message' => 'The request has no correct signature. Give the webhook secret of the website to the Git host.'], 401);
         }
+        // A repository with an old webhook does not start a second deploy.
+        if ($source->usesGitHubApp()) {
+            return response()->json(['status' => 'ignored', 'message' => 'This website gets the events of GitHub from the GitHub App. Remove this webhook from the repository.']);
+        }
         $event = Webhook::read($request);
 
         return match ($event->kind) {
@@ -263,40 +315,26 @@ class DeployController extends Controller
         return response()->json($answer, $status);
     }
 
-    /** A push from the Git host. */
+    /** A push from the Git host (Deploys::push). */
     private function pushed(Request $request, GitSource $source, WebhookEvent $event): JsonResponse
     {
-        if ($source->trigger !== GitSource::WEBHOOK) {
-            return response()->json(['status' => 'ignored', 'message' => 'The deploys of this website do not start with the webhook.']);
-        }
-        if (! $event->pushed($source->branch)) {
-            return response()->json(['status' => 'ignored', 'message' => "The deploys of this website use the branch {$source->branch}."]);
-        }
-        $website = $source->website()->with(['image', 'domains', 'server', 'customer'])->firstOrFail();
-        abort_unless(Deploys::allowed($website), 409, 'The website cannot deploy now.');
-        $commit = $event->commit($source->branch);
-        if (Deploys::busy($website)) {
-            $source->update(['deploy_queued' => true, 'queued_commit' => $commit]);
+        [$status, $answer] = Deploys::push($source, $event, $request, $this->jobs);
 
-            return response()->json(['status' => 'queued', 'message' => 'A deploy is in progress. The panel deploys this push when it is complete.'], 202);
-        }
-        [$release] = self::deploy($this->jobs, $website, $source, GitSource::WEBHOOK, commit: $commit);
-        Audit::record($request, 'Started deploy from webhook', $website->name, $website->customer_id);
-
-        return response()->json(['status' => 'started', 'releaseId' => $release->id], 202);
+        return response()->json($answer, $status);
     }
 
     /**
      * Makes the release and sends the deploy job. The private key and the secrets are not in
-     * the job: the panel adds them when it sends the job to the agent (AgentClient). $commit is
-     * the commit that the webhook or the branch check gave. The agent gives the commit that it
-     * got, which can be newer.
+     * the job: the panel adds them when it sends the job to the agent (AgentClient), and also
+     * the token of a source with a GitHub account. $commit is the commit that the webhook or the
+     * branch check gave. The agent gives the commit that it got, which can be newer.
      *
      * @return array{Release, AgentJob}
      */
     public static function deploy(JobDispatcher $jobs, Website $website, GitSource $source, string $trigger, bool $forgetHostKey = false, ?string $commit = null): array
     {
         self::refuseBusy($website);
+        GitHubSources::requireActive($source);
         $release = new Release(['website_id' => $website->id, 'ref' => $source->branch, 'state' => Release::BUILDING, 'trigger' => $trigger,
             'commit' => $commit !== null && preg_match(Webhook::COMMIT, $commit) ? $commit : null]);
         $release->id = $release->newUniqueId();
@@ -319,6 +357,8 @@ class DeployController extends Controller
             'keepReleases' => $website->releases()->where('state', Release::READY)->limit(Release::KEEP)->pluck('id')->all(),
         ] + ($forgetHostKey ? ['forgetHostKey' => true] : []), "Deploy {$source->branch}", $website);
         $release->update(['agent_job_id' => $job->id]);
+        // The commit status "pending" on GitHub, and the comment of a preview.
+        GitHubFeedback::queued($release, $source);
 
         return [$release, $job];
     }
@@ -384,12 +424,21 @@ class DeployController extends Controller
     public static function resource(Request $request, Website $website): array
     {
         $source = $website->gitSource;
+        $github = $source?->usesGitHubApp() ? $source->githubInstallation : null;
 
         $writer = self::canWrite($request);
 
         return [
             'source' => $source ? [
                 'repository' => $source->repository,
+                // The GitHub account and the repository, for a source with the GitHub App.
+                'github' => $github ? [
+                    'installationId' => $github->id,
+                    'account' => $github->account_login,
+                    'repository' => $source->github_repository,
+                    'repositoryUrl' => 'https://github.com/'.$source->github_repository,
+                    'state' => $github->state,
+                ] : null,
                 'branch' => $source->branch,
                 'webDirectory' => $source->web_directory,
                 'trigger' => $source->trigger,
@@ -399,12 +448,13 @@ class DeployController extends Controller
                 'checkError' => self::visibleError($request, $source->check_error),
                 'buildCommands' => $source->build_commands ?? [],
                 'migrationCommand' => $source->migration_command,
-                // The owner adds this key to the repository as a read-only deploy key.
-                'deployKey' => $source->public_key,
+                // The owner adds this key to the repository as a read-only deploy key. A source
+                // with a GitHub account has no deploy key and no webhook of its own.
+                'deployKey' => $github ? null : $source->public_key,
                 // Adversarial review, finding A2-05: the address starts a deploy, so only a
                 // token that can change websites gets it and the secret of its signatures.
-                'webhookUrl' => $writer ? url('/api/v1/hooks/deploy/'.$source->webhook_token) : null,
-                'webhookSecret' => $writer ? $source->webhook_secret : null,
+                'webhookUrl' => $writer && ! $github ? url('/api/v1/hooks/deploy/'.$source->webhook_token) : null,
+                'webhookSecret' => $writer && ! $github ? $source->webhook_secret : null,
                 // True when a push came during a deploy: the panel deploys it next.
                 'deployQueued' => $source->deploy_queued,
                 // The names only. The API never gives the value of a secret.
@@ -452,6 +502,10 @@ class DeployController extends Controller
         }
         if (preg_match('/^(a build command failed|the migration command failed|the agent cannot get the code|the agent cannot read the branch): /', $error)) {
             return $error;
+        }
+        // The panel could not get a token of the GitHub App (SendJobToAgent). The text has no secret.
+        if (str_starts_with($error, SendJobToAgent::GITHUB_ERROR)) {
+            return Str::limit(trim((string) strtok($error, "\r\n")), 300);
         }
         if (preg_match('/^(the health check failed after the switch: \d+ of \d+ checks failed)/', $error, $m)) {
             // The last error of the check can have the internal address of the website.

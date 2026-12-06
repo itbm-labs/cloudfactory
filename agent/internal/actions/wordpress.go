@@ -627,7 +627,7 @@ tar -xzf "$dir/files.tar.gz"`, "sh", dir, d.siteRoot(site)}
 	}
 	// The dump loads as a temporary user with access to this database only (CF-06), through
 	// the filter of the engine (finding G3-02).
-	return d.restoreDump(ctx, s, name, func(ctx context.Context, client []string) error {
+	return d.restoreDump(ctx, s, name, nil, func(ctx context.Context, client []string) error {
 		read := []string{"runuser", "-u", site.UnixUser, "--", "cat", "--", filepath.Join(dir, "database.sql")}
 		return d.pipeFiltered(ctx, read, client, drv.dumpFilter())
 	})

@@ -45,6 +45,9 @@ Schedule::command('cloudfactory:check-certificates')->dailyAt('08:00')->withoutO
 // Account exports: the panel removes an archive when it expires (7 days by default).
 Schedule::command('cloudfactory:expire-exports')->hourly()->withoutOverlapping();
 
+// Database dumps: the panel removes the file of a dump when it expires (7 days by default).
+Schedule::command('cloudfactory:expire-database-dumps')->hourly()->withoutOverlapping();
+
 // Uptime checks: the checks that are due go to the queue. The queue requests the addresses.
 Schedule::command('cloudfactory:uptime')->everyMinute()->withoutOverlapping();
 

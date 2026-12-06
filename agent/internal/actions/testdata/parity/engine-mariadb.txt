@@ -87,6 +87,7 @@ $ restic --repo s3:b/c --password-file  --json --retry-lock 30m cat config
 $ /usr/local/bin/cf-agent jail --ro $DIR/sites/acme_x7k2/app --ro $DIR/data/dumps/acme_x7k2 --tmp $DIR/data/restic-tmp -- restic --repo s3:b/c --password-file  --json --retry-lock 30m backup $DIR/sites/acme_x7k2/app $DIR/data/dumps/acme_x7k2 --tag website=01JBQ3Z5K8N6T4W2X9Y7R5P3M1 --tag kind=manual
 $ restic --repo s3:b/c --password-file  --json --retry-lock 30m forget --tag website=01JBQ3Z5K8N6T4W2X9Y7R5P3M1,kind=manual --group-by  --keep-last 3
 result dumps: map[mariadb:acme_x7k2_shop:HEX64]
+result extensions: map[]
 result forgotten: []
 result sizeBytes: 2048
 result snapshotId: 1a2b3c4d
@@ -98,6 +99,7 @@ $ runuser -u db-01jbq3z5k8n6t4w2x9y7r5p3d1 -- env XDG_RUNTIME_DIR=/run/user/1000
 $ restic --repo s3:b/c --password-file  --json --retry-lock 30m cat config
 $ /usr/local/bin/cf-agent jail --ro $DIR/data/dumps/acme_x7k2 --tmp $DIR/data/restic-tmp -- restic --repo s3:b/c --password-file  --json --retry-lock 30m backup $DIR/data/dumps/acme_x7k2 --tag website=01JBQ3Z5K8N6T4W2X9Y7R5P3M1 --tag kind=scheduled-databases
 result dumps: map[mariadb:acme_x7k2_shop:HEX64]
+result extensions: map[]
 result forgotten: []
 result sizeBytes: 2048
 result snapshotId: 1a2b3c4d
@@ -112,12 +114,12 @@ $ runuser -u db-01jbq3z5k8n6t4w2x9y7r5p3d1 -- env XDG_RUNTIME_DIR=/run/user/1000
   | ALTER USER 'cfdefiner_RANDOM'@'localhost' IDENTIFIED BY 'HEX24' ACCOUNT UNLOCK;
   | GRANT ALL PRIVILEGES ON `acme\_x7k2\_shop`.* TO 'cfdefiner_RANDOM'@'localhost';
 $ chown db-01jbq3z5k8n6t4w2x9y7r5p3d1 $DIR/secrets/env-RANDOM
-$ runuser -u db-01jbq3z5k8n6t4w2x9y7r5p3d1 -- env XDG_RUNTIME_DIR=/run/user/10001 podman exec -i --env-file $DIR/secrets/env-RANDOM cf-mariadb-01jbq3z5k8n6t4w2x9y7r5p3d1 mariadb --sandbox --user=cfdefiner_RANDOM --batch acme_x7k2_shop
+$ runuser -u db-01jbq3z5k8n6t4w2x9y7r5p3d1 -- env XDG_RUNTIME_DIR=/run/user/10001 podman exec -i --env-file $DIR/secrets/env-RANDOM cf-mariadb-01jbq3z5k8n6t4w2x9y7r5p3d1 mariadb --sandbox --local-infile=0 --user=cfdefiner_RANDOM --batch acme_x7k2_shop
   | SELECT 1;
 $ runuser -u db-01jbq3z5k8n6t4w2x9y7r5p3d1 -- env XDG_RUNTIME_DIR=/run/user/10001 podman exec -i cf-mariadb-01jbq3z5k8n6t4w2x9y7r5p3d1 mariadb --user=root --batch --skip-column-names
   | DROP DATABASE IF EXISTS `acme_x7k2_shop`;
   | CREATE DATABASE `acme_x7k2_shop` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
-$ runuser -u db-01jbq3z5k8n6t4w2x9y7r5p3d1 -- env XDG_RUNTIME_DIR=/run/user/10001 podman exec -i --env-file $DIR/secrets/env-RANDOM cf-mariadb-01jbq3z5k8n6t4w2x9y7r5p3d1 mariadb --sandbox --user=cfdefiner_RANDOM --batch acme_x7k2_shop
+$ runuser -u db-01jbq3z5k8n6t4w2x9y7r5p3d1 -- env XDG_RUNTIME_DIR=/run/user/10001 podman exec -i --env-file $DIR/secrets/env-RANDOM cf-mariadb-01jbq3z5k8n6t4w2x9y7r5p3d1 mariadb --sandbox --local-infile=0 --user=cfdefiner_RANDOM --batch acme_x7k2_shop
   | DUMP OF acme_x7k2_shop
 $ runuser -u db-01jbq3z5k8n6t4w2x9y7r5p3d1 -- env XDG_RUNTIME_DIR=/run/user/10001 podman exec -i cf-mariadb-01jbq3z5k8n6t4w2x9y7r5p3d1 mariadb --user=root --batch --skip-column-names
   | ALTER USER IF EXISTS 'cfdefiner_RANDOM'@'localhost' IDENTIFIED BY 'HEX24' ACCOUNT LOCK;

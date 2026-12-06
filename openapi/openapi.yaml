@@ -15,9 +15,9 @@ info:
     A GET request that shows a secret needs the write scope: the TSIG key of the zone transfers
     (`dns:write`), the TSIG key of a secondary DNS server and the password of the backup
     repository (`platform:write`). The settings that apply to all customers need the scope
-    `platform`: the plans (POST and PATCH), the default brand, the backup policy, the secondary
-    DNS servers and the single sign-on providers. A sign-in session gets the scopes of the team
-    role of the user (TeamRole).
+    `platform`: the plans (POST, PATCH and DELETE), the default brand, the backup policy, the
+    secondary DNS servers and the single sign-on providers. A sign-in session gets the scopes of
+    the team role of the user (TeamRole).
   license:
     name: AGPL-3.0-only
     identifier: AGPL-3.0-only
@@ -47,6 +47,12 @@ tags:
     description: Deploys of a website from a Git repository.
   - name: Previews
     description: The preview websites of the pull requests of a website that deploys from Git.
+  - name: GitHub
+    description: >-
+      The GitHub App of the panel and the GitHub accounts of the customers. Refer to
+      docs/github-app.md. The routes of the app need an administrator and the platform scope. The
+      routes of the GitHub accounts need the websites scope. A team member with a list of
+      websites cannot use them.
   - name: Databases
   - name: Storage
     description: S3-compatible storage for websites, with SeaweedFS. Refer to docs/storage.md. These routes need the storage scope.
@@ -71,6 +77,13 @@ tags:
       docs/secret-managers.md. These routes need the websites scope. The API never gives a
       credential or a value of a secret. A team member with a list of websites can only read the
       references of its websites and apply them.
+  - name: Stacks
+    description: >-
+      Stack files: the websites, the database servers and the network of a project in one step.
+      Refer to docs/stacks.md and schema/stack.schema.json. These routes need the websites
+      scope. A stack file with database servers or a named network also needs databases:write,
+      and so does an apply that takes members out of a network. A team member with a list of
+      websites cannot use them.
   - name: Backups
   - name: Exports
     description: >-
@@ -1003,7 +1016,7 @@ paths:
                 installCommand: { type: [string, 'null'], maxLength: 1000, description: 'Only for a Node.js or Python image: the command that installs the dependencies, for example "npm ci --omit=dev". The default for Node.js is "npm install --omit=dev", and for Python "python -m venv .venv && .venv/bin/pip install -r requirements.txt". An empty value or null means no install step.' }
                 application: { type: string, maxLength: 100 }
                 imageId: { type: string }
-                planId: { type: string, description: The plan of the customer when you do not give it. Only an administrator or the reseller of the customer can give a different plan. }
+                planId: { type: string, description: The plan of the customer when you do not give it. Only an administrator or the reseller of the customer can give a different plan. A plan of a reseller is only for the customers below that reseller. }
                 serverId: { type: string, description: 'Only an administrator. Each server with the web role, also a server outside the server group of the plan or a server that does not accept new websites.' }
                 customerId: { type: string, description: Necessary for administrators and resellers. }
                 wordpress:
@@ -1065,7 +1078,7 @@ paths:
     patch:
       tags: [Websites]
       summary: Change a website
-      description: Only administrators can set `limits` (FR-202). Only an administrator or the reseller of the customer can change `planId`.
+      description: Only administrators can set `limits` (FR-202). Only an administrator or the reseller of the customer can change `planId`. A plan of a reseller is only for the customers below that reseller.
       requestBody:
         required: true
         content:
@@ -1350,11 +1363,21 @@ paths:
       summary: Set the SFTP access of a website
       description: >-
         Spec section 10. The owner signs in with the user name of the website and an SSH key.
-        The server refuses passwords, and allows only SFTP, in the directory of the website. To
-        turn on SFTP, give at least one key. SFTP does not turn on for a website that the panel
-        could not make (422) or for a suspended customer (409). A suspension turns SFTP off and
-        stops the open sessions. When the suspension ends, the websites that had SFTP get it
-        again with the same keys.
+        The server refuses passwords. With no SSH shell, the server allows only SFTP, in the
+        directory of the website. With the SSH shell, a shell, commands such as rsync and Git,
+        and SFTP run in the container of the website, and the website must run. The command log
+        keeps the command line of each SSH session and the commands typed in a terminal. To turn
+        on SFTP, give at least one key. SFTP does not turn on for a website that the panel could
+        not make (422) or for a suspended customer (409). The SSH shell needs the plan switch
+        `ssh_shell` and a built-in image (422). The panel checks them when a request turns on
+        the shell, also while SFTP is off, and when a request turns on SFTP with the shell. A
+        request that turns on SFTP with no value for `shell` turns off a shell that the plans or
+        the image do not allow. A change of the plan of the website, or of its image, turns off
+        a shell that they do not allow. When the plan of the reseller loses the switch, the
+        website keeps the shell, but the panel refuses its SSH sessions other than SFTP. A
+        suspension turns SFTP off and stops the open sessions. When the suspension ends, the
+        websites that had SFTP get it again with the same keys and the same SSH shell, if the
+        plans and the image still allow the shell.
       requestBody:
         required: true
         content:
@@ -1364,7 +1387,8 @@ paths:
               required: [enabled]
               properties:
                 enabled: { type: boolean }
-                authorizedKeys: { type: array, maxItems: 20, items: { type: string, description: 'One OpenSSH public key, for example "ssh-ed25519 AAAA... me@laptop".' } }
+                shell: { type: boolean, description: 'The SSH shell. It has effect only when SFTP is on. With no value, the website keeps the value of the newest change of the SFTP access, also when the job of that change is not complete. But a request that turns on SFTP turns off a stored shell that the plans or the image do not allow.' }
+                authorizedKeys: { type: array, maxItems: 20, description: 'With no value, the website keeps the keys of the newest change of the SFTP access.', items: { type: string, description: 'One OpenSSH public key, for example "ssh-ed25519 AAAA... me@laptop".' } }
       responses:
         '202':
           description: The job sets the access.
@@ -1377,7 +1401,14 @@ paths:
                   job: { $ref: '#/components/schemas/Job' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { description: The customer of the website is suspended. }
-        '422': { $ref: '#/components/responses/Invalid' }
+        '422':
+          description: >-
+            The request is not valid. The error `plan` tells that a plan does not include the
+            SSH shell. The error `shell` tells that the image of the website is not a built-in
+            image.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ValidationError' }
 
   /v1/websites/{websiteId}/domains/{name}:
     parameters:
@@ -2802,12 +2833,13 @@ paths:
       description: >-
         Each command that a user ran in the container of the website, with who ran it, when,
         from which address and the result. The log also has each command that a user typed in the
-        web terminal. The newest command is first. The list has no output: get one command for
-        its output. A user who is not an administrator sees a command of an administrator or of
-        the provider with the name "Administrator" or "Your provider" and with no address.
+        web terminal, and each command of an SSH session. The newest command is first. The list
+        has no output: get one command for its output. A user who is not an administrator sees a
+        command of an administrator or of the provider with the name "Administrator" or "Your
+        provider" and with no address.
       parameters:
-        - { name: source, in: query, schema: { type: string, enum: [run, terminal] } }
-        - { name: sessionId, in: query, description: Only the commands of this session of the web terminal., schema: { type: string } }
+        - { name: source, in: query, schema: { type: string, enum: [run, ssh, terminal] } }
+        - { name: sessionId, in: query, description: Only the commands of this session of the web terminal or of the SSH shell., schema: { type: string } }
         - { name: q, in: query, description: A part of the command text., schema: { type: string, maxLength: 200 } }
         - { name: perPage, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
         - { name: page, in: query, schema: { type: integer, minimum: 1 } }
@@ -3309,10 +3341,10 @@ paths:
       - { $ref: '#/components/parameters/WebsiteId' }
     get:
       tags: [Commands]
-      summary: List the sessions of the web terminal of a website
+      summary: List the sessions of the web terminal and of the SSH shell of a website
       description: >-
         The newest session is first. The commands of a session are in the command log (source
-        "terminal").
+        "terminal" or "ssh").
       parameters:
         - { name: perPage, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 25 } }
         - { name: page, in: query, schema: { type: integer, minimum: 1 } }
@@ -3374,7 +3406,7 @@ paths:
                   path: { type: string, example: /api/terminal/01m82jppdpt215s2n6f4p03hwd/browser }
                   ticket: { type: string, description: The ticket of the browser for the terminal relay. }
         '404': { $ref: '#/components/responses/NotFound' }
-        '409': { description: 'The website does not run, its customer is suspended, or 2 terminals of the website are open.' }
+        '409': { description: 'The website does not run, its customer is suspended, or 2 terminals of the website are open. The SSH sessions do not count.' }
         '422': { $ref: '#/components/responses/Invalid' }
 
   /v1/websites/{websiteId}/terminal-sessions/{sessionId}:
@@ -3645,6 +3677,16 @@ paths:
         the key of the website at the first request. The route starts no deploy.
 
 
+        With `githubInstallationId`, the source deploys from a repository of a GitHub account of
+        the customer of the website, with the GitHub App (refer to docs/github-app.md). The
+        repository is then `OWNER/NAME` of that account, and the panel keeps the address
+        `https://github.com/OWNER/NAME.git`. The panel examines on GitHub that the app can read
+        the repository and that the branch exists (422). Each deploy gets a token that can only
+        read the repository, and no deploy key. The source has no webhook of its own: the webhook
+        of the GitHub App gives its events. A member with a list of websites cannot set or change
+        the GitHub account or the repository (403).
+
+
         Each deploy makes a release: the directory `releases/<id>` in the files of the website.
         The agent gets the code and runs the build commands in a build container: a container
         from the image of the website, as the Unix user of the website, in a gVisor sandbox,
@@ -3670,7 +3712,8 @@ paths:
               type: object
               required: [repository, branch]
               properties:
-                repository: { type: string, example: 'git@github.com:acme/shop.git' }
+                repository: { type: string, maxLength: 300, example: 'git@github.com:acme/shop.git', description: 'With no GitHub account: the address of the repository. With a GitHub account: OWNER/NAME, https://github.com/OWNER/NAME or https://github.com/OWNER/NAME.git.' }
+                githubInstallationId: { type: [string, 'null'], maxLength: 64, description: 'The `id` of a GitHub account of the customer of the website (GET /v1/github/installations), not the installation ID of GitHub. Null: no GitHub account, and the deploy key. Not in the request: the source keeps its GitHub account.' }
                 branch: { type: string, example: main }
                 webDirectory: { type: string, default: public, description: 'The directory in the repository that the web server serves. "." is the repository itself.' }
                 trigger: { type: string, enum: [manual, webhook, schedule], default: manual, description: 'With "webhook", a signed request to `webhookUrl` starts a deploy. With "schedule", the panel checks the branch each `checkMinutes` minutes.' }
@@ -3683,8 +3726,10 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Deploy' }
+        '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '422': { $ref: '#/components/responses/Invalid' }
+        '503': { description: 'GitHub did not answer, or refused the request because of its rate limit.' }
     delete:
       tags: [Deploys]
       summary: Disconnect the Git repository of a website
@@ -3704,7 +3749,7 @@ paths:
       summary: Make a new webhook address and secret
       description: >-
         The old address stops at once. Give the new `webhookUrl` and `webhookSecret` to the Git
-        host.
+        host. A source with a GitHub account has no webhook of its own (422).
       responses:
         '200':
           description: The repository with the new address and secret.
@@ -3810,7 +3855,8 @@ paths:
         checks the website for 5 minutes. If a step or this check fails, the website goes back to
         the release that it had, and the release has the state `failed` with the error. After a
         migration command, a failed check does not go back: the release has `healthError`. The
-        server keeps the last 5 releases. A website has one deploy at a time (409).
+        server keeps the last 5 releases. A website has one deploy at a time (409). A source with
+        a GitHub account that is suspended or removed cannot deploy (422).
       responses:
         '202': { $ref: '#/components/responses/ReleaseJob' }
         '404': { $ref: '#/components/responses/NotFound' }
@@ -3852,7 +3898,9 @@ paths:
       description: >-
         A website that deploys from Git can get a preview website for each pull request to its
         branch. The webhook of the website (`webhookUrl` of the deploy settings) gets the pull
-        request events of GitHub, GitLab, Gitea, Forgejo and Bitbucket Cloud. A preview is a
+        request events of GitHub, GitLab, Gitea, Forgejo and Bitbucket Cloud. A website with a
+        GitHub account gets them from the webhook of the GitHub App, and the panel writes the
+        address and the state of the preview in one comment on the pull request. A preview is a
         website of the plan, with the name `pr-<number>.<domain>`, on the server of the website.
         It deploys the head branch of the pull request. The panel removes it when the pull
         request closes, and removes all previews when the previews go off.
@@ -3949,6 +3997,328 @@ paths:
                   job: { oneOf: [{ $ref: '#/components/schemas/Job' }, { type: 'null' }] }
         '404': { $ref: '#/components/responses/NotFound' }
 
+  /v1/github/app:
+    get:
+      tags: [GitHub]
+      summary: Show the GitHub App of the panel
+      description: >-
+        Only for an administrator, with the platform scope. The answer never has the private key,
+        the client secret or the webhook secret of the app. It also gives the addresses of the
+        panel that the app uses.
+      responses:
+        '200':
+          description: The app, or `app` null when the panel has no app.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/GitHubAppAnswer' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    patch:
+      tags: [GitHub]
+      summary: Change the keys of the GitHub App
+      description: >-
+        Only for an administrator, with the scope `platform:write`. Each field is optional. An
+        empty or missing field keeps its current value. A new private key must be an RSA key of
+        2048 bits or more, and `GET https://api.github.com/app` with a JWT of the key must give
+        the same app (422, field `privateKey`). The panel forgets the tokens that it kept for the
+        app. The audit log records the names of the changed keys, not the values.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                privateKey: { type: [string, 'null'], maxLength: 10000, description: The content of the .pem file that GitHub gave. }
+                clientSecret: { type: [string, 'null'], minLength: 20, maxLength: 255 }
+                webhookSecret: { type: [string, 'null'], minLength: 20, maxLength: 255 }
+      responses:
+        '200':
+          description: The app.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/GitHubAppAnswer' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { description: The panel has no GitHub App. }
+        '422': { $ref: '#/components/responses/Invalid' }
+        '429': { description: More than 10 requests in one minute. }
+        '503': { description: 'GitHub did not answer, or refused the request because of its rate limit.' }
+    delete:
+      tags: [GitHub]
+      summary: Remove the GitHub App
+      description: >-
+        Only for an administrator, with the scope `platform:write`. The panel forgets the app, its
+        keys and the GitHub accounts of all customers. It does not delete the app on GitHub: delete
+        it in the settings of the app on GitHub (`settingsUrl`).
+      responses:
+        '204': { description: Removed. }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { description: The panel has no GitHub App. }
+        '409': { description: 'Websites deploy with the app. Change their repository first.' }
+
+  /v1/github/app/callback:
+    post:
+      tags: [GitHub]
+      summary: Save the GitHub App that GitHub made from the manifest
+      description: >-
+        GitHub sends the browser to `redirectUrl` with `code` and `state`. The web panel then sends
+        this request with the session of the same administrator. The state is for one use, for 10
+        minutes, and for the administrator who started the flow (422, field `state`). The panel
+        converts the code with `POST https://api.github.com/app-manifests/{code}/conversions`, and
+        keeps the private key, the client secret and the webhook secret encrypted. A code that
+        GitHub refuses gives 422 (field `code`). Only for an administrator, with the scope
+        `platform:write`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code, state]
+              properties:
+                code: { type: string, pattern: '^[A-Za-z0-9_-]{1,100}$' }
+                state: { type: string, maxLength: 100 }
+      responses:
+        '201':
+          description: The app.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/GitHubAppAnswer' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { description: The panel has a GitHub App. Remove it first. }
+        '422': { $ref: '#/components/responses/Invalid' }
+        '429': { description: More than 10 requests in one minute. }
+        '503': { description: 'GitHub did not answer, or refused the request because of its rate limit.' }
+
+  /v1/github/app/manifest:
+    post:
+      tags: [GitHub]
+      summary: Start to make the GitHub App with the app manifest of GitHub
+      description: >-
+        Gives the address of GitHub and the manifest of the app. The browser sends a form with the
+        field `manifest` to `url` (POST). GitHub makes the app, and sends the browser back to
+        `redirectUrl` with a code. The manifest makes a public app with the setting "Request user
+        authorization (OAuth) during installation", the permissions `contents: read`,
+        `deployments: write`, `metadata: read`, `pull_requests: write` and `statuses: write`, and
+        the events `pull_request` and `push`. The state in `url` is random, for one use, for 10
+        minutes, and for this administrator. Only for an administrator, with the scope
+        `platform:write`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string, minLength: 1, maxLength: 34, example: Cloudfactory, description: 'The name of the app: letters, digits, spaces, dots, underscores and hyphens. It must be unique on GitHub.' }
+                organization: { type: [string, 'null'], pattern: '^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$', description: The GitHub organisation that owns the app. Null gives the app to the GitHub user of the administrator. }
+      responses:
+        '200':
+          description: The address and the manifest.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [url, manifest]
+                properties:
+                  url: { type: string, example: 'https://github.com/settings/apps/new?state=Q2x0', description: 'For an organisation: https://github.com/organizations/<organization>/settings/apps/new?state=...' }
+                  manifest: { type: string, description: 'The manifest as a JSON text, for the form field `manifest`.' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { description: The panel has a GitHub App. Remove it first. }
+        '422': { $ref: '#/components/responses/Invalid' }
+        '429': { description: More than 10 requests in one minute. }
+
+  /v1/github/installations:
+    get:
+      tags: [GitHub]
+      summary: List the GitHub accounts of the customers
+      description: >-
+        The GitHub accounts of the customers that you can see, by account name. Each account is an
+        installation of the GitHub App on a GitHub user or organisation. `app` is null when the
+        panel has no GitHub App: then `data` is empty.
+      parameters:
+        - { name: customerId, in: query, schema: { type: string, maxLength: 64 }, description: Only the accounts of this customer. }
+      responses:
+        '200':
+          description: The app and the accounts.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [app, data]
+                properties:
+                  app:
+                    type: [object, 'null']
+                    properties:
+                      name: { type: string, example: Cloudfactory Demo }
+                      slug: { type: string, example: cloudfactory-demo }
+                  data: { type: array, items: { $ref: '#/components/schemas/GitHubInstallation' } }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/Invalid' }
+
+  /v1/github/installations/callback:
+    post:
+      tags: [GitHub]
+      summary: Keep a GitHub account after the installation of the GitHub App
+      description: >-
+        GitHub sends the browser to `callbackUrl` with `installation_id`, `setup_action`, `state`
+        and `code`. The web panel then sends this request with the session of the same user. The
+        state is for one use, for 10 minutes, for the user who started the connection and for the
+        customer (422, field `state`). The panel converts `code` into a GitHub user token, and
+        revokes the token after the checks. It keeps the account only when the GitHub user
+        controls it (else 403): the installation is in
+        `GET https://api.github.com/user/installations`, and the user is the user account
+        (`GET https://api.github.com/user`), or has admin access to each repository of the
+        installation on an organisation
+        (`GET https://api.github.com/user/installations/{id}/repositories`). A suspended
+        installation of an organisation gives 422 (field `code`). With `setupAction` "request",
+        an owner of the organisation must approve the app first (202). A GitHub account
+        belongs to one customer (409). A customer can connect 20 GitHub accounts (422, field
+        `customerId`).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [state, installationId, setupAction]
+              properties:
+                state: { type: string, maxLength: 100 }
+                installationId: { type: integer, minimum: 1, maximum: 9007199254740992, description: '`installation_id` of the address.' }
+                setupAction: { type: string, enum: [install, update, request], description: '`setup_action` of the address.' }
+                code: { type: [string, 'null'], pattern: '^[A-Za-z0-9_-]{1,100}$', description: 'The user authorisation code of the address. Necessary for "install" and "update".' }
+      responses:
+        '200':
+          description: The panel changed a GitHub account of the customer.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/GitHubInstallation' }
+        '201':
+          description: The panel connected a new GitHub account.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/GitHubInstallation' }
+        '202':
+          description: An owner of the GitHub organisation must approve the app.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string, enum: [requested] }
+                  message: { type: string }
+        '403': { description: 'Your GitHub user does not control the GitHub account of the installation, you are a member with a list of websites, or the token does not have the scope.' }
+        '409': { description: 'The panel has no GitHub App, or the GitHub account is connected to a different customer.' }
+        '422': { $ref: '#/components/responses/Invalid' }
+        '429': { description: More than 10 requests in one minute. }
+        '503': { description: 'GitHub did not answer, or refused the request because of its rate limit.' }
+
+  /v1/github/installations/connect:
+    post:
+      tags: [GitHub]
+      summary: Start to connect a GitHub account to a customer
+      description: >-
+        Gives the address of GitHub where the user installs the GitHub App. The state in the
+        address is random, for one use, for 10 minutes, for this user and for the customer. After
+        the installation, GitHub sends the browser to `callbackUrl` (`POST
+        /v1/github/installations/callback`).
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                customerId: { type: [string, 'null'], maxLength: 64, description: 'The customer of the GitHub account. Default for a user of one customer: that customer. An administrator and a reseller must give it (422).' }
+      responses:
+        '200':
+          description: The address of GitHub.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [url]
+                properties:
+                  url: { type: string, example: 'https://github.com/apps/cloudfactory-demo/installations/new?state=Q2x0' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { description: 'The panel has no GitHub App, or the customer is suspended.' }
+        '422': { $ref: '#/components/responses/Invalid' }
+        '429': { description: More than 10 requests in one minute. }
+
+  /v1/github/installations/{id}:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    delete:
+      tags: [GitHub]
+      summary: Remove a GitHub account from the panel
+      description: >-
+        The app stays on the GitHub account: uninstall it on GitHub (`settingsUrl`). The panel
+        forgets the tokens and the list of the repositories of the account.
+      responses:
+        '204': { description: Removed. }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: 'Websites deploy from this GitHub account. Change their repository first.' }
+
+  /v1/github/installations/{id}/branches:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    get:
+      tags: [GitHub]
+      summary: List the branches of a repository of a GitHub account
+      description: The first 100 branches. `truncated` is true when the repository has more.
+      parameters:
+        - { name: repository, in: query, required: true, schema: { type: string, maxLength: 200, example: acme-example/api }, description: 'OWNER/NAME. The repository must belong to the account, and be in the list of the repositories.' }
+      responses:
+        '200':
+          description: The branches.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, defaultBranch, truncated]
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/GitHubBranch' } }
+                  defaultBranch: { type: string, example: main }
+                  truncated: { type: boolean }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: 'The GitHub account is suspended or removed, or GitHub refused the request.' }
+        '422': { $ref: '#/components/responses/Invalid' }
+        '429': { description: More than 60 requests in one minute. }
+        '503': { description: 'GitHub did not answer, or refused the request because of its rate limit.' }
+
+  /v1/github/installations/{id}/repositories:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    get:
+      tags: [GitHub]
+      summary: List the repositories that the GitHub App can read on a GitHub account
+      description: >-
+        The repositories, by name. The panel reads at most 500 repositories from GitHub, and keeps
+        the list for 60 seconds. `truncated` is true when the account has more. `search` finds only
+        the repositories in this list.
+      parameters:
+        - { name: search, in: query, schema: { type: string, maxLength: 100 }, description: A part of the full name. Upper case and lower case are the same. }
+      responses:
+        '200':
+          description: The repositories.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, repositorySelection, truncated]
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/GitHubRepository' } }
+                  repositorySelection: { type: string, enum: [all, selected] }
+                  truncated: { type: boolean }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: 'The GitHub account is suspended or removed, or GitHub refused the request.' }
+        '422': { $ref: '#/components/responses/Invalid' }
+        '429': { description: More than 60 requests in one minute. }
+        '503': { description: 'GitHub did not answer, or refused the request because of its rate limit.' }
+
   /v1/hooks/deploy/{token}:
     parameters:
       - { name: token, in: path, required: true, schema: { type: string } }
@@ -3977,6 +4347,10 @@ paths:
         of the website, and it does not need the trigger `webhook`. The panel ignores a pull
         request from a different repository, for example a fork, and a pull request to a
         different branch.
+
+
+        A website with a GitHub account ignores the requests to this address (200, `ignored`). It
+        gets its events from the webhook of the GitHub App (`/v1/hooks/github`).
       security: []
       parameters:
         - { name: X-Hub-Signature-256, in: header, required: false, schema: { type: string, example: 'sha256=5d1f...' } }
@@ -4004,6 +4378,69 @@ paths:
         '401': { description: The request has no correct signature. }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { description: 'The panel could not make the website, or its customer is suspended.' }
+
+  /v1/hooks/github:
+    post:
+      tags: [Deploys]
+      summary: The webhook of the GitHub App
+      description: >-
+        GitHub sends the events of all installations of the GitHub App to this address
+        (`webhookUrl` of `GET /v1/github/app`). Each request must have `X-Hub-Signature-256:
+        sha256=<HMAC-SHA256 of the body>` with the webhook secret of the app (401). The panel does
+        not accept the headers of other Git hosts on this route. The panel ignores an event for a
+        different app (`X-GitHub-Hook-Installation-Target-ID`), a delivery that it got in the last
+        24 hours (`X-GitHub-Delivery`), and an event of an installation that no customer connected.
+
+
+        A `push` starts a deploy of each website whose Git source has the GitHub account, the
+        repository (full name and ID) and the branch of the push, and the trigger `webhook`. A
+        `pull_request` makes, deploys or removes the preview of each such website with previews. A
+        `pull_request` event with a value that is not correct gives 422.
+        The events `installation` (deleted, suspend, unsuspend, created, new_permissions_accepted)
+        and `installation_repositories` change the GitHub account in the panel. At most 300
+        requests in one minute from one address.
+      security: []
+      parameters:
+        - { name: X-Hub-Signature-256, in: header, required: true, schema: { type: string, example: 'sha256=5d1f...' } }
+        - { name: X-GitHub-Event, in: header, required: true, schema: { type: string, example: push } }
+        - { name: X-GitHub-Delivery, in: header, required: true, schema: { type: string, maxLength: 100 } }
+        - { name: X-GitHub-Hook-Installation-Target-ID, in: header, required: true, schema: { type: string, example: '1234567' }, description: The ID of the app. }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              description: The event of GitHub.
+              properties:
+                action: { type: string }
+                installation: { type: object, properties: { id: { type: integer } } }
+                repository: { type: object, properties: { id: { type: integer }, full_name: { type: string } } }
+                ref: { type: string, example: refs/heads/main }
+                after: { type: string, description: The ID of the new commit of a push. }
+      responses:
+        '200':
+          description: 'A ping, a change of an installation (`ok`), an event that starts nothing (`ignored`), or a push or a pull request event that changes no website.'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/GitHubHookAnswer' }
+        '202':
+          description: One or more websites started or queued a deploy, or made, deployed or removed a preview.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/GitHubHookAnswer' }
+        '401':
+          description: The request has no correct signature of the GitHub App.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '404':
+          description: The panel has no GitHub App.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '422': { $ref: '#/components/responses/Invalid' }
+        '429': { description: More than 300 requests in one minute from this address. }
 
   /v1/websites/{websiteId}/databases:
     parameters:
@@ -4050,6 +4487,12 @@ paths:
                             Valkey only. The database number that the application selects. The value is
                             null until the job that makes the database is complete.
                         keys: { type: [integer, 'null'], description: Valkey only. The number of keys in the last report of the server. }
+                        extensions:
+                          type: array
+                          items: { $ref: '#/components/schemas/PostgresExtension' }
+                          description: >-
+                            PostgreSQL only: the extensions that the agent made in the database. The
+                            list is empty for the other engines.
                   users: { type: array, items: { $ref: '#/components/schemas/DatabaseUser' } }
                   servers:
                     type: array
@@ -4109,6 +4552,13 @@ paths:
                 databaseServerId:
                   type: [string, 'null']
                   description: A database server of the customer of the website, on the server of the website, with the engine of the database.
+                extensions:
+                  type: array
+                  items: { $ref: '#/components/schemas/PostgresExtension' }
+                  description: >-
+                    PostgreSQL only: the extensions that the agent makes in the new database, for
+                    example `vector` and `postgis`. The response is 422 when a database of a
+                    different engine gets extensions.
       responses:
         '202':
           description: The password is shown only once. The panel does not keep it.
@@ -4131,6 +4581,47 @@ paths:
     parameters:
       - { $ref: '#/components/parameters/WebsiteId' }
       - { name: databaseId, in: path, required: true, schema: { type: string } }
+    patch:
+      tags: [Databases]
+      summary: Change the extensions of a PostgreSQL database
+      description: >-
+        Gives the full list of the extensions of the database (docs/databases.md). The users of
+        the websites are not superusers, so the agent makes each extension as the superuser of
+        the database server. It removes each extension that the list had before and that the new
+        list does not have, with no CASCADE. An extension that the website made itself stays.
+
+
+        The agent makes the change in one transaction. The `extensions` of the database change
+        when the job is complete. When objects of the database use an extension that you remove,
+        for example a column of the type `vector`, the job fails and the database keeps all its
+        extensions.
+
+
+        The response is 422 for a database that is not a PostgreSQL database. It is 409 while a
+        different change of the extensions of the database is not complete, and for a suspended
+        customer.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [extensions]
+              properties:
+                extensions: { type: array, items: { $ref: '#/components/schemas/PostgresExtension' } }
+      responses:
+        '202':
+          description: The database with the extensions that it has now, and the job of the change.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  database: { type: object, description: The database, as in the list of the databases of the website. }
+                  job: { $ref: '#/components/schemas/Job' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: A different change of the extensions of the database is not complete, or the customer of the website is suspended. }
+        '422': { $ref: '#/components/responses/Invalid' }
     delete:
       tags: [Databases]
       summary: Remove a database
@@ -4140,6 +4631,271 @@ paths:
       responses:
         '202': { $ref: '#/components/responses/JobOnly' }
         '404': { $ref: '#/components/responses/NotFound' }
+
+  /v1/websites/{websiteId}/databases/{databaseId}/dumps:
+    parameters:
+      - { $ref: '#/components/parameters/WebsiteId' }
+      - { name: databaseId, in: path, required: true, schema: { type: string } }
+    get:
+      tags: [Databases]
+      summary: List the dumps of a database
+      description: >-
+        The 20 newest exports and imports of the database (docs/databases.md), newest first.
+        The panel keeps the file of a dump for 7 days, and the newest 3 dumps of each database
+        that are not in progress.
+      responses:
+        '200':
+          description: The dumps.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/DatabaseDump' } }
+        '404': { $ref: '#/components/responses/NotFound' }
+    post:
+      tags: [Databases]
+      summary: Export a database
+      description: >-
+        The agent makes a dump of the database, compresses it with gzip and sends it to the
+        panel. A MariaDB or PostgreSQL dump is SQL text. The dump of a database pack is the
+        output of the operation `dump` of the pack. When the job is complete, the dump has the
+        status `ready`: get a download link. The response is 422 for a Valkey database, and
+        while an export of the database is in progress.
+      responses:
+        '202':
+          description: The dump and the job that makes it.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  dump: { $ref: '#/components/schemas/DatabaseDump' }
+                  job: { $ref: '#/components/schemas/Job' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/Invalid' }
+
+  /v1/websites/{websiteId}/databases/{databaseId}/dumps/{dumpId}:
+    parameters:
+      - { $ref: '#/components/parameters/WebsiteId' }
+      - { name: databaseId, in: path, required: true, schema: { type: string } }
+      - { name: dumpId, in: path, required: true, schema: { type: string } }
+    delete:
+      tags: [Databases]
+      summary: Remove a dump
+      description: Removes the dump and its file. The response is 409 while the job of the dump runs.
+      responses:
+        '204': { description: Removed. }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: The job of the dump runs. }
+
+  /v1/websites/{websiteId}/databases/{databaseId}/dumps/{dumpId}/download-link:
+    parameters:
+      - { $ref: '#/components/parameters/WebsiteId' }
+      - { name: databaseId, in: path, required: true, schema: { type: string } }
+      - { name: dumpId, in: path, required: true, schema: { type: string } }
+    get:
+      tags: [Databases]
+      summary: Get a download link of an export
+      description: >-
+        Gives a link that downloads the file of an export with no token. The link is valid for
+        10 minutes. A dump has all the data of the database, so this request needs the scope
+        `databases:write`. The audit log records each link.
+      responses:
+        '200':
+          description: The link.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [url, fileName, sizeBytes, expiresAt]
+                properties:
+                  url: { type: string, description: 'A path on the panel, for example "/api/v1/database-dump-downloads/{id}?expires=...&signature=...".' }
+                  fileName: { type: string, description: 'For example "acme_x7k2_shop-20261206-1015.sql.gz".' }
+                  sizeBytes: { type: integer }
+                  sha256: { type: string, description: The SHA-256 hash of the file that the agent sent. The panel does not calculate it again. Compare it with the hash of the downloaded file. }
+                  expiresAt: { type: string, format: date-time }
+        '403': { description: The token does not have the scope databases:write. }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: The dump is not an export, or it is not ready.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /v1/database-dump-downloads/{id}:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    get:
+      tags: [Databases]
+      summary: Download a database export
+      description: >-
+        The file of an export, with gzip. Use the link from
+        /v1/websites/{websiteId}/databases/{databaseId}/dumps/{dumpId}/download-link. The
+        signature in the link is the only credential. A request with a range
+        (`Range: bytes=N-`) continues a download that stopped.
+      security: []
+      parameters:
+        - { name: expires, in: query, required: true, schema: { type: integer } }
+        - { name: signature, in: query, required: true, schema: { type: string } }
+        - { name: Range, in: header, required: false, schema: { type: string }, description: 'One range of bytes, for example "bytes=1048576-".' }
+      responses:
+        '200':
+          description: The file.
+          content:
+            application/gzip:
+              schema: { type: string, format: binary }
+        '206':
+          description: The range of the file.
+          content:
+            application/gzip:
+              schema: { type: string, format: binary }
+        '403':
+          description: The signature is not correct, or the link expired.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '410':
+          description: The export is not ready, or it expired.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /v1/websites/{websiteId}/databases/{databaseId}/imports:
+    parameters:
+      - { $ref: '#/components/parameters/WebsiteId' }
+      - { name: databaseId, in: path, required: true, schema: { type: string } }
+    post:
+      tags: [Databases]
+      summary: Start the import of a dump
+      description: >-
+        Makes an import of a dump file into a MariaDB or PostgreSQL database. Then send the file
+        in parts, and start the import. The file can be plain SQL, or SQL with gzip, bzip2 or
+        zstd. A PostgreSQL dump can also have the custom format of pg_dump. The size of a file
+        has the limit of an account import (50 GiB by default).
+
+
+        A database has one import that did not start: a new import removes it and its file.
+        The panel removes the file of an import that does not start and gets no part for one
+        day, and the import then has the status "expired". Each part moves `expiresAt`.
+
+
+        The response is 422 for a Valkey database or a database of a pack, when the dump is
+        larger than the free disk space of the database server (with `replace`, the space of
+        the data of the database counts as free), and when the panel does not have enough free
+        disk space for the file and the other uploads that are not complete. It is 409 for a
+        suspended customer.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [fileName, sizeBytes, replace]
+              properties:
+                fileName: { type: string, maxLength: 255, example: shop.sql.gz }
+                sizeBytes: { type: integer, minimum: 1 }
+                replace: { type: boolean, description: 'The choice that the start will have: true for "Replace", false for "Add". The panel checks the free disk space of the database server with it before the upload.' }
+      responses:
+        '201':
+          description: The import waits for the file.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  dump: { $ref: '#/components/schemas/DatabaseDump' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: The customer of the website is suspended. }
+        '422': { $ref: '#/components/responses/Invalid' }
+
+  /v1/websites/{websiteId}/databases/{databaseId}/imports/{dumpId}/parts:
+    parameters:
+      - { $ref: '#/components/parameters/WebsiteId' }
+      - { name: databaseId, in: path, required: true, schema: { type: string } }
+      - { name: dumpId, in: path, required: true, schema: { type: string } }
+    put:
+      tags: [Databases]
+      summary: Send a part of a dump
+      description: >-
+        Send the parts in order. Each part has 1 byte to 4 MiB. `offset` is the number of
+        bytes that the panel has. After a connection error, read `receivedBytes` and send from
+        that offset. After the last part, the dump has the status `uploaded`.
+      parameters:
+        - { name: offset, in: query, required: true, schema: { type: integer, minimum: 0 } }
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema: { type: string, format: binary, maxLength: 4194304 }
+      responses:
+        '200':
+          description: The panel has the part.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  receivedBytes: { type: integer }
+                  status: { type: string, enum: [uploading, uploaded] }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: The offset is not the number of bytes that the panel has, or the import does not wait for a file.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: { type: string }
+                  receivedBytes: { type: integer }
+        '422': { $ref: '#/components/responses/Invalid' }
+        '507':
+          description: The disk of the panel does not have sufficient free space.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /v1/websites/{websiteId}/databases/{databaseId}/imports/{dumpId}/start:
+    parameters:
+      - { $ref: '#/components/parameters/WebsiteId' }
+      - { name: databaseId, in: path, required: true, schema: { type: string } }
+      - { name: dumpId, in: path, required: true, schema: { type: string } }
+    post:
+      tags: [Databases]
+      summary: Load an uploaded dump into the database
+      description: >-
+        The agent downloads the file from the panel, and loads it as a user that can use only
+        this database. It makes the extensions of the database first. With `replace`, the
+        agent removes all data of the database first. Without, the dump goes into the database
+        as it is: a table that the database has already can stop the load. The panel removes
+        the file when the job ends.
+
+
+        The response is 409 when the panel does not have all of the file, when the import
+        started already or expired, and for a suspended customer. It is 422 when the dump is
+        larger than the free disk space of the database server.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [replace]
+              properties:
+                replace: { type: boolean, description: True empties the database before the load. }
+      responses:
+        '202':
+          description: The dump and the job that loads it.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  dump: { $ref: '#/components/schemas/DatabaseDump' }
+                  job: { $ref: '#/components/schemas/Job' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: The panel does not have all of the file, the import started already, or the customer is suspended. }
+        '422': { $ref: '#/components/responses/Invalid' }
 
   /v1/websites/{websiteId}/databases/{databaseId}/adminer:
     parameters:
@@ -4358,7 +5114,7 @@ paths:
                   pattern: '^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$'
                   description: A name for the customer, for example "shop". With none, the name is the engine and a number, for example "mariadb-1".
                 customerId: { type: [string, 'null'], description: Default is the customer of the user. }
-                planId: { type: [string, 'null'], description: Default is the plan of the customer. }
+                planId: { type: [string, 'null'], description: Default is the plan of the customer. A plan of a reseller is only for the customers below that reseller. }
                 serverId: { type: [string, 'null'], description: An administrator can select each server with the web role. Other users can select a server that has a website of the customer and that accepts new websites. }
                 limits: { $ref: '#/components/schemas/DatabaseLimits' }
       responses:
@@ -4394,9 +5150,10 @@ paths:
       description: >-
         Changes the name, the plan or the limits. A new plan gives the database server the
         limits of that plan. Only an administrator, or the reseller of the customer, can select
-        the plan, and only an administrator can set `limits`. The response is 422 when the
-        database server has more databases than the new plan allows, and when a change of the
-        database server is in progress.
+        the plan, and only an administrator can set `limits`. A plan of a reseller is only for
+        the customers below that reseller. The response is 422 when the database server has more
+        databases than the new plan allows, and when a change of the database server is in
+        progress.
 
 
         New limits restart the database server. The agent makes the disk larger while the
@@ -5424,6 +6181,105 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { description: A website moves to a different server, or the customer is suspended. }
         '422': { $ref: '#/components/responses/Invalid' }
+
+  /v1/projects/{id}/stack:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    get:
+      tags: [Stacks]
+      summary: Get the stack of a project
+      description: >-
+        The last stack file that the panel applied to the project, and the status and the last
+        job of each member that the stack made. The stored file has null in place of each value
+        of an environment variable: the panel keeps the values only in the websites, encrypted.
+        A value of null keeps the current value. Thus an apply of the stored file changes no
+        value.
+        For a project that no stack made, `appliedAt`, `environment` and `file` are null and
+        `members` is empty. The response is 403 for a team member with a list of websites.
+      responses:
+        '200':
+          description: The stack of the project.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StackState' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /v1/stacks:
+    post:
+      tags: [Stacks]
+      summary: Apply a stack file
+      description: >-
+        Makes and changes the websites, the database servers and the network of the file in one
+        project of one customer (docs/stacks.md). The panel finds the project, the environment
+        and each member by name, only in the selected customer, and makes the project and the
+        environment when they do not exist.
+
+
+        The panel checks all of the file first: the input rules of each value, the names, the
+        references, the plan features and the plan limits of all new members together. When one
+        check fails, the response is 422 with all errors, and the panel makes nothing. The key
+        of each error is the path in the file, for example
+        `websites.storefront.environment.DB_HOST`. The panel then checks the file again under
+        the locks of the customer, and makes the rows in one transaction. The jobs go to the
+        agents after the commit: `SetDatabaseServer` for each new database server, then
+        `CreateWebsite` for each new website, then the jobs of the members that the panel makes
+        again, of the changes and of the removals. A change of the variables or of a command
+        gives the website a job `SetRuntime` with the title "Apply stack". The panel saves the
+        deploy settings, but does not start a deploy. A plugin can refuse a new website or the
+        removal of a website: the error is at `websites.NAME`.
+
+
+        A second apply adds and changes members by name. It removes a member only with `prune`
+        true, and only a member that the stack made. The panel refuses a `prune` that removes a
+        network with members that the stack did not make (422 at `network`). A file with
+        database servers or a named network, a `prune` that removes a database server or a
+        network, or an apply that takes members out of a network (as
+        `PATCH /v1/networks/{id}`), needs the scope databases:write. The response is 403 for a
+        team member with a list of websites.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/StackApply' }
+      responses:
+        '202': { $ref: '#/components/responses/StackApplied' }
+        '200': { $ref: '#/components/responses/StackApplied' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409':
+          description: >-
+            The customer is suspended, and the apply would make a member or start a new
+            container. Or the members of the stack changed while the panel checked the file:
+            apply the file again.
+        '422': { $ref: '#/components/responses/Invalid' }
+        '429': { description: More than 10 applies in one minute. }
+
+  /v1/stacks/preview:
+    post:
+      tags: [Stacks]
+      summary: Preview a stack file
+      description: >-
+        What `POST /v1/stacks` would do with the same body: one row for each member that the
+        apply would add, change, make again, remove or keep, and the errors of the file by path.
+        The preview changes nothing, calls no plugin, records no audit entry and sends no job.
+        It gives the names of the environment variables, never the values. A file with errors
+        gives 200 with `valid` false. The response is 422 only for a field of the body
+        (`customerId`, `project`, `environment`, `prune`), or when the body is not JSON, has no
+        `stack` or is larger than 512 KiB. The scopes are the same as for an apply.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/StackApply' }
+      responses:
+        '200':
+          description: The plan of the apply, with the errors of the file.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StackPlan' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/Invalid' }
+        '429': { description: More than 30 previews in one minute. }
 
   /v1/project-environments/{id}/secret-references:
     parameters:
@@ -7135,7 +7991,10 @@ paths:
         FR-903. Restore the full website, one database or one file. A restore of the full
         website keeps the files that are not in the snapshot, unless removeNewFiles is true.
         A snapshot with the part `databases` has only databases: the scope must be `database`,
-        and the agent of the server of the snapshot does the restore.
+        and the agent of the server of the snapshot does the restore. The restore of a
+        PostgreSQL database makes the extensions PostGIS and pgvector of the backup before it
+        loads the dump, and the `extensions` of the database then have them
+        (docs/databases.md).
 
 
         G18: a restore of the full website also restores the databases of the snapshot, unless
@@ -9198,7 +10057,7 @@ paths:
     post:
       tags: [Customers]
       summary: Add a customer
-      description: Administrators add resellers and owners. Resellers add owners only. With createUser, the panel also makes the first user of the customer, and the answer has the temporary password of that user one time.
+      description: Administrators add resellers and owners. Resellers add owners only. A reseller gives the plans in its allowedPlanIds and the plans that it made. A plan of a reseller is only for the customers below that reseller, also when an administrator selects it. With createUser, the panel also makes the first user of the customer, and the answer has the temporary password of that user one time.
       requestBody:
         required: true
         content:
@@ -9232,7 +10091,7 @@ paths:
     patch:
       tags: [Customers]
       summary: Change a customer
-      description: A customer cannot move to a plan that allows fewer websites, database servers, mailboxes or S3 buckets than the customer has, or less mail storage or S3 storage than the customer uses. A reseller sets the branding (FR-106). A reseller that sets a new panel domain must prove that it controls the domain, with a verified domain of its own or a DNS TXT record that the error message gives. A reseller can give only the plans in its allowedPlanIds, and cannot lift a suspension that an administrator set. Only an administrator or the direct reseller of the customer can change its plan or its suspension.
+      description: A customer cannot move to a plan that allows fewer websites, database servers, mailboxes, DNS zones, named networks or S3 buckets than the customer has, or less mail storage or S3 storage than the customer uses. For a reseller, the items of the customers below it count too. A reseller sets the branding (FR-106). A reseller that sets a new panel domain must prove that it controls the domain, with a verified domain of its own or a DNS TXT record that the error message gives. A reseller can give only the plans in its allowedPlanIds and the plans that it made, and cannot lift a suspension that an administrator set. Only an administrator or the direct reseller of the customer can change its plan or its suspension. A plan of a reseller is only for the customers below that reseller, also when an administrator selects it. A reseller cannot get a plan in which a plan that it made does not fit.
       requestBody:
         required: true
         content:
@@ -9244,7 +10103,7 @@ paths:
                 planId: { type: string }
                 suspended: { type: boolean }
                 branding: { $ref: '#/components/schemas/Branding' }
-                allowedPlanIds: { type: array, items: { type: string }, description: Only an administrator, for a reseller. The plans that the reseller can give to its customers, in addition to its own plan. }
+                allowedPlanIds: { type: array, items: { type: string }, description: Only an administrator, for a reseller. The plans that the reseller can give to its customers, in addition to its own plan and the plans that it made. A plan of a different reseller must be of a reseller above it. }
       responses:
         '200':
           description: Changed.
@@ -9448,7 +10307,8 @@ paths:
         The switches and limits that a plan can set, in the order of their keys. A plan gives
         the value of each one in "features". A plan that does not set a feature has its default
         value. When a switch is off, a request that uses the feature gets the status 422 with an
-        error on "plan". The plan of the reseller of the customer must also allow the switch.
+        error on "plan". The plan of each reseller above the customer must also allow the
+        switch.
       responses:
         '200':
           description: The switches and limits.
@@ -9462,6 +10322,7 @@ paths:
     get:
       tags: [Customers]
       summary: List plans
+      description: An administrator sees all plans. A reseller sees the plans that it can give (its own plan, its allowedPlanIds and the plans that it made) and the plans of the customers below it. A website owner sees only its own plan.
       responses:
         '200':
           description: The plans.
@@ -9474,7 +10335,18 @@ paths:
     post:
       tags: [Customers]
       summary: Add a plan
-      description: Administrators only.
+      description: >-
+        An administrator adds a plan of the provider. A reseller adds a plan for the customers
+        below it: the plan gets the resellerId of the reseller. A plan of a reseller must fit in
+        the plan of the reseller. Each count, each limit of a website and of a database server,
+        each PHP extension and each feature must not be more than the plan of the reseller
+        gives. When the plan of the reseller has a limit of diskIops, inodes or bandwidthBytes,
+        the new plan must have a limit too (not 0). When the plan of the reseller has 0 inodes
+        (the limit from the disk space), the inodes of the new plan cannot be more than that
+        limit: one file for each 4 KiB of the disk space of the plan of the reseller, and not
+        less than 65536. The check uses the values that the plan gets, also the defaults of the
+        fields that the request omits. A website owner gets 403. A reseller can make, change and
+        delete plans 60 times in one hour.
       requestBody:
         required: true
         content:
@@ -9486,6 +10358,9 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Plan' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { description: 'A field is not correct, or a value of a plan of a reseller does not fit in the plan of the reseller. The error is on the field, for example limits.vcpus or features.terminal.', content: { application/json: { schema: { $ref: '#/components/schemas/ValidationError' } } } }
+        '429': { description: Too many plan changes in one hour. }
 
   /v1/plans/{id}:
     parameters:
@@ -9493,7 +10368,13 @@ paths:
     patch:
       tags: [Customers]
       summary: Change a plan
-      description: Administrators only.
+      description: >-
+        An administrator changes each plan. A reseller changes only the plans that it made. A
+        plan of a reseller must fit in the plan of the reseller, also when an administrator
+        changes it (refer to POST /v1/plans). The check uses the values that the plan keeps for
+        the fields that the request omits. The panel also refuses a change of a plan that a
+        reseller has, when a plan that the reseller made does not fit in it any more. A website
+        owner gets 403 for each ID. A reseller gets 404 for a plan that it cannot see.
       requestBody:
         required: true
         content:
@@ -9505,6 +10386,23 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Plan' }
+        '403': { description: 'A website owner, or a reseller and a plan that it did not make. A reseller can see the plans of its provider, but not change them.', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/Invalid' }
+        '429': { description: Too many plan changes in one hour. }
+    delete:
+      tags: [Customers]
+      summary: Delete a plan
+      description: >-
+        The rights are the rights of a change. The panel refuses a plan that is in use: a
+        customer, a website or a database server has the plan, or an administrator lets a
+        reseller give it (allowedPlanIds). The message gives the number of the users of the plan.
+      responses:
+        '204': { description: Deleted. }
+        '403': { description: 'A website owner, or a reseller and a plan that it did not make.', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { description: 'The plan is in use. The error is on "plan".', content: { application/json: { schema: { $ref: '#/components/schemas/ValidationError' } } } }
+        '429': { description: Too many plan changes in one hour. }
 
   /v1/users:
     get:
@@ -9877,8 +10775,8 @@ paths:
                       dnsZones: { type: integer, description: The number of DNS zones. For a reseller, the zones of the customers below it count too. }
                       networks: { type: integer, description: The number of named networks. For a reseller, the named networks of the customers below it count too. }
                       diskBytes: { type: integer }
-                      mailboxes: { type: integer, description: The number of mailboxes of the customer. }
-                      mailStorageBytes: { type: integer, description: The total of the sizes of the mailboxes. }
+                      mailboxes: { type: integer, description: The number of mailboxes. For a reseller, the mailboxes of the customers below it count too. }
+                      mailStorageBytes: { type: integer, description: The total of the sizes of the mailboxes. For a reseller, the mailboxes of the customers below it count too. }
                       bandwidthBytes: { type: integer, description: The traffic of the websites in the current calendar month (UTC). }
                       customers: { type: [integer, 'null'], description: Only for a reseller. The number of the customers below it, at all depths. }
                   backups:
@@ -10960,13 +11858,60 @@ paths:
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '404': { $ref: '#/components/responses/NotFound' }
 
+  /agent/v1/ssh-sessions:
+    post:
+      tags: [Agent]
+      summary: Open an SSH session of a website
+      description: >-
+        sshd in the SFTP container of the server checks the key. Before anything runs, the agent
+        asks the panel to open the session. The panel checks the SSH shell and SFTP of the
+        website, its image, its plan (not for the mode `sftp`), the suspension of its customer
+        and whether the website runs. Then it adds the session, and the command to the command
+        log. A refusal or no answer means that nothing runs. The agent then reports the session
+        with the routes of the terminal sessions.
+      security:
+        - agentToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [websiteId, unixUser, mode]
+              properties:
+                websiteId: { type: string }
+                unixUser: { type: string }
+                mode: { type: string, enum: [shell, command, exec, sftp], description: '"shell" and "command" have a terminal. "exec" is a shell or a command with no terminal, for example rsync or Git.' }
+                command: { type: [string, 'null'], maxLength: 8000, description: 'The line for the command log. It is necessary for the modes "command" and "exec", and not permitted for the modes "shell" and "sftp".' }
+                term: { type: [string, 'null'], description: The terminal type, for example xterm-256color. }
+                cols: { type: [integer, 'null'], minimum: 10, maximum: 1000, description: Only with a terminal. }
+                rows: { type: [integer, 'null'], minimum: 2, maximum: 500, description: Only with a terminal. }
+                clientAddress: { type: [string, 'null'], description: The address of the SSH client. }
+      responses:
+        '201':
+          description: The session is open.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  sessionId: { type: string }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { description: No website on the server of the agent has this ID and this Unix user. }
+        '409': { description: 'The website must not have the session now. The message is a text for the user, for example "The SSH shell of this website is off. Turn it on in the panel.".' }
+        '422': { $ref: '#/components/responses/Invalid' }
+        '429': { description: 'More than 150 requests in one minute for the website, or more than 1200 requests in one minute from the server. A request that is not valid also counts.' }
+
   /agent/v1/terminal-sessions/{id}/commands:
     parameters:
       - { $ref: '#/components/parameters/Id' }
     post:
       tags: [Agent]
-      summary: Add commands of the web terminal to the command log
-      description: The agent sends the commands of an open session every 2 seconds.
+      summary: Add commands of a session to the command log
+      description: >-
+        The agent sends the commands of an open session of the web terminal or of the SSH shell
+        every 2 seconds. With no new commands, it sends an empty list every 30 seconds: the panel
+        then knows that the session is open. A session with no report for 10 minutes ended.
       security:
         - agentToken: []
       requestBody:
@@ -10982,7 +11927,7 @@ paths:
         '200': { description: Recorded. }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '404': { description: No session of a website on the server of the agent has this ID. }
-        '409': { description: The session ended. }
+        '409': { description: 'The session ended, or the website must not have it now, for example after a change of the plan, a suspension or a stop. The message is the reason, a text for the user. The panel does not record the commands. The agent closes the session.' }
         '422': { $ref: '#/components/responses/Invalid' }
 
   /agent/v1/terminal-sessions/{id}/end:
@@ -10990,8 +11935,10 @@ paths:
       - { $ref: '#/components/parameters/Id' }
     post:
       tags: [Agent]
-      summary: Report the end of a session of the web terminal
-      description: A second report of the end of a session has no effect.
+      summary: Report the end of a session of the web terminal or of the SSH shell
+      description: >-
+        A second report of the end of a session has no effect. The command of an SSH session in
+        the mode `command` or `exec` gets the exit code of the session.
       security:
         - agentToken: []
       requestBody:
@@ -11003,9 +11950,9 @@ paths:
               required: [reason, commands]
               properties:
                 reason: { type: string, maxLength: 2000 }
-                exitCode: { type: [integer, 'null'], description: The exit code of the shell. Null when the shell did not end by itself. }
+                exitCode: { type: [integer, 'null'], description: The exit code of the shell or of the command. Null when it did not end by itself. }
                 commands: { type: array, maxItems: 1000, items: { $ref: '#/components/schemas/TerminalCommand' }, description: The commands that the panel did not get yet. }
-                recording: { type: string, description: The output in the asciicast v2 format, at most 1 MiB. }
+                recording: { type: string, description: The output in the asciicast v2 format, at most 1 MiB. Empty for a session with no terminal. }
                 recordingCut: { type: boolean }
                 startedAt: { type: string, format: date-time }
                 endedAt: { type: string, format: date-time }
@@ -11111,6 +12058,77 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
+
+  /agent/v1/database-dumps/{id}/file:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    put:
+      tags: [Agent]
+      summary: Send a piece of a database export
+      description: >-
+        The agent of an ExportDatabase job sends the dump in pieces of at most 4 MiB, as the
+        parts of an account export. The panel keeps a piece only when `offset` is 0 or the size
+        of the file that it has. Offset 0 starts the file again.
+      security:
+        - agentToken: []
+      parameters:
+        - { name: offset, in: query, required: true, schema: { type: integer, minimum: 0 } }
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema: { type: string, format: binary }
+      responses:
+        '200':
+          description: The panel has the piece.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  sizeBytes: { type: integer, description: The size of the file that the panel has now. }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: The piece does not start at the end of the file. `sizeBytes` is the size of the file that the panel has.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: { type: string }
+                  sizeBytes: { type: integer }
+        '410':
+          description: The export or its job is not in progress.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '413':
+          description: The piece has more than 4 MiB.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '507':
+          description: The disk of the panel does not have sufficient free space. The agent does not try again.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+    get:
+      tags: [Agent]
+      summary: Download the file of a database import
+      description: >-
+        The uploaded dump of an import, for the agent of the server with the open
+        ImportDatabase job of the dump. Each other agent gets 404.
+      security:
+        - agentToken: []
+      responses:
+        '200':
+          description: The file.
+          content:
+            application/octet-stream:
+              schema: { type: string, format: binary }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFound' }
 
 components:
   securitySchemes:
@@ -11343,6 +12361,20 @@ components:
             type: object
             properties:
               project: { $ref: '#/components/schemas/Project' }
+              jobs: { type: array, items: { $ref: '#/components/schemas/Job' } }
+    StackApplied:
+      description: >-
+        The project, the plan that the panel applied, and the jobs in the order that the panel
+        sent them. The status is 202 when there are jobs, and 200 when `jobs` is empty, for
+        example when the file changes nothing or changes only the deploy settings.
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [project, plan, jobs]
+            properties:
+              project: { $ref: '#/components/schemas/Project' }
+              plan: { $ref: '#/components/schemas/StackPlan' }
               jobs: { type: array, items: { $ref: '#/components/schemas/Job' } }
     WebsiteJob:
       description: The panel recorded the change. The job is in the queue.
@@ -12392,6 +13424,7 @@ components:
       type: object
       properties:
         enabled: { type: boolean }
+        shell: { type: boolean, description: 'The SSH shell: a shell, commands and SFTP in the container of the website. It has effect only when SFTP is on.' }
         host: { type: [string, 'null'] }
         port: { type: integer, description: The SFTP port of the server of the website. The default is 2200. }
         username: { type: string }
@@ -12585,8 +13618,8 @@ components:
       properties:
         id: { type: string }
         websiteId: { type: string }
-        source: { type: string, enum: [run, terminal], description: '"run" is the action "Run a command" of the panel, the API and the CLI. "terminal" is a command that a user typed in the web terminal: it has no exit code and no output.' }
-        sessionId: { type: [string, 'null'], description: The session of the web terminal of a command from the terminal. }
+        source: { type: string, enum: [run, ssh, terminal], description: '"run" is the action "Run a command" of the panel, the API and the CLI. "terminal" is a command that a user typed in the web terminal: it has no exit code and no output. "ssh" is a command of an SSH session: it has no output, and the command that the SSH client gave gets the exit code at the end of the session.' }
+        sessionId: { type: [string, 'null'], description: The session of a command from the web terminal or from the SSH shell. }
         command: { type: string }
         state: { type: string, enum: [running, done, failed], description: '"done": the command ran. "failed": the command did not start.' }
         exitCode: { type: [integer, 'null'] }
@@ -12603,8 +13636,10 @@ components:
       properties:
         id: { type: string }
         websiteId: { type: string }
-        state: { type: string, enum: [opening, open, ended, failed], description: '"opening": the agent connects. "failed": the terminal did not open.' }
-        actor: { type: string, description: The user who opened the terminal, as in the audit log. }
+        kind: { type: string, enum: [web, ssh], description: '"web" is the web terminal. "ssh" is the SSH shell.' }
+        mode: { type: [string, 'null'], enum: [shell, command, exec, sftp, null], description: 'The kind of an SSH session. "shell" and "command" have a terminal and a recording. "exec" is a shell or a command with no terminal, for example rsync or Git. Null for the web terminal.' }
+        state: { type: string, enum: [opening, open, ended, failed], description: '"opening": the agent connects. "failed": the terminal did not open. A session with no report of the agent for 10 minutes is "ended".' }
+        actor: { type: string, description: 'The user who opened the terminal, as in the audit log. "SSH key" for an SSH session.' }
         ip: { type: [string, 'null'], description: The address of the client. Null when the user must not see it. }
         jobId: { type: [string, 'null'] }
         endReason: { type: [string, 'null'], description: 'The text that the browser showed at the end, for example "The shell ended.".' }
@@ -12619,7 +13654,7 @@ components:
       type: object
       required: [command, at]
       properties:
-        command: { type: string, maxLength: 2000 }
+        command: { type: string, maxLength: 8000, description: 'The command log keeps 2000 characters of a command of the web terminal, and an SSH command in full. The panel trims the command. It skips a command that is then empty, and records the other commands of the report.' }
         at: { type: string, format: date-time }
     Deploy:
       type: object
@@ -12629,6 +13664,7 @@ components:
           description: The Git repository of the website. Null when the website has none.
           properties:
             repository: { type: string }
+            github: { oneOf: [{ $ref: '#/components/schemas/GitSourceGitHub' }, { type: 'null' }], description: The GitHub account and the repository. Null for a source with no GitHub account. }
             branch: { type: string }
             webDirectory: { type: string }
             trigger: { type: string, enum: [manual, webhook, schedule] }
@@ -12637,13 +13673,22 @@ components:
             checkError: { type: [string, 'null'], description: The error of the last branch check. }
             buildCommands: { type: array, items: { type: string } }
             migrationCommand: { type: [string, 'null'], description: The command that changes the database. }
-            deployKey: { type: string, description: The public SSH key of the website. Add it to a private repository as a read-only deploy key. }
-            webhookUrl: { type: [string, 'null'], description: 'A signed POST request to this address starts a deploy when the trigger is "webhook". Only a token with the scope to change websites gets it.' }
-            webhookSecret: { type: [string, 'null'], description: The secret of the webhook signatures. Only a token with the scope to change websites gets it. }
+            deployKey: { type: [string, 'null'], description: The public SSH key of the website. Add it to a private repository as a read-only deploy key. Null for a source with a GitHub account. }
+            webhookUrl: { type: [string, 'null'], description: 'A signed POST request to this address starts a deploy when the trigger is "webhook". Only a token with the scope to change websites gets it. Null for a source with a GitHub account.' }
+            webhookSecret: { type: [string, 'null'], description: The secret of the webhook signatures. Only a token with the scope to change websites gets it. Null for a source with a GitHub account. }
             deployQueued: { type: boolean, description: True when a push came during a deploy. The panel deploys it when the deploy is complete. }
             secrets: { type: array, items: { type: string }, description: The names of the secrets with a value in the panel. No route gives a value. }
             secretReferences: { type: array, items: { $ref: '#/components/schemas/SecretReference' }, description: The secrets whose values are in a secret manager (docs/secret-managers.md). }
         releases: { type: array, items: { $ref: '#/components/schemas/Release' } }
+    GitSourceGitHub:
+      type: object
+      description: The GitHub account and the repository of a Git source that deploys with the GitHub App.
+      properties:
+        installationId: { type: string, description: The `id` of the GitHub account in the panel. }
+        account: { type: string, example: acme-example }
+        repository: { type: string, example: acme-example/api }
+        repositoryUrl: { type: string, example: 'https://github.com/acme-example/api' }
+        state: { type: string, enum: [active, suspended, removed] }
     Release:
       type: object
       properties:
@@ -12688,6 +13733,7 @@ components:
         title: { type: string }
         branch: { type: string, description: The head branch of the pull request. }
         url: { type: [string, 'null'], description: The page of the pull request on the Git host. }
+        commentUrl: { type: [string, 'null'], description: 'The comment of the panel on the pull request on GitHub. Null for a source with no GitHub account, or before the first comment.' }
         websiteId: { type: [string, 'null'], description: The preview website. Null when the panel could not make it. }
         name: { type: [string, 'null'], example: pr-12.preview.example.com }
         state: { type: string, enum: [creating, deploying, live, failed, removing] }
@@ -12695,6 +13741,80 @@ components:
         error: { type: [string, 'null'], description: Why the panel could not make the preview, or could not start its deploy. }
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
+    GitHubApp:
+      type: object
+      description: The GitHub App of the panel. It never has the private key, the client secret or the webhook secret.
+      properties:
+        appId: { type: integer, example: 1234567 }
+        slug: { type: string, example: cloudfactory-demo }
+        name: { type: string, example: Cloudfactory Demo }
+        owner: { type: string, example: cloudfactory-demo, description: The GitHub user or organisation that owns the app. }
+        ownerType: { type: string, enum: [User, Organization] }
+        htmlUrl: { type: string, example: 'https://github.com/apps/cloudfactory-demo' }
+        settingsUrl: { type: string, description: The settings of the app on GitHub. }
+        installUrl: { type: string, example: 'https://github.com/apps/cloudfactory-demo/installations/new', description: The page on GitHub where a user installs the app. }
+        clientId: { type: string }
+        permissions:
+          type: object
+          description: The permissions that GitHub gave to the app.
+          additionalProperties: { type: string, enum: [read, write, admin] }
+          example: { contents: read, deployments: write, metadata: read, pull_requests: write, statuses: write }
+        events: { type: array, items: { type: string }, example: [pull_request, push] }
+        installations: { type: integer, description: The number of GitHub accounts that the customers connected. }
+        websites: { type: integer, description: The number of Git sources that deploy with the app. }
+        createdAt: { type: string, format: date-time }
+    GitHubAppAnswer:
+      type: object
+      required: [app, webhookUrl, redirectUrl, callbackUrl]
+      properties:
+        app: { oneOf: [{ $ref: '#/components/schemas/GitHubApp' }, { type: 'null' }], description: Null when the panel has no GitHub App. }
+        webhookUrl: { type: string, example: 'https://panel.example.com/api/v1/hooks/github', description: The webhook address of the app. }
+        redirectUrl: { type: string, example: 'https://panel.example.com/settings/github', description: GitHub sends the browser to this address after it made the app. }
+        callbackUrl: { type: string, example: 'https://panel.example.com/github/connected', description: GitHub sends the browser to this address after an installation of the app. }
+    GitHubBranch:
+      type: object
+      properties:
+        name: { type: string, example: main }
+        protected: { type: boolean }
+    GitHubHookAnswer:
+      type: object
+      properties:
+        status: { type: string, enum: [ok, ignored] }
+        message: { type: string }
+        websites:
+          type: array
+          description: The result of each website of a push or a pull request event.
+          items:
+            type: object
+            properties:
+              websiteId: { type: string }
+              status: { type: string, enum: [started, queued, ignored, waiting, removing, updated, failed, refused] }
+              message: { type: string }
+              releaseId: { type: string, description: The release of a deploy that started. }
+              previewWebsiteId: { type: string, description: The preview website of a pull request event. }
+    GitHubInstallation:
+      type: object
+      description: A GitHub account of a customer. It is an installation of the GitHub App on a GitHub user or organisation, and belongs to one customer.
+      properties:
+        id: { type: string, description: The ID in the panel. A Git source uses it as `githubInstallationId`. }
+        customerId: { type: string }
+        customerName: { type: [string, 'null'] }
+        installationId: { type: integer, example: 55500001, description: The installation ID of GitHub. }
+        account: { type: string, example: acme-example, description: The name of the GitHub user or organisation. }
+        accountType: { type: string, enum: [User, Organization] }
+        repositorySelection: { type: string, enum: [all, selected], description: '"all": the app can read all repositories of the account. "selected": only the repositories that the account selected.' }
+        state: { type: string, enum: [active, suspended, removed], description: 'The events of GitHub set "suspended" and "removed". A website cannot deploy from such an account.' }
+        settingsUrl: { type: string, description: 'The settings of the installation on GitHub, where the account selects the repositories of the app.' }
+        websites: { type: integer, description: The number of Git sources that use the account. }
+        createdAt: { type: string, format: date-time }
+    GitHubRepository:
+      type: object
+      properties:
+        id: { type: integer, example: 810000001 }
+        fullName: { type: string, example: acme-example/api }
+        private: { type: boolean }
+        defaultBranch: { type: string, example: main }
+        htmlUrl: { type: string, example: 'https://github.com/acme-example/api' }
     JobState:
       type: string
       enum: [queued, running, succeeded, failed]
@@ -14511,6 +15631,13 @@ components:
         databaseServerId: { type: string, description: The database server of the user. }
         access: { type: string, enum: [website, anywhere], description: '"website": only the website container can connect. "anywhere": any address, with TLS.' }
         grants: { type: array, items: { $ref: '#/components/schemas/DatabaseGrant' } }
+    PostgresExtension:
+      type: string
+      enum: [btree_gin, btree_gist, citext, fuzzystrmatch, hstore, ltree, pg_trgm, pgcrypto, postgis, unaccent, uuid-ossp, vector]
+      description: >-
+        A PostgreSQL extension that a user can turn on for a database: the set
+        `postgresExtensions` of `schema/input-rules.json`. `vector` is pgvector, and `postgis` is
+        PostGIS 3.
     AdminerLogin:
       type: object
       properties:
@@ -14523,6 +15650,29 @@ components:
         privileges: { type: string, enum: [readonly, readwrite] }
         username: { type: string, description: The temporary database user. }
         expiresAt: { type: string, format: date-time }
+    DatabaseDump:
+      type: object
+      description: An export or an import of one database (docs/databases.md).
+      properties:
+        id: { type: string }
+        databaseId: { type: string }
+        direction: { type: string, enum: [export, import] }
+        status:
+          type: string
+          enum: [uploading, uploaded, running, ready, imported, failed, expired]
+          description: >-
+            Import: "uploading", "uploaded" (start the import), "running", then "imported" or
+            "failed". Export: "running", then "ready" (download the file) or "failed". The
+            panel removes the file at `expiresAt`, and the dump then has the status "expired".
+        fileName: { type: string }
+        sizeBytes: { type: [integer, 'null'], description: The size of the file. Null for an export that is not ready. }
+        receivedBytes: { type: integer, description: The bytes of the file that the panel has. }
+        replace: { type: [boolean, 'null'], description: 'Import only: true for "Replace", false for "Add". Null before the start.' }
+        jobId: { type: [string, 'null'] }
+        error: { type: [string, 'null'], description: The reason of a failed dump. Only an administrator sees the internal details of the server. }
+        createdBy: { type: [string, 'null'] }
+        createdAt: { type: string, format: date-time }
+        expiresAt: { type: [string, 'null'], format: date-time }
     DatabaseGrant:
       type: object
       properties:
@@ -14564,7 +15714,7 @@ components:
               type: object
               description: The public addresses of each name server of the panel. Each host name that the reseller gives to a name server needs the same A and AAAA records.
               additionalProperties: { type: array, items: { type: string } }
-        allowedPlanIds: { type: [array, 'null'], items: { type: string }, description: For a reseller, the plans that it can give to its customers. }
+        allowedPlanIds: { type: [array, 'null'], items: { type: string }, description: For a reseller, its own plan and the plans that an administrator lets it give to its customers. The reseller can also give the plans that it made (the Plan field resellerId), which are not in this list. }
         suspended: { type: boolean }
         suspendedBy: { type: [string, 'null'], enum: [administrator, reseller, null] }
         websites: { type: [integer, 'null'] }
@@ -14614,7 +15764,11 @@ components:
           type: [string, 'null']
           description: >-
             The server group of the new websites of the plan. Null: each server that is not in
-            a reserved group. A request with no value keeps the group of the plan.
+            a reserved group. A request with no value keeps the group of the plan. A plan of a
+            reseller has no group: its new websites go to the server group of the plan of the
+            reseller. The response is 422 for a group on a plan of a reseller. In an answer to a
+            user that is not an administrator, the value is null: the resellers and the owners
+            do not see the server groups.
         wordpressDefaults:
           type: object
           additionalProperties: false
@@ -14689,6 +15843,12 @@ components:
           type: array
           items: { $ref: '#/components/schemas/ProjectEnvironment' }
           description: The environments, in the order that the customer made them.
+        stack:
+          type: [object, 'null']
+          description: The stack of the project (docs/stacks.md), or null when no stack made the project. GET /v1/projects/{id}/stack gives the stored file and the status of each member.
+          properties:
+            appliedAt: { type: string, format: date-time, description: The time of the last apply. }
+            members: { type: integer, description: The number of members that the stack made, with the network. }
         createdAt: { type: [string, 'null'], format: date-time }
         updatedAt: { type: [string, 'null'], format: date-time }
     ProjectEnvironment:
@@ -14715,6 +15875,7 @@ components:
               name: { type: string }
               kind: { $ref: '#/components/schemas/WebsiteKind' }
               status: { $ref: '#/components/schemas/WebsiteStatus' }
+              stackMember: { type: [string, 'null'], description: The name of the website in the stack file of the project, or null when the stack did not make it. }
         databaseServers:
           type: array
           description: The database servers of the environment, by name.
@@ -14725,6 +15886,7 @@ components:
               name: { type: string }
               engine: { $ref: '#/components/schemas/Engine' }
               status: { type: string }
+              stackMember: { type: [string, 'null'], description: The name of the database server in the stack file of the project, or null when the stack did not make it. }
     ProjectEnvironmentName:
       type: string
       pattern: '^[a-z]([a-z0-9-]{0,38}[a-z0-9])?$'
@@ -14750,6 +15912,182 @@ components:
             rules of the variables of a website.
           additionalProperties: { type: [string, 'null'], maxLength: 4096 }
           example: { APP_ENV: staging, OLD_KEY: null }
+    StackApply:
+      type: object
+      description: >-
+        The body of a preview and of an apply of a stack file (docs/stacks.md). Send it as JSON.
+        The panel reads the file from the body as it is. It does not remove the spaces of a value
+        and does not change an empty text to null. The body has a maximum of 512 KiB, and the
+        file a maximum of 256 KiB (422 at `stack`).
+      required: [project, stack]
+      properties:
+        customerId:
+          type: [string, 'null']
+          description: >-
+            The customer of the stack. Default is the customer of the user. An administrator
+            selects each customer, and a reseller its own account and its customers. Else the
+            response is 422 (field `customerId`).
+        project:
+          type: string
+          minLength: 1
+          maxLength: 60
+          description: The name of the project, on one line. The apply makes the project when the customer has no project with this name.
+        environment:
+          type: [string, 'null']
+          pattern: '^[a-z]([a-z0-9-]{0,38}[a-z0-9])?$'
+          not: { const: preview }
+          description: >-
+            The name of the environment of the members. Default is the environment of most members
+            of the stack, and "production" for a new stack. The apply adds the environment when
+            the project does not have it. The environment "preview" is for the previews of pull
+            requests.
+        stack:
+          type: object
+          description: The stack file. Refer to schema/stack.schema.json and docs/stacks.md.
+        prune:
+          type: boolean
+          default: false
+          description: >-
+            True removes each member that the stack made and that the file does not have. The
+            panel never removes a website or a database server that a person made. It refuses
+            to remove a network with members that the stack did not make.
+    StackChange:
+      type: object
+      description: A field of a member that the apply changes.
+      required: [field, from, to]
+      properties:
+        field:
+          type: string
+          description: >-
+            One of environment, application, command, installCommand, documentRoot, plan,
+            projectEnvironment and network, or a field of the deploy settings with "git." before
+            it, for example git.branch.
+          example: git.branch
+        from:
+          type: [string, integer, 'null']
+          description: >-
+            The current value. Null for the environment variables, the commands, the build
+            commands and the migration command: the API does not show them. Null for network
+            when the member is not in a network of the stack yet.
+        to:
+          type: [string, integer, 'null']
+          description: The new value. Null as for `from`, and for network when the member leaves the network of the stack and joins no other network.
+    StackMember:
+      type: object
+      description: One row of the plan of a stack file.
+      required: [type, name, action, reason, changes, environment, restart, resource]
+      properties:
+        type: { type: string, enum: [website, databaseServer, network] }
+        name: { type: string, description: The name of the member in the file, or the name of the network. }
+        action:
+          type: string
+          enum: [add, change, unchanged, retry, remove, keep]
+          description: >-
+            add: the apply makes the member. change: the apply changes the member (`changes`).
+            unchanged: the apply does not change the member. retry: the panel could not make the
+            member, and the apply makes it again. remove: the file does not have the member,
+            `prune` is true, and the apply removes it. keep: the file does not have the member,
+            `prune` is false, and the apply keeps it.
+        reason: { type: string, description: One sentence about the action. }
+        changes:
+          type: array
+          items: { $ref: '#/components/schemas/StackChange' }
+        environment:
+          type: [object, 'null']
+          description: >-
+            For a website of the file: the names of the variables that the apply sets, keeps and
+            removes, never the values. A variable with a value in the file is in `set`, also when
+            the value does not change. Null for the other rows.
+          properties:
+            set: { type: array, items: { type: string } }
+            keep: { type: array, items: { type: string }, description: The variables with the value null in the file. }
+            remove: { type: array, items: { type: string }, description: The variables of the previous file that the new file does not have. }
+        restart: { type: boolean, description: True when the website gets a new container (a job `SetRuntime`). }
+        resource:
+          type: [object, 'null']
+          description: The website, the database server or the network of the row. Null when the apply makes the member.
+          properties:
+            id: { type: string }
+            name: { type: string }
+            status: { type: [string, 'null'], description: The status of the website or of the database server. Null for a network. }
+    StackPlan:
+      type: object
+      description: >-
+        What an apply of a stack file does (docs/stacks.md). The rows are in the order of the
+        work: the network of the file, the database servers and the websites in the order of the
+        file, then the other networks and the members that the file does not have.
+      required: [valid, project, environment, prune, members, counts, errors]
+      properties:
+        valid: { type: boolean, description: True when the file has no errors. An apply refuses a file with errors. }
+        project:
+          type: object
+          properties:
+            id: { type: [string, 'null'], description: Null when the apply makes the project. }
+            name: { type: string }
+            action: { type: string, enum: [add, unchanged] }
+        environment:
+          type: object
+          properties:
+            id: { type: [string, 'null'], description: Null when the apply adds the environment. }
+            name: { $ref: '#/components/schemas/ProjectEnvironmentName' }
+            action: { type: string, enum: [add, unchanged] }
+        prune: { type: boolean }
+        members:
+          type: array
+          items: { $ref: '#/components/schemas/StackMember' }
+        counts:
+          type: object
+          description: The number of rows with each action.
+          properties:
+            add: { type: integer }
+            change: { type: integer }
+            unchanged: { type: integer }
+            retry: { type: integer }
+            remove: { type: integer }
+            keep: { type: integer }
+        errors:
+          type: object
+          description: >-
+            The errors by path in the file, for example `websites.storefront.environment.DB_HOST`
+            or `websites` for the website limit of the plan. A suspended customer gives an error
+            at `customerId`. Empty when `valid` is true. An error never shows the value of a
+            variable.
+          additionalProperties: { type: array, items: { type: string } }
+    StackState:
+      type: object
+      description: The stack of a project (docs/stacks.md).
+      required: [projectId, appliedAt, environment, file, members]
+      properties:
+        projectId: { type: string }
+        appliedAt: { type: [string, 'null'], format: date-time, description: The time of the last apply. Null when no stack made the project. }
+        environment: { type: [string, 'null'], description: The environment of most members of the stack. Null when no stack made the project. }
+        file:
+          type: [object, 'null']
+          description: >-
+            The stored file: the last file that the panel applied, with null in place of each
+            value of an environment variable. Null when no stack made the project.
+        members:
+          type: array
+          description: The members that the stack made, in the order that the panel made them.
+          items: { $ref: '#/components/schemas/StackStateMember' }
+    StackStateMember:
+      type: object
+      required: [type, name, id, resourceName, status, job]
+      properties:
+        type: { type: string, enum: [website, databaseServer, network] }
+        name: { type: string, description: The name of the member in the file, or the name of the network. }
+        id: { type: [string, 'null'], description: The ID of the website, the database server or the network. }
+        resourceName: { type: [string, 'null'], description: The name of the website, the database server or the network in the panel. }
+        status: { type: [string, 'null'], description: The status of the website or of the database server. Null for a network. }
+        job:
+          type: [object, 'null']
+          description: The last job of the website or of the database server. Null for a network and for a member with no job.
+          properties:
+            id: { type: string }
+            title: { type: string }
+            state: { $ref: '#/components/schemas/JobState' }
+            error: { type: [string, 'null'], description: As `error` of a job. An administrator gets the full error of the agent. Other users get a short text. }
+
     SecretAccount:
       type: object
       description: >-
@@ -14865,6 +16203,8 @@ components:
         - type: object
           properties:
             id: { type: string }
+            resellerId: { type: [string, 'null'], description: The reseller that made the plan. Only the customers below that reseller can have it. Null for a plan of the provider, and for a plan of a reseller that the user must not know (a reseller above its own provider). }
+            resellerName: { type: [string, 'null'], description: The name of that reseller. }
     NotificationEvent:
       type: string
       enum: [job.failed, backup.failed, certificate.expiring, account.suspended, account.restored, signin.new_device, signin.support, usage.alert, website.bandwidth_blocked, website.bandwidth_unblocked, server.offline, deploy.attention, uptime.down, uptime.up, password.reset, malware.found]

@@ -620,7 +620,9 @@ type Sftp struct {
 	UsersDir string
 	// HostKeysDir holds the SSH host keys of the service. Only root can read it.
 	HostKeysDir string
-	Gvisor      Runtime
+	// SSHSocketDir holds the sockets of the SSH relay of the agent. The default is SSHSocketDir.
+	SSHSocketDir string
+	Gvisor       Runtime
 }
 
 // Dns is the DNS server of a server with the role "dns": one container, cf-dns, with Knot DNS.
@@ -691,6 +693,10 @@ const SftpContainerPort = 2200
 // SftpUnitName is the file name of the unit of the SFTP service. Root runs it.
 const SftpUnitName = "cf-sftp.container"
 
+// SSHSocketDir holds a directory for the UID of each website user with the SSH shell, with the
+// socket of the SSH relay of the agent in it (docs/security.md#the-ssh-shell).
+const SSHSocketDir = "/run/cloudfactory-ssh"
+
 // SftpUnit gives the container unit of the SFTP service.
 //
 // Root runs this container, not a rootless user, because each SFTP session must run as the
@@ -701,6 +707,10 @@ func SftpUnit(s Sftp) string {
 	port := s.Port
 	if port == 0 {
 		port = DefaultSftpPort
+	}
+	sockets := s.SSHSocketDir
+	if sockets == "" {
+		sockets = SSHSocketDir
 	}
 	return Header + strings.Join([]string{
 		"[Unit]",
@@ -718,7 +728,10 @@ func SftpUnit(s Sftp) string {
 		// "dcache=0": gVisor keeps no file of a website open after a session closes it. With
 		// its usual cache, the server cannot unmount the disk image of a website that a
 		// session used, and the disk space of a removed file stays in use.
-		"GlobalArgs=" + s.Gvisor.GlobalArgs() + " --runtime-flag=dcache=0",
+		// "host-uds=open": the SSH relay can connect to a socket of the host, but the
+		// container cannot make one. The only sockets of the host in the mounts are the
+		// sockets of the SSH relay.
+		"GlobalArgs=" + s.Gvisor.GlobalArgs() + " --runtime-flag=dcache=0 --runtime-flag=host-uds=open",
 		// Audit finding B3: Podman refuses the pasta network for a container that root runs
 		// ("pasta networking is only supported for rootless mode"), so the service did not
 		// start. The bridge network of Podman also gives the container its own network
@@ -739,18 +752,25 @@ func SftpUnit(s Sftp) string {
 		// libnss-extrausers reads the website users from this directory.
 		"Volume=" + s.UsersDir + ":/var/lib/extrausers:ro",
 		"Volume=" + s.HostKeysDir + ":/etc/ssh/keys",
+		// The sockets of the SSH relay, in the chroot of the users with the SSH shell. The
+		// container cannot remove or make a socket there.
+		"Volume=" + sockets + ":/srv/cf-shell/sock:ro",
 		"Label=io.cloudfactory.service=sftp",
 		"NoNewPrivileges=true",
 		"DropCapability=all",
 		// sshd locks each session in the directory of the website (chroot), changes to the
-		// website user, and stops the processes of its sessions.
-		"AddCapability=SYS_CHROOT SETUID SETGID KILL",
+		// website user, and stops the processes of its sessions. It gives the terminal of a
+		// session of the SSH shell to the website user (chown of /dev/pts/N): without CHOWN,
+		// sshd closes each session with a terminal.
+		"AddCapability=CHOWN SYS_CHROOT SETUID SETGID KILL",
 		"ReadOnly=true",
 		"Tmpfs=/run",
 		"Tmpfs=/tmp",
 		"",
 		"[Service]",
 		"Restart=always",
+		// The unit starts at boot before the agent, and Podman refuses a mount with no source.
+		"ExecStartPre=/usr/bin/install -d -m 0711 " + sockets,
 		// The limits are on the cgroup of the service (Runtime.GlobalArgs).
 		"MemoryMax=512M",
 		"MemorySwapMax=0",

@@ -117,6 +117,7 @@
                 ],
                 "sftp": {
                     "enabled": true,
+                    "shell": false,
                     "host": "web-1.panel.example",
                     "port": 2222,
                     "username": "acmeexam_322a",
@@ -239,6 +240,7 @@
                 ],
                 "sftp": {
                     "enabled": false,
+                    "shell": false,
                     "host": "web-1.panel.example",
                     "port": 2222,
                     "username": "apiacme_97c4",
@@ -344,6 +346,7 @@
                 ],
                 "sftp": {
                     "enabled": true,
+                    "shell": false,
                     "host": "web-2.panel.example",
                     "port": 2222,
                     "username": "cornerba_f8cd",
@@ -440,6 +443,7 @@
                 ],
                 "sftp": {
                     "enabled": false,
+                    "shell": false,
                     "host": "web-2.panel.example",
                     "port": 2222,
                     "username": "dashboar_bbf4",
@@ -532,6 +536,7 @@
                 ],
                 "sftp": {
                     "enabled": false,
+                    "shell": false,
                     "host": "web-3.panel.example",
                     "port": 2222,
                     "username": "eventsha_08d5",
@@ -632,6 +637,7 @@
                 ],
                 "sftp": {
                     "enabled": false,
+                    "shell": false,
                     "host": "web-2.panel.example",
                     "port": 2222,
                     "username": "harbourb_fe76",
@@ -727,6 +733,7 @@
                 ],
                 "sftp": {
                     "enabled": false,
+                    "shell": false,
                     "host": "web-1.panel.example",
                     "port": 2222,
                     "username": "lawsonex_cf75",
@@ -819,6 +826,7 @@
                 ],
                 "sftp": {
                     "enabled": false,
+                    "shell": false,
                     "host": "web-2.panel.example",
                     "port": 2222,
                     "username": "northwin_8223",
@@ -837,7 +845,7 @@
                 "app": {
                     "slug": "joomla",
                     "name": "Joomla",
-                    "version": "6.2.1",
+                    "version": "6.2.2",
                     "packVersion": "1.0.0",
                     "engine": "postgresql",
                     "status": "ready",
@@ -925,6 +933,7 @@
                 ],
                 "sftp": {
                     "enabled": false,
+                    "shell": false,
                     "host": "web-1.panel.example",
                     "port": 2222,
                     "username": "oldacme_ab58",
@@ -951,7 +960,12 @@
                 "kind": "private",
                 "command": null,
                 "installCommand": null,
-                "environment": [],
+                "environment": [
+                    "DB_HOST",
+                    "DB_PORT",
+                    "REDIS_HOST",
+                    "REDIS_PORT"
+                ],
                 "project": {
                     "id": "01m7cqzs80e97cx40000000001",
                     "name": "Shop",
@@ -1015,6 +1029,7 @@
                 "domains": [],
                 "sftp": {
                     "enabled": false,
+                    "shell": false,
                     "host": "web-2.panel.example",
                     "port": 2222,
                     "username": "orders_1c16",
@@ -1110,6 +1125,7 @@
                 ],
                 "sftp": {
                     "enabled": false,
+                    "shell": false,
                     "host": "web-1.panel.example",
                     "port": 2222,
                     "username": "pr42prev_4448",
@@ -1142,7 +1158,10 @@
                 "kind": "worker",
                 "command": "php artisan queue:work --tries=3",
                 "installCommand": null,
-                "environment": [],
+                "environment": [
+                    "REDIS_HOST",
+                    "REDIS_PORT"
+                ],
                 "project": {
                     "id": "01m7cqzs80e97cx40000000001",
                     "name": "Shop",
@@ -1209,6 +1228,7 @@
                 "domains": [],
                 "sftp": {
                     "enabled": false,
+                    "shell": false,
                     "host": "web-1.panel.example",
                     "port": 2222,
                     "username": "queue_00b1",
@@ -1299,6 +1319,7 @@
                 ],
                 "sftp": {
                     "enabled": false,
+                    "shell": false,
                     "host": "web-1.panel.example",
                     "port": 2222,
                     "username": "reportsn_bc3b",
@@ -1406,6 +1427,7 @@
                 ],
                 "sftp": {
                     "enabled": false,
+                    "shell": false,
                     "host": "web-1.panel.example",
                     "port": 2222,
                     "username": "shopacme_9e69",
@@ -1503,6 +1525,7 @@
                 ],
                 "sftp": {
                     "enabled": false,
+                    "shell": false,
                     "host": "web-2.panel.example",
                     "port": 2222,
                     "username": "storefro_a970",

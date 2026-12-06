@@ -486,7 +486,7 @@ code. Do these steps:
    words for the feature in a sentence (`noun()`), for the message of a refusal.
 3. Check the feature where the customer uses it. For a switch, use
    `PlanFeatures::requireFor($website, 'terminal')` or `PlanFeatures::requireFor($customer, 'email')`.
-   This check also uses the plan of the reseller of the customer. For a limit, use
+   This check also uses the plan of each reseller above the customer. For a limit, use
    `$plan->limit('storage_buckets')`. The list of the switches is in [plans.md](plans.md).
 4. Make the default the behaviour of the panel before the feature, so that the sample data and
    the fixtures do not change.

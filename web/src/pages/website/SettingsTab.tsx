@@ -1,5 +1,6 @@
 import { type ReactNode, useState } from "react";
 import { useAction, useStore } from "../../api/hooks";
+import { plansUnder } from "../../api/resellerPlans";
 import { limitNotApplied } from "../../api/selectors";
 import { setLimits, setWebsitePlan } from "../../api/store";
 import type { Limits, UnappliedLimit, Website } from "../../api/types";
@@ -77,7 +78,7 @@ export function SettingsTab({ website }: { website: Website }) {
                 const plan = state.plans.find((x) => x.id === e.target.value)!;
                 setForm({ vcpus: String(plan.limits.vcpus), memory: String(plan.limits.memoryBytes / MB), disk: String(plan.limits.diskBytes / GB), io: String(plan.limits.diskIoBytesPerSecond / MB), iops: String(plan.limits.diskIops ?? 0), inodes: String(plan.limits.inodes ?? 0), processes: String(plan.limits.processes) });
               }}>
-                {state.plans.map((plan) => <option key={plan.id} value={plan.id}>{plan.name}</option>)}
+                {plansUnder(state, state.customers.find((c) => c.id === website.customerId)?.resellerId, website.planId).map((plan) => <option key={plan.id} value={plan.id}>{plan.name}</option>)}
               </select>
             )}
           </Field>

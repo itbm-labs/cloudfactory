@@ -282,6 +282,13 @@ func TestSetSftp(t *testing.T) {
 	if !strings.Contains(string(passwd), "\nacme_x7k2:x:20001:20002:Cloudfactory website:/app:/usr/sbin/nologin\n") || !strings.Contains(string(group), "\nacme_x7k2:x:20002:\n") {
 		t.Errorf("user list:\n%s\n%s", passwd, group)
 	}
+	// SFTP with no SSH shell: the user is not in cf-shell, and has no socket of the SSH relay.
+	if strings.Contains(string(group), "cf-shell") {
+		t.Errorf("group:\n%s", group)
+	}
+	if entries, _ := os.ReadDir(rootOf(d).sshSocketDir()); len(entries) != 0 {
+		t.Errorf("the directories of the SSH sockets: %v", entries)
+	}
 	if err := run(t)(d.SetSftp(&agentv1.SetSftpRequest{JobId: jobID2, WebsiteId: websiteID, UnixUser: "acme_x7k2", AuthorizedKeys: []string{key}})); err != nil {
 		t.Fatal(err)
 	}
@@ -336,7 +343,7 @@ func TestStagingCopyCopiesTheDatabases(t *testing.T) {
 	// The dump goes from one client to the other, not through the memory of the agent.
 	client := podmanOf(mariaServerKey) + "exec"
 	if !f.Called(client+" cf-mariadb-"+mariaServerKey+" mariadb-dump --user=root --single-transaction --routines --events acme_x7k2_shop") ||
-		!strings.Contains(strings.Join(f.Calls, "\n"), "mariadb --sandbox --user=cfdefiner_") {
+		!strings.Contains(strings.Join(f.Calls, "\n"), "mariadb --sandbox --local-infile=0 --user=cfdefiner_") {
 		t.Errorf("no copy of the source: %v", f.Calls)
 	}
 	// A copy needs the database server of each database and of each user.
@@ -636,7 +643,7 @@ func TestRestoreEmptiesTheDatabaseFirst(t *testing.T) {
 		customerServers(t, d, engine)
 		dump := filepath.Join(t.TempDir(), "dump.sql")
 		os.WriteFile(dump, []byte("CREATE TABLE t (id int);\n"), 0o600)
-		err := d.restoreDump(context.Background(), testServer(engine), "acme_x7k2_shop", func(ctx context.Context, client []string) error {
+		err := d.restoreDump(context.Background(), testServer(engine), "acme_x7k2_shop", nil, func(ctx context.Context, client []string) error {
 			r, _ := os.Open(dump)
 			defer r.Close()
 			return d.Run.Stream(ctx, r, nil, client[0], client[1:]...)
@@ -662,7 +669,7 @@ func TestARestoreThatCannotStartKeepsTheDatabase(t *testing.T) {
 		srv := testServer(engine)
 		f.Rules = []execx.Rule{{Prefix: podmanOf(srv.ID) + "exec -i --env-file ", Input: "SELECT 1;", Err: errors.New("exit status 125: permission denied")}}
 		loaded := false
-		err := d.restoreDump(context.Background(), srv, "acme_x7k2_shop", func(context.Context, []string) error {
+		err := d.restoreDump(context.Background(), srv, "acme_x7k2_shop", nil, func(context.Context, []string) error {
 			loaded = true
 			return nil
 		})

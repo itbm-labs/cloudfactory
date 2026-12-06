@@ -6,7 +6,7 @@
             {
                 "id": "01m7cqzs808gd1y70000000007",
                 "schedule": "*/15 * * * *",
-                "command": "php cli/joomla.php scheduler:run",
+                "command": "php cli/joomla.php scheduler:run --all || test $? -eq 125",
                 "enabled": true,
                 "lastRunAt": null,
                 "lastResult": null,

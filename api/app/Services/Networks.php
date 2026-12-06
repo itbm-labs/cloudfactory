@@ -76,28 +76,29 @@ class Networks
      * The plan of a customer limits the number of its named networks. The network "default"
      * does not count. As for websites, the named networks of the customers below a reseller
      * count against the plan of the reseller, with the networks of the reseller itself. The
-     * caller holds the locks of Customer::lockForLimits().
+     * caller holds the locks of Customer::lockForLimits(). $new is the number of the new
+     * networks.
      *
      * @throws ValidationException
      */
-    public static function checkLimit(Customer $customer): void
+    public static function checkLimit(Customer $customer, int $new = 1, string $field = 'name'): void
     {
         $allowed = (int) $customer->plan->networks;
         if ($allowed === 0) {
-            throw ValidationException::withMessages(['name' => "The {$customer->plan->name} plan has only the network \"default\". Ask your provider for a plan with named networks."]);
+            throw ValidationException::withMessages([$field => "The {$customer->plan->name} plan has only the network \"default\". Ask your provider for a plan with named networks."]);
         }
-        if (Network::where('customer_id', $customer->id)->where('is_default', false)->count() >= $allowed) {
-            throw ValidationException::withMessages(['name' => "The {$customer->plan->name} plan allows {$allowed} named ".self::plural($allowed).'.']);
+        if (Network::where('customer_id', $customer->id)->where('is_default', false)->count() + $new > $allowed) {
+            throw ValidationException::withMessages([$field => "The {$customer->plan->name} plan allows {$allowed} named ".self::plural($allowed).'.']);
         }
-        if ($customer->role === 'reseller' && self::countFor($customer) >= $allowed) {
-            throw ValidationException::withMessages(['name' => "The {$customer->plan->name} plan allows {$allowed} named ".self::plural($allowed).' in total, for you and your customers.']);
+        if ($customer->role === 'reseller' && self::countFor($customer) + $new > $allowed) {
+            throw ValidationException::withMessages([$field => "The {$customer->plan->name} plan allows {$allowed} named ".self::plural($allowed).' in total, for you and your customers.']);
         }
         // Only the direct reseller is the provider of the customer. The message does not show the
         // plan of a reseller above it.
         foreach ($customer->ancestors()->load('plan') as $reseller) {
             $total = (int) $reseller->plan->networks;
-            if (Network::whereIn('customer_id', $reseller->treeIds())->where('is_default', false)->count() >= $total) {
-                throw ValidationException::withMessages(['name' => $reseller->id === $customer->reseller_id
+            if (Network::whereIn('customer_id', $reseller->treeIds())->where('is_default', false)->count() + $new > $total) {
+                throw ValidationException::withMessages([$field => $reseller->id === $customer->reseller_id
                     ? "The {$reseller->plan->name} plan of your provider allows {$total} named ".self::plural($total).' in total.'
                     : 'Your provider has no space for more named networks.']);
             }
@@ -196,6 +197,24 @@ class Networks
         if ($member instanceof DatabaseServer) {
             self::addressFor($member);
         }
+    }
+
+    /**
+     * Makes a website or a database server a member of a network. The caller checks that the
+     * member and the network have the same customer.
+     */
+    public static function addMember(Network $network, Website|DatabaseServer $member): void
+    {
+        NetworkMember::firstOrCreate(['network_id' => $network->id, $member instanceof Website ? 'website_id' : 'database_server_id' => $member->id]);
+        if ($member instanceof DatabaseServer) {
+            self::addressFor($member);
+        }
+    }
+
+    /** Removes a website or a database server from one network. */
+    public static function removeMember(Network $network, Website|DatabaseServer $member): void
+    {
+        NetworkMember::where(['network_id' => $network->id, $member instanceof Website ? 'website_id' : 'database_server_id' => $member->id])->delete();
     }
 
     /** Removes a website or a database server from each network. */

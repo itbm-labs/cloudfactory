@@ -418,7 +418,8 @@ func (a *app) show(ctx context.Context, method, path string, body any) error {
 	return nil
 }
 
-// sftp shows or sets the SFTP access of a website (spec section 10).
+// sftp shows or sets the SFTP access of a website (spec section 10) and its SSH shell
+// (docs/security.md#the-ssh-shell).
 func (a *app) sftp(ctx context.Context, sub string, args []string) error {
 	if err := need(args, 1, "a website"); err != nil {
 		return err
@@ -439,7 +440,15 @@ func (a *app) sftp(ctx context.Context, sub string, args []string) error {
 		if w.Sftp.Host != nil {
 			host = *w.Sftp.Host
 		}
-		fmt.Fprintf(a.out, "SFTP:     %s\nAddress:  sftp://%s@%s:%d\nSSH keys: %d (SFTP accepts keys only)\n", map[bool]string{true: "on", false: "off"}[w.Sftp.Enabled], w.Sftp.Username, host, w.Sftp.Port, len(w.Sftp.AuthorizedKeys))
+		shell := onOff(w.Sftp.Shell)
+		if w.Sftp.Shell && !w.Sftp.Enabled {
+			shell = "on (it has no effect while SFTP is off)"
+		}
+		fmt.Fprintf(a.out, "SFTP:     %s\nShell:    %s\nAddress:  sftp://%s@%s:%d\n", onOff(w.Sftp.Enabled), shell, w.Sftp.Username, host, w.Sftp.Port)
+		if w.Sftp.Enabled && w.Sftp.Shell {
+			fmt.Fprintf(a.out, "SSH:      %s\n", sshCommand(w.Sftp.Username, host, w.Sftp.Port))
+		}
+		fmt.Fprintf(a.out, "SSH keys: %d (SFTP accepts keys only)\n", len(w.Sftp.AuthorizedKeys))
 		for _, k := range w.Sftp.AuthorizedKeys {
 			fmt.Fprintf(a.out, "  %s\n", k)
 		}
@@ -448,6 +457,8 @@ func (a *app) sftp(ctx context.Context, sub string, args []string) error {
 		fs := flag.NewFlagSet("set", flag.ContinueOnError)
 		on := fs.Bool("on", false, "turn SFTP on")
 		off := fs.Bool("off", false, "turn SFTP off")
+		shell := fs.Bool("shell", false, "turn on the SSH shell: a shell, commands such as rsync and Git, and SFTP run in the container of the website. The plan must include it.")
+		noShell := fs.Bool("no-shell", false, "turn off the SSH shell")
 		noKeys := fs.Bool("no-keys", false, "remove all SSH keys")
 		var keyFiles multi
 		fs.Var(&keyFiles, "key-file", "a file with one or more OpenSSH public keys, for example ~/.ssh/id_ed25519.pub. The keys replace the old keys.")
@@ -457,9 +468,17 @@ func (a *app) sftp(ctx context.Context, sub string, args []string) error {
 		if *on && *off {
 			return errors.New("give --on or --off, not both")
 		}
+		if *shell && *noShell {
+			return errors.New("give --shell or --no-shell, not both")
+		}
 		body := map[string]any{"enabled": w.Sftp.Enabled || *on}
 		if *off {
 			body["enabled"] = false
+		}
+		// With no --shell and no --no-shell, the website keeps its SSH shell. When SFTP goes on,
+		// the panel turns off a shell that the plans or the image do not allow.
+		if *shell || *noShell {
+			body["shell"] = *shell
 		}
 		if *noKeys {
 			body["authorizedKeys"] = []string{}
@@ -482,6 +501,14 @@ func (a *app) sftp(ctx context.Context, sub string, args []string) error {
 		return a.change(ctx, http.MethodPut, "/websites/"+w.ID+"/sftp", body)
 	}
 	return fmt.Errorf("unknown command sftp %s", sub)
+}
+
+// sshCommand is the command that opens the SSH shell. It has no -p for port 22.
+func sshCommand(user, host string, port int) string {
+	if port == 22 {
+		return fmt.Sprintf("ssh %s@%s", user, host)
+	}
+	return fmt.Sprintf("ssh -p %d %s@%s", port, user, host)
 }
 
 // customers lists, adds and changes customers (FR-102).
@@ -695,7 +722,8 @@ func (a *app) plans(ctx context.Context, sub string) error {
 		return a.list(ctx, "/plan-features", nil, []string{"key", "kind", "label", "default"})
 	case "list", "ls":
 		// "databases" is the number of databases of each database server with the plan.
-		return a.list(ctx, "/plans", nil, []string{"name", "websites", "mailboxes", "databaseServers", "databases", "dnsZones", "networks", "id"})
+		// "resellerName" is the reseller that made the plan, or "-" for a plan of the provider.
+		return a.list(ctx, "/plans", nil, []string{"name", "resellerName", "websites", "mailboxes", "databaseServers", "databases", "dnsZones", "networks", "id"})
 	}
 	return fmt.Errorf("unknown command plans %s", sub)
 }

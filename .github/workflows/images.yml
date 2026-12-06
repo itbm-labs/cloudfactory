@@ -14,6 +14,9 @@ on:
       - agent/cmd/cf-terminal-relay/**
       - agent/internal/relay/**
       - agent/internal/wsock/**
+      # The SFTP image has the relay of the SSH shell.
+      - agent/cmd/cf-ssh/**
+      - agent/internal/sshwire/**
       - agent/go.mod
       - agent/go.sum
       # The panel-api image has the OpenAPI document. The panel images use .dockerignore.
@@ -57,7 +60,7 @@ jobs:
               { "image": "python3.13", "context": "images/python", "file": "images/python/Containerfile", "args": "PYTHON_VERSION=3.13", "paths": ["images/python/"] },
               { "image": "python3.14", "context": "images/python", "file": "images/python/Containerfile", "args": "PYTHON_VERSION=3.14", "paths": ["images/python/"] },
               { "image": "edge", "context": "images/edge", "file": "images/edge/Containerfile", "args": "", "paths": ["images/edge/"] },
-              { "image": "sftp", "context": "images/sftp", "file": "images/sftp/Containerfile", "args": "", "paths": ["images/sftp/"] },
+              { "image": "sftp", "context": ".", "file": "images/sftp/Containerfile", "args": "", "paths": ["images/sftp/", "agent/cmd/cf-ssh/", "agent/internal/sshwire/", "agent/go.mod", "agent/go.sum", ".dockerignore"] },
               { "image": "adminer", "context": "images/adminer", "file": "images/adminer/Containerfile", "args": "", "paths": ["images/adminer/"] },
               { "image": "dns", "context": "images/dns", "file": "images/dns/Containerfile", "args": "", "paths": ["images/dns/"] },
               { "image": "panel-api", "context": ".", "file": "images/panel-api/Containerfile", "args": "", "paths": ["images/panel-api/", "api/", "openapi/openapi.yaml", ".dockerignore", "agent/cmd/cf-terminal-relay/", "agent/internal/relay/", "agent/internal/wsock/", "agent/go.mod", "agent/go.sum"] },
@@ -327,17 +330,22 @@ jobs:
             exit 0
           fi
           if [ "$IMAGE" = sftp ]; then
-            # The capabilities of quadlet.SftpUnit. sshd makes the host keys and answers with
-            # its version line.
-            mkdir -p "$RUNNER_TEMP/sftp/sites" "$RUNNER_TEMP/sftp/keys" "$RUNNER_TEMP/sftp/users" "$RUNNER_TEMP/sftp/host-keys"
+            # The capabilities and the mounts of quadlet.SftpUnit. sshd makes the host keys and
+            # answers with its version line.
+            mkdir -p "$RUNNER_TEMP/sftp/sites" "$RUNNER_TEMP/sftp/keys" "$RUNNER_TEMP/sftp/users" "$RUNNER_TEMP/sftp/host-keys" "$RUNNER_TEMP/sftp/sock"
             # Root owns these directories on a server (the agent makes them). With no DAC_OVERRIDE,
             # root in the container cannot write the host keys to a directory of the runner user.
-            sudo chown root:root "$RUNNER_TEMP/sftp/sites" "$RUNNER_TEMP/sftp/keys" "$RUNNER_TEMP/sftp/users" "$RUNNER_TEMP/sftp/host-keys"
+            sudo chown root:root "$RUNNER_TEMP/sftp/sites" "$RUNNER_TEMP/sftp/keys" "$RUNNER_TEMP/sftp/users" "$RUNNER_TEMP/sftp/host-keys" "$RUNNER_TEMP/sftp/sock"
             sudo chmod 0700 "$RUNNER_TEMP/sftp/host-keys"
-            docker run -d --name smoke --cap-drop=all --cap-add SYS_CHROOT --cap-add SETUID --cap-add SETGID --cap-add KILL \
+            sudo chmod 0711 "$RUNNER_TEMP/sftp/sock"
+            # AUDIT_WRITE is not in the unit. Here runc runs the container, and the sshd of Debian
+            # writes each session with a terminal to the audit log of the kernel. gVisor has no
+            # audit log, and sshd then continues.
+            docker run -d --name smoke --cap-drop=all --cap-add CHOWN --cap-add SYS_CHROOT --cap-add SETUID --cap-add SETGID --cap-add KILL --cap-add AUDIT_WRITE \
               --security-opt no-new-privileges --read-only --tmpfs /run --tmpfs /tmp -p 127.0.0.1:12200:2200 \
               -v "$RUNNER_TEMP/sftp/sites:/srv/cloudfactory/sites" -v "$RUNNER_TEMP/sftp/keys:/etc/cloudfactory/sftp:ro" \
-              -v "$RUNNER_TEMP/sftp/users:/var/lib/extrausers:ro" -v "$RUNNER_TEMP/sftp/host-keys:/etc/ssh/keys" sftp:test
+              -v "$RUNNER_TEMP/sftp/users:/var/lib/extrausers:ro" -v "$RUNNER_TEMP/sftp/host-keys:/etc/ssh/keys" \
+              -v "$RUNNER_TEMP/sftp/sock:/srv/cf-shell/sock:ro" sftp:test
             banner=""
             for _ in $(seq 1 30); do
               banner=$(timeout 5 bash -c 'exec 3<>/dev/tcp/127.0.0.1/12200 && head -c 8 <&3' 2>/dev/null || true)
@@ -347,6 +355,37 @@ jobs:
             docker logs smoke
             docker inspect -f '{{.State.Running}}' smoke | grep -q true
             [ "$banner" = "SSH-2.0-" ]
+            # The SSH shell (docs/security.md#the-ssh-shell), with the user list and the key as
+            # the agent writes them: a shell user in the group cf-shell, and an SFTP-only user.
+            ssh-keygen -q -t ed25519 -N '' -C smoke -f "$RUNNER_TEMP/sftp-client"
+            printf '%s\n' 'acme_x7k2:x:20001:20001:Cloudfactory website:/:/cf-ssh' 'shop_q4m8:x:20002:20002:Cloudfactory website:/app:/usr/sbin/nologin' \
+              | sudo tee "$RUNNER_TEMP/sftp/users/passwd" >/dev/null
+            printf '%s\n' 'acme_x7k2:x:20001:' 'shop_q4m8:x:20002:' 'cf-shell:x:60000:acme_x7k2' | sudo tee "$RUNNER_TEMP/sftp/users/group" >/dev/null
+            printf 'restrict,pty %s\n' "$(cat "$RUNNER_TEMP/sftp-client.pub")" | sudo tee "$RUNNER_TEMP/sftp/keys/acme_x7k2.keys" >/dev/null
+            sudo chmod 0644 "$RUNNER_TEMP/sftp/users/passwd" "$RUNNER_TEMP/sftp/users/group" "$RUNNER_TEMP/sftp/keys/acme_x7k2.keys"
+            # The shell user gets the chroot and the relay. The forwarding stays off.
+            config=$(docker exec smoke sshd -T -C user=acme_x7k2,host=h,addr=127.0.0.1)
+            for want in 'chrootdirectory /srv/cf-shell' 'forcecommand /cf-ssh' 'permittty yes' 'disableforwarding yes' 'allowtcpforwarding no' 'permituserrc no'; do
+              echo "$config" | grep -qx "$want" || { echo "sshd -T for the shell user does not have: $want"; exit 1; }
+            done
+            # An SFTP-only user keeps the global settings.
+            config=$(docker exec smoke sshd -T -C user=shop_q4m8,host=h,addr=127.0.0.1)
+            for want in 'forcecommand internal-sftp -d /app -u 0027' 'permittty no' 'disableforwarding yes'; do
+              echo "$config" | grep -qx "$want" || { echo "sshd -T for the SFTP-only user does not have: $want"; exit 1; }
+            done
+            # No agent listens on the socket of the user, so the relay refuses the session, with
+            # no terminal and with a terminal. sshd gives the terminal to the user (CHOWN).
+            for tty in -T -tt; do
+              set +e
+              out=$(ssh "$tty" -p 12200 -i "$RUNNER_TEMP/sftp-client" -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=no \
+                -o UserKnownHostsFile=/dev/null acme_x7k2@127.0.0.1 true </dev/null 2>&1)
+              code=$?
+              set -e
+              echo "ssh $tty: exit $code: $out"
+              [ "$code" = 255 ]
+              echo "$out" | grep -q 'cloudfactory: the SSH shell is not available now. Try again later.'
+            done
+            docker inspect -f '{{.State.Running}}' smoke | grep -q true
             exit 0
           fi
           if [ "$IMAGE" = panel-api ]; then

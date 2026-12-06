@@ -3,6 +3,7 @@ import { useStore } from "./api/hooks";
 import { retryLoad, signOut } from "./api/store";
 import { BrandTheme } from "./components/Brand";
 import { Layout } from "./components/Layout";
+import { GitHubConnectedPage } from "./features/GitHubApp";
 import { PanelLanguage } from "./i18n/Language";
 import { HOME, canOpen } from "./lib/roles";
 import { AccountPage } from "./pages/AccountPage";
@@ -135,6 +136,7 @@ export function App() {
             <Route path="brand" element={<BrandPage />} />
             <Route path="settings" element={<SettingsPage />} />
             <Route path="settings/:tab" element={<SettingsPage />} />
+            <Route path="github/connected" element={<GitHubConnectedPage />} />
             <Route path="team" element={<TeamPage />} />
             <Route path="packs" element={<PacksPage />} />
             <Route path="plugins" element={<PluginsPage />} />

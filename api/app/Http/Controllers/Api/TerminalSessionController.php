@@ -18,7 +18,8 @@ use Illuminate\Http\Response;
 use Illuminate\Support\Facades\DB;
 
 /**
- * The web terminal of a website (FR-802).
+ * The web terminal of a website (FR-802), and the list of its sessions and of its SSH sessions
+ * (docs/security.md#the-ssh-shell).
  *
  * The browser and the agent of the server connect to the terminal relay of the panel with a
  * WebSocket and a ticket. The shell runs in the container of the website, as the Unix user of
@@ -85,7 +86,7 @@ class TerminalSessionController extends Controller
         [$session, $job] = DB::transaction(function () use ($request, $website, $data) {
             // The lock on the website row makes two requests at the same time wait for each other.
             Website::whereKey($website->id)->lockForUpdate()->first();
-            abort_if($website->terminalSessions()->active()->count() >= TerminalSession::OPEN_MAX, 409,
+            abort_if($website->terminalSessions()->web()->active()->count() >= TerminalSession::OPEN_MAX, 409,
                 TerminalSession::OPEN_MAX.' terminals of this website are open now. Close one first.');
             $session = $website->terminalSessions()->create([
                 'customer_id' => $website->customer_id,
@@ -129,6 +130,10 @@ class TerminalSessionController extends Controller
         return [
             'id' => $s->id,
             'websiteId' => $s->website_id,
+            // "web" (the web terminal) or "ssh" (the SSH shell).
+            'kind' => $s->kind,
+            // The kind of an SSH session: "shell", "command", "exec" or "sftp". Null for the web.
+            'mode' => $s->mode,
             // "opening", "open", "ended" or "failed".
             'state' => $s->visibleState(),
             'actor' => $hiddenActor ?? $s->actor,

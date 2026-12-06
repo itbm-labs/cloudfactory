@@ -93,6 +93,17 @@ class Customer extends Model
         return array_values(array_unique([$this->plan_id, ...($this->plan_ids ?? [])]));
     }
 
+    /**
+     * The plans that this reseller can give to the customers below it and to their websites:
+     * the plans of allowedPlanIds(), and the plans that the reseller made.
+     *
+     * @return list<string>
+     */
+    public function givablePlanIds(): array
+    {
+        return array_values(array_unique([...$this->allowedPlanIds(), ...Plan::where('reseller_id', $this->id)->orderBy('id')->pluck('id')->all()]));
+    }
+
     /** CF-08: suspended by itself, or through a reseller above it at any depth. */
     public function isSuspended(): bool
     {

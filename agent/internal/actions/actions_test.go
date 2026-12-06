@@ -161,6 +161,7 @@ func settings(dir string, run *execx.Fake, edge *fakeEdge) *Deps {
 		DBHome:        filepath.Join(dir, "cf-db"),
 		SftpKeysDir:   filepath.Join(dir, "sftp"),
 		SftpUsersDir:  filepath.Join(dir, "sftp-users"),
+		SSHSocketDir:  filepath.Join(dir, "ssh"),
 		// The tests never read or change the firewall and the units of the computer. With no
 		// firewall file, the agent does not run nft.
 		FirewallFile: filepath.Join(dir, "cloudfactory.nft"),
@@ -932,7 +933,7 @@ func TestRestoreDatabaseChecksTheHashAndUsesATemporaryUser(t *testing.T) {
 			restore = c
 		}
 	}
-	if !strings.Contains(restore, "mariadb --sandbox --user=cfdefiner_") || strings.Contains(restore, "--user=root") || !strings.HasSuffix(restore, "--batch acme_x7k2_shop") {
+	if !strings.Contains(restore, "mariadb --sandbox --local-infile=0 --user=cfdefiner_") || strings.Contains(restore, "--user=root") || !strings.HasSuffix(restore, "--batch acme_x7k2_shop") {
 		t.Errorf("restore command = %q", restore)
 	}
 	in := strings.Join(f.Inputs, "")

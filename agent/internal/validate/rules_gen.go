@@ -1106,6 +1106,17 @@ var ruleStorageSecretKey = rule{
 // The secret access key of an S3 key of a storage instance. The panel makes it: 40 letters and digits.
 func StorageSecretKey(s string) error { return ruleStorageSecretKey.check(s) }
 
+var ruleTerminalType = rule{
+	what:    "terminal type",
+	pattern: regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$`),
+	echo:    true,
+}
+
+// TerminalType checks a value with the rule "terminalType" of schema/input-rules.json.
+//
+// The terminal type (TERM) of an SSH session with a terminal, for example "xterm-256color". The agent uses "xterm-256color" for a type that does not agree.
+func TerminalType(s string) error { return ruleTerminalType.check(s) }
+
 var ruleTimeZone = rule{
 	what:    "time zone",
 	pattern: regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_+-]{0,31}(/[A-Za-z0-9_+-]{1,32}){0,2}$`),
@@ -1346,6 +1357,7 @@ func init() {
 	rules["storageAccessKey"] = &ruleStorageAccessKey
 	rules["storageBucket"] = &ruleStorageBucket
 	rules["storageSecretKey"] = &ruleStorageSecretKey
+	rules["terminalType"] = &ruleTerminalType
 	rules["timeZone"] = &ruleTimeZone
 	rules["tsigName"] = &ruleTSIGName
 	rules["tsigSecret"] = &ruleTSIGSecret
@@ -1386,6 +1398,9 @@ var mailLogStatuses = []string{"accepted", "delivered", "junk", "deferred", "bou
 
 // The built-in PHP runtimes. A PHP pack (cf-php/1) adds versions of PHP to one of them.
 var phpRuntimes = []string{"frankenphp", "apache-php-fpm"}
+
+// The PostgreSQL extensions that a user can turn on for a database. The PostgreSQL image (images/postgresql) has each of them.
+var postgresExtensions = []string{"btree_gin", "btree_gist", "citext", "fuzzystrmatch", "hstore", "ltree", "pg_trgm", "pgcrypto", "postgis", "unaccent", "uuid-ossp", "vector"}
 
 // The names that an app pack cannot have, because the panel installs these apps itself.
 var reservedAppNames = []string{"wordpress", "woocommerce"}
@@ -1560,6 +1575,9 @@ const MaxSignInLimit = 600
 
 // MaxSignInPaths: The largest number of sign-in paths of a website.
 const MaxSignInPaths = 20
+
+// MaxSshCommandChars: The longest command of an SSH session, in characters. The agent refuses a longer command, so that the command log does not cut a command.
+const MaxSshCommandChars = 8000
 
 // MaxStorageKeyGrants: The largest number of grants of one S3 key: one grant for each bucket of a customer (the largest value of the plan limit storage_buckets).
 const MaxStorageKeyGrants = 1000

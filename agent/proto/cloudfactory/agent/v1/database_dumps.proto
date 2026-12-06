@@ -1,0 +1,31 @@
+syntax = "proto3";
+
+// The export of one database (docs/databases.md). ImportDatabaseRequest in agent.proto loads a
+// dump file of the panel into a database.
+package cloudfactory.agent.v1;
+
+option go_package = "github.com/itbm/cloudfactory/agent/gen/cloudfactory/agent/v1;agentv1";
+
+// Sends a dump of one database to the panel, in pieces of 4 MiB, while the dump command
+// operates. The server keeps no copy. The dump has no owners and no privileges, so that a
+// database user can load it:
+//
+//   - MariaDB: SQL from mariadb-dump with no DEFINER clauses, in gzip.
+//   - PostgreSQL: plain SQL from pg_dump, in gzip. It does not make the extensions that only a
+//     superuser can make (PostGIS and pgvector). An import makes them first.
+//   - A database of a pack: the output of the operation "dump" of the image, in gzip.
+//
+// The result has "sizeBytes" and "sha256" of the file with gzip.
+message ExportDatabaseRequest {
+  string job_id = 1;
+  // The ID of the dump in the panel.
+  string dump_id = 2;
+  string website_id = 3;
+  string unix_user = 4;
+  string engine = 5;
+  string name = 6;
+  // The ID of the database server of the database.
+  string database_server = 7;
+  // The ID of the customer of the website. It is necessary for a website of a different server.
+  string customer = 8;
+}

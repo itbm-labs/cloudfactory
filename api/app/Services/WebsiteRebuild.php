@@ -468,6 +468,8 @@ final class WebsiteRebuild
                 'websiteId' => $website->id,
                 'unixUser' => $website->unix_user,
                 'enabled' => true,
+                // The stored state of the SSH shell (JobDispatcher::sftpPayload).
+                'shell' => (bool) $website->sftp_shell,
                 'authorizedKeys' => $website->sftp_keys ?? [],
             ] + $mark, 'Restore SFTP access', $website);
         }

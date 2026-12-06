@@ -44,7 +44,7 @@ func databaseServerPanel(t *testing.T, admin bool) (*httptest.Server, *[]string)
 			w.Write([]byte(`{"data":[{"id":"S1","name":"web-1"},{"id":"S2","name":"web-2"}]}`))
 		case r.URL.Path == "/api/v1/plans":
 			w.Write([]byte(`{"data":[{"id":"P1","name":"Standard","websites":5,"mailboxes":10,"databaseServers":3,"databases":5,"dnsZones":2,"networks":0,"databaseLimits":{"vcpus":1,"memoryBytes":536870912,"diskBytes":5368709120}},` +
-				`{"id":"P2","name":"Business","websites":20,"mailboxes":50,"databaseServers":6,"databases":10,"dnsZones":10,"networks":3,"databaseLimits":{"vcpus":2,"memoryBytes":1073741824,"diskBytes":10737418240}}]}`))
+				`{"id":"P2","name":"Business","resellerName":"Northwind Agency","websites":20,"mailboxes":50,"databaseServers":6,"databases":10,"dnsZones":10,"networks":3,"databaseLimits":{"vcpus":2,"memoryBytes":1073741824,"diskBytes":10737418240}}]}`))
 		case r.URL.Path == "/api/v1/database-servers" && r.Method == http.MethodPost:
 			w.WriteHeader(http.StatusAccepted)
 			w.Write([]byte(`{"databaseServer":{"id":"DS9","name":"valkey-sessions","engine":"valkey","host":"valkey.internal","port":6380},"job":null}`))
@@ -254,7 +254,8 @@ func TestDatabaseServersRetryAndDelete(t *testing.T) {
 	}
 }
 
-// "databases" of a plan is the number of databases of each database server.
+// "databases" of a plan is the number of databases of each database server. "resellerName" is
+// the reseller that made the plan, or "-" for a plan of the provider.
 func TestPlansListShowsTheDatabaseServers(t *testing.T) {
 	srv, _ := databaseServerPanel(t, true)
 	defer srv.Close()
@@ -264,7 +265,7 @@ func TestPlansListShowsTheDatabaseServers(t *testing.T) {
 		t.Fatal(err)
 	}
 	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
-	if len(lines) != 3 || row(lines[0]) != "NAME WEBSITES MAILBOXES DATABASESERVERS DATABASES DNSZONES NETWORKS ID" || row(lines[1]) != "Standard 5 10 3 5 2 0 P1" || row(lines[2]) != "Business 20 50 6 10 10 3 P2" {
+	if len(lines) != 3 || row(lines[0]) != "NAME RESELLERNAME WEBSITES MAILBOXES DATABASESERVERS DATABASES DNSZONES NETWORKS ID" || row(lines[1]) != "Standard - 5 10 3 5 2 0 P1" || row(lines[2]) != "Business Northwind Agency 20 50 6 10 10 3 P2" {
 		t.Errorf("output:\n%s", out)
 	}
 }

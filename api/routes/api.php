@@ -1,8 +1,10 @@
 <?php
 
 use App\Http\Controllers\Agent\AgentController;
+use App\Http\Controllers\Agent\DatabaseDumpFileController;
 use App\Http\Controllers\Agent\ExportPartController;
 use App\Http\Controllers\Agent\JoinController;
+use App\Http\Controllers\Agent\SshSessionController;
 use App\Http\Controllers\Agent\TerminalController;
 use App\Http\Controllers\Api\AccountController;
 use App\Http\Controllers\Api\AccountExportController;
@@ -256,6 +258,7 @@ Route::prefix('v1')->group(function () {
         Route::middleware('scope:databases')->group(function () {
             Route::get('websites/{websiteId}/databases', [DatabaseController::class, 'index']);
             Route::post('websites/{websiteId}/databases', [DatabaseController::class, 'store']);
+            Route::patch('websites/{websiteId}/databases/{databaseId}', [DatabaseController::class, 'update']);
             Route::delete('websites/{websiteId}/databases/{databaseId}', [DatabaseController::class, 'destroy']);
             Route::post('websites/{websiteId}/database-users', [DatabaseUserController::class, 'store']);
             Route::patch('websites/{websiteId}/database-users/{userId}', [DatabaseUserController::class, 'update']);
@@ -456,7 +459,7 @@ Route::prefix('v1')->group(function () {
             Route::patch('customers/{id}', [CustomerController::class, 'update'])->middleware('throttle:customer-changes');
             Route::get('plan-features', [PlanController::class, 'features']);
             Route::get('plans', [PlanController::class, 'index']);
-            Route::post('plans', [PlanController::class, 'store'])->middleware(['admin', 'scope:platform']);
+            Route::post('plans', [PlanController::class, 'store'])->middleware(['throttle:plan-changes', 'scope:platform']);
             // White label: the default brand of the panel.
             Route::get('brand/default', [BrandController::class, 'showDefault'])->middleware(['admin', 'scope:platform']);
             Route::put('brand/default', [BrandController::class, 'updateDefault'])->middleware(['admin', 'scope:platform']);
@@ -465,7 +468,8 @@ Route::prefix('v1')->group(function () {
             Route::put('brand/default/dns-template', [DnsTemplateController::class, 'updateDefault'])->middleware(['admin', 'scope:platform']);
             Route::get('brand/dns-template', [DnsTemplateController::class, 'show']);
             Route::put('brand/dns-template', [DnsTemplateController::class, 'update'])->middleware('throttle:10,1,put-brand-dns-template');
-            Route::patch('plans/{id}', [PlanController::class, 'update'])->middleware(['admin', 'scope:platform']);
+            Route::patch('plans/{id}', [PlanController::class, 'update'])->middleware(['throttle:plan-changes', 'scope:platform']);
+            Route::delete('plans/{id}', [PlanController::class, 'destroy'])->middleware(['throttle:plan-changes', 'scope:platform']);
         });
 
         // Audit finding B5: the users who can sign in.
@@ -561,6 +565,13 @@ Route::prefix('agent/v1')->group(function () {
         Route::post('report', [AgentController::class, 'report']);
         // A piece of a part of an account export (AccountExports::receive).
         Route::put('export-parts/{id}', ExportPartController::class);
+        // The file of a database dump: a piece of an export, and the file of an import
+        // (DatabaseDumpFileController).
+        Route::put('database-dumps/{id}/file', [DatabaseDumpFileController::class, 'upload']);
+        Route::get('database-dumps/{id}/file', [DatabaseDumpFileController::class, 'download']);
+        // The agent asks to open each SSH session (docs/security.md#the-ssh-shell). The limit
+        // "ssh-sessions" is for each website and for each server (AppServiceProvider).
+        Route::post('ssh-sessions', [SshSessionController::class, 'store'])->middleware('throttle:ssh-sessions');
         Route::post('terminal-sessions/{id}/commands', [TerminalController::class, 'commands']);
         Route::post('terminal-sessions/{id}/end', [TerminalController::class, 'end']);
         // The uploaded archive of an import, for a server with a download job of the import.

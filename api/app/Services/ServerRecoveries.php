@@ -472,6 +472,8 @@ final class ServerRecoveries
                 'websiteId' => $w->id,
                 'unixUser' => $w->unix_user,
                 'enabled' => true,
+                // The stored state of the SSH shell (JobDispatcher::sftpPayload).
+                'shell' => (bool) $w->sftp_shell,
                 'authorizedKeys' => $w->sftp_keys ?? [],
             ] + $mark, "Recover SFTP access of {$w->name}", $w);
         }

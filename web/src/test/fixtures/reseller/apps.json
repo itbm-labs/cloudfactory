@@ -9,19 +9,19 @@
                 "description": "Joomla, a content management system, with a MariaDB or PostgreSQL database. The panel installs Joomla and makes the first administrator.",
                 "publisher": "Cloudfactory",
                 "packVersion": "1.0.0",
-                "version": "6.2.1",
+                "version": "6.2.2",
                 "runtimes": [
                     {
                         "runtime": "frankenphp",
                         "label": "FrankenPHP",
                         "versions": [
                             {
-                                "version": "8.5",
-                                "imageId": "01m7cqzs80g1zfka0000000002"
-                            },
-                            {
                                 "version": "8.4",
                                 "imageId": "01m7cqzs80g1zfka0000000001"
+                            },
+                            {
+                                "version": "8.5",
+                                "imageId": "01m7cqzs80g1zfka0000000002"
                             }
                         ]
                     },
@@ -30,12 +30,12 @@
                         "label": "Apache + PHP-FPM",
                         "versions": [
                             {
-                                "version": "8.5",
-                                "imageId": "01m7cqzs80g1zfka0000000004"
-                            },
-                            {
                                 "version": "8.4",
                                 "imageId": "01m7cqzs80g1zfka0000000003"
+                            },
+                            {
+                                "version": "8.5",
+                                "imageId": "01m7cqzs80g1zfka0000000004"
                             }
                         ]
                     }
@@ -58,8 +58,10 @@
                 "minMemory": "256",
                 "minDisk": "1024",
                 "phpExtensions": [
-                    "intl",
                     "gd",
+                    "intl",
+                    "mysqli",
+                    "pdo_pgsql",
                     "zip"
                 ],
                 "adminPath": "/administrator/",

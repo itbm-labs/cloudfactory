@@ -26,6 +26,10 @@ func (s TerminalSize) Valid() bool {
 	return s.Cols >= 10 && s.Cols <= 1000 && s.Rows >= 2 && s.Rows <= 500
 }
 
+// terminalQuiet is the time with no output after which Terminal stops to wait for the end of
+// the output of a command that ended.
+const terminalQuiet = 2 * time.Second
+
 // TerminalRunner runs a command in a new pseudo-terminal, for the terminal of a website.
 type TerminalRunner interface {
 	// Terminal starts the command in a new pseudo-terminal of the size. The keys come from
@@ -118,11 +122,8 @@ func (h Host) Terminal(ctx context.Context, size TerminalSize, input io.Reader, 
 
 	// The output ends when each program of the session closed the terminal: then a read
 	// gives EIO.
-	outDone := make(chan struct{})
-	go func() {
-		defer close(outDone)
-		_, _ = io.Copy(output, master)
-	}()
+	out := &terminalOutput{done: make(chan struct{})}
+	go out.copy(output, master)
 	go func() {
 		if input != nil {
 			_, _ = io.Copy(master, input)
@@ -146,11 +147,11 @@ func (h Host) Terminal(ctx context.Context, size TerminalSize, input io.Reader, 
 		}
 	}()
 	err = cmd.Wait()
-	// A program that left the session can keep the terminal open. Do not wait for it.
-	select {
-	case <-outDone:
-	case <-time.After(2 * time.Second):
-	}
+	// The rest of the output can wait in the terminal for a slow reader, for example for
+	// "ssh -t host cat big-file". A program that left the session can also keep the terminal
+	// open. So Terminal waits while the output comes, and stops terminalQuiet after the last
+	// output. The end of the context stops the wait.
+	out.wait(ctx, terminalQuiet)
 	if ctx.Err() != nil {
 		return exitCode(cmd.ProcessState), ctx.Err()
 	}
@@ -159,6 +160,93 @@ func (h Host) Terminal(ctx context.Context, size TerminalSize, input io.Reader, 
 		return -1, err
 	}
 	return exitCode(cmd.ProcessState), nil
+}
+
+// terminalOutput copies the output of a pseudo-terminal, and records the time of the last
+// output.
+type terminalOutput struct {
+	// done closes when the copy ends.
+	done chan struct{}
+	// mu protects the fields below.
+	mu sync.Mutex
+	// busy is true while a write of the output waits for its reader.
+	busy bool
+	// last is the time of the end of the last write.
+	last time.Time
+	// stopped is true when Terminal does not wait for the output any more.
+	stopped bool
+}
+
+// copy copies the output until its end, a failed write, or the end of the wait.
+func (o *terminalOutput) copy(w io.Writer, r io.Reader) {
+	defer close(o.done)
+	buf := make([]byte, 32<<10)
+	for {
+		n, err := r.Read(buf)
+		if n > 0 {
+			o.mu.Lock()
+			stopped := o.stopped
+			o.busy = !stopped
+			o.mu.Unlock()
+			if stopped {
+				return
+			}
+			_, werr := w.Write(buf[:n])
+			o.mu.Lock()
+			o.busy, o.last = false, time.Now()
+			o.mu.Unlock()
+			if werr != nil {
+				return
+			}
+		}
+		if err != nil {
+			return
+		}
+	}
+}
+
+// wait waits for the end of the output. It stops when no write waits and no output came for
+// quiet, or when the context ends. Then copy does not write any more output.
+func (o *terminalOutput) wait(ctx context.Context, quiet time.Duration) {
+	start := time.Now()
+	timer := time.NewTimer(quiet)
+	defer timer.Stop()
+	for {
+		select {
+		case <-o.done:
+			return
+		case <-ctx.Done():
+			o.mu.Lock()
+			o.stopped = true
+			o.mu.Unlock()
+			return
+		case <-timer.C:
+			left := o.stopIfQuiet(start, quiet)
+			if left <= 0 {
+				return
+			}
+			timer.Reset(left)
+		}
+	}
+}
+
+// stopIfQuiet stops the copy when no write waits, and no output came for quiet after start.
+// Else it gives the time to wait again.
+func (o *terminalOutput) stopIfQuiet(start time.Time, quiet time.Duration) time.Duration {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if o.busy {
+		return quiet
+	}
+	last := start
+	if o.last.After(last) {
+		last = o.last
+	}
+	if left := quiet - time.Since(last); left > 0 {
+		return left
+	}
+	o.stopped = true
+	return 0
 }
 
 // exitCode gives the exit code of a command, or 128 and the number of the signal that

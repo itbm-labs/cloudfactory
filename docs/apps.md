@@ -11,6 +11,9 @@ The contract for the publishers of app packs is in
 
 WordPress is not an app pack. The panel installs WordPress with its own tools.
 
+Cloudfactory has app packs for some apps, for example Joomla. Refer to
+[The app packs of Cloudfactory](packs.md#the-app-packs-of-cloudfactory).
+
 ## The catalogue
 
 The **Apps** page shows the apps of the installed app packs. For each app, it shows the name,

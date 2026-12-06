@@ -415,11 +415,12 @@ type Recorder struct {
 	utf   []byte
 }
 
-// NewRecorder starts a recording of a terminal with a size in characters.
-func NewRecorder(start time.Time, cols, rows, max int) *Recorder {
+// NewRecorder starts a recording of a terminal with a size in characters. term is the
+// terminal type (TERM) of the session, for example "xterm-256color".
+func NewRecorder(start time.Time, term string, cols, rows, max int) *Recorder {
 	head, _ := json.Marshal(map[string]any{
 		"version": 2, "width": cols, "height": rows, "timestamp": start.Unix(),
-		"env": map[string]string{"TERM": "xterm-256color"},
+		"env": map[string]string{"TERM": term},
 	})
 	return &Recorder{start: start, max: max, buf: append(head, '\n')}
 }
