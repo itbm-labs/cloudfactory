@@ -21,6 +21,7 @@ use App\Services\Dns\Zones;
 use App\Services\DomainPolicy;
 use App\Services\EdgePages;
 use App\Services\JobDispatcher;
+use App\Services\Networks;
 use App\Services\Notifications\Notifier;
 use App\Services\PanelCertificate;
 use App\Services\Plugins\Hooks;
@@ -144,9 +145,8 @@ class CustomerController extends Controller
         foreach ($data['allowedPlanIds'] ?? [] as $i => $planId) {
             PlanAccess::refuseOutside($planId, $customer->id, "allowedPlanIds.{$i}");
         }
-        if (isset($data['planId']) && $data['planId'] !== $customer->plan_id) {
+        if ($changesPlan) {
             self::checkPlan($user, $data['planId'], $customer->reseller_id);
-            self::checkPlanHasSpace($customer, Plan::findOrFail($data['planId']));
         }
         // R-06: a reseller cannot lift a suspension that an administrator set.
         if (($data['suspended'] ?? null) === false && $customer->suspended && $customer->suspended_by === 'administrator' && ! $user->isAdministrator()) {
@@ -160,20 +160,32 @@ class CustomerController extends Controller
             $data['branding'] = $this->checkBrand($data['branding'], $customer, $user);
         }
         $suspension = [];
+        $takeOver = [];
         if (isset($data['suspended']) && $data['suspended'] !== (bool) $customer->suspended) {
             $suspension = ['suspended' => $data['suspended'], 'suspended_by' => $data['suspended'] ? ($user->isAdministrator() ? 'administrator' : 'reseller') : null];
         } elseif (($data['suspended'] ?? false) && $user->isAdministrator() && $customer->suspended_by !== 'administrator') {
             // An administrator suspends a customer that its reseller suspended before: the
             // reseller can then no longer lift the suspension.
-            $customer->update(['suspended_by' => 'administrator']);
+            $takeOver = ['suspended_by' => 'administrator'];
         }
         $brandBefore = $customer->branding ?? [];
-        $customer->update(array_filter([
-            'name' => $data['name'] ?? null,
-            'plan_id' => $data['planId'] ?? null,
-            'branding' => isset($data['branding']) ? self::mergeBrand($customer->branding ?? [], $data['branding']) : null,
-            'plan_ids' => isset($data['allowedPlanIds']) ? array_values($data['allowedPlanIds']) : null,
-        ], fn ($v) => $v !== null) + $suspension);
+        // A new plan must have space for what the customer has. The check and the change are in
+        // one transaction with the locks of the limit checks (Customer::lockForLimits), so that a
+        // website, a database server or a mailbox that a different request makes at the same
+        // time cannot pass against the old plan. The lock of the new plan stops a change of its
+        // values or its deletion until the customer has it (PlanController).
+        DB::transaction(function () use ($customer, $data, $changesPlan, $suspension, $takeOver) {
+            if ($changesPlan) {
+                Customer::lockForLimits($customer->id);
+                self::checkPlanHasSpace($customer, self::lockPlan($data['planId']));
+            }
+            $customer->update(array_filter([
+                'name' => $data['name'] ?? null,
+                'plan_id' => $data['planId'] ?? null,
+                'branding' => isset($data['branding']) ? self::mergeBrand($customer->branding ?? [], $data['branding']) : null,
+                'plan_ids' => isset($data['allowedPlanIds']) ? array_values($data['allowedPlanIds']) : null,
+            ], fn ($v) => $v !== null) + $suspension + $takeOver);
+        });
         // CF-08: a suspension takes effect at once.
         if ($data['suspended'] ?? false) {
             $customer->revokeTokens();
@@ -365,9 +377,22 @@ class CustomerController extends Controller
     }
 
     /**
+     * The plan with a lock until the end of the transaction. A plan that a different request
+     * deleted is an error on planId.
+     *
+     * @throws ValidationException
+     */
+    private static function lockPlan(string $id): Plan
+    {
+        return Plan::whereKey($id)->lockForUpdate()->first()
+            ?? throw ValidationException::withMessages(['planId' => 'The selected plan does not exist.']);
+    }
+
+    /**
      * Audit finding R6: a customer cannot move to a plan that allows fewer websites, database
-     * servers or mailboxes, or less mail storage, than the customer has. For a reseller, those of
-     * the customers below it count too.
+     * servers, mailboxes, DNS zones or named networks, or less mail storage, than the customer
+     * has. For a reseller, those of the customers below it count too. The caller holds the locks
+     * of Customer::lockForLimits().
      *
      * @throws ValidationException
      */
@@ -388,6 +413,14 @@ class CustomerController extends Controller
         }
         if (MailTotals::storageFor($customer) > $plan->mail_storage_bytes) {
             throw ValidationException::withMessages(['planId' => "The mailboxes of {$customer->name} are larger than the mail storage of the {$plan->name} plan."]);
+        }
+        $zones = Zones::countFor($customer);
+        if ($zones > $plan->dns_zones) {
+            throw ValidationException::withMessages(['planId' => "The {$plan->name} plan allows {$plan->dns_zones} DNS zones. {$customer->name} has {$zones}."]);
+        }
+        $networks = Networks::countFor($customer);
+        if ($networks > (int) $plan->networks) {
+            throw ValidationException::withMessages(['planId' => "The {$plan->name} plan allows {$plan->networks} named networks. {$customer->name} has {$networks}."]);
         }
         // The plans that a reseller made must fit in its new plan.
         ResellerPlanFit::checkNewPlanOf($customer, $plan, 'planId');

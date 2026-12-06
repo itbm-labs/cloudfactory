@@ -22,6 +22,12 @@ A plan sets the largest number of these items of a customer:
 The use of the customers below a reseller also counts against the plan of the reseller, at all
 levels (refer to [Plans of a reseller](#plans-of-a-reseller)).
 
+The panel refuses a different plan for a customer when the customer has more of one of these
+items than the new plan allows. For a reseller, the items of the customers below it count too.
+The panel checks the new plan and gives it to the customer in one transaction. The transaction
+locks the same rows as the checks of a new website, database server, mailbox, DNS zone or named
+network. Thus a different request at the same time cannot pass its check against the old plan.
+
 ## Limits of each website
 
 The plan of a website sets these limits of the container of the website:

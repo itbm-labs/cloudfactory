@@ -6,6 +6,7 @@ use App\Enums\AgentAction;
 use App\Enums\JobState;
 use App\Http\Controllers\Controller;
 use App\Models\AgentJob;
+use App\Models\Customer;
 use App\Models\DatabaseServer;
 use App\Models\Plan;
 use App\Models\Website;
@@ -20,6 +21,7 @@ use App\Validation\Input;
 use App\Validation\PhpIni;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -58,8 +60,11 @@ class PlanController extends Controller
         $resellerId = PlanAccess::resellerOfNew($request->user());
         $plan = new Plan([...self::validated($request), 'reseller_id' => $resellerId]);
         self::refuseGroupOfResellerPlan($plan);
-        ResellerPlanFit::check($plan, $request->user()->isAdministrator());
-        $plan->save();
+        DB::transaction(function () use ($plan, $request) {
+            self::lockParent($plan);
+            ResellerPlanFit::check($plan, $request->user()->isAdministrator());
+            $plan->save();
+        });
         Audit::record($request, 'Created plan', $plan->name, $plan->reseller_id);
 
         return response()->json(self::present($plan), 201);
@@ -72,7 +77,6 @@ class PlanController extends Controller
         $oldDatabaseLimits = $plan->database_limits;
         $new = self::validated($request, $plan);
         self::refuseGroupOfResellerPlan((clone $plan)->fill($new));
-        ResellerPlanFit::check((clone $plan)->fill($new), $request->user()->isAdministrator());
         // The database servers that get the new limits: those with the limits of the plan. A
         // database server with limits that an administrator set for it keeps them.
         $databaseServers = isset($new['database_limits']) && $new['database_limits'] != $oldDatabaseLimits
@@ -84,7 +88,12 @@ class PlanController extends Controller
         if ($busy) {
             throw ValidationException::withMessages(['databaseLimits' => "A change of the database server {$databaseServers->firstWhere('id', $busy)->name} is in progress. Wait until it is complete, then change the limits of the plan."]);
         }
-        $plan->update($new);
+        DB::transaction(function () use ($plan, $new, $request) {
+            self::lockParent($plan);
+            Plan::whereKey($plan->id)->lockForUpdate()->firstOrFail();
+            ResellerPlanFit::check((clone $plan)->fill($new), $request->user()->isAdministrator());
+            $plan->update($new);
+        });
         Audit::record($request, 'Changed plan', $plan->name, $plan->reseller_id);
         // Batch 1, finding 8: the websites of the plan get the new limits and extensions. A
         // website with limits that an administrator set for it keeps them.
@@ -104,11 +113,34 @@ class PlanController extends Controller
     public function destroy(Request $request, string $id): JsonResponse
     {
         $plan = PlanAccess::findToChange($request->user(), $id);
-        PlanAccess::refuseInUse($plan);
-        $plan->delete();
+        // The lock waits for a change of a customer to this plan (CustomerController::update).
+        DB::transaction(function () use ($plan) {
+            Plan::whereKey($plan->id)->lockForUpdate()->firstOrFail();
+            PlanAccess::refuseInUse($plan);
+            $plan->delete();
+        });
         Audit::record($request, 'Deleted plan', $plan->name, $plan->reseller_id);
 
         return response()->json(null, 204);
+    }
+
+    /**
+     * Locks the rows that the check of a plan of a reseller reads (ResellerPlanFit), until the end
+     * of the transaction: the reseller with the resellers above it (Customer::lockForLimits), and
+     * the plan of the reseller. A change of the plan of the reseller (CustomerController::update)
+     * and a change of the values of that plan take the same locks. Thus the plan that the
+     * reseller makes or changes cannot pass against values that change at the same time. A plan
+     * of the provider has nothing to lock here.
+     */
+    private static function lockParent(Plan $plan): void
+    {
+        if ($plan->reseller_id === null) {
+            return;
+        }
+        $reseller = Customer::lockForLimits($plan->reseller_id);
+        if ($reseller->plan_id !== null) {
+            Plan::whereKey($reseller->plan_id)->lockForUpdate()->first();
+        }
     }
 
     /**

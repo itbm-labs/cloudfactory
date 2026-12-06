@@ -7205,7 +7205,7 @@ paths:
     patch:
       tags: [Customers]
       summary: Change a customer
-      description: A customer cannot move to a plan that allows fewer websites than the customer has. A reseller sets the branding (FR-106). A reseller that sets a new panel domain must prove that it controls the domain, with a verified domain of its own or a DNS TXT record that the error message gives. A reseller can give only the plans in its allowedPlanIds and the plans that it made, and cannot lift a suspension that an administrator set. Only an administrator or the direct reseller of the customer can change its plan or its suspension. A plan of a reseller is only for the customers below that reseller, also when an administrator selects it. A reseller cannot get a plan in which a plan that it made does not fit.
+      description: A customer cannot move to a plan that allows fewer websites, database servers, mailboxes, DNS zones or named networks, or less mail storage, than the customer has. For a reseller, the items of the customers below it count too. A reseller sets the branding (FR-106). A reseller that sets a new panel domain must prove that it controls the domain, with a verified domain of its own or a DNS TXT record that the error message gives. A reseller can give only the plans in its allowedPlanIds and the plans that it made, and cannot lift a suspension that an administrator set. Only an administrator or the direct reseller of the customer can change its plan or its suspension. A plan of a reseller is only for the customers below that reseller, also when an administrator selects it. A reseller cannot get a plan in which a plan that it made does not fit.
       requestBody:
         required: true
         content:
