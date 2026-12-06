@@ -34,6 +34,12 @@ The clone does not get these items:
 - The membership in the networks of the customer. The clone gets its own member address when
   it joins a network.
 - The backups of the source.
+- The static copy of a WordPress site. The files of the static copy have the links of the
+  source, so the visitors of the clone get WordPress. Publish a static copy of the clone when
+  the clone needs one. Refer to [edge.md](edge.md#static-copy).
+- The key of the panel-only mode. When only the users of the panel can open the source, the
+  same applies to the clone, with a new key. Thus a sign-in to the source does not open the
+  clone.
 
 ## Clone a website
 

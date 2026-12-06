@@ -14,7 +14,10 @@ use App\Models\Website;
 use App\Models\WebsiteApp;
 use App\Models\WordPressSite;
 use App\Services\JobOutcome;
+use App\Services\WebsiteAccess;
+use App\Services\WebsiteStatic;
 use App\Services\WordPress;
+use Illuminate\Support\Facades\Crypt;
 use Tests\TestCase;
 
 /** The clone of a website: a new live website with a new domain and a copy of the source. */
@@ -46,6 +49,8 @@ class WebsiteCloneTest extends TestCase
     public function test_a_clone_is_a_new_live_website_with_a_copy_of_the_source(): void
     {
         $source = $this->source();
+        // Only the users of the panel open the source, and its visitors get a static copy.
+        $source->update(['edge' => ['access' => WebsiteAccess::change($source, true), 'static' => ['serving' => true, 'publishedAt' => '2026-12-01T10:00:00+00:00', 'files' => 12]]]);
 
         $response = $this->postJson("/api/v1/websites/{$source->id}/clone", ['name' => 'shop.example'])->assertAccepted()
             ->assertJsonPath('website.name', 'shop.example')->assertJsonPath('website.clonedFrom', $source->id)->assertJsonPath('website.stagingOf', null)
@@ -56,6 +61,10 @@ class WebsiteCloneTest extends TestCase
         $this->assertSame([$source->id, null, 'Shop', ['APP_KEY' => 'acme-key'], $source->plan_id, $source->server_id, false, null],
             [$clone->cloned_from, $clone->staging_of, $clone->application, $clone->environment, $clone->plan_id, $clone->server_id, (bool) $clone->sftp_enabled, $clone->sftp_keys]);
         $this->assertSame(['shop.example'], $clone->domains()->pluck('name')->all());
+        // The clone gets its own key of the panel-only mode. The static copy in its files has the
+        // links of the source, so its visitors get WordPress.
+        $this->assertSame([true, false, null], [WebsiteAccess::of($clone)['panelOnly'], WebsiteStatic::of($clone)['serving'], WebsiteStatic::of($clone)['publishedAt']]);
+        $this->assertNotSame(Crypt::decryptString(WebsiteAccess::of($source)['key']), Crypt::decryptString(WebsiteAccess::of($clone)['key']));
         // The cron jobs of the clone are off.
         $this->assertSame([['*/5 * * * *', 'php artisan schedule:run', false, null], ['0 3 * * *', 'php artisan newsletter:send', false, null]],
             $clone->cronJobs()->get()->map(fn (CronJob $c) => [$c->schedule, $c->command, $c->enabled, $c->last_output])->all());

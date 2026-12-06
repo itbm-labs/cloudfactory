@@ -61,6 +61,7 @@ final class WebsiteCopy
                 // The agent has no visitor statistics for the copy.
                 'visitor_stats' => false,
                 'managed_by_terraform' => false,
+                'edge' => self::edgeOf($source),
                 ...$attributes,
             ])->save();
             $copy->domains()->create($domain);
@@ -89,6 +90,28 @@ final class WebsiteCopy
             'credentials' => $credentials,
             'wordpress' => $wordpress,
         ];
+    }
+
+    /**
+     * The settings of the edge proxy of the copy. The copy gets its own key of the panel-only
+     * mode (WebsiteAccess), so that a cookie or a ticket of the source does not open the copy.
+     * The static copy (WebsiteStatic) in the files of the copy has the links of the source, so
+     * the visitors of the copy get WordPress until the owner publishes a static copy of the copy.
+     *
+     * @return array<string, mixed>|null
+     */
+    private static function edgeOf(Website $source): ?array
+    {
+        $edge = $source->edge;
+        if (! is_array($edge)) {
+            return $edge;
+        }
+        if (WebsiteAccess::of($source)['key'] !== null) {
+            $edge['access'] = WebsiteAccess::withNewKey($source);
+        }
+        unset($edge['static']);
+
+        return $edge;
     }
 
     /**

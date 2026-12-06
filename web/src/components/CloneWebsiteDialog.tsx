@@ -30,7 +30,7 @@ export function CloneWebsiteDialog({ website, onClose, onCloned }: { website: We
           {(p) => <input {...p} className="input" value={name} onChange={(e) => setName(e.target.value)} autoComplete="off" spellCheck={false} placeholder="shop.example.com" />}
         </Field>
         <div className="alert alert-info alert-stack" style={{ marginTop: 14 }}>
-          <p><strong>What the clone does not get</strong></p>
+          <p><strong>Differences from the source</strong></p>
           <ul className="notice-list">
             <li>The cron jobs of the clone are off. Turn on each cron job that the clone needs.</li>
             <li>The clone does not get the other domains, the SFTP settings or the networks of {website.name}.</li>
