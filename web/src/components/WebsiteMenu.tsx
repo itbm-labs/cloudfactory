@@ -2,10 +2,11 @@ import { MoreHorizontal } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useStore } from "../api/hooks";
-import { createStagingCopy, deleteWebsite, setPower, type StagingCredential, type StagingWordPress } from "../api/store";
+import { createStagingCopy, deleteWebsite, setPower, type StagingCopy, type StagingCredential, type StagingWordPress } from "../api/store";
 import type { Website } from "../api/types";
 import { engineName } from "../lib/labels";
 import { CopyField } from "../pages/website/AccessTab";
+import { CloneWebsiteDialog } from "./CloneWebsiteDialog";
 import { MoveWebsiteDialog } from "./MoveWebsiteDialog";
 import { Modal } from "./ui";
 
@@ -13,13 +14,14 @@ import { Modal } from "./ui";
 export function WebsiteMenu({ website, bordered = false }: { website: Website; bordered?: boolean }) {
   const state = useStore();
   const [open, setOpen] = useState(false);
-  const [confirm, setConfirm] = useState<null | "stop" | "delete" | "move">(null);
+  const [confirm, setConfirm] = useState<null | "stop" | "delete" | "move" | "clone">(null);
   const admin = useStore().session.user.role === "administrator";
-  // A member with a list of websites cannot add websites, also not a staging copy (EnsureWebsiteList).
+  // A member with a list of websites cannot add websites, also not a staging copy or a clone (EnsureWebsiteList).
   const limited = useStore().session.user.limitedWebsites ?? false;
   const [typed, setTyped] = useState("");
   const [error, setError] = useState<{ title: string; text: string } | null>(null);
-  const [staging, setStaging] = useState<{ websiteId: string; name: string; credentials: StagingCredential[]; wordpress?: StagingWordPress } | null>(null);
+  // The new staging copy or clone, with the passwords of its database users.
+  const [staging, setStaging] = useState<{ websiteId: string; name: string; credentials: StagingCredential[]; wordpress?: StagingWordPress; clone?: boolean } | null>(null);
   // Batch 2, finding 11: show the error of each action.
   const attempt = (title: string, fn: () => unknown) => {
     void (async () => {
@@ -92,6 +94,7 @@ export function WebsiteMenu({ website, bordered = false }: { website: Website; b
             if (credentials?.length) setStaging({ websiteId, name, credentials, wordpress });
             else navigate(`/websites/${websiteId}`);
           }), !!website.stagingOf || moving)}
+          {!limited && website.kind === "public" && item("Clone website", () => setConfirm("clone"), !!website.stagingOf || !!website.previewOf || website.status === "failed" || moving)}
           {admin && item("Move to a different server", () => setConfirm("move"), website.status !== "running" && website.status !== "stopped")}
           {item("Remove website", () => setConfirm("delete"), moving, true)}
         </ul>
@@ -103,20 +106,22 @@ export function WebsiteMenu({ website, bordered = false }: { website: Website; b
       )}
       {staging && (
         <Modal
-          title="The staging copy is starting"
+          title={staging.clone ? "The clone is starting" : "The staging copy is starting"}
           wide
           onClose={() => setStaging(null)}
-          footer={<button type="button" className="btn btn-primary" onClick={() => { const id = staging.websiteId; setStaging(null); navigate(`/websites/${id}`); }}>Open the staging copy</button>}
+          footer={<button type="button" className="btn btn-primary" onClick={() => { const id = staging.websiteId; setStaging(null); navigate(`/websites/${id}`); }}>{staging.clone ? "Open the clone" : "Open the staging copy"}</button>}
         >
-          <p>The copy has its own copies of the databases, in the database server of each source database. Each database server has a new database user with access to the copies.</p>
+          <p>The {staging.clone ? "clone" : "copy"} has its own copies of the databases, in the database server of each source database. Each database server has a new database user with access to the copies.</p>
           {staging.wordpress ? (
             <div className="alert alert-info" role="status">
-              <span>WordPress in the copy uses the database copy <code>{staging.wordpress.database}</code> with the user <code>{staging.wordpress.user}</code>: the panel writes them to <code>wp-config.php</code>. When the copy runs, the panel changes the site address to <code>https://{staging.name}</code> and asks search engines not to index the copy.</span>
+              {staging.clone
+                ? <span>WordPress in the clone uses the database copy <code>{staging.wordpress.database}</code> with the user <code>{staging.wordpress.user}</code>: the panel writes them to <code>wp-config.php</code>. When the clone runs, the panel changes the site address to <code>https://{staging.name}</code>.</span>
+                : <span>WordPress in the copy uses the database copy <code>{staging.wordpress.database}</code> with the user <code>{staging.wordpress.user}</code>: the panel writes them to <code>wp-config.php</code>. When the copy runs, the panel changes the site address to <code>https://{staging.name}</code> and asks search engines not to index the copy.</span>}
             </div>
           ) : (
-            <p>Put these users in the configuration of the copy, so that it does not change the live data.</p>
+            <p>Put these users in the configuration of the {staging.clone ? "clone, so that it does not change the data of " + website.name : "copy, so that it does not change the live data"}.</p>
           )}
-          {staging.credentials.some((c) => c.engine === "valkey") && <p>The data of a Valkey database is not copied. The copy gets a new, empty Valkey database with its own number. Find the number on the Databases page of the copy.</p>}
+          {staging.credentials.some((c) => c.engine === "valkey") && <p>The data of a Valkey database is not copied. The {staging.clone ? "clone" : "copy"} gets a new, empty Valkey database with its own number. Find the number on the Databases page of the {staging.clone ? "clone" : "copy"}.</p>}
           <p><strong>Copy the passwords now.</strong> The panel shows them only once.</p>
           {staging.credentials.map((c) => (
             <div key={c.user} style={{ marginTop: 12 }}>
@@ -127,6 +132,12 @@ export function WebsiteMenu({ website, bordered = false }: { website: Website; b
         </Modal>
       )}
       {confirm === "move" && <MoveWebsiteDialog website={website} onClose={() => setConfirm(null)} />}
+      {confirm === "clone" && <CloneWebsiteDialog website={website} onClose={() => setConfirm(null)} onCloned={(c: StagingCopy) => {
+        setConfirm(null);
+        // The API shows the passwords of the new database users once.
+        if (c.credentials?.length) setStaging({ websiteId: c.websiteId, name: c.name, credentials: c.credentials, wordpress: c.wordpress, clone: true });
+        else navigate(`/websites/${c.websiteId}`);
+      }} />}
       {confirm === "stop" && (
         <Modal
           title={`Stop ${website.name}?`}

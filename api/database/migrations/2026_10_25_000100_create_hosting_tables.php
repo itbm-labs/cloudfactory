@@ -108,6 +108,8 @@ return new class extends Migration
             $table->json('limits');
             $table->json('usage')->nullable();
             $table->ulid('staging_of')->nullable();
+            // The source of a clone (App\Services\WebsiteCopy).
+            $table->ulid('cloned_from')->nullable();
             $table->boolean('managed_by_terraform')->default(false);
             $table->timestamps();
         });

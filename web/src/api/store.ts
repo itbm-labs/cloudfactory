@@ -520,6 +520,21 @@ export function createStagingCopy(websiteId: string): Promise<StagingCopy> | Sta
 }
 
 /**
+ * Clones a website to a new domain: a new live website with a copy of the files, the databases,
+ * the variables and the cron jobs (off) of the website. The answer has the passwords of the new
+ * database users once.
+ */
+export function cloneWebsite(websiteId: string, name: string): Promise<StagingCopy> {
+  return call(async () => {
+    const r = await live.request<{ website: live.ApiWebsite; job: live.ApiJob; databaseCredentials?: StagingCredential[]; wordpress?: StagingWordPress }>("POST", `/websites/${websiteId}/clone`, { name });
+    update((d) => {
+      d.websites = [live.toWebsite(r.website), ...d.websites.filter((w) => w.id !== r.website.id)];
+    });
+    return { websiteId: r.website.id, name: r.website.name, job: track(r.job), credentials: r.databaseCredentials ?? [], wordpress: r.wordpress };
+  });
+}
+
+/**
  * Moves a website to a different server (administrators only). The new server receives the
  * files, and the old server sends them. The panel reads the websites again when the two jobs
  * are complete.

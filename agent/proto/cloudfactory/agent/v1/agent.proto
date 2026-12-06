@@ -1838,6 +1838,9 @@ message StageWordPressRequest {
   string url = 3;
   // The addresses of the live site that the panel knows.
   repeated string from_urls = 4;
+  // The copy is a clone: a new live site. The agent does not ask search engines not to index
+  // it, and does not set WP_ENVIRONMENT_TYPE.
+  bool clone = 5;
 }
 
 message GetFirewallEventsRequest {

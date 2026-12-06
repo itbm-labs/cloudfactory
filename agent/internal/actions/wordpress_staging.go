@@ -16,14 +16,16 @@ import (
 	"github.com/itbm/cloudfactory/agent/internal/validate"
 )
 
-// The staging copy of a WordPress site (FR-205, FR-206). The copy has the files and a copy of
-// the database of the live site. Without changes, WordPress in the copy connects to the
-// database of the live site, and sends each visitor to the address of the live site. Thus:
+// The staging copy or the clone of a WordPress site (FR-205, FR-206). The copy has the files
+// and a copy of the database of the live site. Without changes, WordPress in the copy connects
+// to the database of the live site, and sends each visitor to the address of the live site.
+// Thus:
 //
 //   - In CreateWebsite, the agent sets the database copy and its user in wp-config.php of the
 //     copy, before the container of the copy starts.
-//   - StageWordPress then replaces the address of the live site in the database copy, and asks
-//     search engines not to index the copy.
+//   - StageWordPress then replaces the address of the live site in the database copy. For a
+//     staging copy, it also asks search engines not to index the copy. A clone is a new live
+//     site, so search engines can index it.
 
 // wpQuoted is a PHP string in single or double quotes.
 const wpQuoted = `'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"`
@@ -64,7 +66,7 @@ func checkWordPressCopy(req *agentv1.WebsiteRequest) error {
 		return nil
 	}
 	if req.GetCopyFrom() == "" {
-		return errors.New("only a staging copy has a WordPress copy")
+		return errors.New("only a staging copy or a clone has a WordPress copy")
 	}
 	user := req.GetWebsite().GetUnixUser()
 	if err := errors.Join(validate.TenantDatabaseName(user, wp.GetDatabase()), validate.TenantDatabaseName(user, wp.GetUser())); err != nil {
@@ -181,7 +183,8 @@ func wpHost(address string) (string, error) {
 // changes the tables of the plugins.
 var wpReplaceOptions = []string{"--all-tables-with-prefix", "--skip-columns=guid", "--report-changed-only"}
 
-// StageWordPress makes the WordPress site of a new staging copy use the address of the copy.
+// StageWordPress makes the WordPress site of a new staging copy or clone use the address of
+// the copy.
 func (d *Deps) StageWordPress(req *agentv1.StageWordPressRequest) (jobs.Job, error) {
 	errs := []error{validate.ID(req.GetWebsiteId())}
 	to, err := wpHost(req.GetUrl())
@@ -201,7 +204,7 @@ func (d *Deps) StageWordPress(req *agentv1.StageWordPressRequest) (jobs.Job, err
 		return jobs.Job{}, err
 	}
 	var inv wpInventory
-	return jobs.Job{ID: req.GetJobId(), Key: req.GetWebsiteId(), Steps: []jobs.Step{
+	steps := []jobs.Step{
 		{Name: "Replace the site address", Do: func(ctx context.Context) error {
 			site, err := d.wordpressSite(req.GetWebsiteId())
 			if err != nil {
@@ -281,5 +284,10 @@ func (d *Deps) StageWordPress(req *agentv1.StageWordPressRequest) (jobs.Job, err
 			inv, err = d.checkWordPress(ctx, site)
 			return err
 		}},
-	}, Result: func() map[string]any { return map[string]any{"wordpress": inv.result()} }}, nil
+	}
+	if req.GetClone() {
+		steps = slices.DeleteFunc(steps, func(s jobs.Step) bool { return s.Name == "Hide from search engines" })
+	}
+	return jobs.Job{ID: req.GetJobId(), Key: req.GetWebsiteId(), Steps: steps,
+		Result: func() map[string]any { return map[string]any{"wordpress": inv.result()} }}, nil
 }

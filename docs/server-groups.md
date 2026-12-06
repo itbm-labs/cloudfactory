@@ -157,6 +157,8 @@ the panel does not select the server for these items:
 - A new plugin container, when the panel has no panel server. The container then goes to a
   server with the web role that is not in a reserved group. When the panel has a panel server,
   the container goes to the panel server, as before.
+- A clone of a website. The clone must be on the server of its source, so the panel refuses
+  the clone. An administrator can still clone the website. Refer to [clones.md](clones.md).
 
 The switch does not stop the current websites, their deploys, their staging copies or their
 previews. An administrator can still select the server. This applies to a new website, a

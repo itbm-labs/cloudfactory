@@ -274,6 +274,8 @@ export interface Website {
   lastChange: LastChange;
   /** A staging copy points to its source website (FR-205). */
   stagingOf?: string;
+  /** A clone points to its source website. The source can be removed. */
+  clonedFrom?: string;
   /** A preview website points to its pull request and to the website of the Git source. */
   previewOf?: PreviewOf;
   managedByTerraform: boolean;

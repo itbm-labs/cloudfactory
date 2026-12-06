@@ -23,6 +23,7 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
     'bandwidth_blocked',
     'bandwidth_bytes',
     'bandwidth_month',
+    'cloned_from',
     'command',
     'customer_id',
     'document_root',

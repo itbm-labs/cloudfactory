@@ -40,6 +40,12 @@ final class WordPress
     /** The health check after an update: most answers of the site in 60 seconds are not server errors. */
     public const HEALTH_CHECK = ['status' => 0, 'maxErrorRate' => 0.1, 'seconds' => 60];
 
+    /**
+     * The steps of the job that sets up the WordPress site of a clone (stage). AgentAction has
+     * the steps for a staging copy.
+     */
+    public const CLONE_STEPS = ['Replace the site address', 'Check WordPress'];
+
     /** The options of WP-CLI whose value is a password. The panel does not keep the value. */
     private const SECRET_OPTIONS = ['user_pass', 'admin_password', 'dbpass', 'password', 'pass', 'new_password'];
 
@@ -206,12 +212,12 @@ final class WordPress
     }
 
     /**
-     * FR-205: the staging copy of a website with a WordPress site. The copy gets its own record
-     * of the site, with its database copy, and the Valkey database copy of its object cache. In
-     * the job that makes the copy, the agent sets the database copy, its user and the object
-     * cache in wp-config.php of the copy. When the copy runs, the panel sends the job that
-     * changes the address of the site (stage). The caller runs this in the transaction that
-     * makes the copy, after the database copies.
+     * FR-205: the staging copy or the clone of a website with a WordPress site (WebsiteCopy).
+     * The copy gets its own record of the site, with its database copy, and the Valkey database
+     * copy of its object cache. In the job that makes the copy, the agent sets the database
+     * copy, its user and the object cache in wp-config.php of the copy. When the copy runs, the
+     * panel sends the job that changes the address of the site (stage). The caller runs this in
+     * the transaction that makes the copy, after the database copies.
      *
      * @param  list<array{engine: string, name: string, password: string, databaseServer: string}>  $users  The database users of the copy.
      * @return array{database: string, user: string, objectCache?: string}|null The WordPress copy for the agent, or null when the copy has no WordPress site.
@@ -242,31 +248,41 @@ final class WordPress
             'plugins' => $site->plugins,
             'themes' => $site->themes,
             'admin_user' => $site->admin_user,
-            // The copy is for tests: the panel does not update it automatically.
-            'auto_update_core' => 'off',
-            'auto_update_plugins' => false,
-            'auto_update_themes' => false,
+            // A staging copy is for tests: the panel does not update it automatically. A clone is
+            // a live site with the automatic updates of its source.
+            'auto_update_core' => $copy->staging_of ? 'off' : $site->auto_update_core,
+            'auto_update_plugins' => ! $copy->staging_of && $site->auto_update_plugins,
+            'auto_update_themes' => ! $copy->staging_of && $site->auto_update_themes,
         ]);
 
         return ['database' => $name, 'user' => $user['name']] + ($cache ? ['objectCache' => $cache->name] : []);
     }
 
     /**
-     * Sends the job that gives the WordPress site of a new staging copy the address of the copy.
-     * The agent also reads the address in the database copy.
+     * Sends the job that gives the WordPress site of a new staging copy or clone the address of
+     * the copy. The agent also reads the address in the database copy. Only a staging copy asks
+     * search engines not to index it.
      */
     public static function stage(WordPressSite $site): AgentJob
     {
         $website = $site->website;
-        $source = $website->staging_of ? Website::with('wordpress')->find($website->staging_of) : null;
+        $staging = $website->staging_of !== null;
+        $id = $website->staging_of ?? $website->cloned_from;
+        $source = $id ? Website::with('wordpress')->find($id) : null;
         $from = array_filter([$source?->wordpress?->site_url, $source ? "https://{$source->name}" : null],
             fn (?string $url) => is_string($url) && preg_match('~^https?://([^/:?#]+)(/[^?#]*)?$~i', $url, $m) === 1 && Input::valid('domain', Str::lower($m[1])));
 
-        return app(JobDispatcher::class)->dispatch($website->server, AgentAction::StageWordPress, [
+        $job = app(JobDispatcher::class)->dispatch($website->server, AgentAction::StageWordPress, [
             'websiteId' => $website->id,
             'url' => "https://{$website->name}",
             'fromUrls' => array_values(array_unique($from)),
-        ], "Set up WordPress on the staging copy {$website->name}", $website);
+            ...($staging ? [] : ['clone' => true]),
+        ], ($staging ? 'Set up WordPress on the staging copy ' : 'Set up WordPress on the clone ').$website->name, $website);
+        if (! $staging) {
+            $job->update(['steps' => self::CLONE_STEPS]);
+        }
+
+        return $job;
     }
 
     /** Asks the agent for the versions and the available updates of a site. */
@@ -466,8 +482,8 @@ final class WordPress
     }
 
     /**
-     * A new website with WordPress: the install starts when the website runs. A staging copy of
-     * a WordPress site gets the address of the copy.
+     * A new website with WordPress: the install starts when the website runs. A staging copy or
+     * a clone of a WordPress site gets the address of the copy.
      */
     private static function websiteMade(AgentJob $job, bool $succeeded): void
     {
@@ -475,7 +491,7 @@ final class WordPress
         if ($site?->status === WordPressSite::COPYING) {
             $succeeded
                 ? self::stage($site)
-                : $site->update(['status' => WordPressSite::FAILED, 'error' => 'The panel did not make the staging copy of WordPress, because the website was not made.']);
+                : $site->update(['status' => WordPressSite::FAILED, 'error' => 'The panel did not make the copy of WordPress, because the website was not made.']);
 
             return;
         }

@@ -332,6 +332,14 @@ class WebsiteMoveTest extends TestCase
         $this->postJson("/api/v1/websites/{$website->id}/move", ['serverId' => $new->id])
             ->assertJsonValidationErrors(['website' => 'A change of this website is in progress. Wait until it is complete.']);
         $making->update(['state' => JobState::Failed]);
+        // The job that makes a clone reads them too. A different job of the clone goes to its own server.
+        $clone = $website->replicate();
+        $clone->fill(['name' => 'clone.example', 'unix_user' => 'clonem_1a2b', 'cloned_from' => $website->id])->save();
+        $cloning = AgentJob::create(['server_id' => $old->id, 'website_id' => $clone->id, 'action' => AgentAction::CreateWebsite, 'title' => 'Clone', 'payload' => [], 'steps' => [], 'state' => JobState::Queued]);
+        $this->postJson("/api/v1/websites/{$website->id}/move", ['serverId' => $new->id])
+            ->assertJsonValidationErrors(['website' => 'A change of this website is in progress. Wait until it is complete.']);
+        $cloning->update(['state' => JobState::Succeeded]);
+        AgentJob::create(['server_id' => $old->id, 'website_id' => $clone->id, 'action' => AgentAction::SetLimits, 'title' => 'Apply resource limits', 'payload' => [], 'steps' => [], 'state' => JobState::Queued]);
         // An import sends the next parts of its websites to the server of the import.
         $import = Import::create(['customer_id' => $website->customer_id, 'server_id' => $old->id, 'source' => Import::UPLOAD, 'file_name' => 'a.tar.gz', 'status' => Import::RUNNING]);
         $this->postJson("/api/v1/websites/{$website->id}/move", ['serverId' => $new->id])

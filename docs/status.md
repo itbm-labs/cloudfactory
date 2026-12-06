@@ -387,6 +387,15 @@ one feature. In the list **Where**, put one path on each line.
   - `agent/internal/actions/wordpress_staging.go`
   - `web/src/pages/website/WordPressTab.tsx`
 
+- Clone a website to a new domain: a new live website on the same server with the files, a copy of each database, the variables and the cron jobs (off) of its source. A WordPress site of the clone connects to its database copy and gets the address of the clone, and search engines can index it. A staging copy also gets the cron jobs, turned off. The action **Clone website**, `cf websites clone` and `/v1/websites/{id}/clone`. Refer to [clones.md](clones.md). Not tested on a real server
+
+  Where:
+
+  - `api/app/Http/Controllers/Api/WebsiteCloneController.php`
+  - `api/app/Services/WebsiteCopy.php`
+  - `web/src/components/CloneWebsiteDialog.tsx`
+  - `cli/cmd/cf/siteclone.go`
+
 - WordPress object cache: the plugin Redis Object Cache with a Valkey database of the website, which the panel makes and removes. A staging copy gets its own Valkey database. The **WordPress** tab, `cf wordpress object-cache` and `/v1/websites/{id}/wordpress`. Refer to [wordpress.md](wordpress.md#object-cache). Not tested on a real server
 
   Where:

@@ -292,6 +292,8 @@ function FailedNotice({ website }: { website: Website }) {
   const retry = useAction(retryWebsite);
   const job = state.jobs.find((j) => j.websiteId === website.id && j.state === "failed");
   const staging = !!website.stagingOf;
+  // The job of a copy also copies the databases, with passwords that the panel does not keep.
+  const copy = staging || !!website.clonedFrom;
   return (
     <div className="alert alert-danger alert-stack mt" role="alert">
       <p><strong>The panel could not make this website.</strong> The website has no container on the server.</p>
@@ -299,10 +301,12 @@ function FailedNotice({ website }: { website: Website }) {
       <p>
         {staging
           ? "Delete this staging copy, and make the staging copy again."
-          : <>Correct the cause, and try again. If the cause is the image, select a different image on the <Link to={`/websites/${website.id}/runtime`}>Runtime</Link> tab: the panel then makes the website with that image.</>}
+          : copy
+            ? "Delete this clone, and clone the website again."
+            : <>Correct the cause, and try again. If the cause is the image, select a different image on the <Link to={`/websites/${website.id}/runtime`}>Runtime</Link> tab: the panel then makes the website with that image.</>}
       </p>
       <FormError error={retry.error} />
-      {!staging && <div className="btn-group"><button type="button" className="btn btn-primary" disabled={retry.busy} onClick={() => void retry.run(website.id)}>{retry.busy ? "Starting…" : "Try again"}</button></div>}
+      {!copy && <div className="btn-group"><button type="button" className="btn btn-primary" disabled={retry.busy} onClick={() => void retry.run(website.id)}>{retry.busy ? "Starting…" : "Try again"}</button></div>}
     </div>
   );
 }

@@ -110,6 +110,8 @@ class WebsiteResource extends JsonResource
                 'authorizedKeys' => $this->sftp_keys ?? [],
             ],
             'stagingOf' => $this->staging_of,
+            // The source of a clone (App\Services\WebsiteCopy).
+            'clonedFrom' => $this->cloned_from,
             // A preview of a pull request (App\Services\Previews): the website of the Git source
             // and the pull request. The panel removes the preview when the pull request closes.
             'previewOf' => ($p = $this->previewOf) ? [

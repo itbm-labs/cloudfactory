@@ -1158,6 +1158,70 @@ paths:
         '409': { description: The customer of the website is suspended. }
         '422': { $ref: '#/components/responses/Invalid' }
 
+  /v1/websites/{id}/clone:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    post:
+      tags: [Websites]
+      summary: Clone a website to a new domain
+      description: >-
+        Makes a new live website with the domain `name`, for the same customer, on the server of
+        the website. The clone gets the files, a copy of each database, the variables and the
+        cron jobs of the website. The cron jobs of the clone are off. The clone keeps the plan,
+        the runtime, the limits, the project environment and the settings of the website. It
+        does not get the other domains, the SFTP settings or the network membership of the
+        website. Each copy of a MariaDB or PostgreSQL database is in the database server of its
+        source database, and each database server gets one new database user with read-write
+        access to the copies in it. The data of a Valkey database is not copied: the clone gets
+        a new, empty Valkey database. The response shows the passwords of the new users once.
+
+
+        A WordPress site of the clone uses its database copy, gets the address of the clone,
+        and keeps the automatic updates of the website. Unlike a staging copy, search engines
+        can index the clone. The panel does not clone a staging copy, a preview, an app website
+        or a website that failed. When the server does not accept new websites, only an
+        administrator can clone a website of the server.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string, description: The domain of the clone. A domain that a website of a different customer uses needs a DNS TXT record first, as for a new website. }
+      responses:
+        '202':
+          description: The job makes the clone.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  website: { $ref: '#/components/schemas/Website' }
+                  job: { $ref: '#/components/schemas/Job' }
+                  databaseCredentials:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        engine: { $ref: '#/components/schemas/Engine' }
+                        user: { type: string }
+                        password: { type: string }
+                        databases: { type: array, items: { type: string } }
+                        host: { type: string, description: The host name that the application of the clone connects to. }
+                        port: { type: integer }
+                        databaseServerId: { type: string }
+                  wordpress:
+                    type: object
+                    description: Only when the website has a WordPress site with a known database. The agent sets this database copy and its user in wp-config.php of the clone, and then changes the site address to the address of the clone.
+                    properties:
+                      database: { type: string }
+                      user: { type: string }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { description: The customer is suspended, or the website moves to a different server. }
+        '422': { $ref: '#/components/responses/Invalid' }
+
   /v1/websites/{id}/staging:
     parameters:
       - { $ref: '#/components/parameters/Id' }
@@ -1169,10 +1233,10 @@ paths:
         PostgreSQL database of the website. Each copy is in the database server of its source
         database, and each database server gets one new database user with read-write access to
         the copies in it. The data of a Valkey database is not copied: the copy gets a new, empty
-        Valkey database, with its own user, for each Valkey database of the website. The response
-        shows the passwords of the new users once. The response is 422 when a database server
-        has no space for the copies, and when the website has a database in a database server
-        on a different server.
+        Valkey database, with its own user, for each Valkey database of the website. The copy
+        gets the cron jobs of the website, turned off. The response shows the passwords of the
+        new users once. The response is 422 when a database server has no space for the copies,
+        and when the website has a database in a database server on a different server.
       responses:
         '202':
           description: The job makes the copy.
@@ -13775,6 +13839,7 @@ components:
           items: { $ref: '#/components/schemas/Domain' }
         sftp: { $ref: '#/components/schemas/Sftp' }
         stagingOf: { type: [string, 'null'] }
+        clonedFrom: { type: [string, 'null'], description: The website that this website is a clone of. The panel keeps the value after it removes that website. }
         previewOf:
           type: [object, 'null']
           description: The pull request of a preview website. The panel removes the preview when the pull request closes.

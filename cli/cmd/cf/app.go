@@ -47,6 +47,9 @@ Usage:
   cf websites undelete WEBSITE                         Make a deleted website again on its server, with its databases, from
                                                        its newest backup. Run it again to try a step that failed again.
   cf websites start|stop|restart|staging WEBSITE      staging shows the passwords of the new database users once.
+  cf websites clone WEBSITE --name DOMAIN              Clone a website to a new domain: a new website on the same server with
+                                                       a copy of the files, the databases, the variables and the cron jobs
+                                                       (off). It shows the passwords of the new database users once.
   cf websites retry WEBSITE                            Make a website again after the first job failed.
   cf websites move WEBSITE --server SERVER
                                                        Move a website to a different server. Only an administrator. It keeps
@@ -1181,11 +1184,18 @@ func (a *app) change(ctx context.Context, method, path string, body any) error {
 			fmt.Fprintln(a.out, "Copy the passwords now. The panel does not show them again.")
 		}
 	}
-	// A staging copy of a WordPress site: the agent sets the database copy in wp-config.php.
+	// A staging copy or a clone of a WordPress site: the agent sets the database copy in
+	// wp-config.php.
 	if raw, ok := out["wordpress"]; ok {
 		var wp struct{ Database, User string }
 		json.Unmarshal(raw, &wp)
-		if wp.Database != "" && wp.User != "" {
+		var site struct{ ClonedFrom string }
+		json.Unmarshal(out["website"], &site)
+		switch {
+		case wp.Database == "" || wp.User == "":
+		case site.ClonedFrom != "":
+			fmt.Fprintf(a.out, "WordPress in the clone uses the database copy %s with the user %s. When the clone runs, the panel changes the site address.\n", wp.Database, wp.User)
+		default:
 			fmt.Fprintf(a.out, "WordPress in the copy uses the database copy %s with the user %s. When the copy runs, the panel changes the site address and asks search engines not to index the copy.\n", wp.Database, wp.User)
 		}
 	}
@@ -1418,7 +1428,7 @@ func (a *app) websites(ctx context.Context, sub string, args []string) error {
 		return a.websiteSet(ctx, args)
 	case "deleted", "undelete":
 		return a.deletedWebsites(ctx, sub, args)
-	case "delete", "start", "stop", "restart", "staging", "retry", "move":
+	case "delete", "start", "stop", "restart", "staging", "clone", "retry", "move":
 		if err := need(args, 1, "a website"); err != nil {
 			return err
 		}
@@ -1431,6 +1441,8 @@ func (a *app) websites(ctx context.Context, sub string, args []string) error {
 			return a.change(ctx, http.MethodDelete, "/websites/"+w.ID, nil)
 		case "staging":
 			return a.change(ctx, http.MethodPost, "/websites/"+w.ID+"/staging", nil)
+		case "clone":
+			return a.cloneWebsite(ctx, w, args[1:])
 		case "retry":
 			return a.change(ctx, http.MethodPost, "/websites/"+w.ID+"/retry", nil)
 		case "move":

@@ -19,7 +19,8 @@ use Illuminate\Http\Request;
  * - The lists that show no data of a customer: the runtime images and the database engines.
  *   The list of the database servers, so that the member can add a database.
  *
- * The member cannot add websites, also not a staging copy or a preview of a website in the list.
+ * The member cannot add websites, also not a staging copy, a clone or a preview of a website in
+ * the list.
  */
 class EnsureWebsiteList
 {
@@ -33,6 +34,7 @@ class EnsureWebsiteList
 
     /** The routes of a website in the list that make a new website. */
     private const NEW_WEBSITES = [
+        'websites/{id}/clone',
         'websites/{id}/staging',
         'websites/{websiteId}/previews',
     ];

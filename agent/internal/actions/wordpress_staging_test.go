@@ -174,6 +174,37 @@ func TestStageWordPressReplacesTheAddressOfTheLiveSite(t *testing.T) {
 	}
 }
 
+func TestStageWordPressOfACloneDoesNotHideTheSite(t *testing.T) {
+	d, f := withWordPress(t)
+	f.Rules = append([]execx.Rule{
+		{Prefix: wpCmd + "option get home", Output: "https://acme.example\n"},
+		{Prefix: wpCmd + "config get WP_", Err: errors.New("exit status 1: Error: The constant is not defined")},
+	}, f.Rules...)
+	job, err := d.StageWordPress(&agentv1.StageWordPressRequest{JobId: jobID2, WebsiteId: websiteID, Url: "https://shop.example",
+		FromUrls: []string{"https://acme.example"}, Clone: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, s := range job.Steps {
+		names = append(names, s.Name)
+	}
+	if got := strings.Join(names, "|"); got != "Replace the site address|Check WordPress" {
+		t.Errorf("steps = %s", got)
+	}
+	if err := runSteps(t, job, nil); err != nil {
+		t.Fatal(err)
+	}
+	if !f.Called(wpCmd + "search-replace //acme.example //shop.example") {
+		t.Error("the agent did not replace the address of the source")
+	}
+	for _, c := range []string{wpCmd + "option update blog_public", wpCmd + "config set WP_ENVIRONMENT_TYPE"} {
+		if f.Called(c) {
+			t.Errorf("a clone got %q", c)
+		}
+	}
+}
+
 func TestStageWordPressChecksTheAddresses(t *testing.T) {
 	d, _ := withWordPress(t)
 	for _, req := range []*agentv1.StageWordPressRequest{

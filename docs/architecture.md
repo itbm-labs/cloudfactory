@@ -2382,6 +2382,11 @@ complete. The automatic updates of the copy are off. When `StageWordPress` fails
 still uses its database copy: the **WordPress** tab shows the error, and the owner can use
 WP-CLI.
 
+A clone of a website (`WebsiteCopy`, refer to [clones.md](clones.md)) gets the same two jobs.
+The job `StageWordPress` of a clone has the field `clone`: the agent does not do the step
+**Hide from search engines**, because a clone is a live site. The clone keeps the automatic
+updates of its source.
+
 ### WordPress tools
 
 The **WordPress** tab also changes the plugins, the themes, the users and the debug mode of a
@@ -3148,7 +3153,8 @@ the two servers at the same time.
   website moves. At the end of the move, the panel sends the current state of the block to the
   new server (refer to [plans.md](plans.md#bandwidth-block)).
 - The panel does not start a move while a job of the website or of its staging copy is not
-  complete, or while an import of the customer runs on the old server.
+  complete, while the job that makes a clone of the website is not complete, or while an
+  import of the customer runs on the old server.
 - The backups of the files from before the move are in the repository of the old server. The
   panel can restore only a database from them. The weekly job of the old server removes them
   after the time for the backups of a deleted website (`forget_moved_website_ids` of
