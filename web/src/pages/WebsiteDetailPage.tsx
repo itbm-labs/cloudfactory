@@ -24,7 +24,7 @@ import { LogsTab } from "./website/LogsTab";
 import { RuntimeTab } from "./website/RuntimeTab";
 import { MalwareScanCard } from "./website/MalwareScanCard";
 import { SecurityTab } from "./website/SecurityTab";
-import { canChoosePlan, planChangeNote, SettingsTab } from "./website/SettingsTab";
+import { canChoosePlan, largerPlanAdvice, planChangeNote, SettingsTab } from "./website/SettingsTab";
 import { canHaveWordPress, WordPressTab } from "./website/WordPressTab";
 import { UptimeCard, UptimeTab } from "./website/UptimeTab";
 import { PluginActionsCard } from "../components/PluginActions";
@@ -352,7 +352,7 @@ export function WebsiteDetailPage() {
             <p>A {WEBSITE_KIND[website.kind].toLowerCase()} has no public address, so it has no domains.</p>
           </Empty>
         ))}
-        {tab === "usage" && <UsagePanel key={website.id} subject="website" id={website.id} />}
+        {tab === "usage" && <UsagePanel key={website.id} subject="website" id={website.id} planAdvice={largerPlanAdvice(state, state.customers.find((c) => c.id === website.customerId))} />}
         {tab === "uptime" && (website.kind === "public" ? <UptimeTab key={website.id} website={website} /> : (
           <Empty title="No uptime checks">
             <p>A {WEBSITE_KIND[website.kind].toLowerCase()} has no public address, so the panel cannot check it.</p>

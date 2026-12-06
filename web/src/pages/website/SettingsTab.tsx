@@ -24,6 +24,13 @@ export function planChangeNote(state: State, customer: Customer | undefined): st
   return provider ? `Only an administrator or ${provider} can change the plan.` : "Only an administrator can change the plan.";
 }
 
+/** What the user can do when a website needs more of a limit of its plan, for example bandwidth. */
+export function largerPlanAdvice(state: State, customer: Customer | undefined): string {
+  if (canChoosePlan(state, customer)) return "To give more, change the plan on the Settings tab.";
+  if (state.session.user.role === "owner") return "To get more, ask your provider for a larger plan.";
+  return planChangeNote(state, customer);
+}
+
 /** Resource limits of the website (FR-202). Only administrators can change them. */
 export function SettingsTab({ website }: { website: Website }) {
   const state = useStore();

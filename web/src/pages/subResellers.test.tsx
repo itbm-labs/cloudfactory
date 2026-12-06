@@ -5,7 +5,8 @@ import { afterEach, describe, expect, it } from "vitest";
 import { App } from "../App";
 import { getState, setContext, signIn } from "../api/store";
 import type { Role } from "../api/types";
-import { EMAIL, panelApi, reset, signedIn, website, type PanelApi } from "../test/panelApi";
+import { GB } from "../lib/format";
+import { EMAIL, panelApi, reset, signedIn, usageHistory, website, type PanelApi } from "../test/panelApi";
 
 // The sample data has two levels of resellers: Fjord Web Studio is a reseller below Northwind
 // Agency, and Birch Florist is a website owner below Fjord Web Studio (docs/resellers.md).
@@ -191,6 +192,20 @@ describe("sub-resellers", () => {
     await signedIn("administrator");
     render(<MemoryRouter initialEntries={[`/websites/${website(birch).id}/settings`]}><App /></MemoryRouter>);
     expect(options(within(main()).getByLabelText("Plan"))).toContain("Fjord Mini");
+  });
+
+  it("tells a reseller further up who gives a website more bandwidth", async () => {
+    const api = await signedIn("reseller");
+    // The website used 45 GB of its 50 GB this month.
+    api.on("GET /websites/*/usage?range=*", (_b, path) => ({ ...usageHistory(path), bandwidth: { month: "2026-11", bytes: 45 * GB, limitBytes: 50 * GB } }));
+    render(<MemoryRouter initialEntries={[`/websites/${website("birchflorist.example.org").id}/usage`]}><App /></MemoryRouter>);
+    await waitFor(() => expect(main().textContent).toContain("45 GB of 50 GB"));
+    expect(main().textContent).toContain("Only an administrator or Fjord Web Studio can change the plan.");
+    expect(main().textContent).not.toContain("Settings tab");
+    cleanup();
+    // The direct reseller changes the plan.
+    render(<MemoryRouter initialEntries={[`/websites/${website("cornerbakery.example.org").id}/usage`]}><App /></MemoryRouter>);
+    await waitFor(() => expect(main().textContent).toContain("To give more, change the plan on the Settings tab."));
   });
 
   it("gives an administrator the whole tree in the account of a reseller", async () => {
