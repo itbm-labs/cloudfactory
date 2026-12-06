@@ -133,6 +133,13 @@ export function NewWebsitePage() {
   const [planId, setPlanId] = useState(() => state.customers.find((c) => c.id === customerId)?.planId ?? plansUnder(state, null)[0]?.id ?? "");
   // A plan of a reseller is only for the customers below that reseller. A new customer has no reseller.
   const plans = plansUnder(state, state.customers.find((c) => c.id === customerId)?.resellerId);
+  // Who changes the plan of the selected customer: its direct reseller (docs/resellers.md#rights).
+  const planNote = () => {
+    const selected = state.customers.find((c) => c.id === customerId);
+    if (!reseller || customerId === state.session.contextId) return `Only ${state.account?.provider?.name ?? "your provider"} can change the plan of your account.`;
+    if (selected?.resellerId === state.session.contextId) return <>To change it, change the plan of the customer on the <Link to="/customers">Customers</Link> page.</>;
+    return `Only ${state.customers.find((c) => c.id === selected?.resellerId)?.name ?? "its reseller"} can change the plan of ${selected?.name ?? "this customer"}.`;
+  };
   // Empty: the panel selects the server by the server group and the policy of the plan
   // (docs/server-groups.md). An administrator can select a server.
   const [serverId, setServerId] = useState("");
@@ -327,9 +334,9 @@ export function NewWebsitePage() {
                 ))}
               </fieldset>
               ) : (
-                // CF-07: a website gets the plan of its customer. A reseller changes the plan of a customer on the Customers page.
+                // CF-07: a website gets the plan of its customer. The direct reseller changes the plan of a customer on the Customers page.
                 <p>Plan: <strong>{state.plans.find((p) => p.id === planId)?.name ?? "The plan of the customer"}</strong>.{" "}
-                  <span className="muted">{reseller && customerId !== state.session.contextId ? <>To change it, change the plan of the customer on the <Link to="/customers">Customers</Link> page.</> : "Only your provider can change the plan of your account."}</span>
+                  <span className="muted">{planNote()}</span>
                 </p>
               )}
               {webServers.length > 0 && <div style={{ marginTop: 16 }}>

@@ -1,6 +1,6 @@
 // Values that the UI derives from the state.
 
-import type { AttentionItem, RuntimeImage, SearchResult, Server, State, Website } from "./types";
+import type { AttentionItem, Customer, RuntimeImage, SearchResult, Server, State, Website } from "./types";
 import { daysUntil, longDate } from "../lib/format";
 
 export const imageOf = (s: State, w: Website): RuntimeImage | undefined => s.images.find((i) => i.id === w.runtime.imageId);
@@ -40,13 +40,35 @@ export function runtimeLabel(s: State, w: Website): string {
   }
 }
 
+// The reseller of each customer, for each list of customers. The store makes a new list after each change.
+const parentOf = new WeakMap<Customer[], Map<string, string | undefined>>();
+
 /**
- * True when the customer is in the selected account: the account itself, or a customer of the
- * account when the account is a reseller.
+ * True when the customer `id` is below the reseller `resellerId`, at any depth
+ * (docs/resellers.md). The other functions of the tree are in customerTree.ts.
+ */
+export function isBelow(s: State, id: string, resellerId: string): boolean {
+  let parent = parentOf.get(s.customers);
+  if (!parent) {
+    parent = new Map(s.customers.map((c) => [c.id, c.resellerId]));
+    parentOf.set(s.customers, parent);
+  }
+  // The walk stops at a loop in bad data.
+  const seen = new Set<string>([id]);
+  for (let up = parent.get(id); up && !seen.has(up); up = parent.get(up)) {
+    if (up === resellerId) return true;
+    seen.add(up);
+  }
+  return false;
+}
+
+/**
+ * True when the customer is in the selected account: the account itself, or a customer below the
+ * account, at any depth, when the account is a reseller (docs/resellers.md).
  */
 export function inContext(s: State, customerId: string): boolean {
   const ctx = s.session.contextId;
-  return ctx === "platform" || customerId === ctx || s.customers.some((c) => c.id === customerId && c.resellerId === ctx);
+  return ctx === "platform" || customerId === ctx || isBelow(s, customerId, ctx);
 }
 
 export function visibleWebsites(s: State): Website[] {

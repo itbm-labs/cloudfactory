@@ -49,9 +49,10 @@ describe("the transfer of a website to a different customer", () => {
     fireEvent.click(screen.getByRole("button", { name: "Transfer to a different customer" }));
     const dialog = screen.getByRole("dialog");
 
-    // The reseller sees only the other customers that it controls, and the reseller itself.
+    // The reseller sees only the other customers below it, at all depths, and the reseller itself.
     expect(within(dialog).getAllByRole("option").filter((o) => o.closest("select") === within(dialog).getByLabelText("New customer")).map((o) => o.textContent))
-      .toEqual(["Harbour Books", "Northwind Agency · reseller"]);
+      .toEqual(["Birch Florist", "Fjord Web Studio · reseller", "Harbour Books", "Northwind Agency · reseller"]);
+    fireEvent.change(within(dialog).getByLabelText("New customer"), { target: { value: customer("Harbour Books").id } });
     // The user reads what goes with the website.
     await waitFor(() => expect(dialog.textContent).toContain("The database server mariadb-1 goes with it."));
     expect(dialog.textContent).toContain("The mail domain goes with it, with its mailboxes and aliases: cornerbakery.example.org.");
@@ -101,25 +102,18 @@ describe("the transfer of a website to a different customer", () => {
   });
 
   it("shows a reseller only the plans that it can give", async () => {
-    // Sub Agency is a reseller below Northwind Agency, with a plan that it made.
-    await open("reseller", "cornerbakery.example.org", (api) => {
-      api.change<Customers>("/customers", (body) => {
-        const top = body.data.find((c) => c.name === "Northwind Agency")!;
-        body.data.push(
-          { ...top, id: "01m7cqzs80h56kh1000000sub1", name: "Sub Agency", resellerId: top.id },
-          { ...top, id: "01m7cqzs80h56kh1000000sub2", name: "Sub Shop", role: "owner", resellerId: "01m7cqzs80h56kh1000000sub1", planId: "01m7cqzs80tpf66h0000000001" },
-        );
-      });
-      api.change<{ data: { id: string; name: string; resellerId: string | null }[] }>("/plans", (body) => {
-        body.data.push({ ...body.data[0], id: "01m7cqzs80tpf66h000000sub1", name: "Sub plan", resellerId: "01m7cqzs80h56kh1000000sub1" });
-      });
-    });
+    await open("reseller", "cornerbakery.example.org");
     fireEvent.click(screen.getByRole("button", { name: "Transfer to a different customer" }));
     const dialog = screen.getByRole("dialog");
-    fireEvent.change(within(dialog).getByLabelText("New customer"), { target: { value: "01m7cqzs80h56kh1000000sub2" } });
-    // The API refuses the plan of Sub Agency: Northwind Agency did not make it.
-    const plans = options(within(dialog).getByLabelText("Plan"));
+    // Harbour Books is directly below Northwind Agency: the reseller selects a plan that it can give, not the plan that Fjord Web Studio made.
+    fireEvent.change(within(dialog).getByLabelText("New customer"), { target: { value: customer("Harbour Books").id } });
+    let plans = options(within(dialog).getByLabelText("Plan"));
     expect(plans).toContain("Northwind Small");
-    expect(plans).not.toContain("Sub plan");
+    expect(plans).not.toContain("Fjord Mini");
+    // Birch Florist is below Fjord Web Studio: only Fjord Web Studio selects a different plan, so the list has only the plan of Birch Florist.
+    fireEvent.change(within(dialog).getByLabelText("New customer"), { target: { value: customer("Birch Florist").id } });
+    plans = options(within(dialog).getByLabelText("Plan"));
+    expect(plans.slice(1)).toEqual(["Fjord Mini"]);
+    expect(plans[0]).toMatch(/^Keep the /);
   });
 });

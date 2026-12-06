@@ -1,0 +1,186 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+import { afterEach, describe, expect, it } from "vitest";
+import { App } from "../App";
+import { getState, setContext, signIn } from "../api/store";
+import type { Role } from "../api/types";
+import { EMAIL, panelApi, reset, signedIn, website, type PanelApi } from "../test/panelApi";
+
+// The sample data has two levels of resellers: Fjord Web Studio is a reseller below Northwind
+// Agency, and Birch Florist is a website owner below Fjord Web Studio (docs/resellers.md).
+
+afterEach(() => {
+  cleanup();
+  reset();
+});
+
+async function open(role: Role, path: string): Promise<PanelApi> {
+  const api = await signedIn(role);
+  render(<MemoryRouter initialEntries={[path]}><App /></MemoryRouter>);
+  return api;
+}
+
+const main = () => screen.getByRole("main");
+const row = (name: string) => within(main()).getByText(name).closest("tr")!;
+const customer = (name: string) => getState().customers.find((c) => c.name === name)!;
+const plan = (name: string) => getState().plans.find((p) => p.name === name)!;
+const options = (select: HTMLElement) => within(select).getAllByRole("option").map((o) => o.textContent ?? "");
+/** The labels of the actions in the row menu with the label `label`. */
+function menu(label: string): string[] {
+  fireEvent.click(screen.getByRole("button", { name: label }));
+  const items = screen.getAllByRole("menuitem").map((i) => i.textContent ?? "");
+  fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+  return items;
+}
+
+describe("sub-resellers", () => {
+  it("shows a reseller the whole tree below it, and the actions only for its direct customers", async () => {
+    await open("reseller", "/customers");
+    expect(main().textContent).toContain("The resellers and the website owners below you.");
+    expect(within(row("Fjord Web Studio")).getByText("Reseller")).toBeTruthy();
+    expect(within(row("Harbour Books")).getByText("Website owner")).toBeTruthy();
+    // A customer that is not directly below the reseller names its own reseller.
+    expect(row("Birch Florist").textContent).toContain("customer of Fjord Web Studio");
+    expect(row("Harbour Books").textContent).not.toContain("customer of");
+    // The plan of a reseller counts the websites of all customers below it: Birch Florist has one.
+    expect(row("Fjord Web Studio").textContent).toContain("1 of 5");
+
+    // Only the direct reseller changes the plan, the allowed plans and the suspension.
+    expect(menu("Actions for Fjord Web Studio")).toEqual(expect.arrayContaining(["Change plan…", "Allowed plans…", "Suspend…", "Export account…"]));
+    const birch = menu("Actions for Birch Florist");
+    expect(birch).toContain("Export account…");
+    expect(birch).not.toContain("Change plan…");
+    expect(birch).not.toContain("Suspend…");
+    expect(birch).not.toContain("Allowed plans…");
+    // An owner has no allowed plans.
+    expect(menu("Actions for Harbour Books")).not.toContain("Allowed plans…");
+  });
+
+  it("offers the plans that a reseller can give, and counts the tree, in the plan change of a sub-reseller", async () => {
+    await open("reseller", "/customers");
+    fireEvent.click(screen.getByRole("button", { name: "Actions for Fjord Web Studio" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Change plan…" }));
+    const dialog = screen.getByRole("dialog");
+    const select = within(dialog).getByLabelText("Plan");
+    expect(options(select)).toEqual(["Agency", "Business", "Northwind Small", "Starter"]);
+    // Starter allows 3 websites. Fjord Web Studio has none, but Birch Florist below it has one.
+    fireEvent.change(select, { target: { value: plan("Starter").id } });
+    expect(dialog.textContent).toContain("The website that Fjord Web Studio has now keeps its plan and limits.");
+  });
+
+  it("lets a reseller add a reseller below it, with a plan that it can give", async () => {
+    const api = await open("reseller", "/customers");
+    api.on("POST /customers", (body) => [201, { id: "01m7cqzs80h56kh1000000new1", ...(body as object), user: { email: "studio@lake.example.net", temporaryPassword: "Temp-1234-abcd" } }]);
+    fireEvent.click(screen.getByRole("button", { name: "Add customer" }));
+    const dialog = screen.getByRole("dialog");
+    expect(dialog.textContent).toContain("A reseller can add its own customers. It can give only the plans that you allow.");
+    // The reseller sees the Fjord Mini plan that Fjord Web Studio made, but cannot give it.
+    expect(options(within(dialog).getByLabelText("Plan"))).toEqual(["Agency", "Business", "Northwind Small", "Starter"]);
+    fireEvent.change(within(dialog).getByLabelText("Name"), { target: { value: "Lake Studio" } });
+    fireEvent.change(within(dialog).getByLabelText("Email"), { target: { value: "studio@lake.example.net" } });
+    fireEvent.change(within(dialog).getByLabelText("Role"), { target: { value: "reseller" } });
+    fireEvent.change(within(dialog).getByLabelText("Plan"), { target: { value: plan("Northwind Small").id } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Add customer" }));
+    await waitFor(() => expect(api.changes.some((c) => c.method === "POST" && c.path === "/customers")).toBe(true));
+    expect(api.changes.find((c) => c.path === "/customers")!.body).toEqual({
+      name: "Lake Studio", email: "studio@lake.example.net", planId: plan("Northwind Small").id, role: "reseller", createUser: true,
+    });
+  });
+
+  it("lets the direct reseller set the allowed plans of a sub-reseller", async () => {
+    const api = await open("reseller", "/customers");
+    const fjord = customer("Fjord Web Studio");
+    api.on("PATCH /customers/*", (body) => ({ ...fjord, ...(body as object) }));
+    fireEvent.click(screen.getByRole("button", { name: "Actions for Fjord Web Studio" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Allowed plans…" }));
+    const dialog = screen.getByRole("dialog");
+    expect(dialog.textContent).toContain("Allowed plans of Fjord Web Studio");
+    expect(dialog.textContent).toContain("Fjord Web Studio can always give its own plan, Northwind Small, and the plans that it makes.");
+    // Not its own plan, and not a plan that it made.
+    const boxes = within(dialog).getAllByRole("checkbox") as HTMLInputElement[];
+    expect(boxes.map((b) => b.closest("label")!.textContent)).toEqual(["Agency", "Business", "Starter"]);
+    expect(boxes.map((b) => b.checked)).toEqual([false, false, true]);
+    fireEvent.click(within(dialog).getByLabelText("Business"));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(api.changes.find((c) => c.method === "PATCH")).toEqual({ method: "PATCH", path: `/customers/${fjord.id}`, body: { allowedPlanIds: [plan("Business").id, plan("Starter").id] } });
+  });
+
+  it("shows the refusal of the allowed plans in the dialog", async () => {
+    const api = await open("reseller", "/customers");
+    api.on("PATCH /customers/*", () => [422, { message: "Select a plan that you can give to your customers.", errors: { "allowedPlanIds.0": ["Select a plan that you can give to your customers."] } }]);
+    fireEvent.click(screen.getByRole("button", { name: "Actions for Fjord Web Studio" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Allowed plans…" }));
+    const dialog = screen.getByRole("dialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    expect((await within(dialog).findByRole("alert")).textContent).toBe("Select a plan that you can give to your customers.");
+  });
+
+  it("does not offer the changes to a member without the customers:write scope", async () => {
+    const api = panelApi("reseller");
+    api.change<{ scopes: string[]; teamRole: string }>("/me", (me) => { me.teamRole = "viewer"; me.scopes = me.scopes.filter((s) => !s.endsWith(":write")); });
+    await signIn(EMAIL.reseller, "password");
+    render(<MemoryRouter initialEntries={["/customers"]}><App /></MemoryRouter>);
+    expect(within(main()).queryByRole("button", { name: "Add customer" })).toBeNull();
+    const fjord = menu("Actions for Fjord Web Studio");
+    expect(fjord).toContain("Export account…");
+    for (const action of ["Change plan…", "Allowed plans…", "Suspend…"]) expect(fjord).not.toContain(action);
+  });
+
+  it("lets a reseller sign in as a user at each depth, but change only the users of its direct customers", async () => {
+    await open("reseller", "/customers/users");
+    expect(menu("Actions for freya@fjordweb.example.net")).toEqual(["Sign in as this user…", "Reset password…", "Delete user…"]);
+    expect(menu("Actions for bo@birchflorist.example.org")).toEqual(["Sign in as this user…"]);
+  });
+
+  it("shows a reseller the totals of its whole tree on the account page", async () => {
+    await open("reseller", "/account");
+    const text = main().textContent;
+    expect(text).toContain("Websites6 of 50");
+    expect(text).toContain("Database servers3 of 20");
+    expect(within(main()).getByText("Mailboxes")).toBeTruthy();
+    expect(within(main()).getByText("Mail storage")).toBeTruthy();
+    expect(text).toContain("Your own websites have 1 database");
+    expect(text).toContain("You have 4 customers. The numbers above count your resources and the resources of all customers below you.");
+    expect(text).not.toContain("Their websites are not in these numbers.");
+  });
+
+  it("lets only an administrator or the direct reseller select the plan of a website", async () => {
+    const birch = "birchflorist.example.org";
+    await signedIn("reseller");
+    render(<MemoryRouter initialEntries={[`/websites/${website(birch).id}/settings`]}><App /></MemoryRouter>);
+    expect(main().textContent).toContain("Only an administrator or Fjord Web Studio can change the plan.");
+    expect(main().textContent).toContain("Only an administrator or Fjord Web Studio can change them.");
+    expect(within(main()).queryByLabelText("Plan")).toBeNull();
+    cleanup();
+    render(<MemoryRouter initialEntries={[`/websites/${website(birch).id}`]}><App /></MemoryRouter>);
+    expect(within(main()).queryByRole("link", { name: "Change plan" })).toBeNull();
+    expect(main().textContent).toContain("Only an administrator or Fjord Web Studio can change the plan.");
+    cleanup();
+    // A website of a direct customer: the reseller selects a plan that it can give.
+    render(<MemoryRouter initialEntries={[`/websites/${website("cornerbakery.example.org").id}/settings`]}><App /></MemoryRouter>);
+    expect(options(within(main()).getByLabelText("Plan"))).toEqual(["Agency", "Business", "Northwind Small", "Starter"]);
+    expect(main().textContent).toContain("To change them, select a different plan.");
+    cleanup();
+    reset();
+
+    await signedIn("administrator");
+    render(<MemoryRouter initialEntries={[`/websites/${website(birch).id}/settings`]}><App /></MemoryRouter>);
+    expect(options(within(main()).getByLabelText("Plan"))).toContain("Fjord Mini");
+  });
+
+  it("gives an administrator the whole tree in the account of a reseller", async () => {
+    await open("administrator", "/websites");
+    act(() => setContext(customer("Northwind Agency").id));
+    // Birch Florist is two levels below Northwind Agency.
+    expect(main().textContent).toContain("birchflorist.example.org");
+    expect(main().textContent).toContain("Showing 6 of 6 websites");
+  });
+
+  it("shows a reseller its own brand, not the brand of a reseller below it", async () => {
+    await open("reseller", "/brand");
+    expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe(customer("Northwind Agency").branding?.name);
+    expect((screen.getByLabelText("Name") as HTMLInputElement).value).not.toBe("Fjord Web");
+  });
+});

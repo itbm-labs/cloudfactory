@@ -1,18 +1,36 @@
 import { type ReactNode, useState } from "react";
+import { isProviderOf, plansToGive, providerName } from "../../api/customerTree";
 import { useAction, useStore } from "../../api/hooks";
-import { plansUnder } from "../../api/resellerPlans";
 import { setLimits, setWebsitePlan } from "../../api/store";
-import type { Limits, Website } from "../../api/types";
+import type { Customer, Limits, State, Website } from "../../api/types";
 import { Card, Field, FormError } from "../../components/ui";
 import { GB, MB } from "../../lib/format";
 import { DISK_LIMIT_NOT_APPLIED } from "../../lib/labels";
 import { MaintenanceCard } from "./MaintenanceCard";
 import { TransferDialog } from "./TransferDialog";
 
+/**
+ * True when the user selects the plan of a website of the customer: an administrator, or the
+ * direct reseller of the customer (WebsiteController::canChoosePlan).
+ */
+export function canChoosePlan(state: State, customer: Customer | undefined): boolean {
+  return state.session.user.role === "administrator" || (!!customer && isProviderOf(state, customer));
+}
+
+/** Who can change the plan of a website of the customer, for a user who cannot (docs/resellers.md#rights). */
+export function planChangeNote(state: State, customer: Customer | undefined): string {
+  if (state.session.user.role === "owner") return "Only your provider can change the plan.";
+  const provider = customer && providerName(state, customer);
+  return provider ? `Only an administrator or ${provider} can change the plan.` : "Only an administrator can change the plan.";
+}
+
 /** Resource limits of the website (FR-202). Only administrators can change them. */
 export function SettingsTab({ website }: { website: Website }) {
   const state = useStore();
   const isAdmin = state.session.user.role === "administrator";
+  const customer = state.customers.find((c) => c.id === website.customerId);
+  const choosePlan = canChoosePlan(state, customer);
+  const provider = customer && providerName(state, customer);
   const [transferring, setTransferring] = useState(false);
   const [form, setForm] = useState({
     vcpus: String(website.limits.vcpus),
@@ -53,7 +71,13 @@ export function SettingsTab({ website }: { website: Website }) {
       <Card title="Resource limits">
         <form className="card-body" noValidate onSubmit={(e) => { e.preventDefault(); void save.run(); }}>
           <FormError error={save.error} />
-          <p className="muted" style={{ marginBottom: 14 }}>{isAdmin ? "cgroup v2 applies these limits to the container of the website. The plan sets the default values." : "The server applies these limits to the website. They come from the plan. Only your provider can change them."}</p>
+          <p className="muted" style={{ marginBottom: 14 }}>{isAdmin
+            ? "cgroup v2 applies these limits to the container of the website. The plan sets the default values."
+            : state.session.user.role === "owner"
+              ? "The server applies these limits to the website. They come from the plan. Only your provider can change them."
+              : choosePlan
+                ? "The server applies these limits to the website. They come from the plan. To change them, select a different plan."
+                : `The server applies these limits to the website. They come from the plan. Only an administrator${provider ? ` or ${provider}` : ""} can change them.`}</p>
           <div className="form-row">
             {fields.map(([k, label, hint]) => (
               <Field key={k} label={label} hint={hint}>
@@ -67,9 +91,9 @@ export function SettingsTab({ website }: { website: Website }) {
       <div className="stack">
       <Card title="Plan">
         <div className="card-body">
-          {/* CF-07: an owner cannot select the plan. The API refuses it. */}
-          {state.session.user.role === "owner" ? (
-            <p>Plan: <strong>{state.plans.find((p) => p.id === website.planId)?.name ?? "The plan of your account"}</strong>. <span className="muted">Only your provider can change the plan.</span></p>
+          {/* CF-07: only an administrator or the direct reseller of the customer selects the plan. The API refuses it for other users. */}
+          {!choosePlan ? (
+            <p>Plan: <strong>{state.plans.find((p) => p.id === website.planId)?.name ?? "The plan of your account"}</strong>. <span className="muted">{planChangeNote(state, customer)}</span></p>
           ) : (
           <Field label="Plan" hint="A new plan also sets new resource limits.">
             {(p) => (
@@ -78,7 +102,7 @@ export function SettingsTab({ website }: { website: Website }) {
                 const plan = state.plans.find((x) => x.id === e.target.value)!;
                 setForm({ vcpus: String(plan.limits.vcpus), memory: String(plan.limits.memoryBytes / MB), disk: String(plan.limits.diskBytes / GB), io: String(plan.limits.diskIoBytesPerSecond / MB), iops: String(plan.limits.diskIops ?? 0), inodes: String(plan.limits.inodes ?? 0), processes: String(plan.limits.processes) });
               }}>
-                {plansUnder(state, state.customers.find((c) => c.id === website.customerId)?.resellerId, website.planId).map((plan) => <option key={plan.id} value={plan.id}>{plan.name}</option>)}
+                {plansToGive(state, customer?.resellerId, website.planId).map((plan) => <option key={plan.id} value={plan.id}>{plan.name}</option>)}
               </select>
             )}
           </Field>
@@ -90,7 +114,7 @@ export function SettingsTab({ website }: { website: Website }) {
       {(isAdmin || state.session.user.role === "reseller") && (
         <Card title="Customer">
           <div className="card-body">
-            <p>This website is a website of <strong>{state.customers.find((c) => c.id === website.customerId)?.name ?? "a customer"}</strong>.</p>
+            <p>This website is a website of <strong>{customer?.name ?? "a customer"}</strong>.</p>
             {website.stagingOf || website.previewOf
               ? <p className="muted small" style={{ marginTop: 10 }}>A staging copy and a preview go to a different customer with their website.</p>
               : <button type="button" className="btn" style={{ marginTop: 10 }} disabled={website.status !== "running" && website.status !== "stopped"} onClick={() => setTransferring(true)}>Transfer to a different customer</button>}

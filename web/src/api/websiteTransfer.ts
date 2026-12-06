@@ -3,6 +3,7 @@
 // a reseller with the two customers below it. "Move" is a move to a different server
 // (moveWebsite in the store).
 
+import { givablePlans } from "./customerTree";
 import * as live from "./live";
 import { plansUnder } from "./resellerPlans";
 import { ApiError, refresh } from "./store";
@@ -62,13 +63,16 @@ export function transferTargets(state: State, website: Website): Customer[] {
 
 /**
  * The plans that the user can give with a transfer to a customer. An administrator gives each
- * plan that the customer can have. A reseller gives only the plans of the provider, its own
- * plans and the plan of the customer: not a plan that a reseller below it made.
+ * plan that the customer can have. A reseller selects a different plan only for a customer
+ * directly below it, and only a plan that it can give or the plan of the customer
+ * (WebsiteTransfer::prepare). For a customer deeper down, it can select only the plan of the
+ * customer. With no plan, the website keeps its plan only when the provider of the customer can
+ * give it (docs/resellers.md#transfer).
  */
 export function transferPlans(state: State, to: Customer | undefined): Plan[] {
-  const plans = plansUnder(state, to?.resellerId, to?.planId);
-  if (state.session.user.role === "administrator") return plans;
-  return plans.filter((p) => !p.resellerId || p.resellerId === state.session.contextId || p.id === to?.planId);
+  if (state.session.user.role === "administrator") return plansUnder(state, to?.resellerId, to?.planId);
+  if (to && to.resellerId === state.session.contextId) return givablePlans(state, to.planId);
+  return state.plans.filter((p) => p.id === to?.planId);
 }
 
 const within = (name: string, domains: Domain[]) => domains.some((d) => name === d.name || name.endsWith(`.${d.name}`));

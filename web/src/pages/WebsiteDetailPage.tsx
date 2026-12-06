@@ -24,7 +24,7 @@ import { LogsTab } from "./website/LogsTab";
 import { RuntimeTab } from "./website/RuntimeTab";
 import { MalwareScanCard } from "./website/MalwareScanCard";
 import { SecurityTab } from "./website/SecurityTab";
-import { SettingsTab } from "./website/SettingsTab";
+import { canChoosePlan, planChangeNote, SettingsTab } from "./website/SettingsTab";
 import { canHaveWordPress, WordPressTab } from "./website/WordPressTab";
 import { UptimeCard, UptimeTab } from "./website/UptimeTab";
 import { PluginActionsCard } from "../components/PluginActions";
@@ -119,6 +119,7 @@ function RuntimeCard({ website }: { website: Website }) {
 export function ResourcesCard({ website }: { website: Website }) {
   const state = useStore();
   const plan = state.plans.find((p) => p.id === website.planId);
+  const customer = state.customers.find((c) => c.id === website.customerId);
   const { use, limits } = website;
   // Audit item U4: a disk limit that the server does not apply must not look like a limit that it applies.
   const diskNote = website.diskLimitApplied === false ? DISK_LIMIT_NOT_APPLIED : undefined;
@@ -147,7 +148,7 @@ export function ResourcesCard({ website }: { website: Website }) {
           </div>
         ))}
         <p className="muted small" style={{ marginTop: 16 }}>
-          Limits come from the {plan?.name} plan. {state.session.user.role === "owner" ? "Only your provider can change the plan." : <Link to={`/websites/${website.id}/settings`}>Change plan</Link>}
+          Limits come from the {plan?.name} plan. {canChoosePlan(state, customer) ? <Link to={`/websites/${website.id}/settings`}>Change plan</Link> : planChangeNote(state, customer)}
         </p>
       </div>
     </Card>
