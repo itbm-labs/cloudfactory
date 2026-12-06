@@ -185,7 +185,7 @@ export function CreateServerDialog({ onClose, onCreated }: { onClose: () => void
                     </label>
                   ))}
                 </fieldset>
-                {fieldError(errors, "roles") && <p className="field-error" role="alert">{fieldError(errors, "roles")}</p>}
+                {fieldError(errors, "roles") && <p className="text-danger small" role="alert">{fieldError(errors, "roles")}</p>}
                 <Field label="Server group" hint="Optional. Refer to Server groups." error={errors?.serverGroupId}>
                   {(f) => (
                     <select {...f} className="select" value={groupId} onChange={(e) => setGroupId(e.target.value)}>
@@ -198,7 +198,7 @@ export function CreateServerDialog({ onClose, onCreated }: { onClose: () => void
                   // One key on each line: a fingerprint is longer than a column of a phone.
                   <fieldset className="checkbox-list" style={{ gridTemplateColumns: "minmax(0, 1fr)" }} aria-describedby="provider-server-keys">
                     <legend>SSH keys</legend>
-                    <p className="hint" id="provider-server-keys" style={{ marginTop: 0 }}>Optional. These keys can sign in as root. With no key, use the console of {p} to sign in.</p>
+                    <p className="muted small" id="provider-server-keys" style={{ margin: "0 0 4px" }}>Optional. These keys can sign in as root. With no key, use the console of {p} to sign in.</p>
                     {keys.map((k) => (
                       <label key={k.id} className="check">
                         <input type="checkbox" checked={sshKeys.includes(k.id)} onChange={(e) => setSshKeys(e.target.checked ? [...sshKeys, k.id] : sshKeys.filter((x) => x !== k.id))} />
@@ -209,7 +209,7 @@ export function CreateServerDialog({ onClose, onCreated }: { onClose: () => void
                 ) : (
                   <p className="muted small" style={{ marginTop: 14 }}>{p} has no SSH keys in this account. With no key, use the console of {p} to sign in.</p>
                 )}
-                {fieldError(errors, "sshKeys") && <p className="field-error" role="alert">{fieldError(errors, "sshKeys")}</p>}
+                {fieldError(errors, "sshKeys") && <p className="text-danger small" role="alert">{fieldError(errors, "sshKeys")}</p>}
                 <p className="muted small" style={{ marginTop: 14 }}>The panel makes a join token for this server. The token works one time, for 60 minutes. The new server installs Cloudfactory with cloud-init and joins the panel. This usually takes less than 15 minutes.</p>
                 <p className="muted small" style={{ marginTop: 8 }}>
                   {p} charges for the server from now, also when it does not join. The price{price ? ` (${priceText(price)})` : ""} is for the server type. {p} can charge more, for example for the IPv4 address.
