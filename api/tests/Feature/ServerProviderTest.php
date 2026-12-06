@@ -135,6 +135,14 @@ class ServerProviderTest extends TestCase
     {
         $this->actingWith($this->user());
         $account = $this->serverAccount();
+        // A server that waits to join, and a server that joined. Both are at the provider.
+        $row = fn (array $values) => ProviderServer::create($values + [
+            'server_provider_account_id' => $account->id, 'roles' => ['web'], 'location' => 'nbg1', 'server_type' => 'cx32', 'image' => 'debian-13',
+            'spec' => [], 'provider_id' => '61822743', 'expires_at' => now()->addHour(),
+        ]);
+        $waiting = $row(['name' => 'web-05', 'state' => ProviderServer::JOINING]);
+        $joined = $this->server(['name' => 'web-06']);
+        $row(['name' => 'web-06', 'state' => ProviderServer::JOINED, 'server_id' => $joined->id, 'provider_id' => '61822744']);
         $routes = fn () => [
             $this->getJson('/api/v1/server-provider-accounts'),
             $this->getJson('/api/v1/provider-servers'),
@@ -143,6 +151,8 @@ class ServerProviderTest extends TestCase
             $this->deleteJson("/api/v1/server-provider-accounts/{$account->id}"),
             $this->getJson("/api/v1/server-provider-accounts/{$account->id}/catalogue"),
             $this->postJson('/api/v1/provider-servers', ['accountId' => $account->id, 'name' => 'web-04', 'location' => 'nbg1', 'serverType' => 'cx32', 'image' => 'debian-13']),
+            $this->deleteJson("/api/v1/provider-servers/{$waiting->id}?atProvider=1"),
+            $this->deleteJson("/api/v1/servers/{$joined->id}?atProvider=1"),
         ];
 
         $customer = $this->customer();
@@ -155,10 +165,10 @@ class ServerProviderTest extends TestCase
 
         // A token with the read scope lists, and changes nothing. The catalogue needs the write scope.
         $this->actingWith($this->user(), ['servers:read']);
-        [$list, $servers, $add, $change, $remove, $catalogue, $create] = $routes();
+        [$list, $servers, $add, $change, $remove, $catalogue, $create, $discard, $delete] = $routes();
         $list->assertOk();
         $servers->assertOk();
-        foreach ([$add, $change, $remove, $catalogue, $create] as $response) {
+        foreach ([$add, $change, $remove, $catalogue, $create, $discard, $delete] as $response) {
             $response->assertForbidden();
         }
 
@@ -180,15 +190,20 @@ class ServerProviderTest extends TestCase
         $this->withToken($session)->getJson("/api/v1/server-provider-accounts/{$account->id}/catalogue")->assertOk();
         $this->app['auth']->forgetGuards();
 
-        // A plugin cannot add accounts or create servers: a created server joins the panel.
+        // A plugin cannot add accounts, or create or delete servers: a created server joins the panel.
         $pluginUser = User::factory()->create(['role' => Role::Administrator, 'plugin_id' => $this->plugin->id]);
         $this->actingWith($pluginUser);
-        [$list, $servers, $add, $change, $remove, $catalogue, $create] = $routes();
+        [$list, $servers, $add, $change, $remove, $catalogue, $create, $discard, $delete] = $routes();
         $list->assertOk();
-        foreach ([$add, $change, $remove, $catalogue, $create] as $response) {
+        foreach ([$add, $change, $remove, $catalogue, $create, $discard, $delete] as $response) {
             $response->assertForbidden()->assertJsonPath('message', 'A plugin cannot make this request.');
         }
         $this->assertSame(2, ServerProviderAccount::count());
+        // Nobody of these deleted a server at the provider, or removed a server from the panel.
+        $this->assertCount(0, $this->callsFor('remove'));
+        $this->assertCount(0, $this->callsFor('create'));
+        $this->assertSame(ProviderServer::JOINING, $waiting->fresh()->state);
+        $this->assertNotNull($joined->fresh());
     }
 
     public function test_the_catalogue_has_only_the_choices_that_cloudfactory_supports(): void

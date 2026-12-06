@@ -6845,9 +6845,12 @@ paths:
 
 
         The response is 422 with `provider` when the plugin answered 400, 401, 403, 404, 413 or
-        422: the provider made no server, and the panel keeps no row and no token. It is 422
+        422, or when the panel did not send the request because it refuses the address of the
+        plugin: the provider made no server, and the panel keeps no row and no token. It is 422
         with `name` when the name is in use, also by a server at a provider that did not join,
-        and when 10 servers wait to join.
+        and when 10 servers that did not join count. A server counts until it joins, until the
+        provider deletes it at the request of the panel, or until 60 minutes after its creation,
+        also when it was removed only from the panel.
       requestBody:
         required: true
         content:
@@ -6886,12 +6889,12 @@ paths:
       tags: [Servers]
       summary: Remove a server at a provider that did not join
       description: >-
-        Only an administrator. The join token of the server stops working. The response is 422
-        (`server`) for a server that joined (remove it with `DELETE /v1/servers/{id}`), and for
-        a server in the state `creating` with no ID at the provider in its first 5 minutes,
+        Only an administrator. The join token of the server stops working first. The response is
+        422 (`server`) for a server that joined (remove it with `DELETE /v1/servers/{id}`), and
+        for a server in the state `creating` with no ID at the provider in its first 5 minutes,
         because the provider can still make it.
       parameters:
-        - { name: atProvider, in: query, required: false, schema: { type: boolean }, description: 'With atProvider=1, the plugin first deletes the server at the provider. When the provider does not delete it, the response is 422 (`atProvider`) and nothing changes.' }
+        - { name: atProvider, in: query, required: false, schema: { type: boolean }, description: 'With atProvider=1, the plugin then deletes the server at the provider. When the provider does not delete it, the response is 422 (`atProvider`), and the server stays in the state `failed`, because its token does not work now.' }
       responses:
         '204': { description: Removed. }
         '403': { $ref: '#/components/responses/Forbidden' }

@@ -280,7 +280,8 @@ class Providers
             return ['outcome' => 'unknown', 'server' => null, 'error' => "The plugin of {$account->providerName()} gave no server."];
         }
         // A 409 is the answer of the plugin to a request that it saw before, and a proxy can send
-        // 408 or 429 after the plugin made the server. Only these statuses mean "no server".
+        // 408 or 429 after the plugin made the server. Only these statuses, and a request that
+        // the panel did not send, mean "no server".
         $refused = ! $result['sent'] || in_array($result['status'], self::REFUSED, true);
 
         return ['outcome' => $refused ? 'refused' : 'unknown', 'server' => null, 'error' => $result['error']];
@@ -435,11 +436,15 @@ class Providers
         $message = is_string($answer['error'] ?? null) && trim($answer['error']) !== '' ? mb_substr(trim($answer['error']), 0, self::MAX_ERROR) : null;
         Log::warning("The server provider {$definition['id']} of the plugin {$plugin->slug} failed the operation {$operation}: {$result['error']}".($message !== null ? " {$message}" : ''));
 
+        // With no request, for example when the panel refuses the address of the plugin, the
+        // provider did nothing.
         return [
             'answer' => [],
-            'error' => $message ?? "The plugin of {$definition['name']} did not answer. Try again later.",
+            'error' => $message ?? ($result['sent']
+                ? "The plugin of {$definition['name']} did not answer. Try again later."
+                : "The panel cannot connect to the address of the plugin of {$definition['name']}. The log of the panel has the details."),
             'status' => $result['status'],
-            'sent' => true,
+            'sent' => $result['sent'],
         ];
     }
 

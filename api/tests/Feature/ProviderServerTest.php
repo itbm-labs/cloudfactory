@@ -9,6 +9,7 @@ use App\Models\Server;
 use App\Models\ServerGroup;
 use App\Models\ServerProviderAccount;
 use App\Models\Setting;
+use App\Services\Plugins\Outbound;
 use Illuminate\Log\Events\MessageLogged;
 use Illuminate\Routing\Middleware\ThrottleRequests;
 use Illuminate\Support\Facades\DB;
@@ -27,6 +28,8 @@ use Tests\TestCase;
 class ProviderServerTest extends TestCase
 {
     use FakeServerProvider;
+
+    private const LIMIT = '10 new servers at providers did not join the panel yet. Wait until a server joins, or delete a server at its provider, first. A server that you remove only from the panel counts for 60 minutes after its creation.';
 
     private ServerProviderAccount $account;
 
@@ -248,12 +251,13 @@ class ProviderServerTest extends TestCase
         ProviderServer::where('name', 'web-05')->update(['state' => ProviderServer::FAILED]);
         $this->create(['name' => 'web-05'])->assertUnprocessable()->assertJsonValidationErrors(['name' => 'A new server at a provider has this name. Remove it on the page Servers, or use a different name.']);
 
-        // At most 10 servers wait to join.
-        foreach (range(7, 15) as $n) {
+        // At most 10 servers that did not join count. The failed web-05 counts until 60 minutes
+        // after its creation, because it can still run at the provider.
+        foreach (range(7, 14) as $n) {
             $this->create(['name' => "web-{$n}"])->assertCreated();
         }
-        $this->assertSame(10, ProviderServer::whereIn('state', ProviderServer::WAITING)->count());
-        $this->create(['name' => 'web-16'])->assertUnprocessable()->assertJsonValidationErrors(['name' => '10 new servers wait to join the panel. Wait until they join, or remove one, first.']);
+        $this->assertSame(9, ProviderServer::whereIn('state', ProviderServer::WAITING)->count());
+        $this->create(['name' => 'web-15'])->assertUnprocessable()->assertJsonValidationErrors(['name' => self::LIMIT]);
 
         // A plugin that is off, and a panel that other servers cannot reach.
         ProviderServer::query()->delete();
@@ -420,11 +424,26 @@ class ProviderServerTest extends TestCase
         $this->assertNull(ProviderServer::sole()->error);
         $this->postJson('/api/agent/v1/join', $this->joinBody($token, 'web-05'))->assertCreated();
 
-        // The server at the provider cannot join when a server took its name meanwhile.
+        // The server at the provider cannot join when a server took its name meanwhile. The agent
+        // does not try again, so the server fails at once, and its token stops.
         Server::where('name', 'web-05')->update(['name' => 'web-04']);
-        $this->postJson('/api/agent/v1/join', $this->joinBody($this->lastToken()))->assertUnprocessable();
-        $this->assertSame('The server tried to join, but the panel has a different server with the name web-04 now.', ProviderServer::sole()->error);
-        $this->assertSame(ProviderServer::JOINING, ProviderServer::sole()->state);
+        $token = $this->lastToken();
+        $this->postJson('/api/agent/v1/join', $this->joinBody($token))->assertUnprocessable();
+        $error = 'The server tried to join, but the panel has a different server with the name web-04 now. Remove the server, and create it again with a different name.';
+        $row = ProviderServer::sole();
+        $this->assertSame(ProviderServer::FAILED, $row->state);
+        $this->assertSame($error, $row->error);
+        $this->assertTrue(JoinToken::findOrFail($row->join_token_id)->expires_at->lessThanOrEqualTo(now()));
+        $this->assertDatabaseHas('audit_entries', ['action' => 'Server did not join', 'target' => 'web-04 (Hetzner)', 'actor' => 'System']);
+
+        // The check keeps the error, and does not ask the provider for a failed server.
+        $this->travel(2)->minutes();
+        $this->check();
+        $this->assertSame($error, ProviderServer::sole()->error);
+        $this->assertCount(0, $this->callsFor('status'));
+        // The token does not work also when the name is free again.
+        Server::where('name', 'web-04')->update(['name' => 'web-05']);
+        $this->postJson('/api/agent/v1/join', $this->joinBody($token))->assertUnauthorized();
     }
 
     public function test_an_administrator_removes_a_server_that_did_not_join(): void
@@ -436,8 +455,12 @@ class ProviderServerTest extends TestCase
         $this->answers['remove'] = [422, ['error' => 'The server 61822743 at Hetzner is not a server that this panel made. Delete it in the console of Hetzner.']];
         $this->deleteJson("/api/v1/provider-servers/{$id}?atProvider=1")->assertUnprocessable()
             ->assertJsonValidationErrors(['atProvider' => 'The server 61822743 at Hetzner is not a server that this panel made. Delete it in the console of Hetzner.']);
-        $this->assertNotNull(ProviderServer::find($id));
-        $this->assertTrue(JoinToken::where('token_hash', hash('sha256', $token))->sole()->expires_at->isFuture());
+        // The token stopped before the request to the provider. The server stays, as failed.
+        $failed = ProviderServer::findOrFail($id);
+        $this->assertSame(ProviderServer::FAILED, $failed->state);
+        $this->assertSame('The panel stopped the join token, because you asked to delete the server. Hetzner did not delete the server. Remove the server again.', $failed->error);
+        $this->assertTrue(JoinToken::where('token_hash', hash('sha256', $token))->sole()->expires_at->lessThanOrEqualTo(now()));
+        $this->assertSame(0, AuditEntry::where('action', 'Server did not join')->count());
 
         $this->answers['remove'] = [200, []];
         $this->deleteJson("/api/v1/provider-servers/{$id}?atProvider=1")->assertNoContent();
@@ -474,6 +497,80 @@ class ProviderServerTest extends TestCase
         $this->deleteJson("/api/v1/provider-servers/{$id}?atProvider=1")->assertUnprocessable()
             ->assertJsonValidationErrors(['atProvider' => 'The plugin Hetzner Cloud servers is off. Turn it on, on the page Plugins.']);
         $this->deleteJson("/api/v1/provider-servers/{$id}")->assertNoContent();
+    }
+
+    public function test_no_agent_joins_while_the_provider_deletes_the_server(): void
+    {
+        $id = $this->create()->assertCreated()->json('id');
+        $token = $this->lastToken();
+        $joins = [];
+        $this->answers['remove'] = function () use ($token, &$joins) {
+            $joins[] = $this->postJson('/api/agent/v1/join', $this->joinBody($token))->status();
+
+            return Http::response([], 200);
+        };
+        $this->deleteJson("/api/v1/provider-servers/{$id}?atProvider=1")->assertNoContent();
+        $this->assertSame([401], $joins);
+        $this->assertSame(0, Server::count());
+        $this->assertNull(ProviderServer::find($id));
+        $this->assertDatabaseHas('audit_entries', ['action' => 'Deleted server at provider', 'target' => 'web-04 (Hetzner)']);
+    }
+
+    public function test_a_server_that_leaves_only_the_panel_counts_against_the_limit_for_60_minutes(): void
+    {
+        // The test sends more than 10 requests in one minute.
+        $this->withoutMiddleware(ThrottleRequests::class);
+        $created = $this->answers['create'];
+        // A server that leaves only the panel continues to run at the provider, so a script
+        // cannot create servers without end.
+        foreach (range(1, 10) as $n) {
+            $id = $this->create(['name' => "web-{$n}"])->assertCreated()->json('id');
+            $this->deleteJson("/api/v1/provider-servers/{$id}")->assertNoContent();
+        }
+        $this->assertSame(0, ProviderServer::count());
+        $this->create(['name' => 'web-11'])->assertUnprocessable()->assertJsonValidationErrors(['name' => self::LIMIT]);
+        $this->assertCount(10, $this->callsFor('create'));
+
+        // 60 minutes after their creation, they do not count. A refused create does not count,
+        // and a server that the provider deleted at the request of the panel does not count.
+        $this->travel(61)->minutes();
+        $this->answers['create'] = [422, ['error' => 'Hetzner has no free server of the type cx32 in nbg1 now.']];
+        $this->create(['name' => 'web-11'])->assertUnprocessable()->assertJsonValidationErrors('provider');
+        $this->answers['create'] = $created;
+        $id = $this->create(['name' => 'web-11'])->assertCreated()->json('id');
+        $this->deleteJson("/api/v1/provider-servers/{$id}?atProvider=1")->assertNoContent();
+        foreach (range(12, 21) as $n) {
+            $this->create(['name' => "web-{$n}"])->assertCreated();
+        }
+        $this->create(['name' => 'web-22'])->assertUnprocessable()->assertJsonValidationErrors(['name' => self::LIMIT]);
+
+        // A server that joined does not count.
+        $this->postJson('/api/agent/v1/join', $this->joinBody($this->lastToken()))->assertCreated();
+        $this->create(['name' => 'web-22'])->assertCreated();
+    }
+
+    public function test_a_request_that_the_panel_does_not_send_leaves_no_server_and_no_token(): void
+    {
+        // The catalogue is in the cache. Then the address of the plugin changes.
+        $this->getJson("/api/v1/server-provider-accounts/{$this->account->id}/catalogue")->assertOk();
+        foreach ([[], ['169.254.169.254'], ['127.0.0.1']] as $addresses) {
+            $this->app->instance(Outbound::class, new class($addresses) extends Outbound
+            {
+                /** @param  list<string>  $list */
+                public function __construct(private array $list) {}
+
+                public function addresses(string $host): array
+                {
+                    return $this->list;
+                }
+            });
+            $this->create()->assertUnprocessable()
+                ->assertJsonValidationErrors(['provider' => 'The panel cannot connect to the address of the plugin of Hetzner. The log of the panel has the details.']);
+        }
+        $this->assertCount(0, $this->callsFor('create'));
+        $this->assertSame(0, ProviderServer::count());
+        $this->assertSame(0, JoinToken::count());
+        $this->assertSame(0, AuditEntry::where('action', 'Created server at provider')->count());
     }
 
     public function test_a_joined_server_leaves_the_panel_only_with_the_server(): void

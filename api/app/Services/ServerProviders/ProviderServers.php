@@ -36,8 +36,19 @@ class ProviderServers
      */
     public const NOT_FOUND_GRACE_MINUTES = 5;
 
-    /** The most servers that wait to join at the same time (D12). */
+    /**
+     * The most servers that did not join at the same time (D12). Each server that the panel sent
+     * to a provider counts until it joins, until the provider deletes it at the request of the
+     * panel, or until JOIN_MINUTES after its creation. A server that leaves only the panel
+     * continues to run at the provider, so it still counts.
+     */
     public const MAX_WAITING = 10;
+
+    /** The cache key of the servers that left only the panel: the end of the count of each, as a Unix time. */
+    private const RELEASED = 'provider-servers:released';
+
+    /** The lock for the names of new servers and for the count of MAX_WAITING. */
+    private const NAMES_LOCK = 'provider-servers:names';
 
     /** The time between two status requests for one server, in seconds. */
     private const CHECK_SECONDS = 50;
@@ -94,9 +105,9 @@ class ProviderServers
         $price = $prices->first(fn (array $x) => $x['location'] === $location['id']) ?? $prices->first(fn (array $x) => $x['location'] === null);
 
         // The lock stops two requests with the same name, and the count of waiting servers.
-        [$row, $join, $token] = Cache::lock('provider-servers:names', 10)->block(10, fn () => DB::transaction(function () use ($data, $account, $location, $type, $image, $price, $catalogue) {
-            if (ProviderServer::whereIn('state', ProviderServer::WAITING)->count() >= self::MAX_WAITING) {
-                throw ValidationException::withMessages(['name' => self::MAX_WAITING.' new servers wait to join the panel. Wait until they join, or remove one, first.']);
+        [$row, $join, $token] = Cache::lock(self::NAMES_LOCK, 10)->block(10, fn () => DB::transaction(function () use ($data, $account, $location, $type, $image, $price, $catalogue) {
+            if (self::counted() >= self::MAX_WAITING) {
+                throw ValidationException::withMessages(['name' => self::MAX_WAITING.' new servers at providers did not join the panel yet. Wait until a server joins, or delete a server at its provider, first. A server that you remove only from the panel counts for '.self::JOIN_MINUTES.' minutes after its creation.']);
             }
             if (Server::where('name', $data['name'])->exists()) {
                 throw ValidationException::withMessages(['name' => 'The name has already been taken.']);
@@ -227,8 +238,9 @@ class ProviderServers
     }
 
     /**
-     * Removes a server that did not join from the panel. With $atProvider, the provider deletes
-     * the server first. Its join token stops working.
+     * Removes a server that did not join from the panel. Its join token stops working first.
+     * With $atProvider, the provider then deletes the server. When the provider does not delete
+     * it, the server stays in the panel as failed.
      *
      * @throws ValidationException
      */
@@ -245,22 +257,23 @@ class ProviderServers
             throw ValidationException::withMessages(['server' => "The panel waits for the answer of {$p}. Try again in a few minutes."]);
         }
         if ($atProvider) {
+            // The token stops before the request to the provider. Thus no agent joins while the
+            // provider deletes the server.
+            $this->locked($row, fn (ProviderServer $fresh, ?JoinToken $join) => self::endToken($join));
             $error = $this->providers->remove($row->account, $row->id, $row->provider_id);
             if ($error !== null) {
+                $this->fail($row, "The panel stopped the join token, because you asked to delete the server. {$p} did not delete the server. Remove the server again.", audit: false);
                 throw ValidationException::withMessages(['atProvider' => $error]);
             }
         }
-        DB::transaction(function () use ($row) {
-            $join = $row->join_token_id !== null ? JoinToken::whereKey($row->join_token_id)->lockForUpdate()->first() : null;
-            $fresh = ProviderServer::lockForUpdate()->find($row->id);
-            if ($fresh?->server_id !== null) {
-                throw ValidationException::withMessages(['server' => 'This server joined the panel. Remove it on the page of the server.']);
+        Cache::lock(self::NAMES_LOCK, 10)->block(10, fn () => $this->locked($row, function (ProviderServer $fresh, ?JoinToken $join) use ($atProvider) {
+            self::endToken($join);
+            // D12: the server continues to run at the provider, so it counts until the end of its time.
+            if (! $atProvider && $fresh->expires_at->isFuture()) {
+                Cache::put(self::RELEASED, [...self::released(), $fresh->expires_at->getTimestamp()], now()->addMinutes(self::JOIN_MINUTES));
             }
-            if ($join && $join->used_at === null && $join->expires_at->greaterThan(now())) {
-                $join->update(['expires_at' => now()]);
-            }
-            $fresh?->delete();
-        });
+            $fresh->delete();
+        }));
         Audit::record($request, $atProvider ? 'Deleted server at provider' : 'Removed provider server from the panel', "{$row->name} ({$p})");
     }
 
@@ -336,9 +349,9 @@ class ProviderServers
 
     /**
      * Fails a server that waits, and ends its join token. The locks are the token, then the row,
-     * as in JoinController.
+     * as in JoinController. JoinController also calls it, in its transaction.
      */
-    private function fail(ProviderServer $row, string $message): void
+    public function fail(ProviderServer $row, string $message, bool $audit = true): void
     {
         $failed = DB::transaction(function () use ($row, $message) {
             $join = $row->join_token_id !== null ? JoinToken::whereKey($row->join_token_id)->lockForUpdate()->first() : null;
@@ -347,15 +360,64 @@ class ProviderServers
                 return null;
             }
             $fresh->update(['state' => ProviderServer::FAILED, 'error' => mb_substr($message, 0, 500)]);
-            if ($join && $join->used_at === null && $join->expires_at->greaterThan(now())) {
-                $join->update(['expires_at' => now()]);
-            }
+            self::endToken($join);
 
             return $fresh;
         });
-        if ($failed) {
+        if ($failed && $audit) {
             Audit::system('Server did not join', "{$failed->name} ({$row->account->providerName()})");
         }
+    }
+
+    /**
+     * The servers that count against MAX_WAITING: the rows that did not join and wait or are in
+     * their time, and the servers that left only the panel in their time. Call it in NAMES_LOCK.
+     */
+    private static function counted(): int
+    {
+        $rows = ProviderServer::whereNull('server_id')
+            ->where(fn ($q) => $q->whereIn('state', ProviderServer::WAITING)->orWhere('expires_at', '>', now()))
+            ->count();
+
+        return $rows + count(self::released());
+    }
+
+    /** @return list<int> The end of the count of each server that left only the panel, in its time. */
+    private static function released(): array
+    {
+        $now = now()->getTimestamp();
+
+        return array_values(array_filter((array) Cache::get(self::RELEASED, []), fn ($until) => is_int($until) && $until > $now));
+    }
+
+    /** Ends a join token that still works. */
+    private static function endToken(?JoinToken $join): void
+    {
+        if ($join && $join->used_at === null && $join->expires_at->greaterThan(now())) {
+            $join->update(['expires_at' => now()]);
+        }
+    }
+
+    /**
+     * Runs $fn in a transaction with the join token and the row locked, in this order as in
+     * JoinController. It refuses a server that joined, and does nothing when the row is gone.
+     *
+     * @param  Closure(ProviderServer, ?JoinToken): mixed  $fn
+     *
+     * @throws ValidationException
+     */
+    private function locked(ProviderServer $row, Closure $fn): void
+    {
+        DB::transaction(function () use ($row, $fn) {
+            $join = $row->join_token_id !== null ? JoinToken::whereKey($row->join_token_id)->lockForUpdate()->first() : null;
+            $fresh = ProviderServer::lockForUpdate()->find($row->id);
+            if ($fresh?->server_id !== null) {
+                throw ValidationException::withMessages(['server' => 'This server joined the panel. Remove it on the page of the server.']);
+            }
+            if ($fresh) {
+                $fn($fresh, $join);
+            }
+        });
     }
 
     /**

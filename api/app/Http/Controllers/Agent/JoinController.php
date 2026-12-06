@@ -8,6 +8,7 @@ use App\Models\JoinToken;
 use App\Models\ProviderServer;
 use App\Models\Server;
 use App\Services\PanelCertificate;
+use App\Services\ServerProviders\ProviderServers;
 use App\Validation\Input;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -72,7 +73,10 @@ class JoinController extends Controller
             }
             $name = $provider->name ?? $data['name'];
             if (Server::where('name', $name)->exists() || ProviderServer::reserves($name, $provider)) {
-                $provider?->update(['error' => "The server tried to join, but the panel has a different server with the name {$name} now."]);
+                // The agent does not try again (panel.Client.Join), so the server cannot join now.
+                if ($provider) {
+                    app(ProviderServers::class)->fail($provider, "The server tried to join, but the panel has a different server with the name {$name} now. Remove the server, and create it again with a different name.");
+                }
 
                 return response()->json(['message' => 'The name has already been taken.', 'errors' => ['name' => ['The name has already been taken.']]], 422);
             }
