@@ -202,10 +202,21 @@ class SubResellerTest extends TestCase
         $this->patchJson("/api/v1/customers/{$deep->id}", ['allowedPlanIds' => [$midSmall->id]])->assertOk()
             ->assertJsonPath('allowedPlanIds', [$deep->plan_id, $midSmall->id]);
 
-        // An administrator can allow each plan, but not a plan of a different branch.
+        // An administrator can allow each plan that the reseller above can give, but not a plan
+        // of a different branch.
         $this->as(Role::Administrator);
         $this->patchJson("/api/v1/customers/{$deep->id}", ['allowedPlanIds' => [$branchPlan->id]])
             ->assertJsonValidationErrors(['allowedPlanIds.0' => 'Branch made the Branch Small plan. Only the customers of Branch can have it.']);
+        $big = $this->plan(['name' => 'Big']);
+        $this->patchJson("/api/v1/customers/{$this->middle->id}", ['allowedPlanIds' => [$big->id]])
+            ->assertJsonValidationErrors(['allowedPlanIds.0' => 'Top cannot give the Big plan. Add the plan to the allowed plans of Top first.']);
+        $this->patchJson("/api/v1/customers/{$deep->id}", ['allowedPlanIds' => [$midSmall->id, $big->id]])
+            ->assertJsonValidationErrors(['allowedPlanIds.1' => 'Middle cannot give the Big plan. Add the plan to the allowed plans of Middle first.']);
+        $this->assertNull($this->middle->fresh()->plan_ids);
+        // A reseller of the provider can get each plan of the provider.
+        $this->patchJson("/api/v1/customers/{$this->top->id}", ['allowedPlanIds' => [$big->id]])->assertOk();
+        $this->patchJson("/api/v1/customers/{$this->middle->id}", ['allowedPlanIds' => [$big->id]])->assertOk()
+            ->assertJsonPath('allowedPlanIds', [$this->middle->plan_id, $big->id]);
     }
 
     public function test_allowed_plans_follow_the_plans_that_the_reseller_above_can_give(): void

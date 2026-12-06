@@ -107,6 +107,29 @@ describe("sub-resellers", () => {
     expect(api.changes.find((c) => c.method === "PATCH")).toEqual({ method: "PATCH", path: `/customers/${fjord.id}`, body: { allowedPlanIds: [plan("Business").id, plan("Starter").id] } });
   });
 
+  it("offers an administrator only the plans that the reseller above a sub-reseller can give", async () => {
+    // Northwind Agency cannot give Business. The API ignores an allowed plan that the reseller above cannot give.
+    const api = panelApi("administrator");
+    let business = "";
+    api.change<{ data: { id: string; name: string }[] }>("/plans", (plans) => { business = plans.data.find((p) => p.name === "Business")!.id; });
+    api.change<{ data: { name: string; allowedPlanIds?: string[] }[] }>("/customers", (list) => {
+      const northwind = list.data.find((c) => c.name === "Northwind Agency")!;
+      northwind.allowedPlanIds = northwind.allowedPlanIds!.filter((id) => id !== business);
+    });
+    await signIn(EMAIL.administrator, "password");
+    render(<MemoryRouter initialEntries={["/customers"]}><App /></MemoryRouter>);
+    const boxes = (name: string) => {
+      fireEvent.click(screen.getByRole("button", { name: `Actions for ${name}` }));
+      fireEvent.click(screen.getByRole("menuitem", { name: "Allowed plans…" }));
+      const labels = within(screen.getByRole("dialog")).getAllByRole("checkbox").map((b) => b.closest("label")!.textContent);
+      fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Cancel" }));
+      return labels;
+    };
+    expect(boxes("Fjord Web Studio")).toEqual(["Agency", "Starter"]);
+    // A reseller of the panel can get each plan of the panel.
+    expect(boxes("Northwind Agency")).toEqual(["Business", "Starter"]);
+  });
+
   it("shows the refusal of the allowed plans in the dialog", async () => {
     const api = await open("reseller", "/customers");
     api.on("PATCH /customers/*", () => [422, { message: "Select a plan that you can give to your customers.", errors: { "allowedPlanIds.0": ["Select a plan that you can give to your customers."] } }]);

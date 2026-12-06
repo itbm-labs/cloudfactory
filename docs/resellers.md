@@ -171,7 +171,9 @@ database servers:
 
 A reseller can allow only the plans that it can give itself. Else the panel refuses the plan with
 the message "Select a plan that you can give to your customers." An administrator can allow each
-plan of the panel and each plan that a reseller above the customer made.
+plan of the panel for a reseller of the provider. For a sub-reseller, an administrator can allow
+only the plans that the reseller above can give. Else the panel refuses the plan, and the message
+tells the administrator to allow the plan for the reseller above first.
 
 The allowed plans follow the chain. For a sub-reseller, an allowed plan counts only while each
 reseller above it can still give that plan. For example, an administrator removes Starter from

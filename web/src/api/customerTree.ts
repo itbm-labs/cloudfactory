@@ -50,17 +50,24 @@ export function isProviderOf(state: State, c: Customer): boolean {
 }
 
 /**
- * The plans that the reseller of the selected account can give to its customers: its own plan,
- * the plans that its provider lets it give (Customer.allowedPlanIds of its own record) and the
- * plans that it made. A reseller can see more plans than it can give, for example the plans
- * that the resellers below it made. `keep` stays in the list, for the current plan. The list
- * keeps the order of the plans of the state.
+ * The plans that the reseller `id` can give to its customers: its own plan, the plans that its
+ * provider lets it give (Customer.allowedPlanIds of its record) and the plans that it made.
+ * `keep` stays in the list, for the current plan. The list keeps the order of the plans of the
+ * state.
+ */
+export function plansOfReseller(state: State, id: string, keep?: string): Plan[] {
+  const reseller = state.customers.find((c) => c.id === id);
+  const allowed = new Set(reseller?.allowedPlanIds ?? (reseller ? [reseller.planId] : []));
+  return state.plans.filter((p) => allowed.has(p.id) || (!!p.resellerId && p.resellerId === id) || p.id === keep);
+}
+
+/**
+ * The plans that the reseller of the selected account can give to its customers
+ * (plansOfReseller). A reseller can see more plans than it can give, for example the plans that
+ * the resellers below it made.
  */
 export function givablePlans(state: State, keep?: string): Plan[] {
-  const me = state.session.contextId;
-  const own = state.customers.find((c) => c.id === me);
-  const allowed = new Set(own?.allowedPlanIds ?? (own ? [own.planId] : []));
-  return state.plans.filter((p) => allowed.has(p.id) || (!!p.resellerId && p.resellerId === me) || p.id === keep);
+  return plansOfReseller(state, state.session.contextId, keep);
 }
 
 /**

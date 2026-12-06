@@ -142,7 +142,9 @@ class CustomerController extends Controller
             return response()->json(['message' => 'Only the direct reseller of this customer can change its plan or its suspension.'], 403);
         }
         // R-07: an administrator, or the direct reseller, sets the plans that a reseller can give.
-        // A reseller can allow only the plans that it can give itself (docs/resellers.md#plans).
+        // A reseller can allow only the plans that it can give itself. An administrator can allow
+        // a plan for a sub-reseller only when the reseller above can give it: allowedPlanIds()
+        // ignores each other plan (docs/resellers.md#plans).
         if (isset($data['allowedPlanIds'])) {
             if ($customer->role !== 'reseller') {
                 return response()->json(['message' => 'Only a reseller has allowed plans.'], 403);
@@ -151,11 +153,17 @@ class CustomerController extends Controller
                 return response()->json(['message' => 'Only an administrator or the direct reseller of this customer can set the plans that it can give.'], 403);
             }
             $givable = $user->isAdministrator() ? null : $user->customer->givablePlanIds();
+            $above = $user->isAdministrator() && $customer->reseller !== null ? $customer->reseller : null;
+            $aboveGivable = $above?->givablePlanIds();
             foreach ($data['allowedPlanIds'] as $i => $planId) {
                 if ($givable !== null && ! in_array($planId, $givable, true)) {
                     throw ValidationException::withMessages(["allowedPlanIds.{$i}" => 'Select a plan that you can give to your customers.']);
                 }
                 PlanAccess::refuseOutside($planId, $customer->id, "allowedPlanIds.{$i}");
+                if ($above !== null && ! in_array($planId, $aboveGivable, true)) {
+                    $name = Plan::whereKey($planId)->value('name');
+                    throw ValidationException::withMessages(["allowedPlanIds.{$i}" => "{$above->name} cannot give the {$name} plan. Add the plan to the allowed plans of {$above->name} first."]);
+                }
             }
         }
         if (isset($data['planId']) && $data['planId'] !== $customer->plan_id) {
