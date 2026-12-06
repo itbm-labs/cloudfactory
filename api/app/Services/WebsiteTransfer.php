@@ -81,11 +81,8 @@ class WebsiteTransfer
      * succeed. It gives the plan of the request, or null, and what goes with the website.
      *
      * Only an administrator or the direct reseller of the new customer selects a different
-     * plan, as for a new website (WebsiteController::canChoosePlan). With no plan, a different
-     * reseller above the new customer cannot give the website a plan that the direct reseller
-     * cannot give: the website keeps its plan only when it is the plan of the new customer or a
-     * plan that the direct reseller can give. Else it gets the plan of the new customer
-     * (docs/resellers.md#transfer).
+     * plan, as for a new website (WebsiteController::canChoosePlan). With no plan, each website
+     * and database server keeps its plan when it can (keepablePlans).
      *
      * @return array{0: ?Plan, 1: array<string, mixed>}
      *
@@ -105,14 +102,9 @@ class WebsiteTransfer
                     : "{$message} Leave out the plan: the website keeps its plan, or gets the plan of {$to->name}."]);
             }
             PlanAccess::refuseOutside($planId, $to->reseller_id, 'planId');
-        } elseif (! $user->isAdministrator() && $to->reseller_id !== null && $to->reseller_id !== $user->customer_id
-            && $website->plan_id !== $to->plan_id && ! in_array($website->plan_id, $to->reseller->givablePlanIds(), true)) {
-            // The provider of the customer cannot give the plan of the website: the website gets the
-            // plan of the customer (docs/resellers.md#transfer).
-            $requested = $to->plan;
         }
 
-        return [$requested, $this->check($website, $website->customer, $to, $requested)];
+        return [$requested, $this->check($website, $website->customer, $to, $requested, self::keepablePlans($user, $to))];
     }
 
     /**
@@ -124,9 +116,9 @@ class WebsiteTransfer
      *
      * @throws ValidationException
      */
-    public function run(Website $website, Customer $to, ?Plan $requested): array
+    public function run(User $user, Website $website, Customer $to, ?Plan $requested): array
     {
-        return DB::transaction(function () use ($website, $to, $requested) {
+        return DB::transaction(function () use ($user, $website, $to, $requested) {
             [$from, $to] = self::lock($website->customer, $to);
             // The website can go to a different customer after the first checks.
             self::refuseNewCustomer($website);
@@ -134,10 +126,10 @@ class WebsiteTransfer
             // A move or a change of a website that goes with it waits for the transfer, or the
             // transfer sees it.
             Website::whereIn('id', self::family($website)->pluck('id'))->orderBy('id')->lockForUpdate()->get(['id']);
-            $moving = $this->check($website, $from, $to, $requested, true);
+            $moving = $this->check($website, $from, $to, $requested, self::keepablePlans($user, $to), true);
             $jobs = [];
             $this->releaseRecords($moving, $from);
-            $servers = $this->moveDatabaseServers($moving['databaseServers'], $to, $moving['plan']);
+            $servers = $this->moveDatabaseServers($moving['databaseServers'], $to, $moving['serverPlans']);
             $this->moveRows($moving, $from, $to);
             foreach ($servers as $change) {
                 $server = $change['databaseServer'];
@@ -281,14 +273,35 @@ class WebsiteTransfer
     }
 
     /**
-     * All checks of a transfer. It gives what goes with the website: the websites and the plan
-     * of each one, the database servers, the mail domains, the mailboxes and the DNS zones.
+     * The plans that a website or a database server of a transfer can keep, or null for each
+     * plan that the new customer can have (PlanAccess::allowedBelow). Only an administrator or
+     * the direct reseller of the new customer gives it a plan. A different reseller above the
+     * new customer cannot give a plan that the direct reseller cannot give: each website and
+     * database server that goes keeps its plan only when it is the plan of the new customer or a
+     * plan that the direct reseller can give (docs/resellers.md#transfer).
      *
+     * @return list<string>|null
+     */
+    private static function keepablePlans(User $user, Customer $to): ?array
+    {
+        if ($user->isAdministrator() || $to->reseller_id === null || $to->reseller_id === $user->customer_id) {
+            return null;
+        }
+
+        return [$to->plan_id, ...$to->reseller->givablePlanIds()];
+    }
+
+    /**
+     * All checks of a transfer. It gives what goes with the website: the websites and the plan
+     * of each one, the database servers and the plan of each one, the mail domains, the
+     * mailboxes and the DNS zones. $keepable is the list of keepablePlans().
+     *
+     * @param  list<string>|null  $keepable
      * @return array<string, mixed>
      *
      * @throws ValidationException
      */
-    private function check(Website $website, Customer $from, Customer $to, ?Plan $requested, bool $locked = false): array
+    private function check(Website $website, Customer $from, Customer $to, ?Plan $requested, ?array $keepable, bool $locked = false): array
     {
         if ($to->id === $from->id) {
             throw ValidationException::withMessages(['customerId' => "The website {$website->name} is a website of {$from->name}. Select a different customer."]);
@@ -349,13 +362,14 @@ class WebsiteTransfer
         self::checkMail($mailDomains, $to);
         self::checkZones($zones, $to);
 
-        // The plan of each website. A website keeps its plan when the new customer can have it.
-        // prepare() gives the plan of the customer when a reseller that is not the provider of the
-        // customer moves a website with a plan that the provider cannot give.
-        $plan = $requested ?? (PlanAccess::allowedBelow($website->plan, $to->reseller_id) ? $website->plan : $to->plan);
+        // The plan of each website and database server. One rule for all: each one keeps its plan
+        // when the new customer can have it, and when it is in $keepable. Else it gets the plan of
+        // the website: the plan of the request, or the plan of the new customer.
+        $keeps = fn (Plan $p) => PlanAccess::allowedBelow($p, $to->reseller_id) && ($keepable === null || in_array($p->id, $keepable, true));
+        $plan = $requested ?? ($keeps($website->plan) ? $website->plan : $to->plan);
         $plans = [];
         foreach ($websites as $each) {
-            $plans[$each->id] = $requested ?? ($each->id === $website->id || ! PlanAccess::allowedBelow($each->plan, $to->reseller_id) ? $plan : $each->plan);
+            $plans[$each->id] = $requested ?? ($each->id === $website->id || ! $keeps($each->plan) ? $plan : $each->plan);
             self::checkFeatures($each, $to, $plans[$each->id], $websites);
         }
         if ($mailDomains->isNotEmpty()) {
@@ -364,8 +378,9 @@ class WebsiteTransfer
         if ($zones->isNotEmpty()) {
             self::requireSwitch($to, 'dns', null, 'The website has DNS zones that go with it.');
         }
+        $serverPlans = [];
         foreach ($servers as $server) {
-            $serverPlan = PlanAccess::allowedBelow($server->plan, $to->reseller_id) ? $server->plan : $plan;
+            $serverPlan = $serverPlans[$server->id] = $keeps($server->plan) ? $server->plan : $plan;
             $count = $server->databases()->count();
             if ($count > $serverPlan->databases) {
                 throw ValidationException::withMessages(['planId' => "The {$serverPlan->name} plan allows {$serverPlan->databases} databases in a database server. The database server {$server->name} has {$count}."]);
@@ -379,7 +394,7 @@ class WebsiteTransfer
         self::checkRoom($from, $to, 'mail storage', (int) $mailboxes->sum('quota_bytes'), fn (array $c) => (int) Mailbox::whereIn('customer_id', $c)->sum('quota_bytes'), fn (Plan $p) => (int) $p->mail_storage_bytes);
         self::checkRoom($from, $to, 'DNS zones', $zones->count(), fn (array $c) => DnsZone::whereIn('customer_id', $c)->count(), fn (Plan $p) => (int) $p->dns_zones);
 
-        return ['websites' => $websites, 'plan' => $plan, 'plans' => $plans, 'databaseServers' => $servers, 'mailDomains' => $mailDomains, 'zones' => $zones];
+        return ['websites' => $websites, 'plan' => $plan, 'plans' => $plans, 'databaseServers' => $servers, 'serverPlans' => $serverPlans, 'mailDomains' => $mailDomains, 'zones' => $zones];
     }
 
     /**
@@ -627,16 +642,17 @@ class WebsiteTransfer
     /**
      * Gives the database servers to the new customer. A database server gets a free name and a
      * free port of the new customer when the new customer uses its name or its port, and the
-     * plan of the website when the new customer cannot have its plan. A website of the new
-     * customer uses its network name as a name (DatabaseServerController::refuseWebsiteName).
-     * "previousLimits" has the limits before a change, or null.
+     * plan that check() gave it. A website of the new customer uses its network name as a name
+     * (DatabaseServerController::refuseWebsiteName). "previousLimits" has the limits before a
+     * change, or null.
      *
      * @param  Collection<int, DatabaseServer>  $servers
+     * @param  array<string, Plan>  $plans  The plan of each database server, by ID.
      * @return list<array{databaseServer: DatabaseServer, previousName: string, previousPort: int, previousLimits: ?array<string, int>}>
      *
      * @throws ValidationException
      */
-    private function moveDatabaseServers(Collection $servers, Customer $to, Plan $plan): array
+    private function moveDatabaseServers(Collection $servers, Customer $to, array $plans): array
     {
         $changes = [];
         foreach ($servers as $server) {
@@ -651,7 +667,7 @@ class WebsiteTransfer
             $taken = $to->databaseServers()->where('name', $server->name)->exists()
                 || $to->websites()->where('unix_user', str_replace('-', '_', $server->name))->exists();
             $name = $taken ? DatabaseServers::freeName($to->id, $server->engine) : $server->name;
-            $serverPlan = PlanAccess::allowedBelow($server->plan, $to->reseller_id) ? $server->plan : $plan;
+            $serverPlan = $plans[$server->id];
             $limits = $serverPlan->id !== $server->plan_id && $serverPlan->database_limits && $serverPlan->database_limits != $server->limits ? $serverPlan->database_limits : null;
             $previous['previousLimits'] = $limits !== null ? $server->limits : null;
             $server->update([

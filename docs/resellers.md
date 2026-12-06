@@ -358,8 +358,16 @@ The plan of the website after the transfer:
 When a reseller transfers a website to its own account, the provider of the reseller is the
 direct reseller of the new customer. The same rules apply.
 
-Each database server that goes with the website keeps its plan when the new customer can have
-that plan. Else it gets the plan of the website.
+The staging copies, the previews and the database servers that go with the website use the same
+rule as the website. Each one keeps its plan when the new customer can have that plan. After a
+transfer by a reseller further up, each one keeps its plan only when it is the plan of the new
+customer or a plan that the direct reseller of the new customer can give. Else it gets the plan
+of the website.
+
+The audit log of each of the two customers gets the entry "Transferred website". The entry names
+the other customer only when the users of the log know it: the other customer is below the
+customer of the log, or is its direct reseller. Else the entry says "a different account". Thus a
+transfer between two branches of a tree does not tell the name of a customer in the other branch.
 
 The plan of the new customer and the plan of each reseller above it must have the space and the
 features for the website. Refer to [Totals](#totals).

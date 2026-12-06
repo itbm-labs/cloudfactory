@@ -9,6 +9,7 @@ use App\Enums\WebsiteStatus;
 use App\Http\Controllers\Api\AuthController;
 use App\Models\AgentJob;
 use App\Models\Customer;
+use App\Models\Database;
 use App\Models\DnsZone;
 use App\Models\Mailbox;
 use App\Models\MailDomain;
@@ -530,27 +531,63 @@ class SubResellerTest extends TestCase
         $server = $this->server(['name' => 'web-1', 'agent_features' => ['transfers']]);
         $image = $this->image();
         $shop = $this->website($this->sibling, $server, $image, 'shop.example');
+        $shopDb = $this->databaseServerOf($shop, 'mariadb', ['name' => 'shop-db']);
+        Database::create(['website_id' => $shop->id, 'engine' => 'mariadb', 'name' => $shop->unix_user.'_shop', 'database_server_id' => $shopDb->id]);
         $transfer = fn (Website $website, Customer $to, array $body = []) => $this->postJson("/api/v1/websites/{$website->id}/transfer", ['customerId' => $to->id] + $body);
 
         $this->as(Role::Reseller, $this->top);
         $transfer($shop, $this->bottom, ['planId' => $this->top->plan_id])->assertJsonValidationErrors(['planId' => 'Only an administrator or Middle can select the plan of a website of Bottom. Leave out the plan: the website keeps its plan, or gets the plan of Bottom.']);
-        // Middle cannot give the Sibling plan: the website gets the plan of Bottom.
+        // Middle cannot give the Sibling plan: the website gets the plan of Bottom, and so does
+        // its database server.
         $transfer($shop, $this->bottom)->assertAccepted()->assertJsonPath('website.customerId', $this->bottom->id);
         $this->assertSame($this->bottom->plan_id, $shop->fresh()->plan_id);
+        $this->assertSame([$this->bottom->id, $this->bottom->plan_id], [$shopDb->fresh()->customer_id, $shopDb->fresh()->plan_id]);
 
-        // Middle can give the Shared plan: the website keeps it.
+        // Middle can give the Shared plan: the website keeps it. Its staging copy has the Sibling
+        // plan, which Middle cannot give: the copy gets the plan of the website.
         $shared = $this->plan(['name' => 'Shared']);
         $this->top->update(['plan_ids' => [$shared->id]]);
         $this->middle->update(['plan_ids' => [$shared->id]]);
         $blog = $this->website($this->sibling, $server, $image, 'blog.example', ['plan_id' => $shared->id]);
-        $transfer($blog, $this->bottom)->assertAccepted();
+        $copy = $this->website($this->sibling, $server, $image, 'staging.blog.example', ['staging_of' => $blog->id]);
+        $transfer($blog, $this->bottom)->assertAccepted()->assertJsonPath('moved.websites', ['blog.example', 'staging.blog.example']);
         $this->assertSame($shared->id, $blog->fresh()->plan_id);
+        $this->assertSame([$this->bottom->id, $shared->id], [$copy->fresh()->customer_id, $copy->fresh()->plan_id]);
 
         // The direct reseller selects a plan that it can give.
         $own = $this->website($this->middle, $server, $image, 'middle.example');
         $this->as(Role::Reseller, $this->middle);
         $transfer($own, $this->bottom, ['planId' => $shared->id])->assertAccepted();
         $this->assertSame([$this->bottom->id, $shared->id], [$own->fresh()->customer_id, $own->fresh()->plan_id]);
+    }
+
+    public function test_the_audit_entry_of_a_transfer_names_only_the_customers_that_the_reader_knows(): void
+    {
+        $this->tree();
+        $server = $this->server(['name' => 'web-1', 'agent_features' => ['transfers']]);
+        $image = $this->image();
+        $shop = $this->website($this->sibling, $server, $image, 'shop.example');
+        $own = $this->website($this->middle, $server, $image, 'middle.example');
+        // The targets of the transfers in the audit log, for a new user of the customer.
+        $entries = function (Role $role, Customer $customer): array {
+            $this->as($role, $customer);
+
+            return collect($this->getJson('/api/v1/audit')->assertOk()->json('data'))->where('action', 'Transferred website')->pluck('target')->sort()->values()->all();
+        };
+
+        // Sibling and Bottom are in different branches. Each log names only its own customer.
+        $this->as(Role::Reseller, $this->top);
+        $this->postJson("/api/v1/websites/{$shop->id}/transfer", ['customerId' => $this->bottom->id])->assertAccepted();
+        $this->assertSame(['shop.example from Sibling to a different account', 'shop.example from a different account to Bottom'], $entries(Role::Reseller, $this->top));
+        $this->assertSame(['shop.example from a different account to Bottom'], $entries(Role::Reseller, $this->middle));
+        $this->assertSame(['shop.example from a different account to Bottom'], $entries(Role::Owner, $this->bottom));
+        $this->assertSame(['shop.example from Sibling to a different account'], $entries(Role::Owner, $this->sibling));
+
+        // Bottom is below Middle, and Middle is the provider of Bottom: both logs name both.
+        $this->as(Role::Reseller, $this->middle);
+        $this->postJson("/api/v1/websites/{$own->id}/transfer", ['customerId' => $this->bottom->id])->assertAccepted();
+        $this->assertSame(['middle.example from Middle to Bottom', 'middle.example from Middle to Bottom', 'shop.example from a different account to Bottom'], $entries(Role::Reseller, $this->middle));
+        $this->assertSame(['middle.example from Middle to Bottom', 'shop.example from a different account to Bottom'], $entries(Role::Owner, $this->bottom));
     }
 
     public function test_a_customer_cannot_be_below_itself(): void

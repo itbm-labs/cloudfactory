@@ -136,9 +136,9 @@ class WebsiteTransferTest extends TestCase
         $this->assertSame([Network::where(['customer_id' => $this->stranger->id, 'is_default' => true])->value('id')],
             NetworkMember::where('database_server_id', $this->databaseServer->id)->pluck('network_id')->all());
         $this->assertNotNull(UsageAlert::sole()->resolved_at);
-        // Each customer sees the transfer in its audit log.
-        $this->assertEqualsCanonicalizing([$this->bottom->id, $this->stranger->id],
-            AuditEntry::where(['action' => 'Transferred website', 'target' => 'shop.example from Bottom to Stranger'])->pluck('customer_id')->all());
+        // Each customer sees the transfer in its audit log. Bottom and Stranger do not know each other.
+        $targets = AuditEntry::where('action', 'Transferred website')->pluck('target', 'customer_id')->all();
+        $this->assertEqualsCanonicalizing([$this->bottom->id => 'shop.example from Bottom to a different account', $this->stranger->id => 'shop.example from a different account to Stranger'], $targets);
 
         // The old customer does not see the website or its backups. The new customer does.
         $this->actingWith($this->user(Role::Owner, $this->bottom));
@@ -491,7 +491,7 @@ class WebsiteTransferTest extends TestCase
         AgentJob::query()->update(['state' => JobState::Succeeded->value]);
 
         foreach ([
-            fn () => app(WebsiteTransfer::class)->run($stale, $this->sibling, null),
+            fn () => app(WebsiteTransfer::class)->run($this->user(), $stale, $this->sibling, null),
             fn () => WebsiteTransfer::lockCustomerOf($stale),
         ] as $request) {
             try {

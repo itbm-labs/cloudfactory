@@ -1241,9 +1241,14 @@ paths:
 
 
         The website keeps its plan when the new customer can have it. Otherwise it gets the
-        plan of the new customer, or the plan in "planId". For a reseller that is not the
-        direct reseller of the new customer, the website keeps its plan only when the direct
-        reseller of the new customer can give it (docs/resellers.md#transfer). The token needs the scope
+        plan of the new customer, or the plan in "planId". Each staging copy, preview and
+        database server that goes with it keeps its plan by the same rule, else it gets the plan
+        of the website. For a reseller that is not the direct reseller of the new customer, the
+        website, its staging copies, its previews and its database servers keep their plans only
+        when the plan is the plan of the new customer or the direct reseller of the new customer
+        can give it (docs/resellers.md#transfer). The audit log of each customer names the other
+        customer only when the users of that log know it; else it says "a different account".
+        The token needs the scope
         `databases:write`, `mail:write` or `dns:write` when the transfer moves database servers,
         mail domains or DNS zones. The response is 422 when: the new customer is the same
         customer, does not have the role owner or reseller, or is suspended; the old customer

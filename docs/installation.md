@@ -1006,7 +1006,9 @@ These do not go with the website:
 - The records of the website in a DNS zone that stays with the old customer. They become
   records of the old customer. The names continue to work, but the panel does not change
   these records again. The old customer changes or removes them.
-- The entries of the audit log. Each customer gets the entry "Transferred website".
+- The entries of the audit log. Each customer gets the entry "Transferred website". The entry
+  names the other customer only when the users of the log know it. Else it says "a different
+  account". Refer to [resellers.md](resellers.md#transfer).
 
 The website keeps its plan when the new customer can have it. A plan of a reseller is only for
 the customers below that reseller. When the new customer cannot have the plan, the website
