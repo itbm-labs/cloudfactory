@@ -99,7 +99,20 @@ type rule struct {
 	// ends: the event can end the message that the client sends now. The next message of the
 	// connection starts with a new MAIL FROM.
 	ends bool
+	// detail is the text of the entry in place of the text of the event, or "".
+	detail string
 }
+
+// The texts of the entries of the virus scan. The agent adds one milter to the mail server: the
+// virus scanner (stalwart.Client.SetVirusScan). The scanner refuses a message with malware with
+// a reply code. When the scanner does not answer, the mail server answers "451 4.3.5"
+// (tempFailOnError). The events of the milter do not have these answers, so their texts do not
+// tell what occurred. The event milter.parse-error gives no entry: the mail server ignores the
+// bad parameter from the milter and accepts the message.
+const (
+	virusFound      = "The virus scan found malware in the message."
+	virusScanFailed = "The virus scan did not answer. The sender can send the message again later."
+)
 
 // rules are the events of the delivery log. The mail server writes the other events too, for
 // example each SMTP command: they give no entry.
@@ -123,9 +136,19 @@ var rules = map[string]rule{
 	"message-ingest.error":               {status: Deferred},
 	"message-ingest.ham":                 {status: Delivered},
 	"message-ingest.spam":                {status: Junk},
+	"milter.action-connection-failure":   {status: Deferred, remote: remoteClient, session: true, ends: true},
 	"milter.action-discard":              {status: Refused, remote: remoteClient, session: true, ends: true},
 	"milter.action-reject":               {status: Refused, remote: remoteClient, session: true, ends: true},
-	"milter.action-temp-fail":            {status: Deferred, remote: remoteClient, session: true, ends: true},
+	"milter.action-reply-code":           {status: Refused, remote: remoteClient, session: true, ends: true, detail: virusFound},
+	"milter.action-shutdown":             {status: Deferred, remote: remoteClient, session: true, ends: true},
+	"milter.action-temp-fail":            {status: Deferred, remote: remoteClient, session: true, ends: true, detail: virusScanFailed},
+	"milter.disconnected":                {status: Deferred, remote: remoteClient, session: true, ends: true, detail: virusScanFailed},
+	"milter.frame-invalid":               {status: Deferred, remote: remoteClient, session: true, ends: true, detail: virusScanFailed},
+	"milter.frame-too-large":             {status: Deferred, remote: remoteClient, session: true, ends: true, detail: virusScanFailed},
+	"milter.io-error":                    {status: Deferred, remote: remoteClient, session: true, ends: true, detail: virusScanFailed},
+	"milter.timeout":                     {status: Deferred, remote: remoteClient, session: true, ends: true, detail: virusScanFailed},
+	"milter.tls-invalid-name":            {status: Deferred, remote: remoteClient, session: true, ends: true, detail: virusScanFailed},
+	"milter.unexpected-response":         {status: Deferred, remote: remoteClient, session: true, ends: true, detail: virusScanFailed},
 	"mta-hook.action-discard":            {status: Refused, remote: remoteClient, session: true, ends: true},
 	"mta-hook.action-reject":             {status: Refused, remote: remoteClient, session: true, ends: true},
 	"queue.authenticated-message-queued": {status: Accepted, remote: remoteClient, session: true, ends: true},
@@ -239,7 +262,10 @@ func (b *Builder) Add(at time.Time, e Event) (Entry, bool) {
 	if r.remote != "" {
 		out.Remote = text(e.Keys[r.remote])
 	}
-	out.Detail = detail(e)
+	out.Detail = r.detail
+	if out.Detail == "" {
+		out.Detail = detail(e)
+	}
 	switch e.Name {
 	case "spam.classify":
 		// The spam filter writes this event for each message, also with the result of the

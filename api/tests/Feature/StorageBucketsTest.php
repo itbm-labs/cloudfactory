@@ -83,11 +83,19 @@ class StorageBucketsTest extends TestCase
         $this->assertSame(AgentAction::SetStorageInstance, $instanceJob->action);
         $this->assertTrue($instanceJob->payload['create']);
         $this->assertSame(AgentAction::SetStorageBucket, $job->action);
-        $this->assertSame(['Start SeaweedFS', 'Create bucket', 'Configure edge proxy'], $job->steps);
+        $this->assertSame(['Start SeaweedFS', 'Create bucket', 'Configure bucket', 'Configure edge proxy'], $job->steps);
         $this->assertSame("storage-instance:{$instance->id}", $job->ref);
         $this->assertSame($customer->id, $job->customer_id);
         // The job has the storage instance: it makes the storage instance when it runs first.
-        $this->assertEquals(['storageInstance' => $instance->forAgent(), 'bucket' => 'acme-photos', 'storageBucket' => $response->json('storageBucket.id')], $job->payload);
+        // The bucket browser of the panel can upload from the origin of the panel (CORS).
+        $this->assertEquals(['storageInstance' => $instance->forAgent(), 'bucket' => 'acme-photos', 'storageBucket' => $response->json('storageBucket.id'), 'corsOrigins' => ['https://panel.cloudfactory.io']], $job->payload);
+        // A new storage instance has no keys. A third job writes its keys: the panel key.
+        $keysJob = AgentJob::where('action', AgentAction::SetStorageKeys->value)->sole();
+        $this->assertSame("Write the keys of the storage instance of {$customer->name}", $keysJob->title);
+        $this->assertSame("storage-instance:{$instance->id}", $keysJob->ref);
+        $this->assertSame([], StorageKeys::forAgent($keysJob)['storageKeys']['keys']);
+        $this->assertMatchesRegularExpression('/^CP[A-Z0-9]{18}$/', StorageKeys::forAgent($keysJob)['storageKeys']['panel']['accessKey']);
+        $this->assertTrue($instanceJob->id < $job->id && $job->id < $keysJob->id);
 
         // The job of the storage instance fails, and the job of the bucket then starts the
         // storage instance. The panel sends the job of the storage instance again.
@@ -227,10 +235,14 @@ class StorageBucketsTest extends TestCase
         $this->assertStringNotContainsString($secret, json_encode($job->payload));
         $this->assertSame(1, $job->payload['keysVersion']);
 
-        // The panel adds the keys of now when it sends the job.
+        // The panel adds the keys of now when it sends the job, and the panel key of the
+        // storage instance.
+        $instance = $bucket->storageInstance->fresh();
         $this->assertSame(['storageKeys' => ['version' => 1, 'keys' => [
             ['id' => $id, 'accessKey' => $accessKey, 'secretKey' => $secret, 'grants' => [['bucket' => 'acme-photos', 'access' => 'write']]],
-        ]]], StorageKeys::forAgent($job));
+        ], 'panel' => ['accessKey' => $instance->panel_access_key, 'secretKey' => $instance->panel_secret_key]]], StorageKeys::forAgent($job));
+        $this->assertMatchesRegularExpression('/^[A-Za-z0-9]{40}$/', $instance->panel_secret_key);
+        $this->assertNotSame($instance->panel_secret_key, $instance->getRawOriginal('panel_secret_key'));
         $this->assertSame([], StorageKeys::forAgent(AgentJob::make(['action' => AgentAction::SetStorageBucket, 'payload' => $job->payload])));
 
         // A key can use only the buckets of its storage instance.

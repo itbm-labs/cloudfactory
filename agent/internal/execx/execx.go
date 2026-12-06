@@ -292,6 +292,9 @@ type Rule struct {
 	Input  string
 	Output string
 	Err    error
+	// Exit is the exit code of an Exec. With no Exit, the code is 0, or 1 when the rule has
+	// an error.
+	Exit int
 	// Do runs when the rule agrees, for example to make the files that a command makes.
 	// Its error replaces Err.
 	Do func() error

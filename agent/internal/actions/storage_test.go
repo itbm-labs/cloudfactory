@@ -102,9 +102,14 @@ func TestSetStorageInstanceStartsSeaweedFSInItsOwnSandbox(t *testing.T) {
 	if !f.Called("systemctl start user@10501.service") || !f.Called(storageSystemctl(storageKey1)+"restart cf-storage-"+storageKey1+".service") {
 		t.Errorf("calls: %q", f.Calls)
 	}
+	// The first identity file has only the identity of the agent.
 	identities := filepath.Join(root.storageConfigDir(storageKey1), "s3.json")
+	agent, err := root.readStorageAgentKey(storageKey1)
+	if err != nil {
+		t.Fatal(err)
+	}
 	b, err := os.ReadFile(identities)
-	if err != nil || string(b) != storageEmptyIdentities {
+	if err != nil || string(b) != storageIdentities(agent, nil, nil) {
 		t.Fatalf("identities: %q %v", b, err)
 	}
 	if fi, _ := os.Stat(identities); fi.Mode().Perm() != 0o640 || !f.Called("chown root:"+account+" "+identities) {

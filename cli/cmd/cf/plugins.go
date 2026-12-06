@@ -39,6 +39,7 @@ func init() {
 		"static-copy",
 		"secret-managers", "secret-manager",
 		"server-groups", "server-group",
+		"stacks", "stack",
 		"stats",
 		"storage",
 		"customers", "customer", "users", "user", "plans", "plan", "audit", "account", "rollouts", "rollout", "tokens", "token",

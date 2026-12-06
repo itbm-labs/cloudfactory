@@ -19,6 +19,7 @@ use App\Services\Packs\Packs;
 use App\Services\Projects\Variables;
 use App\Services\Secrets\Secrets;
 use App\Services\Storage\StorageKeys;
+use App\Services\Storage\StorageWebsites;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Http\Client\RequestException;
@@ -113,8 +114,9 @@ class AgentClient
         }
         $website = Website::whereKey($job->website_id)->first();
         // The variables of the project of the website, of its environment and of the website,
-        // with the values of the references to secret managers.
-        $variables = $website ? Variables::forAgent($website, $secrets) : [];
+        // with the values of the references to secret managers. The S3 variables of the storage
+        // of the website come last, so that they replace a variable with the same name.
+        $variables = $website ? [...Variables::forAgent($website, $secrets), ...StorageWebsites::variablesFor($website)] : [];
         if ($variables) {
             $payload['website']['environment'] = (object) $variables;
         }

@@ -9,8 +9,10 @@ use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
+use Illuminate\Foundation\Http\Middleware\TrimStrings;
 use Illuminate\Http\Exceptions\ThrottleRequestsException;
 use Illuminate\Http\Request;
+use Illuminate\Routing\Middleware\ThrottleRequests;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
 return Application::configure(basePath: dirname(__DIR__))
@@ -39,6 +41,13 @@ return Application::configure(basePath: dirname(__DIR__))
         // The publisher signs the exact bytes of a manifest, often with a new line at the end.
         // The panel keeps these bytes (docs/packs.md), so it does not trim them.
         $middleware->trimStrings(except: ['manifest']);
+        // An S3 object key and a prefix can start or end with a space. The routes of the objects
+        // keep them as they are, so that they name the same object (docs/storage.md).
+        TrimStrings::skipWhen(fn (Request $request) => $request->is('api/v1/storage-buckets/*/objects', 'api/v1/storage-buckets/*/links'));
+        // The agent check comes before each throttle. Thus a limit of the agent routes counts a
+        // request only when the token and the client certificate are correct, and a leaked token
+        // alone cannot use up the limit of a server (CF-10).
+        $middleware->prependToPriorityList(before: ThrottleRequests::class, prepend: AuthenticateAgent::class);
         // Audit batch 3, finding 1: all requests come through the edge proxy, which sets
         // X-Forwarded-For to the address of the client. The API ports are open only on the
         // service address of the host (CF-10), so only the edge proxy and the local agent can

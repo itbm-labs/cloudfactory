@@ -70,6 +70,7 @@ func TestWordPressPluginsAndThemes(t *testing.T) {
 		{[]string{"theme-activate", "acme.example", "astra"}, "PATCH", "/websites/W1/wordpress/themes/astra", map[string]any{"active": true}},
 		{[]string{"theme-delete", "acme.example", "astra"}, "DELETE", "/websites/W1/wordpress/themes/astra", nil},
 		{[]string{"debug", "acme.example", "on"}, "PATCH", "/websites/W1/wordpress", map[string]any{"debug": true}},
+		{[]string{"object-cache", "acme.example", "off"}, "PATCH", "/websites/W1/wordpress", map[string]any{"objectCache": false}},
 	} {
 		if err := a.dispatch(ctx, append([]string{"wordpress"}, c.args...)); err != nil {
 			t.Fatalf("%v: %v", c.args, err)
@@ -78,7 +79,7 @@ func TestWordPressPluginsAndThemes(t *testing.T) {
 			t.Errorf("%v = %+v", c.args, got)
 		}
 	}
-	for _, bad := range [][]string{{"theme-deactivate", "acme.example", "astra"}, {"plugin-install", "acme.example"}, {"debug", "acme.example", "yes"}, {"plugin-upgrade", "acme.example", "x"}} {
+	for _, bad := range [][]string{{"theme-deactivate", "acme.example", "astra"}, {"plugin-install", "acme.example"}, {"debug", "acme.example", "yes"}, {"object-cache", "acme.example"}, {"plugin-upgrade", "acme.example", "x"}} {
 		if err := a.dispatch(ctx, append([]string{"wordpress"}, bad...)); err == nil {
 			t.Errorf("%v gave no error", bad)
 		}

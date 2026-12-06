@@ -14,6 +14,9 @@ on:
       - agent/cmd/cf-terminal-relay/**
       - agent/internal/relay/**
       - agent/internal/wsock/**
+      # The SFTP image has the relay of the SSH shell.
+      - agent/cmd/cf-ssh/**
+      - agent/internal/sshwire/**
       - agent/go.mod
       - agent/go.sum
       # The panel-api image has the OpenAPI document. The panel images use .dockerignore.
@@ -57,8 +60,9 @@ jobs:
               { "image": "python3.13", "context": "images/python", "file": "images/python/Containerfile", "args": "PYTHON_VERSION=3.13", "paths": ["images/python/"] },
               { "image": "python3.14", "context": "images/python", "file": "images/python/Containerfile", "args": "PYTHON_VERSION=3.14", "paths": ["images/python/"] },
               { "image": "edge", "context": "images/edge", "file": "images/edge/Containerfile", "args": "", "paths": ["images/edge/"] },
-              { "image": "sftp", "context": "images/sftp", "file": "images/sftp/Containerfile", "args": "", "paths": ["images/sftp/"] },
+              { "image": "sftp", "context": ".", "file": "images/sftp/Containerfile", "args": "", "paths": ["images/sftp/", "agent/cmd/cf-ssh/", "agent/internal/sshwire/", "agent/go.mod", "agent/go.sum", ".dockerignore"] },
               { "image": "adminer", "context": "images/adminer", "file": "images/adminer/Containerfile", "args": "", "paths": ["images/adminer/"] },
+              { "image": "builder", "context": "images/builder", "file": "images/builder/Containerfile", "args": "", "paths": ["images/builder/"] },
               { "image": "dns", "context": "images/dns", "file": "images/dns/Containerfile", "args": "", "paths": ["images/dns/"] },
               { "image": "panel-api", "context": ".", "file": "images/panel-api/Containerfile", "args": "", "paths": ["images/panel-api/", "api/", "openapi/openapi.yaml", ".dockerignore", "agent/cmd/cf-terminal-relay/", "agent/internal/relay/", "agent/internal/wsock/", "agent/go.mod", "agent/go.sum"] },
               { "image": "panel-web", "context": ".", "file": "images/panel-web/Containerfile", "args": "", "paths": ["images/panel-web/", "web/", ".dockerignore"] },
@@ -220,6 +224,31 @@ jobs:
             docker exec smoke gzip -t /usr/local/share/stalwart/spam-filter-rules.json.gz
             exit 0
           fi
+          if [ "$IMAGE" = builder ]; then
+            # The capabilities of a build (actions.buildImage): Buildah builds a Dockerfile in a
+            # read-only release, and writes the image to an OCI archive. On a server, gVisor is
+            # the sandbox of the build. Docker has no gVisor here, so its seccomp filter stays off
+            # for the user namespace of Buildah. The build needs no registry.
+            mkdir -p "$RUNNER_TEMP/build/src" "$RUNNER_TEMP/build/out"
+            printf '%s\n' 'FROM scratch' 'COPY index.html /srv/index.html' >"$RUNNER_TEMP/build/src/Dockerfile"
+            echo ok >"$RUNNER_TEMP/build/src/index.html"
+            chmod -R a+rwX "$RUNNER_TEMP/build"
+            # Ubuntu 24.04 and later move a process with no CAP_SYS_ADMIN that makes a user
+            # namespace to an AppArmor profile with no capabilities. Buildah makes one, so turn
+            # the rule off for this step. An older runner has no such rule.
+            if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
+              sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+            fi
+            docker run --rm --cap-drop=all --cap-add CHOWN --cap-add DAC_OVERRIDE --cap-add FOWNER --cap-add FSETID \
+              --cap-add SETFCAP --cap-add SETGID --cap-add SETUID --cap-add SYS_CHROOT --security-opt no-new-privileges \
+              --security-opt seccomp=unconfined --security-opt apparmor=unconfined --tmpfs /tmp \
+              -v "$RUNNER_TEMP/build/src:/src:ro" -v "$RUNNER_TEMP/build/out:/out" -w /src builder:test \
+              sh -c 'buildah bud --layers=false --file Dockerfile --tag localhost/cf-build:smoke . && buildah push --quiet localhost/cf-build:smoke oci-archive:/out/image.tar:localhost/cf-build:smoke'
+            tar -tf "$RUNNER_TEMP/build/out/image.tar" | grep -qx index.json
+            # Git gets the code of a website of the runtime "custom" in this image.
+            docker run --rm --cap-drop=all --security-opt no-new-privileges --read-only builder:test sh -c 'git --version && ssh -V'
+            exit 0
+          fi
           if [ "$IMAGE" = mail-keep ]; then
             # The limits of quadlet.MailKeepUnit. A member needs the keys of the other members,
             # so this check starts the program only to print its options.
@@ -248,6 +277,39 @@ jobs:
             echo "$out" | grep -qx '/scan/public/eicar.php: Cf.Test.Eicar.UNOFFICIAL FOUND'
             echo "$out" | grep -qx 'Infected files: 1'
             docker run --rm --user 1001:1001 --network=none --read-only scan:test freshclam --version
+            # The virus scan of incoming mail, with the limits of quadlet.MailScanUnit. The start
+            # script starts clamd and clamav-milter. clamd finds the EICAR test file through its
+            # socket, and clamav-milter answers the option negotiation of the milter protocol
+            # (version 6). A TCP connection alone is not sufficient: the port proxy of Docker
+            # accepts it also when nothing listens in the container. When clamd stops, the
+            # container stops with an error, so that systemd starts it again.
+            docker run -d --name smoke --user 1001:1001 --cap-drop=all --security-opt no-new-privileges --read-only --tmpfs /tmp \
+              -v "$RUNNER_TEMP/scan/sigs:/var/lib/clamav:ro" -p 127.0.0.1:19028:19028 scan:test cf-mail-scan
+            # The packet has the length (13), the command "O", the version (6), the actions and the
+            # protocol steps. The answer of clamav-milter has the same command.
+            negotiate() {
+              timeout 5 bash -c 'exec 3<>/dev/tcp/127.0.0.1/19028 && printf "\0\0\0\15O\0\0\0\6\0\0\1\377\0\37\377\377" >&3 && head -c 5 <&3 | tail -c 1' 2>/dev/null || true
+            }
+            ok=""
+            for _ in $(seq 1 30); do
+              if [ "$(negotiate)" = O ]; then ok=1; break; fi
+              sleep 2
+            done
+            docker logs smoke
+            [ -n "$ok" ]
+            set +e
+            out=$(docker exec -i smoke clamdscan --stream --no-summary - <"$RUNNER_TEMP/scan/site/public/eicar.php")
+            set -e
+            echo "$out"
+            [ "$out" = 'stream: Cf.Test.Eicar.UNOFFICIAL FOUND' ]
+            docker exec smoke pkill clamd
+            for _ in $(seq 1 15); do
+              [ "$(docker inspect -f '{{.State.Running}}' smoke)" = false ] && break
+              sleep 1
+            done
+            docker logs smoke 2>&1 | tail -n 3
+            [ "$(docker inspect -f '{{.State.Running}}' smoke)" = false ]
+            [ "$(docker inspect -f '{{.State.ExitCode}}' smoke)" != 0 ]
             exit 0
           fi
           if [ "$IMAGE" = webmail ]; then
@@ -294,17 +356,22 @@ jobs:
             exit 0
           fi
           if [ "$IMAGE" = sftp ]; then
-            # The capabilities of quadlet.SftpUnit. sshd makes the host keys and answers with
-            # its version line.
-            mkdir -p "$RUNNER_TEMP/sftp/sites" "$RUNNER_TEMP/sftp/keys" "$RUNNER_TEMP/sftp/users" "$RUNNER_TEMP/sftp/host-keys"
+            # The capabilities and the mounts of quadlet.SftpUnit. sshd makes the host keys and
+            # answers with its version line.
+            mkdir -p "$RUNNER_TEMP/sftp/sites" "$RUNNER_TEMP/sftp/keys" "$RUNNER_TEMP/sftp/users" "$RUNNER_TEMP/sftp/host-keys" "$RUNNER_TEMP/sftp/sock"
             # Root owns these directories on a server (the agent makes them). With no DAC_OVERRIDE,
             # root in the container cannot write the host keys to a directory of the runner user.
-            sudo chown root:root "$RUNNER_TEMP/sftp/sites" "$RUNNER_TEMP/sftp/keys" "$RUNNER_TEMP/sftp/users" "$RUNNER_TEMP/sftp/host-keys"
+            sudo chown root:root "$RUNNER_TEMP/sftp/sites" "$RUNNER_TEMP/sftp/keys" "$RUNNER_TEMP/sftp/users" "$RUNNER_TEMP/sftp/host-keys" "$RUNNER_TEMP/sftp/sock"
             sudo chmod 0700 "$RUNNER_TEMP/sftp/host-keys"
-            docker run -d --name smoke --cap-drop=all --cap-add SYS_CHROOT --cap-add SETUID --cap-add SETGID --cap-add KILL \
+            sudo chmod 0711 "$RUNNER_TEMP/sftp/sock"
+            # AUDIT_WRITE is not in the unit. Here runc runs the container, and the sshd of Debian
+            # writes each session with a terminal to the audit log of the kernel. gVisor has no
+            # audit log, and sshd then continues.
+            docker run -d --name smoke --cap-drop=all --cap-add CHOWN --cap-add SYS_CHROOT --cap-add SETUID --cap-add SETGID --cap-add KILL --cap-add AUDIT_WRITE \
               --security-opt no-new-privileges --read-only --tmpfs /run --tmpfs /tmp -p 127.0.0.1:12200:2200 \
               -v "$RUNNER_TEMP/sftp/sites:/srv/cloudfactory/sites" -v "$RUNNER_TEMP/sftp/keys:/etc/cloudfactory/sftp:ro" \
-              -v "$RUNNER_TEMP/sftp/users:/var/lib/extrausers:ro" -v "$RUNNER_TEMP/sftp/host-keys:/etc/ssh/keys" sftp:test
+              -v "$RUNNER_TEMP/sftp/users:/var/lib/extrausers:ro" -v "$RUNNER_TEMP/sftp/host-keys:/etc/ssh/keys" \
+              -v "$RUNNER_TEMP/sftp/sock:/srv/cf-shell/sock:ro" sftp:test
             banner=""
             for _ in $(seq 1 30); do
               banner=$(timeout 5 bash -c 'exec 3<>/dev/tcp/127.0.0.1/12200 && head -c 8 <&3' 2>/dev/null || true)
@@ -314,6 +381,37 @@ jobs:
             docker logs smoke
             docker inspect -f '{{.State.Running}}' smoke | grep -q true
             [ "$banner" = "SSH-2.0-" ]
+            # The SSH shell (docs/security.md#the-ssh-shell), with the user list and the key as
+            # the agent writes them: a shell user in the group cf-shell, and an SFTP-only user.
+            ssh-keygen -q -t ed25519 -N '' -C smoke -f "$RUNNER_TEMP/sftp-client"
+            printf '%s\n' 'acme_x7k2:x:20001:20001:Cloudfactory website:/:/cf-ssh' 'shop_q4m8:x:20002:20002:Cloudfactory website:/app:/usr/sbin/nologin' \
+              | sudo tee "$RUNNER_TEMP/sftp/users/passwd" >/dev/null
+            printf '%s\n' 'acme_x7k2:x:20001:' 'shop_q4m8:x:20002:' 'cf-shell:x:60000:acme_x7k2' | sudo tee "$RUNNER_TEMP/sftp/users/group" >/dev/null
+            printf 'restrict,pty %s\n' "$(cat "$RUNNER_TEMP/sftp-client.pub")" | sudo tee "$RUNNER_TEMP/sftp/keys/acme_x7k2.keys" >/dev/null
+            sudo chmod 0644 "$RUNNER_TEMP/sftp/users/passwd" "$RUNNER_TEMP/sftp/users/group" "$RUNNER_TEMP/sftp/keys/acme_x7k2.keys"
+            # The shell user gets the chroot and the relay. The forwarding stays off.
+            config=$(docker exec smoke sshd -T -C user=acme_x7k2,host=h,addr=127.0.0.1)
+            for want in 'chrootdirectory /srv/cf-shell' 'forcecommand /cf-ssh' 'permittty yes' 'disableforwarding yes' 'allowtcpforwarding no' 'permituserrc no'; do
+              echo "$config" | grep -qx "$want" || { echo "sshd -T for the shell user does not have: $want"; exit 1; }
+            done
+            # An SFTP-only user keeps the global settings.
+            config=$(docker exec smoke sshd -T -C user=shop_q4m8,host=h,addr=127.0.0.1)
+            for want in 'forcecommand internal-sftp -d /app -u 0027' 'permittty no' 'disableforwarding yes'; do
+              echo "$config" | grep -qx "$want" || { echo "sshd -T for the SFTP-only user does not have: $want"; exit 1; }
+            done
+            # No agent listens on the socket of the user, so the relay refuses the session, with
+            # no terminal and with a terminal. sshd gives the terminal to the user (CHOWN).
+            for tty in -T -tt; do
+              set +e
+              out=$(ssh "$tty" -p 12200 -i "$RUNNER_TEMP/sftp-client" -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=no \
+                -o UserKnownHostsFile=/dev/null acme_x7k2@127.0.0.1 true </dev/null 2>&1)
+              code=$?
+              set -e
+              echo "ssh $tty: exit $code: $out"
+              [ "$code" = 255 ]
+              echo "$out" | grep -q 'cloudfactory: the SSH shell is not available now. Try again later.'
+            done
+            docker inspect -f '{{.State.Running}}' smoke | grep -q true
             exit 0
           fi
           if [ "$IMAGE" = panel-api ]; then

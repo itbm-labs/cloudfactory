@@ -64,7 +64,7 @@ func TestStorageArgs(t *testing.T) {
 	}
 	for _, want := range []string{
 		"-ip=127.0.0.1", "-ip.bind=127.0.0.1", "-s3.ip.bind=0.0.0.0", "-s3.port=8333",
-		"-s3.config=/etc/cloudfactory-s3/s3.json", "-s3.autoCreateBucket=false", "-s3.iam=false", "-iam=false", "-webdav=false", "-sftp=false",
+		"-s3.config=/etc/cloudfactory-s3/s3.json", "-s3.autoCreateBucket=false", "-s3.allowedOrigins=", "-s3.iam=false", "-iam=false", "-webdav=false", "-sftp=false",
 		"-s3.port.iceberg=0", "-s3.port.lance=0", "-master.telemetry=false", "-volume.max=256",
 		"-master.volumeSizeLimitMB=640", "-dir=/data",
 	} {
@@ -75,6 +75,11 @@ func TestStorageArgs(t *testing.T) {
 	for _, a := range args {
 		if strings.Contains(a, "0.0.0.0") && a != "-s3.ip.bind=0.0.0.0" {
 			t.Errorf("%q listens on all addresses", a)
+		}
+		// With no value, a bucket with no CORS configuration allows no origin. The default of
+		// SeaweedFS allows all origins.
+		if strings.HasPrefix(a, "-s3.allowedOrigins") && a != "-s3.allowedOrigins=" {
+			t.Errorf("%q allows origins for each bucket", a)
 		}
 	}
 }

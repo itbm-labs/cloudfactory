@@ -89,6 +89,9 @@ func StorageVolumeMB(diskBytes int64) int64 {
 //   - With "-s3.config", the S3 API refuses each request that has no key of s3.json.
 //   - An upload to a bucket that does not exist does not make the bucket. The agent makes the
 //     buckets of the panel (docs/storage.md#buckets).
+//   - "-s3.allowedOrigins=" with no value: a bucket with no CORS configuration gives no access
+//     to a browser on a different origin. The default of SeaweedFS is all origins ("*"). The
+//     agent sets the CORS rule of each bucket with the origins from the panel.
 func StorageArgs(s StorageInstance) []string {
 	return []string{
 		"server",
@@ -105,6 +108,7 @@ func StorageArgs(s StorageInstance) []string {
 		"-s3.port=" + strconv.Itoa(StorageS3Port),
 		"-s3.config=" + StorageConfigDir + "/s3.json",
 		"-s3.autoCreateBucket=false",
+		"-s3.allowedOrigins=",
 		"-s3.port.iceberg=0",
 		"-s3.port.lance=0",
 		"-s3.iam=false",

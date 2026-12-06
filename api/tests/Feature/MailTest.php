@@ -49,9 +49,13 @@ class MailTest extends TestCase
         $this->website($this->customer, $this->host, $this->image());
     }
 
-    private function finish(string $jobId, JobState $state = JobState::Succeeded, array $result = []): AgentJob
+    /** The job ends. A job that fails at a later step first reports the steps before it. */
+    private function finish(string $jobId, JobState $state = JobState::Succeeded, array $result = [], int $step = 0): AgentJob
     {
         $job = AgentJob::findOrFail($jobId);
+        if ($step > 0) {
+            app(JobOutcome::class)->progress($job, $step);
+        }
         app(JobOutcome::class)->finish($job, $state, $state === JobState::Failed ? 'failed' : null, $result);
 
         return $job->fresh();
@@ -134,20 +138,20 @@ class MailTest extends TestCase
         $this->hosting();
         $this->actingWith($this->user(Role::Owner, $this->customer));
         $url = "/api/v1/servers/{$this->host->id}/mail/settings";
-        $this->putJson($url, ['spamFilter' => true, 'spamScore' => 5])->assertForbidden();
+        $this->putJson($url, ['spamFilter' => true, 'spamScore' => 5, 'virusScan' => false])->assertForbidden();
 
         $this->actingWith($this->user());
         // A new mail server has the default settings of Stalwart.
-        $this->getJson("/api/v1/servers/{$this->host->id}")->assertJsonPath('mail.settings', ['spamFilter' => true, 'spamScore' => 5, 'rejectScore' => null, 'relay' => null]);
+        $this->getJson("/api/v1/servers/{$this->host->id}")->assertJsonPath('mail.settings', ['spamFilter' => true, 'spamScore' => 5, 'rejectScore' => null, 'relay' => null, 'virusScan' => false]);
         $relay = ['host' => 'smtp.relay.example.net', 'port' => 587, 'username' => 'mailer', 'password' => 's3cret-relay'];
-        $this->putJson($url, ['spamFilter' => true, 'spamScore' => 0])->assertJsonValidationErrors('spamScore');
-        $this->putJson($url, ['spamFilter' => true, 'spamScore' => 6, 'rejectScore' => 6])->assertJsonValidationErrors('rejectScore');
-        $this->putJson($url, ['spamFilter' => true, 'spamScore' => 6, 'relay' => [...$relay, 'port' => 22]])->assertJsonValidationErrors('relay.port');
-        $this->putJson($url, ['spamFilter' => true, 'spamScore' => 6, 'relay' => [...$relay, 'host' => '10.0.0.5']])->assertJsonValidationErrors('relay.host');
-        $this->putJson($url, ['spamFilter' => true, 'spamScore' => 6, 'relay' => [...$relay, 'password' => "a\nb"]])->assertJsonValidationErrors('relay.password');
-        $this->putJson($url, ['spamFilter' => true, 'spamScore' => 6, 'relay' => [...$relay, 'password' => null]])->assertJsonValidationErrors('relay.password');
+        $this->putJson($url, ['spamFilter' => true, 'spamScore' => 0, 'virusScan' => false])->assertJsonValidationErrors('spamScore');
+        $this->putJson($url, ['spamFilter' => true, 'spamScore' => 6, 'virusScan' => false, 'rejectScore' => 6])->assertJsonValidationErrors('rejectScore');
+        $this->putJson($url, ['spamFilter' => true, 'spamScore' => 6, 'virusScan' => false, 'relay' => [...$relay, 'port' => 22]])->assertJsonValidationErrors('relay.port');
+        $this->putJson($url, ['spamFilter' => true, 'spamScore' => 6, 'virusScan' => false, 'relay' => [...$relay, 'host' => '10.0.0.5']])->assertJsonValidationErrors('relay.host');
+        $this->putJson($url, ['spamFilter' => true, 'spamScore' => 6, 'virusScan' => false, 'relay' => [...$relay, 'password' => "a\nb"]])->assertJsonValidationErrors('relay.password');
+        $this->putJson($url, ['spamFilter' => true, 'spamScore' => 6, 'virusScan' => false, 'relay' => [...$relay, 'password' => null]])->assertJsonValidationErrors('relay.password');
 
-        $response = $this->putJson($url, ['spamFilter' => true, 'spamScore' => 6.5, 'rejectScore' => 15, 'relay' => $relay])->assertAccepted()
+        $response = $this->putJson($url, ['spamFilter' => true, 'spamScore' => 6.5, 'virusScan' => false, 'rejectScore' => 15, 'relay' => $relay])->assertAccepted()
             ->assertJsonPath('server.mail.settings.relay', ['host' => 'smtp.relay.example.net', 'port' => 587, 'username' => 'mailer', 'hasPassword' => true]);
         $job = AgentJob::findOrFail($response->json('job.id'));
         $this->assertSame(AgentAction::SetMailSettings, $job->action);
@@ -163,30 +167,124 @@ class MailTest extends TestCase
         (new SendJobToAgent($job->id))->handle(app(AgentClient::class));
         Http::assertSent(fn ($r) => str_ends_with($r->url(), '/SetMailSettings') && $r['relay']['password'] === 's3cret-relay' && $r['spamFilter'] === true);
         // One change at a time.
-        $this->putJson($url, ['spamFilter' => true, 'spamScore' => 5])->assertJsonValidationErrors('spamFilter');
+        $this->putJson($url, ['spamFilter' => true, 'spamScore' => 5, 'virusScan' => false])->assertJsonValidationErrors('spamFilter');
         $this->finish($job->id);
 
         // With no password in the request, the relay keeps its password.
-        $job = $this->putJson($url, ['spamFilter' => false, 'spamScore' => 5, 'relay' => ['host' => 'smtp.relay.example.net', 'port' => 465, 'username' => 'mailer']])->assertAccepted()->json('job.id');
+        $job = $this->putJson($url, ['spamFilter' => false, 'spamScore' => 5, 'virusScan' => false, 'relay' => ['host' => 'smtp.relay.example.net', 'port' => 465, 'username' => 'mailer']])->assertAccepted()->json('job.id');
         $this->assertSame('s3cret-relay', $this->host->fresh()->mail_relay_password);
         $this->assertSame(['relay' => ['host' => 'smtp.relay.example.net', 'port' => 465, 'username' => 'mailer', 'password' => 's3cret-relay']], MailSettings::passwordFor(AgentJob::findOrFail($job)));
         $this->finish($job);
         // A job that fails goes back to the settings from before it.
-        $job = $this->putJson($url, ['spamFilter' => true, 'spamScore' => 9, 'relay' => null])->assertAccepted()->json('job.id');
+        $job = $this->putJson($url, ['spamFilter' => true, 'spamScore' => 9, 'virusScan' => false, 'relay' => null])->assertAccepted()->json('job.id');
         $this->assertNull($this->host->fresh()->mail_relay_password);
         $this->finish($job, JobState::Failed);
         $this->getJson("/api/v1/servers/{$this->host->id}")->assertJsonPath('mail.settings.spamFilter', false)->assertJsonPath('mail.settings.relay.port', 465);
         $this->assertTrue(AgentJob::where('action', AgentAction::SetMailSettings->value)->count() === 3);
     }
 
+    public function test_an_administrator_turns_on_the_virus_scan(): void
+    {
+        $this->hosting();
+        $this->actingWith($this->user());
+        $url = "/api/v1/servers/{$this->host->id}/mail/settings";
+        // The request replaces all the settings, so it must have the virus scan.
+        $this->putJson($url, ['spamFilter' => true, 'spamScore' => 5])->assertJsonValidationErrors('virusScan');
+        $this->putJson($url, ['spamFilter' => true, 'spamScore' => 5, 'virusScan' => 'maybe'])->assertJsonValidationErrors('virusScan');
+
+        $response = $this->putJson($url, ['spamFilter' => true, 'spamScore' => 5, 'virusScan' => true])->assertAccepted()
+            ->assertJsonPath('server.mail.settings.virusScan', true);
+        $job = AgentJob::findOrFail($response->json('job.id'));
+        $this->assertSame(AgentAction::SetMailSettings, $job->action);
+        $this->assertSame("Change mail settings of {$this->host->name}", $job->title);
+        $this->assertSame(['Set spam filter', 'Set outbound relay', 'Set virus scan'], AgentAction::SetMailSettings->steps());
+        $this->assertTrue($job->payload['virusScan']);
+        $this->host->update(['certificate_pem' => 'test', 'certificate_fingerprint' => str_repeat('ab', 32)]);
+        Http::fake(['*' => Http::response(['jobId' => $job->id])]);
+        (new SendJobToAgent($job->id))->handle(app(AgentClient::class));
+        Http::assertSent(fn ($r) => str_ends_with($r->url(), '/SetMailSettings') && $r['virusScan'] === true);
+        $this->finish($job->id);
+        $this->getJson("/api/v1/servers/{$this->host->id}")->assertJsonPath('mail.settings.virusScan', true);
+
+        // A job that fails goes back to the settings from before it.
+        $job = $this->putJson($url, ['spamFilter' => true, 'spamScore' => 5, 'virusScan' => false])->assertAccepted()->json('job.id');
+        $this->finish($job, JobState::Failed);
+        $this->getJson("/api/v1/servers/{$this->host->id}")->assertJsonPath('mail.settings.virusScan', true);
+    }
+
+    public function test_a_job_that_fails_keeps_the_settings_of_the_steps_that_completed(): void
+    {
+        $this->hosting();
+        $this->actingWith($this->user());
+        $url = "/api/v1/servers/{$this->host->id}/mail/settings";
+        $old = ['spamFilter' => true, 'spamScore' => 5, 'rejectScore' => null, 'relay' => null, 'virusScan' => false];
+        $spam = ['spamFilter' => false, 'spamScore' => 8, 'rejectScore' => 20];
+        $relay = ['host' => 'smtp.relay.example.net', 'port' => 2525, 'username' => null];
+        // The steps are the spam filter, the relay and the virus scan. The agent does not undo a
+        // step that completed, so the panel keeps its settings. The virus scan always goes back.
+        $expected = [
+            0 => $old,
+            1 => [...$old, ...$spam],
+            2 => [...$old, ...$spam, 'relay' => [...$relay, 'hasPassword' => false]],
+        ];
+        foreach ($expected as $step => $settings) {
+            $this->host->update(['mail_settings' => $old]);
+            $job = $this->putJson($url, [...$spam, 'relay' => $relay, 'virusScan' => true])->assertAccepted()->json('job.id');
+            $this->assertSame($step, $this->finish($job, JobState::Failed, step: $step)->step);
+            $this->getJson("/api/v1/servers/{$this->host->id}")->assertJsonPath('mail.settings', $settings);
+        }
+    }
+
+    public function test_the_failed_event_of_the_agent_gives_the_step_that_failed(): void
+    {
+        $this->hosting();
+        $this->host->forceFill(['agent_token_hash' => hash('sha256', 'cfa_mail'), 'certificate_fingerprint' => self::LOCAL_FINGERPRINT, 'local' => true])->save();
+        $this->actingWith($this->user());
+        $old = ['spamFilter' => true, 'spamScore' => 5, 'rejectScore' => null, 'relay' => null, 'virusScan' => false];
+        $this->host->update(['mail_settings' => $old]);
+        $relay = ['host' => 'smtp.relay.example.net', 'port' => 2525, 'username' => null];
+        $job = $this->putJson("/api/v1/servers/{$this->host->id}/mail/settings", ['spamFilter' => false, 'spamScore' => 8, 'relay' => $relay, 'virusScan' => true])->assertAccepted()->json('job.id');
+        // The event "running" of step 1 did not arrive. The event "failed" has the step.
+        $events = "/api/agent/v1/jobs/{$job}/events";
+        $this->asLocalAgent('cfa_mail')->postJson($events, ['state' => 'running', 'step' => 0])->assertOk();
+        $this->asLocalAgent('cfa_mail')->postJson($events, ['state' => 'failed', 'step' => 2, 'error' => 'Set virus scan: failed'])->assertOk();
+        $this->assertSame(2, AgentJob::findOrFail($job)->step);
+        $this->getJson("/api/v1/servers/{$this->host->id}")
+            ->assertJsonPath('mail.settings', [...$old, 'spamFilter' => false, 'spamScore' => 8, 'relay' => [...$relay, 'hasPassword' => false]]);
+    }
+
+    public function test_the_old_relay_comes_back_with_no_password_after_a_change_of_the_password(): void
+    {
+        $this->hosting();
+        $this->actingWith($this->user());
+        $url = "/api/v1/servers/{$this->host->id}/mail/settings";
+        $old = ['spamFilter' => true, 'spamScore' => 5, 'rejectScore' => null, 'relay' => ['host' => 'a.relay.example.net', 'port' => 587, 'username' => 'ua'], 'virusScan' => false];
+        $new = ['host' => 'b.relay.example.net', 'port' => 587, 'username' => 'ub', 'password' => 'pb'];
+        foreach ([0 => false, 2 => true] as $step => $hasPassword) {
+            $this->host->refresh()->update(['mail_settings' => $old, 'mail_relay_password' => 'pa']);
+            $job = $this->putJson($url, ['spamFilter' => true, 'spamScore' => 5, 'relay' => $new, 'virusScan' => false])->assertAccepted()->json('job.id');
+            $this->finish($job, JobState::Failed, step: $step);
+            // The panel does not keep the old password. The next save asks for it.
+            $this->getJson("/api/v1/servers/{$this->host->id}")
+                ->assertJsonPath('mail.settings.relay.host', $step === 0 ? 'a.relay.example.net' : 'b.relay.example.net')
+                ->assertJsonPath('mail.settings.relay.hasPassword', $hasPassword);
+            $this->assertSame($hasPassword ? 'pb' : null, $this->host->fresh()->mail_relay_password);
+        }
+        // A save with the same password keeps the password of the old relay.
+        $this->host->refresh()->update(['mail_settings' => $old, 'mail_relay_password' => 'pa']);
+        $job = $this->putJson($url, ['spamFilter' => false, 'spamScore' => 5, 'relay' => $old['relay'], 'virusScan' => false])->assertAccepted()->json('job.id');
+        $this->finish($job, JobState::Failed);
+        $this->assertSame('pa', $this->host->fresh()->mail_relay_password);
+    }
+
     public function test_mail_settings_need_a_mail_server_that_is_not_in_a_cluster(): void
     {
         $this->actingWith($this->user());
         $server = $this->server(['roles' => ['email']]);
-        $this->putJson("/api/v1/servers/{$server->id}/mail/settings", ['spamFilter' => true, 'spamScore' => 5])->assertJsonValidationErrors(['spamFilter' => 'Turn on email']);
+        $this->putJson("/api/v1/servers/{$server->id}/mail/settings", ['spamFilter' => true, 'spamScore' => 5, 'virusScan' => false])->assertJsonValidationErrors(['spamFilter' => 'Turn on email']);
         $cluster = MailCluster::create(['name' => 'eu', 'hostname' => 'mx.example.net', 'status' => 'running', 'phase' => 'done', 'network' => '10.77.1.0/24', 'secrets' => []]);
         $server->update(['mail_hostname' => 'mx-1.example.net', 'mail_status' => 'running', 'mail_cluster_id' => $cluster->id]);
-        $this->putJson("/api/v1/servers/{$server->id}/mail/settings", ['spamFilter' => true, 'spamScore' => 5])->assertJsonValidationErrors(['spamFilter' => 'mail cluster']);
+        $this->putJson("/api/v1/servers/{$server->id}/mail/settings", ['spamFilter' => true, 'spamScore' => 5, 'virusScan' => false])->assertJsonValidationErrors(['spamFilter' => 'mail cluster']);
     }
 
     public function test_an_owner_adds_a_domain_of_one_of_its_websites(): void

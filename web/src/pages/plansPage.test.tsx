@@ -44,6 +44,23 @@ describe("the features of a plan", () => {
     }
   });
 
+  it("shows the SSH shell after Restore by owners, off by default", async () => {
+    await open();
+    fireEvent.click(within(screen.getByRole("main")).getByRole("button", { name: "New plan" }));
+    const dialog = screen.getByRole("dialog");
+    const shell = await within(dialog).findByRole("checkbox", { name: /^SSH shell/ });
+    expect((shell as HTMLInputElement).checked).toBe(false);
+    const labels = within(dialog).getAllByRole("checkbox").map((box) => box.closest("label")?.textContent ?? "");
+    const restore = labels.findIndex((l) => l.startsWith("Restore by owners"));
+    expect(restore).toBeGreaterThanOrEqual(0);
+    expect(labels[restore + 1]).toMatch(/^SSH shell/);
+    // The sample plans do not include the SSH shell.
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    const row = within(screen.getByRole("main")).getByText("Starter").closest("tr")!;
+    fireEvent.click(within(row).getByRole("button", { name: "Edit" }));
+    expect((await within(screen.getByRole("dialog")).findByRole("checkbox", { name: /^SSH shell/ }) as HTMLInputElement).checked).toBe(false);
+  });
+
   it("saves the switches and the limits of the features", async () => {
     const api = await open();
     api.on("GET /plan-features", () => ({ data: FEATURES }));

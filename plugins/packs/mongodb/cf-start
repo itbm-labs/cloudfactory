@@ -1,0 +1,35 @@
+#!/bin/sh
+# The start program of the example MongoDB pack (cf-database/1, docs/packs.md).
+#
+# The agent gives the password of the administrator in CF_SUPERUSER_PASSWORD. At the first
+# start, the data directory is empty. cf-start then starts mongod on 127.0.0.1:27018 only, and
+# "/cf/manage setup" makes the administrator "root" with the localhost exception of MongoDB.
+# Then cf-start stops that server, and starts the final server on all addresses. The agent
+# publishes only port 27017, so the websites cannot connect to the server of the first start.
+# SPDX-License-Identifier: AGPL-3.0-only
+set -eu
+if [ -z "${CF_SUPERUSER_PASSWORD:-}" ]; then
+	echo "cf-start: the agent did not give the password of the administrator in CF_SUPERUSER_PASSWORD" >&2
+	exit 1
+fi
+config=/etc/cloudfactory/mongod.conf
+# The file that tells that the administrator exists. The password of the administrator then
+# comes from the data directory.
+done=/data/db/cf-setup-complete
+if [ ! -e "$done" ]; then
+	mongod --config "$config" --bind_ip 127.0.0.1 --port 27018 &
+	pid=$!
+	# The container can stop during the first start.
+	trap 'kill -TERM "$pid" 2>/dev/null || true; wait "$pid" || true; exit 143' TERM INT
+	status=0
+	/cf/manage setup </dev/null >/dev/null || status=$?
+	kill -TERM "$pid" 2>/dev/null || true
+	wait "$pid" || true
+	trap - TERM INT
+	if [ "$status" -ne 0 ]; then
+		echo "cf-start: the first start could not make the administrator" >&2
+		exit "$status"
+	fi
+	: >"$done"
+fi
+exec mongod --config "$config" --bind_ip_all "$@"

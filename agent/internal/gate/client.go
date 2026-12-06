@@ -58,8 +58,9 @@ func (c *Client) fault(ctx context.Context, err error) error {
 }
 
 // finish reads the messages of the helper until its response. It writes the output
-// messages to output.
-func (c *Client) finish(ctx context.Context, conn net.Conn, output io.Writer) (response, error) {
+// messages to output, and the messages of the standard error to errOutput. Only an exec has
+// a standard error, so such a message with no errOutput is not valid.
+func (c *Client) finish(ctx context.Context, conn net.Conn, output, errOutput io.Writer) (response, error) {
 	for {
 		kind, content, err := readMessage(conn)
 		if err != nil {
@@ -71,6 +72,13 @@ func (c *Client) finish(ctx context.Context, conn net.Conn, output io.Writer) (r
 				if _, err := output.Write(content); err != nil {
 					return response{}, err
 				}
+			}
+		case msgErrOutput:
+			if errOutput == nil {
+				return response{}, errors.New("gate: the root helper sent a message that is not valid")
+			}
+			if _, err := errOutput.Write(content); err != nil {
+				return response{}, err
 			}
 		case msgResponse:
 			var resp response
@@ -91,7 +99,7 @@ func (c *Client) roundTrip(ctx context.Context, req request) (response, error) {
 	}
 	defer conn.Close()
 	defer stop()
-	return c.finish(ctx, conn, nil)
+	return c.finish(ctx, conn, nil, nil)
 }
 
 func (c *Client) Run(ctx context.Context, name string, args ...string) (string, error) {
@@ -157,7 +165,7 @@ func (c *Client) StreamEnv(ctx context.Context, env []string, stdin io.Reader, s
 	} else {
 		sent <- nil
 	}
-	resp, err := c.finish(ctx, conn, stdout)
+	resp, err := c.finish(ctx, conn, stdout, nil)
 	if err != nil {
 		// A read error of the input is the cause of the closed connection.
 		select {
@@ -197,7 +205,7 @@ func (c *Client) Dial(ctx context.Context, name string) (net.Conn, error) {
 	if err != nil {
 		return nil, err
 	}
-	resp, err := c.finish(ctx, conn, nil)
+	resp, err := c.finish(ctx, conn, nil, nil)
 	// From here, ctx does not close the connection: the caller owns it.
 	stopped := !stop()
 	if err == nil {
@@ -216,26 +224,41 @@ func (c *Client) Dial(ctx context.Context, name string) (net.Conn, error) {
 // Terminal starts a command in a new pseudo-terminal of the helper. The context stops the
 // command when it ends.
 func (c *Client) Terminal(ctx context.Context, size execx.TerminalSize, output io.Writer, name string, args ...string) (Terminal, error) {
-	conn, stop, err := c.open(ctx, request{Kind: kindTerminal, Argv: append([]string{name}, args...), Size: size})
+	return c.start(ctx, request{Kind: kindTerminal, Argv: append([]string{name}, args...), Size: size}, output, nil)
+}
+
+// Exec starts a command with separate pipes in the helper. The context stops the command
+// when it ends.
+func (c *Client) Exec(ctx context.Context, stdout, stderr io.Writer, name string, args ...string) (Process, error) {
+	if stderr == nil {
+		stderr = io.Discard
+	}
+	return c.start(ctx, request{Kind: kindExec, Argv: append([]string{name}, args...)}, stdout, stderr)
+}
+
+// start opens the connection of a terminal or an exec. A goroutine reads the outputs and the
+// response of the helper.
+func (c *Client) start(ctx context.Context, req request, output, errOutput io.Writer) (*clientProcess, error) {
+	conn, stop, err := c.open(ctx, req)
 	if err != nil {
 		return nil, err
 	}
-	t := &clientTerminal{conn: conn, done: make(chan struct{})}
+	p := &clientProcess{conn: conn, done: make(chan struct{})}
 	go func() {
-		defer close(t.done)
+		defer close(p.done)
 		defer stop()
 		defer conn.Close()
-		resp, err := c.finish(ctx, conn, output)
+		resp, err := c.finish(ctx, conn, output, errOutput)
 		if err == nil {
 			err = resp.err()
 		}
-		t.code, t.err = resp.Exit, err
+		p.code, p.err = resp.Exit, err
 	}()
-	return t, nil
+	return p, nil
 }
 
-// clientTerminal is a terminal of the helper on the side of the worker.
-type clientTerminal struct {
+// clientProcess is a terminal or an exec of the helper on the side of the worker.
+type clientProcess struct {
 	conn net.Conn
 	wmu  sync.Mutex
 	done chan struct{}
@@ -243,29 +266,35 @@ type clientTerminal struct {
 	err  error
 }
 
-func (t *clientTerminal) Write(p []byte) (int, error) {
-	t.wmu.Lock()
-	defer t.wmu.Unlock()
-	if err := writeMessage(t.conn, msgInput, p); err != nil {
+func (p *clientProcess) Write(b []byte) (int, error) {
+	p.wmu.Lock()
+	defer p.wmu.Unlock()
+	if err := writeMessage(p.conn, msgInput, b); err != nil {
 		return 0, err
 	}
-	return len(p), nil
+	return len(b), nil
 }
 
-func (t *clientTerminal) Resize(size execx.TerminalSize) error {
+func (p *clientProcess) CloseInput() error {
+	p.wmu.Lock()
+	defer p.wmu.Unlock()
+	return writeMessage(p.conn, msgInputEnd, nil)
+}
+
+func (p *clientProcess) Resize(size execx.TerminalSize) error {
 	b, err := json.Marshal(size)
 	if err != nil {
 		return err
 	}
-	t.wmu.Lock()
-	defer t.wmu.Unlock()
-	return writeMessage(t.conn, msgResize, b)
+	p.wmu.Lock()
+	defer p.wmu.Unlock()
+	return writeMessage(p.conn, msgResize, b)
 }
 
-func (t *clientTerminal) Wait() (int, error) {
-	<-t.done
-	return t.code, t.err
+func (p *clientProcess) Wait() (int, error) {
+	<-p.done
+	return p.code, p.err
 }
 
 // Close closes the connection. The helper then stops the command.
-func (t *clientTerminal) Close() error { return t.conn.Close() }
+func (p *clientProcess) Close() error { return p.conn.Close() }

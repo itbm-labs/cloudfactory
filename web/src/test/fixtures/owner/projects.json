@@ -21,12 +21,14 @@
                                 "id": "01m7cqzs80jjfnwd000000000d",
                                 "name": "dashboard.acme.example.com",
                                 "kind": "public",
-                                "status": "running"
+                                "status": "running",
+                                "stackMember": null
                             }
                         ],
                         "databaseServers": []
                     }
                 ],
+                "stack": null,
                 "createdAt": "2026-11-14T10:00:00+00:00",
                 "updatedAt": "2026-11-14T10:00:00+00:00"
             },
@@ -63,25 +65,29 @@
                                 "id": "01m7cqzs80jjfnwd0000000003",
                                 "name": "api.acme.example.com",
                                 "kind": "public",
-                                "status": "running"
+                                "status": "running",
+                                "stackMember": null
                             },
                             {
                                 "id": "01m7cqzs80jjfnwd000000000b",
                                 "name": "orders-1c16.internal",
                                 "kind": "private",
-                                "status": "running"
+                                "status": "running",
+                                "stackMember": "orders"
                             },
                             {
                                 "id": "01m7cqzs80jjfnwd000000000c",
                                 "name": "queue-00b1.internal",
                                 "kind": "worker",
-                                "status": "running"
+                                "status": "running",
+                                "stackMember": "queue"
                             },
                             {
                                 "id": "01m7cqzs80jjfnwd0000000002",
                                 "name": "shop.acme.example.com",
                                 "kind": "public",
-                                "status": "running"
+                                "status": "running",
+                                "stackMember": "web"
                             }
                         ],
                         "databaseServers": [
@@ -89,13 +95,15 @@
                                 "id": "01m7cqzs80df38970000000001",
                                 "name": "mariadb-1",
                                 "engine": "mariadb",
-                                "status": "running"
+                                "status": "running",
+                                "stackMember": "mariadb-1"
                             },
                             {
                                 "id": "01m7cqzs80df38970000000002",
                                 "name": "valkey-1",
                                 "engine": "valkey",
-                                "status": "running"
+                                "status": "running",
+                                "stackMember": "valkey-1"
                             }
                         ]
                     },
@@ -112,7 +120,8 @@
                                 "id": "01m7cqzs80jjfnwd0000000004",
                                 "name": "storefront.acme.example.com",
                                 "kind": "public",
-                                "status": "running"
+                                "status": "running",
+                                "stackMember": null
                             }
                         ],
                         "databaseServers": []
@@ -128,6 +137,10 @@
                         "databaseServers": []
                     }
                 ],
+                "stack": {
+                    "appliedAt": "2026-11-14T10:00:00+00:00",
+                    "members": 6
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00",
                 "updatedAt": "2026-11-14T10:00:00+00:00"
             }

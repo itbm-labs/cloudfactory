@@ -167,7 +167,9 @@ type (
 	sftpIn struct {
 		User    string
 		Enabled bool
-		Keys    []string
+		// Shell gives the user the SSH shell.
+		Shell bool
+		Keys  []string
 	}
 	serverIn struct {
 		Server dbServer
@@ -247,7 +249,7 @@ type accessElement struct {
 // database server, and it cannot give the text of one of their units: the user of a database
 // server owns the data of a customer, and root does file work in the directory of the
 // database servers. The root helper makes their units from its own settings.
-var serviceUsers = []string{host.EdgeUser, host.DnsUser, host.MailUser, host.WebmailUser, host.ScanUser}
+var serviceUsers = []string{host.EdgeUser, host.DnsUser, host.MailUser, host.MailScanUser, host.WebmailUser, host.ScanUser}
 
 // websiteUser checks that name is the Unix user of a website: the name has the form of a
 // website user, and a user that exists has a UID in the range of the website users. The
@@ -550,7 +552,7 @@ func (d *Deps) RootOps() map[string]gate.Handler {
 			if err := errors.Join(errs...); err != nil {
 				return err
 			}
-			return d.setSftpKeys(ctx, in.User, in.Enabled, in.Keys)
+			return d.setSftpKeys(ctx, in.User, in.Enabled, in.Shell, in.Keys)
 		}),
 		opSftpRemove: none(func(ctx context.Context, in userIn) error {
 			if err := d.websiteUser(in.User); err != nil {
@@ -798,6 +800,10 @@ func (d *Deps) RootOps() map[string]gate.Handler {
 			}
 			return d.State.save(in.Data)
 		}),
+	}
+	// The image builder.
+	for name, op := range d.imageBuildRootOps() {
+		ops[name] = op
 	}
 	// The mail server.
 	for name, op := range d.mailRootOps() {

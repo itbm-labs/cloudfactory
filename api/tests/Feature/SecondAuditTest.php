@@ -49,12 +49,15 @@ class SecondAuditTest extends TestCase
         $this->putJson($url, ['enabled' => false])->assertAccepted();
     }
 
-    /** F05: a suspended customer has no SFTP access. The access comes back with the same keys. */
+    /**
+     * F05: a suspended customer has no SFTP access. The access comes back with the same keys and
+     * the same SSH shell.
+     */
     public function test_a_suspension_turns_off_sftp_and_its_end_turns_it_on_again(): void
     {
-        $customer = $this->customer();
+        $customer = $this->customer($this->plan(['features' => ['ssh_shell' => true]]));
         $server = $this->server();
-        $withSftp = $this->website($customer, $server, $this->image(), 'acme.example', ['sftp_enabled' => true, 'sftp_keys' => [self::KEY]]);
+        $withSftp = $this->website($customer, $server, $this->image(), 'acme.example', ['sftp_enabled' => true, 'sftp_keys' => [self::KEY], 'sftp_shell' => true]);
         $noSftp = $this->website($customer, $server, $this->image(), 'second.example', ['sftp_keys' => [self::KEY]]);
         $this->actingWith($this->user());
 
@@ -63,11 +66,13 @@ class SecondAuditTest extends TestCase
         $this->assertSame($withSftp->id, $off->website_id);
         $this->assertFalse($off->payload['enabled']);
         $this->assertSame([self::KEY], $off->payload['authorizedKeys']);
+        $this->assertTrue($off->payload['shell']);
         $this->finish($off);
         $withSftp->refresh();
         $this->assertFalse($withSftp->sftp_enabled);
         $this->assertTrue($withSftp->sftp_closed_by_suspension);
         $this->assertSame([self::KEY], $withSftp->sftp_keys);
+        $this->assertTrue($withSftp->sftp_shell);
 
         // Nobody turns SFTP on while the suspension continues.
         $this->putJson("/api/v1/websites/{$withSftp->id}/sftp", ['enabled' => true])
@@ -76,14 +81,64 @@ class SecondAuditTest extends TestCase
         $this->patchJson("/api/v1/customers/{$customer->id}", ['suspended' => false])->assertOk();
         $on = AgentJob::where('action', AgentAction::SetSftp->value)->latest('id')->first();
         $this->assertNotSame($off->id, $on->id);
-        $this->assertSame([$withSftp->id, true, [self::KEY]], [$on->website_id, $on->payload['enabled'], $on->payload['authorizedKeys']]);
+        $this->assertSame([$withSftp->id, true, [self::KEY], true], [$on->website_id, $on->payload['enabled'], $on->payload['authorizedKeys'], $on->payload['shell']]);
         $this->finish($on);
         $withSftp->refresh();
         $this->assertTrue($withSftp->sftp_enabled);
         $this->assertFalse($withSftp->sftp_closed_by_suspension);
+        $this->assertTrue($withSftp->sftp_shell);
         // The website that had no SFTP gets none.
         $this->assertSame(2, AgentJob::where('action', AgentAction::SetSftp->value)->count());
         $this->assertFalse($noSftp->fresh()->sftp_enabled);
+    }
+
+    /**
+     * F05: the end of a suspension turns on SFTP with the SSH shell only when the plans and the
+     * image still allow the shell.
+     */
+    public function test_the_end_of_a_suspension_turns_on_no_shell_that_the_plans_do_not_allow(): void
+    {
+        $reseller = $this->customer($this->plan(['name' => 'Reseller', 'features' => ['ssh_shell' => true]]), ['role' => 'reseller', 'name' => 'Host Ltd']);
+        $customer = $this->customer($this->plan(['features' => ['ssh_shell' => true]]), ['reseller_id' => $reseller->id]);
+        $website = $this->website($customer, $this->server(), $this->image(), 'acme.example', ['sftp_enabled' => true, 'sftp_keys' => [self::KEY], 'sftp_shell' => true]);
+        $this->actingWith($this->user());
+
+        $this->patchJson("/api/v1/customers/{$customer->id}", ['suspended' => true])->assertOk();
+        $this->finish(AgentJob::where('action', AgentAction::SetSftp->value)->sole());
+        // A change of the plan of the reseller does not turn off the shell of the website.
+        $reseller->plan->update(['features' => ['ssh_shell' => false]]);
+        $this->patchJson("/api/v1/customers/{$customer->id}", ['suspended' => false])->assertOk();
+        $on = AgentJob::where('action', AgentAction::SetSftp->value)->latest('id')->first();
+        $this->assertSame([true, false], [$on->payload['enabled'], $on->payload['shell']]);
+        $this->finish($on);
+        $this->assertSame([true, false], [$website->fresh()->sftp_enabled, $website->fresh()->sftp_shell]);
+    }
+
+    /**
+     * F05: the job that turns off SFTP for a suspension keeps the SSH shell, also when the plans
+     * do not allow the shell now. The shell comes back when the suspension ends and the plans
+     * allow it again.
+     */
+    public function test_a_suspension_keeps_the_shell_for_a_plan_that_allows_it_again_at_the_end(): void
+    {
+        $reseller = $this->customer($this->plan(['name' => 'Reseller', 'features' => ['ssh_shell' => false]]), ['role' => 'reseller', 'name' => 'Host Ltd']);
+        $customer = $this->customer($this->plan(['features' => ['ssh_shell' => true]]), ['reseller_id' => $reseller->id]);
+        $website = $this->website($customer, $this->server(), $this->image(), 'acme.example', ['sftp_enabled' => true, 'sftp_keys' => [self::KEY], 'sftp_shell' => true]);
+        $this->actingWith($this->user());
+
+        $this->patchJson("/api/v1/customers/{$customer->id}", ['suspended' => true])->assertOk();
+        $off = AgentJob::where('action', AgentAction::SetSftp->value)->sole();
+        $this->assertSame([false, true], [$off->payload['enabled'], $off->payload['shell']]);
+        $this->finish($off);
+        $this->assertSame([false, true], [$website->fresh()->sftp_enabled, $website->fresh()->sftp_shell]);
+
+        // The plan of the reseller gets the shell again while the customer is suspended.
+        $reseller->plan->update(['features' => ['ssh_shell' => true]]);
+        $this->patchJson("/api/v1/customers/{$customer->id}", ['suspended' => false])->assertOk();
+        $on = AgentJob::where('action', AgentAction::SetSftp->value)->latest('id')->first();
+        $this->assertSame([true, true], [$on->payload['enabled'], $on->payload['shell']]);
+        $this->finish($on);
+        $this->assertSame([true, true], [$website->fresh()->sftp_enabled, $website->fresh()->sftp_shell]);
     }
 
     /** F05: the suspension of a reseller turns off SFTP for the websites of its customers. */

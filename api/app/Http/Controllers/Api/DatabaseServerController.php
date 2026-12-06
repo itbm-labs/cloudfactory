@@ -111,7 +111,7 @@ class DatabaseServerController extends Controller
         if ($name !== null && Networks::host($name) === null && DatabaseEngines::isPack($data['engine'])) {
             throw ValidationException::withMessages(['name' => 'A database server of an engine of a pack needs a network name. Use a different name, for example '.$data['engine'].'-1.']);
         }
-        $host = self::host($request, $customer, $data['serverId'] ?? null);
+        $host = self::hostFor($user->isAdministrator(), $customer, $data['serverId'] ?? null);
 
         $server = DatabaseServers::make($customer, $host, $data['engine'], Plan::findOrFail($planId), $name, $data['limits'] ?? null, version: $data['version'] ?? null);
         $job = $this->jobs->dispatch($host, AgentAction::SetDatabaseServer, ['databaseServer' => $server->forAgent(), 'create' => true], "Create database server {$server->name}", databaseServer: $server);
@@ -128,18 +128,18 @@ class DatabaseServerController extends Controller
      *
      * @throws ValidationException
      */
-    private static function host(Request $request, Customer $customer, ?string $serverId): Server
+    public static function hostFor(bool $administrator, Customer $customer, ?string $serverId): Server
     {
         $withWebsites = Website::where('customer_id', $customer->id)->selectRaw('server_id, count(*) as websites')->groupBy('server_id')->pluck('websites', 'server_id');
         if ($serverId !== null) {
             $server = Server::findOrFail($serverId);
-            if (! $request->user()->isAdministrator() && ! $withWebsites->has($server->id)) {
+            if (! $administrator && ! $withWebsites->has($server->id)) {
                 throw ValidationException::withMessages(['serverId' => 'Select a server that has a website of this customer.']);
             }
             if (! in_array('web', $server->roles, true)) {
                 throw ValidationException::withMessages(['serverId' => 'Select a server with the web role.']);
             }
-            if (! $request->user()->isAdministrator() && ! $server->accepts_websites) {
+            if (! $administrator && ! $server->accepts_websites) {
                 throw ValidationException::withMessages(['serverId' => "The server {$server->name} does not accept new database servers now. Ask an administrator to select a server."]);
             }
 
@@ -186,36 +186,55 @@ class DatabaseServerController extends Controller
         }
         self::refuseRemoved($server);
 
-        $previous = ['planId' => $server->plan_id, 'limits' => $server->limits];
         $changes = array_filter(['name' => $data['name'] ?? null], fn ($v) => $v !== null);
-        $plan = null;
         if (isset($data['planId']) && $data['planId'] !== $server->plan_id) {
             PlanAccess::refuseOutside($data['planId'], $server->customer->reseller_id, 'planId');
-            $plan = Plan::findOrFail($data['planId']);
-            // The database server must be in the limits of the new plan.
-            if ($server->databases_count > $plan->databases) {
-                throw ValidationException::withMessages(['planId' => "The {$plan->name} plan allows {$plan->databases} databases in a database server. This database server has {$server->databases_count}."]);
-            }
-            $changes['plan_id'] = $plan->id;
+            $job = self::changePlan($this->jobs, $server, Plan::findOrFail($data['planId']), 'planId', $data['limits'] ?? null, $changes);
+        } else {
+            $job = self::resize($this->jobs, $server, $data['limits'] ?? null, $changes);
         }
-        // The limits of the new plan, or the limits that an administrator sets.
-        $limits = $data['limits'] ?? $plan?->database_limits;
+        Audit::record($request, 'Changed database server', "{$server->customer->name} {$server->name}", $server->customer_id);
+
+        return response()->json(['databaseServer' => self::present($server->fresh(['plan'])->loadCount('databases')), 'job' => $job ? new JobResource($job) : null]);
+    }
+
+    /**
+     * Gives a database server a different plan: the limits of the plan, or the limits of an
+     * administrator. New limits restart the database server (a job SetDatabaseServer). $changes
+     * has the other changes of the record.
+     *
+     * @throws ValidationException
+     */
+    public static function changePlan(JobDispatcher $jobs, DatabaseServer $server, Plan $plan, string $field = 'planId', ?array $limits = null, array $changes = []): ?AgentJob
+    {
+        // The database server must be in the limits of the new plan.
+        $count = $server->databases_count ?? $server->databases()->count();
+        if ($count > $plan->databases) {
+            throw ValidationException::withMessages([$field => "The {$plan->name} plan allows {$plan->databases} databases in a database server. This database server has {$count}."]);
+        }
+
+        return self::resize($jobs, $server, $limits ?? $plan->database_limits, $changes + ['plan_id' => $plan->id]);
+    }
+
+    /**
+     * Saves the changes of a database server. New limits restart the database server. When the
+     * job fails, the panel goes back to the plan and the limits of "previous": for example, the
+     * agent does not make a disk smaller than the data on it.
+     */
+    private static function resize(JobDispatcher $jobs, DatabaseServer $server, ?array $limits, array $changes): ?AgentJob
+    {
+        $previous = ['planId' => $server->plan_id, 'limits' => $server->limits];
         $resize = $limits !== null && $limits != $server->limits;
         if ($resize) {
             self::refuseOpenChange($server);
             $changes['limits'] = $limits;
         }
         $server->update($changes);
-
-        $job = null;
-        if ($resize) {
-            // When the job fails, the panel goes back to the plan and the limits of "previous":
-            // for example, the agent does not make a disk smaller than the data on it.
-            $job = $this->jobs->dispatch($server->server, AgentAction::SetDatabaseServer, ['databaseServer' => $server->forAgent(), 'previous' => $previous], "Change database server {$server->name}", databaseServer: $server);
+        if (! $resize) {
+            return null;
         }
-        Audit::record($request, 'Changed database server', "{$server->customer->name} {$server->name}", $server->customer_id);
 
-        return response()->json(['databaseServer' => self::present($server->fresh(['plan'])->loadCount('databases')), 'job' => $job ? new JobResource($job) : null]);
+        return $jobs->dispatch($server->server, AgentAction::SetDatabaseServer, ['databaseServer' => $server->forAgent(), 'previous' => $previous], "Change database server {$server->name}", databaseServer: $server);
     }
 
     /**
@@ -225,12 +244,8 @@ class DatabaseServerController extends Controller
     public function retry(Request $request, string $id): JsonResponse
     {
         $server = $this->find($request, $id);
-        if ($server->status !== DatabaseServer::FAILED) {
-            throw ValidationException::withMessages(['databaseServer' => 'The panel made this database server. Only a database server that the panel could not make can be made again.']);
-        }
-        abort_if($server->customer->isSuspended(), 409, 'This customer is suspended. Lift the suspension before you make a database server.');
-        $server->update(['status' => DatabaseServer::STARTING]);
-        $job = $this->jobs->dispatch($server->server, AgentAction::SetDatabaseServer, ['databaseServer' => $server->forAgent(), 'create' => true], "Create database server {$server->name}", databaseServer: $server);
+        abort_if($server->status === DatabaseServer::FAILED && $server->customer->isSuspended(), 409, 'This customer is suspended. Lift the suspension before you make a database server.');
+        $job = self::createAgain($this->jobs, $server);
         Audit::record($request, 'Created database server again', "{$server->customer->name} {$server->name}", $server->customer_id);
 
         return response()->json(['databaseServer' => self::present($server), 'job' => new JobResource($job)], 202);
@@ -320,6 +335,21 @@ class DatabaseServerController extends Controller
         ], 202);
     }
 
+    /**
+     * Starts the job that makes a failed database server again.
+     *
+     * @throws ValidationException
+     */
+    public static function createAgain(JobDispatcher $jobs, DatabaseServer $server): AgentJob
+    {
+        if ($server->status !== DatabaseServer::FAILED) {
+            throw ValidationException::withMessages(['databaseServer' => 'The panel made this database server. Only a database server that the panel could not make can be made again.']);
+        }
+        $server->update(['status' => DatabaseServer::STARTING]);
+
+        return $jobs->dispatch($server->server, AgentAction::SetDatabaseServer, ['databaseServer' => $server->forAgent(), 'create' => true], "Create database server {$server->name}", databaseServer: $server);
+    }
+
     /** The time in seconds in which the old server must connect to the new server. */
     public const MOVE_TIMEOUT = 900;
 
@@ -335,15 +365,26 @@ class DatabaseServerController extends Controller
                 ? "This database server has {$databases} ".($databases === 1 ? 'database' : 'databases').'. Remove the databases first.'
                 : "This database server has {$users} database ".($users === 1 ? 'user' : 'users').'. Remove the database users first.']);
         }
-        self::refuseOpenChange($server);
-        // The panel removes the record when the job succeeds (JobOutcome). Until then, the
-        // database server gets no new database.
-        $previous = $server->status;
-        $server->update(['status' => DatabaseServer::REMOVING]);
-        $job = $this->jobs->dispatch($server->server, AgentAction::DeleteDatabaseServer, ['databaseServer' => $server->id, 'previousStatus' => $previous], "Remove database server {$server->name}", databaseServer: $server);
+        $job = self::startRemoval($this->jobs, $server);
         Audit::record($request, 'Removed database server', "{$server->customer->name} {$server->name}", $server->customer_id);
 
         return response()->json(['job' => new JobResource($job)], 202);
+    }
+
+    /**
+     * Starts the job that removes a database server. The caller checks that it has no databases
+     * and no users. The panel removes the record when the job succeeds (JobOutcome). Until
+     * then, the database server gets no new database.
+     *
+     * @throws ValidationException
+     */
+    public static function startRemoval(JobDispatcher $jobs, DatabaseServer $server): AgentJob
+    {
+        self::refuseOpenChange($server);
+        $previous = $server->status;
+        $server->update(['status' => DatabaseServer::REMOVING]);
+
+        return $jobs->dispatch($server->server, AgentAction::DeleteDatabaseServer, ['databaseServer' => $server->id, 'previousStatus' => $previous], "Remove database server {$server->name}", databaseServer: $server);
     }
 
     private static function refuseRemoved(DatabaseServer $server): void
@@ -362,12 +403,17 @@ class DatabaseServerController extends Controller
      */
     private static function refuseOpenChange(DatabaseServer $server): void
     {
-        $open = AgentJob::where('database_server_id', $server->id)
-            ->whereIn('action', [AgentAction::SetDatabaseServer->value, AgentAction::DeleteDatabaseServer->value, AgentAction::SendDatabaseServer->value, AgentAction::ReceiveDatabaseServer->value])
-            ->whereIn('state', [JobState::Queued->value, JobState::Running->value])->exists();
-        if ($open) {
+        if (self::hasOpenChange($server)) {
             throw ValidationException::withMessages(['databaseServer' => 'A change of this database server is in progress. Wait until it is complete.']);
         }
+    }
+
+    /** True when a job that makes, changes, moves or removes the database server is not complete. */
+    public static function hasOpenChange(DatabaseServer $server): bool
+    {
+        return AgentJob::where('database_server_id', $server->id)
+            ->whereIn('action', [AgentAction::SetDatabaseServer->value, AgentAction::DeleteDatabaseServer->value, AgentAction::SendDatabaseServer->value, AgentAction::ReceiveDatabaseServer->value])
+            ->whereIn('state', [JobState::Queued->value, JobState::Running->value])->exists();
     }
 
     /** Only an administrator sets limits directly. The other users select a plan. */
@@ -423,10 +469,10 @@ class DatabaseServerController extends Controller
      *
      * @throws ValidationException
      */
-    private static function refuseWebsiteName(Customer $customer, ?string $name): void
+    public static function refuseWebsiteName(Customer $customer, ?string $name, string $field = 'name'): void
     {
         if ($name !== null && $customer->websites()->where('unix_user', str_replace('-', '_', $name))->exists()) {
-            throw ValidationException::withMessages(['name' => "A website of this customer has the network name {$name}".Networks::DOMAIN.'. Use a different name.']);
+            throw ValidationException::withMessages([$field => "A website of this customer has the network name {$name}".Networks::DOMAIN.'. Use a different name.']);
         }
     }
 }

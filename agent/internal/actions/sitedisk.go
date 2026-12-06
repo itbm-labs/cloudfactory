@@ -285,6 +285,8 @@ func (d *Deps) shrinkSiteDisk(ctx context.Context, site *Site, bytes int64) erro
 // image and its files. It is safe to run it again after a failure.
 func (d *Deps) removeWebsiteUser(ctx context.Context, user string) error {
 	if d.Gate != nil {
+		// The worker has the sessions of the web terminal and of the SSH shell.
+		d.closeSiteSessions(sessionsOfUser(user), "The website was removed.")
 		return d.Gate.Call(ctx, opUserRemove, userIn{User: user}, nil)
 	}
 	// An open SFTP session has its root directory in the directory of the website. The

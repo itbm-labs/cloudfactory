@@ -10,9 +10,9 @@ use Illuminate\Support\Facades\Schema;
  *
  * - "mail_hostname" of a server is the name that mail programs and other mail servers connect
  *   to. "mail_status" is null until an administrator turns email on.
- * - "mail_settings" of a server has the spam filter and the outbound relay of its mail server
- *   (App\Services\MailSettings). Null: the default settings. The panel keeps the password of
- *   the relay encrypted in "mail_relay_password".
+ * - "mail_settings" of a server has the spam filter, the outbound relay and the virus scan of
+ *   its mail server (App\Services\MailSettings). Null: the default settings. The panel keeps
+ *   the password of the relay encrypted in "mail_relay_password".
  * - A plan gives the number of mailboxes of a customer ("mailboxes", from the first release)
  *   and the total size of these mailboxes ("mail_storage_bytes").
  * - The panel keeps no mailbox password. It sends only a hash to the agent.

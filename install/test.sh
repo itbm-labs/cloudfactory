@@ -115,12 +115,12 @@ for case in "|reject ['ghcr.io/itbm']" "docker.io|reject ['docker.io', 'ghcr.io/
 	if [ "$got" = "${case#*|}" ]; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); printf 'FAIL: policy %s: %s\n' "${case%%|*}" "$got"; fi
 done
 
-# The policy of the images of the customers accepts only images from a registry, and the agent
-# uses the same file.
+# The policy of the images of the customers accepts only images from a registry and the OCI
+# archives of the image builds, and the agent uses the same file.
 # shellcheck disable=SC2016 # The pattern is text of the script, not a variable of this test.
 sed -n '/^cat >"$CF_ETC\/container-images-policy.json"/,/^POLICY$/p' "$HERE/install.sh" | sed '1d;$d' >"$WORK/container-policy.json"
-got=$(python3 -c 'import json,sys; p=json.load(open(sys.argv[1])); print(p["default"][0]["type"], list(p["transports"]), p["transports"]["docker"][""][0]["type"])' "$WORK/container-policy.json" 2>&1)
-if [ "$got" = "reject ['docker'] insecureAcceptAnything" ]; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); printf 'FAIL: the policy of the images of the customers: %s\n' "$got"; fi
+got=$(python3 -c 'import json,sys; p=json.load(open(sys.argv[1])); print(p["default"][0]["type"], list(p["transports"]), p["transports"]["docker"][""][0]["type"], p["transports"]["oci-archive"][""][0]["type"])' "$WORK/container-policy.json" 2>&1)
+if [ "$got" = "reject ['docker', 'oci-archive'] insecureAcceptAnything insecureAcceptAnything" ]; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); printf 'FAIL: the policy of the images of the customers: %s\n' "$got"; fi
 if grep -q 'DefaultContainerImagePolicy = "/etc/cloudfactory/container-images-policy.json"' "$HERE/../agent/internal/actions/containerimages.go"; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); echo 'FAIL: the agent uses a different policy for the images of the customers'; fi
 
 # The shared image store: only root writes it, and only the website users can read it.
@@ -130,7 +130,7 @@ if grep -q 'DefaultRoot = "/var/lib/cloudfactory-images"' "$HERE/../agent/intern
 # Spec section 10: SFTP for the websites is the container cf-sftp on its own port. The script
 # does not change the SSH service of the host, and the agent finds the firewall rule by its comment.
 expect "a different SFTP port" 0 "All checks passed." "$(fake debian 13)" $panel --sftp-port 2222
-for bad in 22 7443 8443 18500 19432 19443 19514 19515 25000 65536 abc 0; do
+for bad in 22 7443 8443 18500 19025 19026 19027 19028 19432 19443 19514 19515 25000 65536 abc 0; do
 	expect "SFTP port $bad stops" 1 "--sftp-port $bad" "$(fake debian 13)" $panel --sftp-port "$bad"
 done
 # Audit B2: "cf-agent join" accepts http only for a loopback address. The agent on the panel
@@ -248,6 +248,21 @@ rule "the source address changes in the NAT table" yes 'type nat hook postroutin
 rule "local connections from ::1 are not redirected" yes 'ip6 saddr ::1 return' "$WORK/default.nft"
 if [ "$(line 'ip6 saddr ::1 return' "$WORK/default.nft")" -lt "$(line 'fib daddr type local tcp dport 80 redirect to :8080' "$WORK/default.nft")" ]; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); echo 'FAIL: the rule for ::1 comes after the redirects'; fi
 rule "the panel database rule has the user of the panel" yes 'ct state new ip daddr 169.254.77.1 tcp dport 19432 meta skuid != { 0, 992 } reject with tcp reset' "$WORK/default.nft"
+# A Unix user can connect to its ports on the service address, for example the mail server to
+# its virus scanner. The agent adds the elements of the set in its files. The rule comes before
+# the rules that close the service address, and the set comes before the chains.
+rule "the set of the service access has the UID and the port" yes 'typeof meta skuid . tcp dport' "$WORK/default.nft"
+rule "a service user reaches its ports on the service address" yes 'ct state new ip daddr 169.254.77.1 meta skuid . tcp dport @service_access accept' "$WORK/default.nft"
+service=$(line 'ct state new ip daddr 169.254.77.1 meta skuid . tcp dport @service_access accept' "$WORK/default.nft")
+service_set=$(grep -nxF '  set service_access {' "$WORK/default.nft" | head -n 1 | cut -d: -f1 | grep . || echo 0)
+if [ "$service" -gt 0 ] && [ "$service" -lt "$(line 'ct state new ip daddr 169.254.77.1 tcp dport 19432 meta skuid != { 0, 992 } reject with tcp reset' "$WORK/default.nft")" ] &&
+	[ "$service_set" -gt 0 ] && [ "$service_set" -lt "$(grep -n '^  chain ' "$WORK/default.nft" | head -n 1 | cut -d: -f1)" ] &&
+	grep -rq --include='*.go' --exclude='*_test.go' 'add element inet cloudfactory service_access ' "$HERE/../agent/internal/actions"; then
+	PASS=$((PASS + 1))
+else
+	FAIL=$((FAIL + 1))
+	echo 'FAIL: the rule of the service access'
+fi
 # The rule for the ports of the other websites comes before the website chain.
 other=$(line 'ct state new ip daddr 169.254.77.1 tcp dport != 19432 meta skuid != { 0, 991 } reject with tcp reset' "$WORK/default.nft")
 jump=$(line 'ct state new meta skuid 20000-59999 jump websites' "$WORK/default.nft")

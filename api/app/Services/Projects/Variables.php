@@ -8,6 +8,7 @@ use App\Models\SecretRef;
 use App\Models\Website;
 use App\Services\Secrets\Secrets;
 use App\Services\Secrets\SecretUnavailable;
+use App\Services\Storage\StorageWebsites;
 use App\Validation\InputRules;
 use Illuminate\Validation\ValidationException;
 
@@ -156,8 +157,12 @@ class Variables
     public static function checkCount(Website $website, array $merged, string $field = 'variables'): void
     {
         $max = InputRules::MAX_ENVIRONMENT_VARIABLES;
-        if (count($merged) > $max) {
-            throw ValidationException::withMessages([$field => "The website {$website->name} would have ".count($merged)." environment variables with the variables of its project. A website can have {$max}. Remove some variables first."]);
+        // The S3 variables of the storage of the website replace the variables with their names.
+        $storage = StorageWebsites::namesFor($website);
+        $count = count(array_unique([...array_keys($merged), ...$storage]));
+        if ($count > $max) {
+            $with = $storage === [] ? 'the variables of its project' : 'the variables of its project and of its storage';
+            throw ValidationException::withMessages([$field => "The website {$website->name} would have {$count} environment variables with {$with}. A website can have {$max}. Remove some variables first."]);
         }
     }
 

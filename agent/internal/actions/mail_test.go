@@ -161,9 +161,9 @@ func TestTheMailServerGetsTheCertificateOfTheEdgeProxy(t *testing.T) {
 
 // The firewall rules of the mail server must load with the firewall file of the installer.
 func TestTheMailFirewallRulesAreValid(t *testing.T) {
-	rules := MailFirewall(985, 0, nil)
-	if strings.Contains(rules, "webmail") {
-		t.Error("with no webmail, the rules have a chain for the webmail")
+	rules := MailFirewall(985, 0, 0, nil)
+	if strings.Contains(rules, "webmail") || strings.Contains(rules, "service_access") {
+		t.Error("with no webmail and no virus scan, the rules have a chain for the webmail or a rule for the virus scanner")
 	}
 	for _, want := range []string{"tcp dport 25 redirect to :2025", "tcp dport 993 redirect to :2993", "meta skuid 985 jump mail", "tcp dport { 25, 465, 587, 2525 } accept"} {
 		if !strings.Contains(rules, want) {
@@ -180,7 +180,7 @@ func TestTheMailFirewallRulesAreValid(t *testing.T) {
 // The webmail connects only to the DNS, to the edge proxy of this server and to port 443 on
 // the internet.
 func TestTheWebmailFirewallRules(t *testing.T) {
-	rules := MailFirewall(985, 986, nil)
+	rules := MailFirewall(985, 986, 0, nil)
 	for _, want := range []string{"meta skuid 985 jump mail", "meta skuid 986 jump webmail", "fib daddr type local tcp dport 8443 accept", "    tcp dport 443 accept"} {
 		if !strings.Contains(rules, want) {
 			t.Errorf("the rules do not have %q", want)
@@ -207,6 +207,7 @@ func checkFirewall(t *testing.T, rules string) {
 	dir := t.TempDir()
 	os.WriteFile(filepath.Join(dir, "mail.nft"), []byte(rules), 0o644)
 	main := `table inet cloudfactory {
+  set service_access { typeof meta skuid . tcp dport; }
   chain input { type filter hook input priority filter; policy drop; }
   chain output { type filter hook output priority filter; policy accept; }
   chain refuse { reject; }
@@ -317,9 +318,13 @@ func TestTheMailJobsCheckTheirValues(t *testing.T) {
 		"a relay on 465":      {SpamScore: 5, Relay: &agentv1.MailRelay{Host: "smtp.example.net", Port: 465}},
 	} {
 		job, err := d.SetMailSettings(req)
-		if err != nil || job.Key != mailKey || len(job.Steps) != 2 || job.Steps[0].Name != "Set spam filter" || job.Steps[1].Name != "Set outbound relay" {
+		if err != nil || job.Key != mailKey || len(job.Steps) != 3 || job.Steps[0].Name != "Set spam filter" || job.Steps[1].Name != "Set outbound relay" || job.Steps[2].Name != "Set virus scan" {
 			t.Errorf("%s: %+v, err %v", name, job.Steps, err)
 		}
+	}
+	// An agent with no image of the malware scanner has no virus scan.
+	if _, err := d.SetMailSettings(&agentv1.SetMailSettingsRequest{SpamScore: 5, VirusScan: true}); err == nil {
+		t.Error("SetMailSettings accepted the virus scan with no image of the malware scanner")
 	}
 	// A job on a server with no mail server fails with a clear message.
 	job, err := d.DeleteMailbox(&agentv1.MailAddressRequest{JobId: jobID, Domain: "acme.example.com", LocalPart: "info"})

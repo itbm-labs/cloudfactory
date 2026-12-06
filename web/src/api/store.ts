@@ -18,6 +18,7 @@ import type {
   AutoresponderInput,
   BackupPolicy,
   BrandFields,
+  BuildMode,
   Confirmation,
   CommandLogPage,
   CronJob,
@@ -960,17 +961,28 @@ export interface GitSourceInput {
   checkMinutes: number;
   buildCommands: string[];
   migrationCommand: string;
+  buildMode: BuildMode;
+  dockerfile: string;
+  buildContext: string;
+  /** The HTTP port of the built image. Empty is the port of the image of the website. */
+  containerPort: string;
 }
 
 /** Connects a Git repository to the website, or changes the connection. */
 export function setGitSource(websiteId: string, input: GitSourceInput): Promise<Deploy> {
+  const { dockerfile, buildContext, containerPort, buildCommands, ...rest } = input;
   const body = {
-    ...input,
+    ...rest,
     repository: input.repository.trim(),
     branch: input.branch.trim(),
     webDirectory: input.webDirectory.trim() || ".",
-    buildCommands: input.buildCommands.map((c) => c.trim()).filter(Boolean),
     migrationCommand: input.migrationCommand.trim() || null,
+    // The settings of the image build go only with a Dockerfile build, and the build commands
+    // only with the build commands. The panel keeps the other settings. An empty port is the
+    // port of the image that the website has now.
+    ...(input.buildMode === "dockerfile"
+      ? { dockerfile: dockerfile.trim(), buildContext: buildContext.trim() || ".", containerPort: containerPort.trim() ? Number(containerPort) : null }
+      : { buildCommands: buildCommands.map((c) => c.trim()).filter(Boolean) }),
   };
   return call(() => live.request<Deploy>("PUT", `/websites/${websiteId}/deploy`, body));
 }
@@ -1046,9 +1058,12 @@ export function removePreview(websiteId: string, number: number): Promise<{ job:
 
 /**
  * Spec section 10: the SFTP access of a website. The owner signs in as the Unix
- * user of the website with an SSH key. SFTP accepts no passwords.
+ * user of the website with an SSH key. SFTP accepts no passwords. With the SSH shell, the same
+ * keys also open a shell or run a command in the container of the website. With no shell in
+ * the change, the website keeps its shell. When SFTP goes on and the plan or the image no longer
+ * permits the shell, the API turns off the shell.
  */
-export function setSftp(websiteId: string, change: { enabled: boolean; authorizedKeys: string[] }): Promise<{ job: Promise<Job> }> {
+export function setSftp(websiteId: string, change: { enabled: boolean; shell?: boolean; authorizedKeys: string[] }): Promise<{ job: Promise<Job> }> {
   const keys = change.authorizedKeys.map((k) => k.trim().replace(/\s+/g, " ")).filter(Boolean);
   const bad = keys.findIndex((k) => !SSH_KEY.test(k));
   if (bad >= 0) return Promise.reject(new ApiError("This is not an SSH public key.", { key: "Paste a public key that starts with ssh-ed25519, ssh-rsa or ecdsa-sha2." }));

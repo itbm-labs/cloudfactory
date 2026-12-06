@@ -23,9 +23,11 @@ use App\Models\Snapshot;
 use App\Models\Website;
 use App\Services\Certificates\Certificates;
 use App\Services\Deploys\Deploys;
+use App\Services\JobDispatcher;
 use App\Services\JobOutcome;
 use App\Services\Mesh;
 use App\Services\Networks;
+use App\Services\RolloutEngine;
 use Tests\TestCase;
 
 /**
@@ -47,8 +49,8 @@ class WebsiteMoveTest extends TestCase
     {
         $old = $this->moveServer('web-1', '203.0.113.1');
         $new = $this->moveServer('web-2', '203.0.113.2');
-        $website = $this->website($this->customer(), $old, $this->image(), 'shop.example', [
-            'sftp_enabled' => true, 'sftp_keys' => ['ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGtQx2bS8ZJ4Wm1bZ7zO0Zr3wq8yXc2v1q9w8mL3h4kP owner@laptop'],
+        $website = $this->website($this->customer($this->plan(['features' => ['ssh_shell' => true]])), $old, $this->image(), 'shop.example', [
+            'sftp_enabled' => true, 'sftp_keys' => ['ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGtQx2bS8ZJ4Wm1bZ7zO0Zr3wq8yXc2v1q9w8mL3h4kP owner@laptop'], 'sftp_shell' => true,
         ]);
         // The database stays on the old server. The website connects to it through the
         // network "default".
@@ -93,6 +95,7 @@ class WebsiteMoveTest extends TestCase
         $this->assertSame([false, false], [$receive->payload['stopped'], $send->payload['stopped']]);
         $this->assertTrue($receive->payload['sftpEnabled']);
         $this->assertSame($website->sftp_keys, $receive->payload['sftpKeys']);
+        $this->assertTrue($receive->payload['sftpShell']);
         $this->assertSame('php artisan schedule:run', $receive->payload['cronJobs'][0]['command']);
         // The two servers have a tunnel for the move.
         $this->assertSame(1, MeshTunnel::where(fn ($q) => $q->whereIn('server_a_id', [$old->id, $new->id])->whereIn('server_b_id', [$old->id, $new->id]))->count());
@@ -171,7 +174,7 @@ class WebsiteMoveTest extends TestCase
         $start = self::job(AgentAction::SetWebsitePower);
         $this->assertSame([$old->id, 'start'], [$start->server_id, $start->payload['power']]);
         $sftp = self::job(AgentAction::SetSftp);
-        $this->assertSame([$old->id, true], [$sftp->server_id, $sftp->payload['enabled']]);
+        $this->assertSame([$old->id, true, true], [$sftp->server_id, $sftp->payload['enabled'], $sftp->payload['shell']]);
         $remove = self::job(AgentAction::DeleteWebsite);
         $this->assertSame([$new->id, true, []], [$remove->server_id, $remove->payload['moved'], $remove->payload['databases']]);
         app(JobOutcome::class)->finish($remove, JobState::Succeeded, null, []);
@@ -211,6 +214,92 @@ class WebsiteMoveTest extends TestCase
         $limits = self::job(AgentAction::SetLimits);
         $this->assertSame([$new->id, 50], [$limits->server_id, $limits->payload['limits']['processes']]);
         $this->assertSame(0, AgentJob::where('action', AgentAction::SetRuntime->value)->count());
+        // The SSH shell did not change.
+        $this->assertSame(0, AgentJob::where('action', AgentAction::SetSftp->value)->count());
+    }
+
+    public function test_a_plan_with_no_ssh_shell_while_the_website_moves_turns_off_the_shell_on_the_new_server(): void
+    {
+        [, $new, $website] = $this->setUpMove();
+        $this->postJson("/api/v1/websites/{$website->id}/move", ['serverId' => $new->id])->assertAccepted();
+        $plan = $website->plan;
+        $this->patchJson("/api/v1/plans/{$plan->id}", ['name' => $plan->name, 'websites' => 10, 'mailboxes' => 10, 'databases' => 10, 'phpExtensions' => ['opcache'],
+            'limits' => $plan->limits, 'features' => ['ssh_shell' => false]])->assertOk();
+        // The old server sends the website. It gets no change of SFTP, which would turn on SFTP there again.
+        $this->assertSame(0, AgentJob::where('action', AgentAction::SetSftp->value)->count());
+
+        app(JobOutcome::class)->finish(self::job(AgentAction::ReceiveWebsite), JobState::Succeeded, null, []);
+        $sftp = self::job(AgentAction::SetSftp);
+        $this->assertSame([$new->id, 'Turn off the SSH shell of shop.example', true, false], [$sftp->server_id, $sftp->title, $sftp->payload['enabled'], $sftp->payload['shell']]);
+        app(JobOutcome::class)->finish($sftp, JobState::Succeeded, null, []);
+        $this->assertSame([true, false], [$website->fresh()->sftp_enabled, $website->fresh()->sftp_shell]);
+    }
+
+    public function test_a_plan_with_no_ssh_shell_while_the_website_moves_turns_off_the_shell_after_a_failed_move(): void
+    {
+        [$old, $new, $website] = $this->setUpMove();
+        $this->postJson("/api/v1/websites/{$website->id}/move", ['serverId' => $new->id])->assertAccepted();
+        $website->plan->update(['features' => ['ssh_shell' => false]]);
+        app(JobOutcome::class)->finish(self::job(AgentAction::ReceiveWebsite), JobState::Failed, 'the old server did not send the files', []);
+
+        // The old server turns on SFTP again, and then turns off the shell.
+        $jobs = AgentJob::where('action', AgentAction::SetSftp->value)->orderBy('id')->get();
+        $this->assertSame([[$old->id, true, true], [$old->id, true, false]], $jobs->map(fn (AgentJob $j) => [$j->server_id, $j->payload['enabled'], $j->payload['shell']])->all());
+    }
+
+    public function test_a_move_keeps_a_shell_that_the_plan_of_the_reseller_does_not_allow(): void
+    {
+        [, $new, $website] = $this->setUpMove();
+        // The plan of the reseller has no SSH shell. The website keeps the shell, and the panel
+        // refuses its sessions (SshSessionTest).
+        $reseller = $this->customer($this->plan(['name' => 'Reseller']), ['name' => 'Hosting Ltd', 'role' => 'reseller']);
+        $website->customer->update(['reseller_id' => $reseller->id]);
+        $this->postJson("/api/v1/websites/{$website->id}/move", ['serverId' => $new->id])->assertAccepted();
+        $this->assertTrue(self::job(AgentAction::ReceiveWebsite)->payload['sftpShell']);
+        app(JobOutcome::class)->finish(self::job(AgentAction::ReceiveWebsite), JobState::Succeeded, null, []);
+        $this->assertSame(0, AgentJob::where('action', AgentAction::SetSftp->value)->count());
+        $this->assertSame([$new->id, true], [$website->fresh()->server_id, $website->fresh()->sftp_shell]);
+
+        // A move that fails also keeps the shell: the server turns on SFTP again with the shell.
+        AgentJob::query()->update(['state' => JobState::Succeeded->value]);
+        $this->postJson("/api/v1/websites/{$website->id}/move", ['serverId' => $this->moveServer('web-3', '203.0.113.3')->id])->assertAccepted();
+        app(JobOutcome::class)->finish(self::job(AgentAction::ReceiveWebsite), JobState::Failed, 'the old server did not send the files', []);
+        $jobs = AgentJob::where('action', AgentAction::SetSftp->value)->get();
+        $this->assertSame([[$new->id, true, true]], $jobs->map(fn (AgentJob $j) => [$j->server_id, $j->payload['enabled'], $j->payload['shell']])->all());
+    }
+
+    public function test_a_failed_change_from_the_time_of_the_move_keeps_the_version_of_the_move(): void
+    {
+        [, $new, $website] = $this->setUpMove();
+        $this->postJson("/api/v1/websites/{$website->id}/move", ['serverId' => $new->id])->assertAccepted();
+        $receive = self::job(AgentAction::ReceiveWebsite);
+        // A roll back of a rollout while the website moves gives an older version.
+        $website->refresh()->update(['image_tag' => '8.4.0-0', 'image_pin' => null]);
+        app(JobOutcome::class)->finish($receive, JobState::Succeeded, null, []);
+        $apply = self::job(AgentAction::SetRuntime);
+        $this->assertSame($new->id, $apply->server_id);
+        $this->assertTrue($apply->payload[RolloutEngine::FROM_CONTAINER]);
+
+        // The new server keeps the container of the move.
+        app(JobOutcome::class)->finish($apply, JobState::Failed, 'The website did not start.');
+        $site = JobDispatcher::websitePayload($website->fresh())['website'];
+        $this->assertSame([$receive->payload['website']['image'], $receive->payload['website']['imageDigest']], [$site['image'], $site['imageDigest']]);
+    }
+
+    public function test_a_failed_change_from_the_time_of_the_move_keeps_the_pin_of_an_image_of_a_customer(): void
+    {
+        [, $new, $website] = $this->setUpMove();
+        $website->image->update(['customer_id' => $website->customer_id]);
+        $this->postJson("/api/v1/websites/{$website->id}/move", ['serverId' => $new->id])->assertAccepted();
+        // A new version of the image while the website moves. The website keeps its version.
+        $pin = ['digest' => 'sha256:'.str_repeat('1', 64), 'containerPort' => 8080, 'command' => ['serve']];
+        $website->refresh()->update(['image_tag' => '8.4.0-0', 'image_pin' => $pin]);
+        app(JobOutcome::class)->finish(self::job(AgentAction::ReceiveWebsite), JobState::Succeeded, null, []);
+        $apply = self::job(AgentAction::SetRuntime);
+        $this->assertArrayNotHasKey(RolloutEngine::FROM_CONTAINER, $apply->payload);
+
+        app(JobOutcome::class)->finish($apply, JobState::Failed, 'The website did not start.');
+        $this->assertSame($pin, $website->fresh()->image_pin);
     }
 
     public function test_the_new_server_gets_the_uploaded_certificate_of_the_website(): void

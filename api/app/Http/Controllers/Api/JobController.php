@@ -7,6 +7,7 @@ use App\Http\Resources\JobResource;
 use App\Models\AgentJob;
 use App\Models\DatabaseServer;
 use App\Models\DnsZone;
+use App\Services\Storage\StorageOutcome;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 
@@ -26,12 +27,15 @@ class JobController extends Controller
 
         return AgentJob::query()
             // A job of a website needs the scope of the websites, and so on. A job with a
-            // customer only is a job of the email. A job with none of them is a job of a server.
+            // customer only is a job of a storage instance (its ref), or else a job of the
+            // email. A job with none of them is a job of a server.
             ->where(fn ($q) => $q->whereRaw('1 = 0')
                 ->when($can('websites') || $can('backups') || $can('databases'), fn ($q) => $q->orWhereNotNull('website_id'))
                 ->when($can('databases'), fn ($q) => $q->orWhereNotNull('database_server_id'))
                 ->when($can('dns'), fn ($q) => $q->orWhereNotNull('dns_zone_id'))
-                ->when($can('mail'), fn ($q) => $q->orWhere(fn ($q) => $q->whereNotNull('customer_id')->whereNull('website_id')->whereNull('database_server_id')->whereNull('dns_zone_id')))
+                ->when($can('mail'), fn ($q) => $q->orWhere(fn ($q) => $q->whereNotNull('customer_id')->whereNull('website_id')->whereNull('database_server_id')->whereNull('dns_zone_id')
+                    ->where(fn ($q) => $q->whereNull('ref')->orWhere('ref', 'not like', StorageOutcome::REF.'%'))))
+                ->when($can('storage'), fn ($q) => $q->orWhere(fn ($q) => $q->whereNotNull('customer_id')->where('ref', 'like', StorageOutcome::REF.'%')))
                 ->when($can('servers'), fn ($q) => $q->orWhere(fn ($q) => $q->whereNull('customer_id')->whereNull('website_id')->whereNull('database_server_id')->whereNull('dns_zone_id'))))
             ->when(! $user->isAdministrator(), fn ($q) => $q->where(fn ($q) => $q
                 ->whereIn('website_id', $this->visibleWebsites($request)->select('id'))

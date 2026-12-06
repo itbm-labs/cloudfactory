@@ -1,0 +1,52 @@
+{
+    "request": "GET /websites/01m7cqzs80jjfnwd0000000003/storage",
+    "status": 200,
+    "body": {
+        "storage": {
+            "bucket": {
+                "id": "01m7cqzs809p1hc20000000004",
+                "name": "api-acme-example-com-k7q2",
+                "customerId": "01m7cqzs80h56kh10000000004",
+                "storageInstanceId": "01m7cqzs8093r7v60000000001",
+                "serverName": "web-2",
+                "url": "https://s3.panel.example/api-acme-example-com-k7q2",
+                "status": "ready",
+                "corsOrigins": [],
+                "websiteId": "01m7cqzs80jjfnwd0000000003",
+                "createdAt": "2026-11-14T10:00:00+00:00"
+            },
+            "key": {
+                "id": "01m7cqzs80yt73zs0000000004",
+                "name": "Website api.acme.example.com",
+                "customerId": "01m7cqzs80h56kh10000000004",
+                "storageInstanceId": "01m7cqzs8093r7v60000000001",
+                "endpoint": "https://s3.panel.example",
+                "region": "us-east-1",
+                "accessKey": "CFV7341MJUDNRNUSIJCU",
+                "status": "active",
+                "websiteId": "01m7cqzs80jjfnwd0000000003",
+                "grants": [
+                    {
+                        "bucketId": "01m7cqzs809p1hc20000000004",
+                        "bucketName": "api-acme-example-com-k7q2",
+                        "access": "write"
+                    }
+                ],
+                "createdAt": "2026-11-14T10:00:00+00:00"
+            },
+            "endpoint": "https://s3.panel.example",
+            "region": "us-east-1",
+            "variables": [
+                "AWS_ACCESS_KEY_ID",
+                "AWS_BUCKET",
+                "AWS_DEFAULT_REGION",
+                "AWS_ENDPOINT",
+                "AWS_ENDPOINT_URL_S3",
+                "AWS_REGION",
+                "AWS_SECRET_ACCESS_KEY",
+                "AWS_USE_PATH_STYLE_ENDPOINT",
+                "S3_BUCKET"
+            ]
+        }
+    }
+}

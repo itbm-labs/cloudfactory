@@ -40,17 +40,27 @@ type Gate interface {
 	// Terminal starts a command that the policy accepts in a new pseudo-terminal of the
 	// helper, for the terminal of a website. output receives what the terminal shows.
 	Terminal(ctx context.Context, size execx.TerminalSize, output io.Writer, name string, args ...string) (Terminal, error)
+	// Exec starts a command that the policy accepts with separate pipes, for an SSH session
+	// with no terminal. stdout and stderr receive the outputs of the command.
+	Exec(ctx context.Context, stdout, stderr io.Writer, name string, args ...string) (Process, error)
 }
 
-// Terminal is a command in a pseudo-terminal of the root helper. Write sends keys.
-type Terminal interface {
+// Process is a command of the root helper that the worker sends input to. Write sends input.
+type Process interface {
 	io.Writer
-	// Resize changes the size of the terminal.
-	Resize(size execx.TerminalSize) error
+	// CloseInput ends the input of the command. Do not write after it.
+	CloseInput() error
 	// Wait waits for the end of the command and gives its exit code.
 	Wait() (int, error)
 	// Close stops the command.
 	Close() error
+}
+
+// Terminal is a command in a pseudo-terminal of the root helper. Write sends keys.
+type Terminal interface {
+	Process
+	// Resize changes the size of the terminal.
+	Resize(size execx.TerminalSize) error
 }
 
 // The kinds of a request.
@@ -61,6 +71,7 @@ const (
 	kindCall     = "call"
 	kindDial     = "dial"
 	kindTerminal = "terminal"
+	kindExec     = "exec"
 )
 
 // request is the first message of a connection.
@@ -88,6 +99,9 @@ type request struct {
 
 	// resize receives the msgResize messages of the worker. It is not part of the message.
 	resize chan execx.TerminalSize
+	// errOutput receives the standard error of a command (exec). It is not part of the
+	// message.
+	errOutput io.Writer
 }
 
 // response is the last message of the helper.
@@ -101,7 +115,7 @@ type response struct {
 	Err    string `json:"err,omitempty"`
 	// Codes are the names of the known errors that the error is (RegisterError).
 	Codes []string `json:"codes,omitempty"`
-	// Exit is the exit code of a command in a terminal (terminal).
+	// Exit is the exit code of a command in a terminal or with pipes (terminal, exec).
 	Exit int `json:"exit,omitempty"`
 }
 
@@ -113,6 +127,8 @@ const (
 	msgInputEnd = 'E'
 	msgOutput   = 'O'
 	msgResponse = 'R'
+	// msgErrOutput is the standard error of a command (exec).
+	msgErrOutput = 'S'
 	// msgResize is a new size of a terminal: JSON with cols and rows.
 	msgResize = 'Z'
 )

@@ -102,6 +102,7 @@ the script before you run it.
 - [Private networks: a guide for customers](docs/private-networks.md)
 - [Projects: environments and shared variables](docs/projects.md)
 - [Secret managers: variables from Vault, Infisical and Doppler](docs/secret-managers.md)
+- [Stacks: multi-service apps in one step](docs/stacks.md)
 - [Container images of the customers](docs/container-images.md)
 - [The GitHub App: deploys from GitHub and feedback on pull requests](docs/github-app.md)
 - [Import an account from a different panel](docs/imports.md)

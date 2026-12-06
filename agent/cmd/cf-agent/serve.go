@@ -116,6 +116,8 @@ func serve(ctx context.Context) error {
 	}
 	defer l.Close()
 	srv.UIDs = []uint32{uint32(uid)}
+	// The worker makes the sockets of the SSH relay in the directories of the root helper.
+	root.SSHDirOwner = uid
 	go func() {
 		if err := srv.Serve(l); err != nil && ctx.Err() == nil {
 			slog.Error("the root helper stopped", "err", err)
@@ -270,6 +272,7 @@ func newDeps(cfg config.Config, run execx.Runner) (*actions.Deps, error) {
 		WebmailImage:  cfg.Registry + "/webmail:" + version,
 		DnsImage:      cfg.Registry + "/dns:" + version,
 		ScanImage:     cfg.Registry + "/scan:" + version,
+		BuilderImage:  cfg.Registry + "/builder:" + version,
 		SftpPort:      cfg.SftpPort,
 		// The panel uses these addresses for the DNS records of the websites on this server.
 		PublicAddresses: cfg.PublicAddresses,
@@ -643,6 +646,7 @@ func work(ctx context.Context, cfg config.Config, g gate.Gate) error {
 	deps.Dumps = reporter
 	deps.Exports = reporter
 	deps.TerminalPanel = reporter
+	deps.SSHPanel = reporter
 	deps.PanelDownload = reporter.Download
 	// G20: the update of the panel checks that the new panel API answers.
 	deps.PanelEvent = func(ctx context.Context, jobID string, step int) error {
@@ -724,6 +728,8 @@ func work(ctx context.Context, cfg config.Config, g gate.Gate) error {
 	if err := deps.EnsureSftp(ctx); err != nil {
 		slog.Error("start the SFTP container", "err", err)
 	}
+	// The sockets of the SSH relay of the website users with the SSH shell.
+	deps.ServeSSH(ctx)
 	// The DNS server, on a server that has DNS zones.
 	if err := deps.EnsureDns(ctx); err != nil {
 		slog.Error("start the DNS server", "err", err)
@@ -763,12 +769,20 @@ func work(ctx context.Context, cfg config.Config, g gate.Gate) error {
 			deps.RenewMailCertificate(ctx)
 		}
 	}()
+	// The signatures of the virus scan of incoming mail. ClamAV publishes new signatures more
+	// than one time each day.
+	go func() {
+		for range time.Tick(3 * time.Hour) {
+			deps.UpdateMailSignatures(ctx)
+		}
+	}()
 
 	slog.Info("cf-agent started", "version", version, "listen", cfg.Listen, "uid", os.Geteuid())
 	err = server.Serve(ctx, cfg.Listen, server.Handler(&server.Service{Deps: deps, Runner: runner, Status: collector}), server.TLSConfig(cert, cfg.PanelCertificateSHA256))
 	runner.Wait()
-	// The sessions of the web terminal end when ctx ends. They report their end to the panel.
-	deps.WaitTerminals(10 * time.Second)
+	// The sessions of the web terminal and of the SSH shell end when ctx ends. They report
+	// their end to the panel.
+	deps.WaitSessions(10 * time.Second)
 	// The visitor statistics write the current day of each website.
 	cancel()
 	select {

@@ -27,6 +27,10 @@ return new class extends Migration
             // bucket makes it larger. The agent does not write keys that are older than the
             // keys on the server (docs/storage.md#the-keys).
             $table->unsignedBigInteger('keys_version')->default(0);
+            // The S3 key of the panel (docs/storage.md#the-panel-key). The panel uses it for the
+            // bucket browser and the links. The secret key is encrypted.
+            $table->string('panel_access_key', 20)->unique();
+            $table->text('panel_secret_key');
             $table->timestamps();
             $table->unique(['customer_id', 'server_id']);
             $table->unique(['server_id', 'port']);

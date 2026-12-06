@@ -11,6 +11,8 @@
                 "serverName": "web-2",
                 "url": "https://s3.panel.example/acme-backups",
                 "status": "ready",
+                "corsOrigins": [],
+                "websiteId": null,
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -21,6 +23,23 @@
                 "serverName": "web-2",
                 "url": "https://s3.panel.example/acme-media",
                 "status": "ready",
+                "corsOrigins": [
+                    "https://shop.acme.example.com",
+                    "https://*.acme.example.com"
+                ],
+                "websiteId": null,
+                "createdAt": "2026-11-14T10:00:00+00:00"
+            },
+            {
+                "id": "01m7cqzs809p1hc20000000004",
+                "name": "api-acme-example-com-k7q2",
+                "customerId": "01m7cqzs80h56kh10000000004",
+                "storageInstanceId": "01m7cqzs8093r7v60000000001",
+                "serverName": "web-2",
+                "url": "https://s3.panel.example/api-acme-example-com-k7q2",
+                "status": "ready",
+                "corsOrigins": [],
+                "websiteId": "01m7cqzs80jjfnwd0000000003",
                 "createdAt": "2026-11-14T10:00:00+00:00"
             }
         ]

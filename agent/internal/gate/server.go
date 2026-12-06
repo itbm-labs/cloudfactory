@@ -80,27 +80,34 @@ func (s *Server) Serve(l net.Listener) error {
 	}
 }
 
-// peerUID gives the user of the process at the other end of a Unix socket.
-func peerUID(conn net.Conn) (uint32, error) {
+// PeerCred gives the user and the group of the process at the other end of a Unix socket
+// (SO_PEERCRED). The kernel records them when the process connects.
+func PeerCred(conn net.Conn) (uid, gid uint32, err error) {
 	uc, ok := conn.(*net.UnixConn)
 	if !ok {
-		return 0, errors.New("gate: not a Unix socket")
+		return 0, 0, errors.New("gate: not a Unix socket")
 	}
 	raw, err := uc.SyscallConn()
 	if err != nil {
-		return 0, err
+		return 0, 0, err
 	}
 	var cred *unix.Ucred
 	var credErr error
 	if err := raw.Control(func(fd uintptr) {
 		cred, credErr = unix.GetsockoptUcred(int(fd), unix.SOL_SOCKET, unix.SO_PEERCRED)
 	}); err != nil {
-		return 0, err
+		return 0, 0, err
 	}
 	if credErr != nil {
-		return 0, credErr
+		return 0, 0, credErr
 	}
-	return cred.Uid, nil
+	return cred.Uid, cred.Gid, nil
+}
+
+// peerUID gives the user of the process at the other end of a Unix socket.
+func peerUID(conn net.Conn) (uint32, error) {
+	uid, _, err := PeerCred(conn)
+	return uid, err
 }
 
 func (s *Server) handle(conn net.Conn) {
@@ -165,15 +172,19 @@ func (s *Server) handle(conn net.Conn) {
 	}()
 
 	var out sync.Mutex
+	send := func(kind byte) io.Writer {
+		return writerFunc(func(p []byte) (int, error) {
+			out.Lock()
+			defer out.Unlock()
+			if err := writeMessage(conn, kind, p); err != nil {
+				return 0, err
+			}
+			return len(p), nil
+		})
+	}
 	req.resize = resize
-	resp := s.do(ctx, req, input, writerFunc(func(p []byte) (int, error) {
-		out.Lock()
-		defer out.Unlock()
-		if err := writeMessage(conn, msgOutput, p); err != nil {
-			return 0, err
-		}
-		return len(p), nil
-	}))
+	req.errOutput = send(msgErrOutput)
+	resp := s.do(ctx, req, input, send(msgOutput))
 	out.Lock()
 	defer out.Unlock()
 	s.respond(conn, resp)
@@ -207,7 +218,7 @@ func (s *Server) allow(argv, env []string) error {
 	return nil
 }
 
-// do runs one request of the kinds run, pipe, stream and call.
+// do runs one request of the kinds run, pipe, stream, call, terminal and exec.
 func (s *Server) do(ctx context.Context, req request, input io.Reader, output io.Writer) response {
 	switch req.Kind {
 	case kindRun:
@@ -259,6 +270,19 @@ func (s *Server) do(ctx context.Context, req request, input io.Reader, output io
 			return failure(fmt.Errorf("root helper: the terminal size %dx%d is not valid", req.Size.Cols, req.Size.Rows))
 		}
 		code, err := tr.Terminal(ctx, req.Size, input, output, req.resize, req.Argv[0], req.Argv[1:]...)
+		if err != nil {
+			return failure(err)
+		}
+		return response{Exit: code}
+	case kindExec:
+		if err := s.allow(req.Argv, nil); err != nil {
+			return failure(err)
+		}
+		er, ok := s.Run.(execx.ExecRunner)
+		if !ok {
+			return failure(errors.New("root helper: this helper has no exec"))
+		}
+		code, err := er.Exec(ctx, input, output, req.errOutput, req.Argv[0], req.Argv[1:]...)
 		if err != nil {
 			return failure(err)
 		}
@@ -399,7 +423,25 @@ func (l local) Terminal(ctx context.Context, size execx.TerminalSize, output io.
 	return t, nil
 }
 
-// localTerminal is a terminal of a helper in the same process.
+func (l local) Exec(ctx context.Context, stdout, stderr io.Writer, name string, args ...string) (Process, error) {
+	ctx, cancel := context.WithCancel(ctx)
+	in, input := io.Pipe()
+	p := &localTerminal{keys: input, cancel: cancel, resize: make(chan execx.TerminalSize, 1), done: make(chan struct{})}
+	if stderr == nil {
+		stderr = io.Discard
+	}
+	req := request{Kind: kindExec, Argv: append([]string{name}, args...), errOutput: stderr}
+	go func() {
+		defer close(p.done)
+		defer cancel()
+		defer in.Close()
+		resp := l.s.do(ctx, req, in, stdout)
+		p.code, p.err = resp.Exit, resp.err()
+	}()
+	return p, nil
+}
+
+// localTerminal is a terminal or an exec of a helper in the same process.
 type localTerminal struct {
 	keys   *io.PipeWriter
 	cancel context.CancelFunc
@@ -410,6 +452,8 @@ type localTerminal struct {
 }
 
 func (t *localTerminal) Write(p []byte) (int, error) { return t.keys.Write(p) }
+
+func (t *localTerminal) CloseInput() error { return t.keys.Close() }
 
 func (t *localTerminal) Resize(size execx.TerminalSize) error {
 	select {

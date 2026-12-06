@@ -56,6 +56,12 @@
                         "detail": null
                     },
                     {
+                        "name": "mail-virus-scan",
+                        "state": "running",
+                        "optional": false,
+                        "detail": null
+                    },
+                    {
                         "name": "podman",
                         "state": "running",
                         "optional": false,
@@ -82,7 +88,8 @@
                             "port": 587,
                             "username": "mail-1",
                             "hasPassword": true
-                        }
+                        },
+                        "virusScan": true
                     }
                 },
                 "storage": null,

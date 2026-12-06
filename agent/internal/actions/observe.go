@@ -218,6 +218,9 @@ func (d *Deps) FillReport(ctx context.Context, r *panel.Report) {
 	r.DatabaseInstances = true
 	r.Services = append(r.Services, d.firewallService(ctx), d.helperService(), d.quotaService(sites), d.ioLimitService(sites), d.diskService())
 	r.Mail = d.mailReport(ctx)
+	if s, ok := d.mailScanService(ctx); ok {
+		r.Services = append(r.Services, s)
+	}
 }
 
 // trafficSince gives the traffic of each host since the last report. The caller holds the

@@ -25,6 +25,7 @@ use App\Services\Networks;
 use App\Services\Notifications\Notifier;
 use App\Services\PanelCertificate;
 use App\Services\Plugins\Hooks;
+use App\Services\SessionAccess;
 use App\Services\Storage\StorageLimits;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -244,14 +245,17 @@ class CustomerController extends Controller
         }
         EdgePages::suspensionChanged($jobs, $website);
         // The result of the job records the new SFTP state of the website (JobOutcome). The
-        // keys stay in the panel, so that the owner does not add them again.
-        $sftp = ['websiteId' => $website->id, 'unixUser' => $website->unix_user, 'authorizedKeys' => $website->sftp_keys ?? []];
+        // keys and the SSH shell stay in the panel, so that the owner does not set them again.
+        // The agent ignores the shell while SFTP is off, so the job of the suspension keeps it.
+        $sftp = JobDispatcher::sftpPayload($website);
         if ($suspended && $website->sftp_enabled) {
             $website->update(['sftp_closed_by_suspension' => true]);
             $jobs->dispatch($website->server, AgentAction::SetSftp, ['enabled' => false] + $sftp, "Turn off SFTP access of {$website->name} (suspended)", $website);
         } elseif (! $suspended && $website->sftp_closed_by_suspension) {
             $website->update(['sftp_closed_by_suspension' => false]);
             if (($website->sftp_keys ?? []) !== [] && $website->status !== WebsiteStatus::Failed) {
+                // SFTP goes on again: a plan or an image that does not allow the shell now turns it off.
+                $sftp['shell'] = $sftp['shell'] && SessionAccess::allowsShell($website);
                 $jobs->dispatch($website->server, AgentAction::SetSftp, ['enabled' => true] + $sftp, "Turn on SFTP access of {$website->name} (suspension ended)", $website);
             }
         }

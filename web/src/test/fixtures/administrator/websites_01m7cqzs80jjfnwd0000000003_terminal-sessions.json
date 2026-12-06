@@ -6,6 +6,8 @@
             {
                 "id": "01m7cqzs8049qmn40000000001",
                 "websiteId": "01m7cqzs80jjfnwd0000000003",
+                "kind": "web",
+                "mode": null,
                 "state": "ended",
                 "actor": "Olu Owner",
                 "ip": "203.0.113.14",

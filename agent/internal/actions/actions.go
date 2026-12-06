@@ -166,6 +166,9 @@ type Deps struct {
 	// ContainerImagePolicy is the signature policy of the pulls of the images of the customers
 	// (containerimages.go). The default is DefaultContainerImagePolicy. Tests replace it.
 	ContainerImagePolicy string
+	// BuilderImage is the image builder (images/builder) of this agent version: Buildah and
+	// Git (imagebuilds.go). Empty means no image builds.
+	BuilderImage string
 	// ManageTrial lets the agent use the management program /cf/manage of an engine image
 	// (manage.go). It is off by default.
 	ManageTrial bool
@@ -180,6 +183,12 @@ type Deps struct {
 	// SftpUsersDir holds the user list of the SFTP container. The default is
 	// "/etc/cloudfactory/sftp-users".
 	SftpUsersDir string
+	// SSHSocketDir holds a directory for the UID of each website user with the SSH shell, with
+	// the socket of the SSH relay (ssh.go). The default is quadlet.SSHSocketDir.
+	SSHSocketDir string
+	// SSHDirOwner is the owner of each directory in SSHSocketDir: the UID of the worker, or 0
+	// when the agent operates as one root process. Only the root helper uses it.
+	SSHDirOwner int
 	// SftpImage is the image of the SFTP container of this agent version.
 	SftpImage string
 	// MailImage is the image of the mail server of this agent version.
@@ -303,6 +312,9 @@ type Deps struct {
 	// TerminalPanel is the part of the client of the panel for the web terminal. Nil means
 	// that the agent cannot open a terminal.
 	TerminalPanel TerminalPanel
+	// SSHPanel is the part of the client of the panel for the SSH shell. Nil means that the
+	// agent does not serve the SSH shell.
+	SSHPanel SSHPanel
 	// CronLimit is the time limit of the command of a cron job. The default is 1 hour.
 	CronLimit time.Duration
 	// BuildLimit is the time limit of each step of a deploy that runs commands. The default
@@ -350,6 +362,9 @@ type Deps struct {
 	// the networks, the database servers, the DNS server, the SFTP port and the mail server
 	// all change this file (adversarial review, finding G7-04).
 	firewallMu sync.Mutex
+	// mailScanMu makes each change of the virus scan of incoming mail one step in the worker:
+	// the job step "Set virus scan" and the part of RefreshMail for the virus scan.
+	mailScanMu sync.Mutex
 	// meshMu makes each change of the tunnels one step.
 	meshMu sync.Mutex
 	// networkMu makes each change of the networks one step in the worker.
@@ -377,8 +392,28 @@ type Deps struct {
 	cron      cronRuns
 	commands  commandRuns
 	terminals commandRuns
-	// terminalRuns counts the sessions of the web terminal that did not report their end.
-	terminalRuns sync.WaitGroup
+	// builderRuns is the pull of the builder image for the branch checks (branches.go).
+	builderRuns builderRuns
+	// sessionsMu protects sessions: the open sessions of the web terminal and of the SSH shell
+	// (sitesession.go).
+	sessionsMu sync.Mutex
+	sessions   map[*siteSession]struct{}
+	// sessionRuns counts the sessions that did not report their end.
+	sessionRuns sync.WaitGroup
+	// sshSlots counts the SSH sessions of each website, and sshOpen the SSH sessions of the
+	// server. sshOpens limits the SSH sessions that each website opens each minute.
+	// sshHandshaking counts the SSH connections that did not start a session yet.
+	sshSlots       commandRuns
+	sshOpens       siteRate
+	sshOpen        atomic.Int32
+	sshHandshaking atomic.Int32
+	// sshPeerCred gives the user and the group of the SSH relay at the other end of a
+	// connection. Nil means gate.PeerCred. Tests replace it.
+	sshPeerCred func(conn net.Conn) (uid, gid uint32, err error)
+	// sshMu protects sshListeners, the sockets of the SSH relay for each UID, and sshClosed.
+	sshMu        sync.Mutex
+	sshListeners map[int]*sshListener
+	sshClosed    bool
 }
 
 // Images is the part of the shared image store that the actions use (images.Store).

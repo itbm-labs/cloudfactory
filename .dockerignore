@@ -12,4 +12,5 @@ api/storage/framework/sessions/*
 api/storage/framework/views/*.php
 api/database/*.sqlite
 api/.phpunit.cache
+docs/screenshots
 web/dist

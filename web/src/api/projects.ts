@@ -16,6 +16,8 @@ export interface ProjectWebsite {
   name: string;
   kind: WebsiteKind;
   status: WebsiteStatus;
+  /** The name of the member in the stack file, when the stack of the project made the website. */
+  stackMember: string | null;
 }
 
 /** A database server in an environment of a project. */
@@ -24,6 +26,8 @@ export interface ProjectDatabaseServer {
   name: string;
   engine: DatabaseEngine;
   status: DatabaseServerStatus;
+  /** The name of the member in the stack file, when the stack of the project made the database server. */
+  stackMember: string | null;
 }
 
 export interface ProjectEnvironment {
@@ -48,6 +52,8 @@ export interface Project {
   /** The shared variables of the project whose values are in a secret manager. */
   secretReferences: SecretRef[];
   environments: ProjectEnvironment[];
+  /** The stack that made the project (docs/stacks.md), or null. */
+  stack: { appliedAt: string; members: number } | null;
   createdAt: string;
   updatedAt: string;
 }

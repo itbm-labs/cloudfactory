@@ -3,8 +3,9 @@
 #
 # The website users come from /var/lib/extrausers (the agent writes it). Each user signs in
 # with an SSH key only. sshd locks the user in the directory of the website and allows only
-# SFTP. After the sign-in, the session runs as the Unix user of the website, so the files
-# have the correct owner and a website cannot read the files of a different website.
+# SFTP. A user in cf-shell gets the SSH shell (at the end of this file). After the sign-in,
+# the session runs as the Unix user of the website, so the files have the correct owner and a
+# website cannot read the files of a different website.
 Port 2200
 AddressFamily any
 HostKey /etc/ssh/keys/ssh_host_ed25519_key
@@ -34,7 +35,8 @@ MaxSessions 4
 ClientAliveInterval 60
 ClientAliveCountMax 5
 
-# SFTP only. No shell, no terminal and no forwarding.
+# The default for each user who is not in cf-shell: SFTP only. No shell, no terminal and no
+# forwarding.
 Subsystem sftp internal-sftp
 ChrootDirectory /srv/cloudfactory/sites/%u
 ForceCommand internal-sftp -d /app -u 0027
@@ -48,4 +50,13 @@ PermitTTY no
 PermitUserRC no
 PermitUserEnvironment no
 PrintMotd no
+PrintLastLog no
 Banner none
+
+# The SSH shell (docs/security.md#the-ssh-shell). The agent puts a website user in cf-shell only
+# when the panel turned the shell on. /cf-ssh relays the session to the agent, which runs it in
+# the container of the website. The global settings above stay.
+Match Group cf-shell
+	ChrootDirectory /srv/cf-shell
+	ForceCommand /cf-ssh
+	PermitTTY yes

@@ -30,12 +30,22 @@ import (
 // job that makes the storage instance, it makes the storage instance first.
 
 // storageGrantActions gives the SeaweedFS actions of each access level of a grant. No level
-// has "Admin", "WriteAcp" or "DeleteBucket": a key cannot make an object or a bucket public, or
-// remove a bucket.
+// has "Admin" or "DeleteBucket": a key cannot change the public access block or the CORS rule
+// of a bucket, or remove a bucket.
+//
+// SeaweedFS 4.55 checks "WriteAcp" for each upload with an ACL header, also "private", and
+// "ReadAcp" for GetObjectAcl. Flysystem (Laravel) sends an ACL with each upload, and reads the
+// ACL before a copy or a move. Thus the levels have these actions. The public access block of
+// each bucket (storagebucketconfig.go) refuses public ACLs, and SeaweedFS ignores public ACLs
+// when it reads an object: a key cannot make an object or a bucket public.
 var storageGrantActions = map[string][]string{
-	"read":  {"Read", "List"},
-	"write": {"Read", "List", "Tagging", "Write"},
+	"read":  {"Read", "List", "ReadAcp"},
+	"write": {"Read", "List", "ReadAcp", "Tagging", "Write", "WriteAcp"},
 }
+
+// storagePanelActions are the actions of the key of the panel, for its bucket browser. They
+// are bare actions, for all buckets of the storage instance (storageIdentities).
+var storagePanelActions = []string{"List", "Read", "Tagging", "Write"}
 
 // s3Key is one key of a storage instance, as the root helper gets it.
 type s3Key struct {
@@ -51,8 +61,17 @@ type storageGrant struct {
 	Access string
 }
 
-// storageKeysOf checks the keys of a request.
-func storageKeysOf(keys []*agentv1.StorageKey) ([]s3Key, error) {
+// storageKeysOf checks the keys and the key of the panel of a request. The key of the panel
+// is nil when the request has none.
+func storageKeysOf(all *agentv1.StorageKeys) ([]s3Key, *s3Credential, error) {
+	var panel *s3Credential
+	if p := all.GetPanel(); p != nil {
+		if p.GetId() != "" || len(p.GetGrants()) > 0 {
+			return nil, nil, errors.New("the key of the panel must have no ID and no grants")
+		}
+		panel = &s3Credential{AccessKey: p.GetAccessKey(), SecretKey: p.GetSecretKey()}
+	}
+	keys := all.GetKeys()
 	out := make([]s3Key, 0, len(keys))
 	for _, k := range keys {
 		key := s3Key{ID: k.GetId(), AccessKey: k.GetAccessKey(), SecretKey: k.GetSecretKey()}
@@ -61,23 +80,34 @@ func storageKeysOf(keys []*agentv1.StorageKey) ([]s3Key, error) {
 		}
 		id, err := storageInstanceKey(key.ID)
 		if err != nil {
-			return nil, fmt.Errorf("a key: %w", err)
+			return nil, nil, fmt.Errorf("a key: %w", err)
 		}
 		key.ID = id
 		out = append(out, key)
 	}
-	return out, checkStorageKeys(out)
+	return out, panel, checkStorageKeys(out, panel)
 }
 
 // checkStorageKeys checks the keys of a storage instance: the number of keys and grants, the
-// IDs, the access key IDs and the secret keys, and each grant. The errors do not show a secret
-// key. The root helper does this check again.
-func checkStorageKeys(keys []s3Key) error {
+// IDs, the access key IDs and the secret keys, and each grant. It checks the access key ID and
+// the secret key of the key of the panel (when it is not nil) with the same rules. The key of
+// the panel does not count in the number of keys. The errors do not show a secret key. The
+// root helper does this check again.
+func checkStorageKeys(keys []s3Key, panel *s3Credential) error {
 	if len(keys) > validate.MaxStorageKeys {
 		return fmt.Errorf("a storage instance can have %d keys, not %d", validate.MaxStorageKeys, len(keys))
 	}
 	var errs []error
 	ids, access := map[string]bool{}, map[string]bool{}
+	if panel != nil {
+		if err := validate.StorageAccessKey(panel.AccessKey); err != nil {
+			errs = append(errs, errors.New("the key of the panel has no valid access key ID"))
+		}
+		if err := validate.StorageSecretKey(panel.SecretKey); err != nil {
+			errs = append(errs, fmt.Errorf("the key of the panel: %w", err))
+		}
+		access[panel.AccessKey] = true
+	}
 	for _, k := range keys {
 		if len(k.Grants) > validate.MaxStorageKeyGrants {
 			errs = append(errs, fmt.Errorf("the key %s can have %d grants, not %d", k.ID, validate.MaxStorageKeyGrants, len(k.Grants)))
@@ -109,7 +139,8 @@ func checkStorageKeys(keys []s3Key) error {
 	return errors.Join(errs...)
 }
 
-// SetStorageBucket makes a bucket in a storage instance, and gives its route to the edge proxy.
+// SetStorageBucket makes a bucket in a storage instance, gives it its public access block and
+// its CORS rule, and gives its route to the edge proxy.
 func (d *Deps) SetStorageBucket(req *agentv1.SetStorageBucketRequest) (jobs.Job, error) {
 	key, record, err := storageRecordOf(req.GetStorageInstance())
 	if err != nil {
@@ -119,9 +150,17 @@ func (d *Deps) SetStorageBucket(req *agentv1.SetStorageBucketRequest) (jobs.Job,
 	if err := validate.StorageBucket(bucket); err != nil {
 		return jobs.Job{}, err
 	}
+	origins := req.GetCorsOrigins()
+	if err := checkStorageCorsOrigins(origins); err != nil {
+		return jobs.Job{}, err
+	}
 	return jobs.Job{ID: req.GetJobId(), Key: storageKey + "-" + key, Steps: []jobs.Step{
 		{Name: "Start SeaweedFS", Do: d.storageStep(key, func(ctx context.Context) error { return d.ensureKnownStorage(ctx, key, record) })},
 		{Name: "Create bucket", Do: d.storageStep(key, func(ctx context.Context) error { return d.storageBucket(ctx, key, bucket, false) })},
+		// The bucket gets its public access block before the edge proxy gives it a route.
+		{Name: "Configure bucket", Do: d.storageStep(key, func(ctx context.Context) error {
+			return d.configureKnownStorageBucket(ctx, key, bucket, origins)
+		})},
 		{Name: "Configure edge proxy", Do: func(ctx context.Context) error {
 			if err := d.State.PutStorageBucket(bucket, key); err != nil {
 				return err
@@ -143,7 +182,7 @@ func (d *Deps) DeleteStorageBucket(req *agentv1.DeleteStorageBucketRequest) (job
 	if err := validate.StorageBucket(bucket); err != nil {
 		return jobs.Job{}, err
 	}
-	keys, err := storageKeysOf(req.GetStorageKeys().GetKeys())
+	keys, panel, err := storageKeysOf(req.GetStorageKeys())
 	if err != nil {
 		return jobs.Job{}, err
 	}
@@ -154,7 +193,7 @@ func (d *Deps) DeleteStorageBucket(req *agentv1.DeleteStorageBucketRequest) (job
 			if ok, err := d.startKnownStorage(ctx, key); !ok || err != nil {
 				return err
 			}
-			written, err = d.writeStorageKeys(ctx, key, version, keys)
+			written, err = d.writeStorageKeys(ctx, key, version, keys, panel)
 			return err
 		})},
 		{Name: "Remove bucket", Do: d.storageStep(key, func(ctx context.Context) error {
@@ -178,7 +217,7 @@ func (d *Deps) SetStorageKeys(req *agentv1.SetStorageKeysRequest) (jobs.Job, err
 	if err != nil {
 		return jobs.Job{}, err
 	}
-	keys, err := storageKeysOf(req.GetStorageKeys().GetKeys())
+	keys, panel, err := storageKeysOf(req.GetStorageKeys())
 	if err != nil {
 		return jobs.Job{}, err
 	}
@@ -187,7 +226,7 @@ func (d *Deps) SetStorageKeys(req *agentv1.SetStorageKeysRequest) (jobs.Job, err
 	return jobs.Job{ID: req.GetJobId(), Key: storageKey + "-" + key, Steps: []jobs.Step{
 		{Name: "Start SeaweedFS", Do: d.storageStep(key, func(ctx context.Context) error { return d.ensureKnownStorage(ctx, key, record) })},
 		{Name: "Write keys", Do: d.storageStep(key, func(ctx context.Context) (err error) {
-			written, err = d.writeStorageKeys(ctx, key, version, keys)
+			written, err = d.writeStorageKeys(ctx, key, version, keys, panel)
 			return err
 		})},
 	}, Result: func() map[string]any { return storageKeysResult(written) }}, nil
@@ -245,10 +284,10 @@ func (d *Deps) startKnownStorage(ctx context.Context, key string) (ok bool, err 
 	return true, d.startStorage(ctx, key, known)
 }
 
-// writeStorageKeys writes the keys of a storage instance when their version is newer than the
-// version of the keys on the server. It gives the version of the keys on the server after the
-// write. The caller holds the lock.
-func (d *Deps) writeStorageKeys(ctx context.Context, key string, version int64, keys []s3Key) (int64, error) {
+// writeStorageKeys writes the keys and the key of the panel of a storage instance when their
+// version is newer than the version of the keys on the server. It gives the version of the
+// keys on the server after the write. The caller holds the lock.
+func (d *Deps) writeStorageKeys(ctx context.Context, key string, version int64, keys []s3Key, panel *s3Credential) (int64, error) {
 	current, err := d.State.StorageKeysVersion(key)
 	if err != nil {
 		return 0, err
@@ -257,7 +296,7 @@ func (d *Deps) writeStorageKeys(ctx context.Context, key string, version int64, 
 		slog.Info("the storage instance has newer keys", "storage instance", key, "version", current, "job version", version)
 		return current, nil
 	}
-	if err := d.setStorageKeys(ctx, key, keys); err != nil {
+	if err := d.setStorageKeys(ctx, key, keys, panel); err != nil {
 		return 0, err
 	}
 	return version, d.State.SetStorageKeysVersion(key, version)

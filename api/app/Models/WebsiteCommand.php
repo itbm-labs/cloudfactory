@@ -25,6 +25,14 @@ class WebsiteCommand extends Model
      */
     public const SOURCE_TERMINAL = 'terminal';
 
+    /**
+     * A command of an SSH session in the container of the website (docs/security.md#the-ssh-shell):
+     * a command that the SSH client gave, for example rsync or Git, or a command that a user typed
+     * in the SSH shell. The command that the client gave gets the exit code of the session at its
+     * end.
+     */
+    public const SOURCE_SSH = 'ssh';
+
     /** The longest command line from the terminal. The agent has the same limit. */
     public const TERMINAL_COMMAND_MAX = 2000;
 

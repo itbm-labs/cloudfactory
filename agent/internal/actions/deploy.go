@@ -46,10 +46,20 @@ const (
 
 // fetchScript gets one commit of a branch into the working directory and writes its ID and
 // its subject. "$1" is the branch and "$2" is the repository.
+//
+// The website can write in the release while Git writes the files, so the Git directory is not
+// in the release: it is gitDirPath, which only the build container mounts (GIT_DIR). Git thus
+// never reads a configuration file or a hook that the website wrote, and no hook can read the
+// deploy key. Git runs no hook at all.
 const fetchScript = `set -e
-git clone --quiet --depth 1 --single-branch --branch "$1" -- "$2" .
-git log -1 --format='cf-commit:%H %s'
-rm -rf .git`
+export GIT_WORK_TREE="$PWD"
+git init --quiet --template=
+git -c core.hooksPath=/dev/null fetch --quiet --depth 1 -- "$2" "refs/heads/$1"
+git -c core.hooksPath=/dev/null checkout --quiet --force FETCH_HEAD
+git log -1 --format='cf-commit:%H %s' FETCH_HEAD`
+
+// gitDirPath is the place of the Git directory of a deploy in the build container.
+const gitDirPath = "/run/cf-git"
 
 // deployKeyPath is the place of the private SSH key in the build container.
 const deployKeyPath = "/run/cf-deploy-key"
@@ -171,6 +181,12 @@ func (d *Deps) buildIn(ctx context.Context, w *agentv1.Website, workdir string, 
 
 // buildFor runs a script in a build container of the website (build) with a time limit.
 func (d *Deps) buildFor(ctx context.Context, limit time.Duration, w *agentv1.Website, workdir string, options []string, script string, args ...string) (string, error) {
+	return d.buildWith(ctx, limit, "", w, workdir, options, script, args...)
+}
+
+// buildWith runs a script in a build container of the website (build) with a time limit, from
+// an image. "" is the image of the website.
+func (d *Deps) buildWith(ctx context.Context, limit time.Duration, image string, w *agentv1.Website, workdir string, options []string, script string, args ...string) (string, error) {
 	user := w.GetUnixUser()
 	uid, err := d.Host.LookupUID(user)
 	if err != nil {
@@ -191,10 +207,18 @@ func (d *Deps) buildFor(ctx context.Context, limit time.Duration, w *agentv1.Web
 	argv = append(argv, "run", "--rm", "--pull=never", "--network=pasta", "--userns=keep-id", "--cap-drop=all",
 		"--security-opt=no-new-privileges", "--read-only", "--tmpfs=/tmp", "--env=HOME=/tmp",
 		"--volume="+u.SiteDir+":/app:Z", "--workdir="+workdir)
-	if quadlet.IsApp(w.GetRuntime()) {
+	if image == "" {
+		image = u.Image
+	}
+	if quadlet.IsApp(w.GetRuntime()) && image == u.Image {
 		// The start script of the image puts the programs of the dependencies in the PATH
 		// (images/node/cf-app, images/python/cf-app), as in the container of the website.
 		argv = append(argv, "--env=CF_APP_DIR="+workdir, "--entrypoint=/usr/local/bin/cf-app")
+	}
+	if quadlet.IsCustom(w.GetRuntime()) && image == u.Image {
+		// The ENTRYPOINT of a custom image or of a built image possibly starts the web server
+		// and ignores its arguments. The script runs with sh only.
+		argv = append(argv, "--entrypoint=")
 	}
 	// A build command, for example a database migration, can connect to the database servers
 	// of the customer, as the website can. The hosts file of the website has the names of the
@@ -210,7 +234,7 @@ func (d *Deps) buildFor(ctx context.Context, limit time.Duration, w *agentv1.Web
 		}
 	}
 	argv = append(argv, options...)
-	argv = append(argv, u.Image, "sh", "-c", script, "sh")
+	argv = append(argv, image, "sh", "-c", script, "sh")
 	argv = append(argv, args...)
 	ctx, cancel := context.WithTimeout(ctx, limit+30*time.Second)
 	defer cancel()
@@ -268,7 +292,7 @@ func hostKeyError(err error) error {
 // Deploy gets the code of a repository into a new release, builds it and starts the website
 // from it.
 func (d *Deps) Deploy(req *agentv1.DeployRequest) (jobs.Job, error) {
-	if err := checkDeploy(req); err != nil {
+	if err := errors.Join(checkDeploy(req), d.checkImageBuild(req)); err != nil {
 		return jobs.Job{}, err
 	}
 	w, id := req.GetWebsite(), req.GetReleaseId()
@@ -286,7 +310,7 @@ func (d *Deps) Deploy(req *agentv1.DeployRequest) (jobs.Job, error) {
 	if err != nil {
 		return jobs.Job{}, err
 	}
-	var commit, message, previous string
+	var commit, message, previous, imageID string
 	var removed []string
 	cleanup := func(ctx context.Context) {
 		if _, err := d.asUser(ctx, user, "", "rm", "-rf", "--", d.deployFiles(user)); err != nil {
@@ -337,7 +361,14 @@ func (d *Deps) Deploy(req *agentv1.DeployRequest) (jobs.Job, error) {
 			if _, err := d.asUser(ctx, user, "", "mkdir", "-p", "-m", "0750", "--", release, filepath.Join(app, "shared")); err != nil {
 				return err
 			}
-			if err := d.pullImage(ctx, w); err != nil {
+			// The image of a build does not exist before the step "Build" (imagebuilds.go).
+			if req.GetImageBuild() == nil {
+				if err := d.pullImage(ctx, w); err != nil {
+					return err
+				}
+			}
+			gitImage, err := d.gitImage(w, func() error { return d.prepareBuilder(ctx) })
+			if err != nil {
 				return err
 			}
 			var options []string
@@ -362,7 +393,19 @@ func (d *Deps) Deploy(req *agentv1.DeployRequest) (jobs.Job, error) {
 			}
 			// Git never asks for a name or a password: the job has no terminal.
 			options = append(options, "--env=GIT_TERMINAL_PROMPT=0")
-			out, err := d.build(ctx, w, id, options, fetchScript, req.GetBranch(), req.GetRepository())
+			// The Git directory is in the home directory of the website user, which the website
+			// and SFTP cannot open (fetchScript).
+			gitDir := filepath.Join(d.deployFiles(user), id+".git")
+			if _, err := d.asUser(ctx, user, "", "sh", "-c", `umask 077 && rm -rf -- "$1" && mkdir -p -- "$1"`, "sh", gitDir); err != nil {
+				return err
+			}
+			defer func() {
+				if _, err := d.asUser(context.WithoutCancel(ctx), user, "", "rm", "-rf", "--", gitDir); err != nil {
+					slog.Warn("remove the Git directory of the deploy", "website", w.GetId(), "err", err)
+				}
+			}()
+			options = append(options, "--volume="+gitDir+":"+gitDirPath+":Z", "--env=GIT_DIR="+gitDirPath)
+			out, err := d.buildWith(ctx, orDefault(d.BuildLimit, 20*time.Minute), gitImage, w, path.Join("/app", ReleasesDir, id), options, fetchScript, req.GetBranch(), req.GetRepository())
 			if err != nil {
 				if keyErr := hostKeyError(err); keyErr != nil {
 					return keyErr
@@ -386,6 +429,11 @@ func (d *Deps) Deploy(req *agentv1.DeployRequest) (jobs.Job, error) {
 			return nil
 		}},
 		{Name: "Build", Do: func(ctx context.Context) error {
+			if b := req.GetImageBuild(); b != nil {
+				var err error
+				imageID, err = d.buildImage(ctx, w, id, b)
+				return err
+			}
 			if len(req.GetBuildCommands()) == 0 {
 				return nil
 			}
@@ -423,11 +471,22 @@ func (d *Deps) Deploy(req *agentv1.DeployRequest) (jobs.Job, error) {
 		d.linkCurrent(ctx, user, id)
 		keep := append(slices.Clone(req.GetKeepReleases()), id, previous)
 		removed = d.removeReleases(ctx, user, keep)
+		// The image that the website runs stays, also when the panel does not keep its release.
+		if site, err := d.State.Get(w.GetId()); err == nil && site != nil {
+			keep = append(keep, builtRelease(site.Website.GetImage()))
+		}
+		// A release with no image cannot go live, also when its directory stays: the panel
+		// marks it removed.
+		for _, pruned := range d.pruneBuiltImages(ctx, user, keep) {
+			if !slices.Contains(removed, pruned) {
+				removed = append(removed, pruned)
+			}
+		}
 		return nil
 	}})
 	return jobs.Job{ID: req.GetJobId(), Key: w.GetId(), Long: true, Steps: steps, Result: func() map[string]any {
 		return map[string]any{"releaseId": id, "commit": commit, "message": message, "removed": removed, "documentRoot": w.GetDocumentRoot(),
-			"migrated": req.GetMigrationCommand() != "", "healthError": healthError}
+			"migrated": req.GetMigrationCommand() != "", "healthError": healthError, "imageId": imageID}
 	}, OnFailure: func(ctx context.Context) {
 		if inner.OnFailure != nil {
 			inner.OnFailure(ctx)
@@ -439,6 +498,9 @@ func (d *Deps) Deploy(req *agentv1.DeployRequest) (jobs.Job, error) {
 		}
 		if _, err := d.asUser(ctx, user, "", "rm", "-rf", "--", release); err != nil {
 			slog.Warn("remove the release of a deploy that failed", "website", w.GetId(), "err", err)
+		}
+		if req.GetImageBuild() != nil {
+			d.removeBuiltImages(ctx, user, []string{id})
 		}
 	}}, nil
 }
@@ -479,7 +541,7 @@ func (d *Deps) removeReleases(ctx context.Context, unixUser string, keep []strin
 // back to the release before a deploy.
 func (d *Deps) ActivateRelease(req *agentv1.ActivateReleaseRequest) (jobs.Job, error) {
 	w, id := req.GetWebsite(), req.GetReleaseId()
-	if err := errors.Join(CheckWebsite(w), validate.ID(id)); err != nil {
+	if err := errors.Join(CheckWebsite(w), validate.ID(id), checkReleaseImage(w, id)); err != nil {
 		return jobs.Job{}, err
 	}
 	if err := releaseRoot(w, id); err != nil {

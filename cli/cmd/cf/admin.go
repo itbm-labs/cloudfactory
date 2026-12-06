@@ -418,7 +418,8 @@ func (a *app) show(ctx context.Context, method, path string, body any) error {
 	return nil
 }
 
-// sftp shows or sets the SFTP access of a website (spec section 10).
+// sftp shows or sets the SFTP access of a website (spec section 10) and its SSH shell
+// (docs/security.md#the-ssh-shell).
 func (a *app) sftp(ctx context.Context, sub string, args []string) error {
 	if err := need(args, 1, "a website"); err != nil {
 		return err
@@ -439,7 +440,15 @@ func (a *app) sftp(ctx context.Context, sub string, args []string) error {
 		if w.Sftp.Host != nil {
 			host = *w.Sftp.Host
 		}
-		fmt.Fprintf(a.out, "SFTP:     %s\nAddress:  sftp://%s@%s:%d\nSSH keys: %d (SFTP accepts keys only)\n", map[bool]string{true: "on", false: "off"}[w.Sftp.Enabled], w.Sftp.Username, host, w.Sftp.Port, len(w.Sftp.AuthorizedKeys))
+		shell := onOff(w.Sftp.Shell)
+		if w.Sftp.Shell && !w.Sftp.Enabled {
+			shell = "on (it has no effect while SFTP is off)"
+		}
+		fmt.Fprintf(a.out, "SFTP:     %s\nShell:    %s\nAddress:  sftp://%s@%s:%d\n", onOff(w.Sftp.Enabled), shell, w.Sftp.Username, host, w.Sftp.Port)
+		if w.Sftp.Enabled && w.Sftp.Shell {
+			fmt.Fprintf(a.out, "SSH:      %s\n", sshCommand(w.Sftp.Username, host, w.Sftp.Port))
+		}
+		fmt.Fprintf(a.out, "SSH keys: %d (SFTP accepts keys only)\n", len(w.Sftp.AuthorizedKeys))
 		for _, k := range w.Sftp.AuthorizedKeys {
 			fmt.Fprintf(a.out, "  %s\n", k)
 		}
@@ -448,6 +457,8 @@ func (a *app) sftp(ctx context.Context, sub string, args []string) error {
 		fs := flag.NewFlagSet("set", flag.ContinueOnError)
 		on := fs.Bool("on", false, "turn SFTP on")
 		off := fs.Bool("off", false, "turn SFTP off")
+		shell := fs.Bool("shell", false, "turn on the SSH shell: a shell, commands such as rsync and Git, and SFTP run in the container of the website. The plan must include it.")
+		noShell := fs.Bool("no-shell", false, "turn off the SSH shell")
 		noKeys := fs.Bool("no-keys", false, "remove all SSH keys")
 		var keyFiles multi
 		fs.Var(&keyFiles, "key-file", "a file with one or more OpenSSH public keys, for example ~/.ssh/id_ed25519.pub. The keys replace the old keys.")
@@ -457,9 +468,17 @@ func (a *app) sftp(ctx context.Context, sub string, args []string) error {
 		if *on && *off {
 			return errors.New("give --on or --off, not both")
 		}
+		if *shell && *noShell {
+			return errors.New("give --shell or --no-shell, not both")
+		}
 		body := map[string]any{"enabled": w.Sftp.Enabled || *on}
 		if *off {
 			body["enabled"] = false
+		}
+		// With no --shell and no --no-shell, the website keeps its SSH shell. When SFTP goes on,
+		// the panel turns off a shell that the plans or the image do not allow.
+		if *shell || *noShell {
+			body["shell"] = *shell
 		}
 		if *noKeys {
 			body["authorizedKeys"] = []string{}
@@ -482,6 +501,14 @@ func (a *app) sftp(ctx context.Context, sub string, args []string) error {
 		return a.change(ctx, http.MethodPut, "/websites/"+w.ID+"/sftp", body)
 	}
 	return fmt.Errorf("unknown command sftp %s", sub)
+}
+
+// sshCommand is the command that opens the SSH shell. It has no -p for port 22.
+func sshCommand(user, host string, port int) string {
+	if port == 22 {
+		return fmt.Sprintf("ssh %s@%s", user, host)
+	}
+	return fmt.Sprintf("ssh -p %d %s@%s", port, user, host)
 }
 
 // customers lists, adds and changes customers (FR-102).
@@ -809,8 +836,8 @@ func (a *app) panelCertificate(ctx context.Context, sub string, args []string) e
 	return fmt.Errorf("unknown command panel-certificate %s", sub)
 }
 
-// mailSettings changes the spam filter and the outbound relay of the mail server of a server.
-// The values that the user does not give stay as they are.
+// mailSettings changes the spam filter, the virus scan and the outbound relay of the mail
+// server of a server. The values that the user does not give stay as they are.
 func (a *app) mailSettings(ctx context.Context, s map[string]any, path string, fs *flag.FlagSet, args []string) error {
 	mail, _ := s["mail"].(map[string]any)
 	current, _ := mail["settings"].(map[string]any)
@@ -821,6 +848,7 @@ func (a *app) mailSettings(ctx context.Context, s map[string]any, path string, f
 	spam := fs.Float64("spam-score", 0, "a message with this score or more goes to the junk folder (1 to 50)")
 	reject := fs.Float64("reject-score", 0, "refuse a message with this score or more (more than the spam score)")
 	noReject := fs.Bool("no-reject", false, "refuse no message for its score")
+	scan := fs.String("virus-scan", "", "true or false: scan the mail from the internet for malware, and refuse a message with malware")
 	relay := fs.String("relay", "", "send the outgoing mail through this relay, HOST:PORT (port 25, 465, 587 or 2525)")
 	user := fs.String("relay-user", "", "the user name for the relay")
 	newPassword := fs.Bool("new-relay-password", false, "give a new password for the same user")
@@ -829,12 +857,12 @@ func (a *app) mailSettings(ctx context.Context, s map[string]any, path string, f
 		return err
 	}
 	if fs.NFlag() == 0 {
-		return errors.New("give --spam-filter, --spam-score, --reject-score, --no-reject, --relay or --no-relay")
+		return errors.New("give --spam-filter, --spam-score, --reject-score, --no-reject, --virus-scan, --relay or --no-relay")
 	}
 	if (*reject != 0 && *noReject) || (*relay != "" && *noRelay) || (*user == "" && *newPassword) || (*user != "" && *relay == "") {
 		return errors.New("give --reject-score or --no-reject, and --relay (with --relay-user) or --no-relay")
 	}
-	body := map[string]any{"spamFilter": current["spamFilter"], "spamScore": current["spamScore"], "rejectScore": current["rejectScore"]}
+	body := map[string]any{"spamFilter": current["spamFilter"], "spamScore": current["spamScore"], "rejectScore": current["rejectScore"], "virusScan": current["virusScan"]}
 	switch *filter {
 	case "":
 	case "true", "on":
@@ -843,6 +871,15 @@ func (a *app) mailSettings(ctx context.Context, s map[string]any, path string, f
 		body["spamFilter"] = false
 	default:
 		return errors.New("--spam-filter is true or false")
+	}
+	switch *scan {
+	case "":
+	case "true", "on":
+		body["virusScan"] = true
+	case "false", "off":
+		body["virusScan"] = false
+	default:
+		return errors.New("--virus-scan is true or false")
 	}
 	if *spam != 0 {
 		body["spamScore"] = *spam

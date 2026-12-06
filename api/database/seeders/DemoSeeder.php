@@ -651,11 +651,11 @@ class DemoSeeder extends Seeder
             'agent_version' => self::AGENT, 'os' => 'Debian 13', 'kernel' => '6.12.48', 'arch' => 'x86-64', 'podman_version' => '5.4.2', 'gvisor_version' => 'release-20261019.0',
             'pending_updates' => [], 'last_seen_at' => now(), 'connection_checked_at' => now(), 'sftp_port' => 2222, 'database_engines' => [], 'database_instances' => true,
             'name' => 'mail-1', 'location' => 'London', 'roles' => ['email'], 'state' => 'healthy', 'agent_url' => 'https://mail-1.panel.example:7443',
-            'services' => array_map(fn (string $n) => ['name' => $n, 'state' => 'running'], ['edge', 'cf-mail', 'firewall', 'podman']),
+            'services' => array_map(fn (string $n) => ['name' => $n, 'state' => 'running'], ['edge', 'cf-mail', 'firewall', 'mail-virus-scan', 'podman']),
             'usage' => ['cpuPercent' => 6, 'memoryPercent' => 31, 'diskPercent' => 18], 'last_update_at' => now()->subDays(5),
             'mail_hostname' => $host, 'mail_status' => 'running',
             // The provider of mail-1 blocks port 25: the outgoing mail goes through a relay.
-            'mail_settings' => ['spamFilter' => true, 'spamScore' => 5.0, 'rejectScore' => 15.0, 'relay' => ['host' => 'smtp.relay.example.net', 'port' => 587, 'username' => 'mail-1']],
+            'mail_settings' => ['spamFilter' => true, 'spamScore' => 5.0, 'rejectScore' => 15.0, 'relay' => ['host' => 'smtp.relay.example.net', 'port' => 587, 'username' => 'mail-1'], 'virusScan' => true],
             'mail_relay_password' => 'demo-relay-password',
         ]);
         $this->servers['mail-1'] = $server;

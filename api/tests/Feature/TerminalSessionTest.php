@@ -50,7 +50,8 @@ class TerminalSessionTest extends TestCase
         $base = "/api/v1/websites/{$website->id}/terminal-sessions";
 
         $answer = $this->withServerVariables(['REMOTE_ADDR' => '198.51.100.7'])->postJson($base, ['cols' => 120, 'rows' => 40])
-            ->assertAccepted()->assertJsonPath('session.state', 'opening')->assertJsonPath('session.actor', $owner->name)
+            ->assertAccepted()->assertJsonPath('session.state', 'opening')->assertJsonPath('session.kind', 'web')->assertJsonPath('session.mode', null)
+            ->assertJsonPath('session.actor', $owner->name)
             ->assertJsonPath('session.ip', '198.51.100.7')->assertJsonPath('job.action', 'OpenTerminal')->json();
         $id = $answer['session']['id'];
         $this->assertSame("/api/terminal/{$id}/browser", $answer['path']);
@@ -73,7 +74,8 @@ class TerminalSessionTest extends TestCase
 
         // The shell started. The agent sends the commands while the session is open.
         $this->finish($job->id, JobState::Succeeded);
-        $this->getJson("{$base}/{$id}")->assertOk()->assertJsonPath('session.state', 'open');
+        $this->getJson("{$base}/{$id}")->assertOk()->assertJsonPath('session.state', 'open')->assertJsonPath('session.kind', 'web');
+        $this->assertNotNull(TerminalSession::findOrFail($id)->seen_at);
         $this->agent()->postJson("/api/agent/v1/terminal-sessions/{$id}/commands", ['commands' => [
             ['command' => 'php artisan migrate:status', 'at' => '2026-11-22T10:00:01Z'],
             ['command' => 'wp plugin list', 'at' => '2026-11-22T10:00:05Z'],
@@ -98,7 +100,8 @@ class TerminalSessionTest extends TestCase
         $this->assertSame([$owner->name, '198.51.100.7', 'terminal', $id, 'done', null], [$log[0]['actor'], $log[0]['ip'], $log[0]['source'], $log[0]['sessionId'], $log[0]['state'], $log[0]['exitCode']]);
         $this->assertSame('2026-11-22T10:00:05+00:00', $log[1]['createdAt']);
         $this->getJson("/api/v1/websites/{$website->id}/commands?sessionId={$id}&q=wp")->assertJsonCount(1, 'data');
-        $this->getJson("/api/v1/websites/{$website->id}/commands?source=ssh")->assertJsonValidationErrors('source');
+        $this->getJson("/api/v1/websites/{$website->id}/commands?source=ssh")->assertOk()->assertJsonCount(0, 'data');
+        $this->getJson("/api/v1/websites/{$website->id}/commands?source=shell")->assertJsonValidationErrors('source');
     }
 
     public function test_the_agent_on_the_panel_server_connects_to_the_local_relay(): void
@@ -138,10 +141,20 @@ class TerminalSessionTest extends TestCase
         $this->postJson($base, ['cols' => 80, 'rows' => 24])->assertAccepted();
         $this->postJson($base, ['cols' => 80, 'rows' => 24])->assertStatus(409)->assertJsonPath('message', '2 terminals of this website are open now. Close one first.');
         $this->assertSame(2, AgentJob::where('action', AgentAction::OpenTerminal)->count());
-        // A session with no end report after the longest time of a session does not hold a slot.
-        TerminalSession::query()->update(['created_at' => now()->subHours(13)]);
-        $this->getJson($base)->assertJsonPath('data.0.state', 'ended');
+        // The SSH sessions of the website do not hold a slot of the web terminal.
+        $ssh = TerminalSession::create(['website_id' => $website->id, 'kind' => 'ssh', 'mode' => 'shell', 'actor' => 'SSH key', 'state' => 'open', 'cols' => 80, 'rows' => 24, 'seen_at' => now()]);
+        $this->assertSame(2, $website->terminalSessions()->web()->active()->count());
+        $this->assertSame(3, $website->terminalSessions()->active()->count());
+        // A session with no report of the agent for 10 minutes does not hold a slot: for
+        // example, the agent stopped. A session with a recent report holds its slot.
+        TerminalSession::whereKeyNot($ssh->id)->update(['created_at' => now()->subHours(13), 'seen_at' => now()->subMinutes(9)]);
+        $this->postJson($base, ['cols' => 80, 'rows' => 24])->assertStatus(409);
+        TerminalSession::whereKeyNot($ssh->id)->update(['seen_at' => now()->subMinutes(11)]);
+        $this->getJson($base)->assertJsonPath('data.1.state', 'ended')->assertJsonPath('data.0.state', 'open');
         $this->postJson($base, ['cols' => 80, 'rows' => 24])->assertAccepted();
+        // A session that the agent did not open in 10 minutes ended.
+        TerminalSession::where('state', 'opening')->whereNull('seen_at')->update(['created_at' => now()->subMinutes(11)]);
+        $this->assertSame(0, $website->terminalSessions()->web()->active()->count());
 
         $website->forceFill(['status' => 'stopped'])->save();
         $this->postJson($base, ['cols' => 80, 'rows' => 24])->assertStatus(409)->assertJsonPath('message', 'The website does not run. Start it before you open a terminal.');
@@ -183,6 +196,41 @@ class TerminalSessionTest extends TestCase
         // A long command is cut to the limit of the log.
         $this->agent()->postJson("/api/agent/v1/terminal-sessions/{$id}/commands", ['commands' => [['command' => str_repeat('a', 2100), 'at' => '2026-11-22T10:00:01Z']]])->assertOk();
         $this->assertSame(WebsiteCommand::TERMINAL_COMMAND_MAX, strlen(WebsiteCommand::firstOrFail()->command));
+    }
+
+    public function test_the_agent_reports_an_open_session_and_the_panel_closes_it_when_the_website_must_not_have_it(): void
+    {
+        $website = $this->site();
+        $this->actingWith($this->user());
+        $answer = $this->postJson("/api/v1/websites/{$website->id}/terminal-sessions", ['cols' => 80, 'rows' => 24])->json();
+        $id = $answer['session']['id'];
+        $this->finish($answer['job']['id'], JobState::Succeeded);
+        $url = "/api/agent/v1/terminal-sessions/{$id}/commands";
+
+        // A report with no commands tells the panel that the session is open.
+        $this->travel(9)->minutes();
+        $this->agent()->postJson($url, ['commands' => []])->assertOk();
+        $this->assertTrue(TerminalSession::findOrFail($id)->seen_at->eq(now()->startOfSecond()));
+        $this->travel(9)->minutes();
+        $this->getJson("/api/v1/websites/{$website->id}/terminal-sessions/{$id}")->assertJsonPath('session.state', 'open');
+
+        // A stop, a plan with no terminal and a suspension close the session. The panel gives the
+        // reason, and does not record the commands of the report.
+        $website->forceFill(['status' => 'stopped'])->save();
+        $this->agent()->postJson($url, ['commands' => [['command' => 'ls', 'at' => now()->toIso8601String()]]])
+            ->assertStatus(409)->assertJsonPath('message', 'The website does not run. Start it in the panel.');
+        $website->forceFill(['status' => 'running'])->save();
+        $website->plan->update(['features' => ['terminal' => false]]);
+        $this->agent()->postJson($url, ['commands' => []])->assertStatus(409)->assertJsonPath('message', 'The plan does not include the web terminal. Ask your provider.');
+        $website->plan->update(['features' => []]);
+        $website->customer->update(['suspended' => true]);
+        $this->agent()->postJson($url, ['commands' => []])->assertStatus(409)->assertJsonPath('message', 'This customer is suspended.');
+        $this->assertSame(0, WebsiteCommand::count());
+
+        // The end report has the commands that the panel did not get.
+        $this->agent()->postJson("/api/agent/v1/terminal-sessions/{$id}/end", ['reason' => 'This customer is suspended.', 'commands' => [['command' => 'ls', 'at' => now()->toIso8601String()]]])->assertOk();
+        $this->assertSame(['ls', 'terminal', null], [WebsiteCommand::sole()->command, WebsiteCommand::sole()->source, WebsiteCommand::sole()->exit_code]);
+        $this->getJson("/api/v1/websites/{$website->id}/terminal-sessions/{$id}")->assertJsonPath('session.state', 'ended');
     }
 
     public function test_a_customer_does_not_see_the_name_and_the_address_of_an_administrator_in_the_sessions(): void

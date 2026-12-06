@@ -34,6 +34,10 @@ import (
 // After the sign-in, the session runs as the Unix user of the website (with the same UID and
 // GID as on the host), locked in the directory of the website. Thus a new file has the correct
 // owner on the host and in the website container.
+//
+// A website user with the SSH shell is in the group cf-shell of the container. sshd locks such
+// a user in a different chroot, and starts the SSH relay there (ssh.go). Each session of that
+// user, SFTP too, then runs in the container of the website.
 
 // hostSftpHeader is the first line of the SSH configuration that release 0.1 added to the host.
 const hostSftpHeader = "# Managed by the Cloudfactory installer."
@@ -50,6 +54,21 @@ const sftpContainer = "cf-sftp"
 // minWebsiteID is the lowest UID and GID of a website user. The agent never gives a lower ID,
 // for example root, to the SFTP container.
 const minWebsiteID = host.WebsiteIDMin
+
+// sftpShellGroup is the group of the website users with the SSH shell in the SFTP container
+// (images/sftp/sshd_config). Its GID is outside the ranges of the host, and has a meaning
+// only in the container.
+const (
+	sftpShellGroup = "cf-shell"
+	sftpShellGID   = host.WebsiteIDMax + 1
+)
+
+// The options of each key in the keys file. "restrict" turns off forwarding and terminals for
+// each key. "pty" then turns on the terminal again, only for a user with the SSH shell.
+const (
+	sftpKeyPrefix  = "restrict "
+	shellKeyPrefix = "restrict,pty "
+)
 
 // sftpKeysDir holds the authorized keys of each website user. Root owns the files, so that
 // the website cannot change them.
@@ -109,7 +128,7 @@ func (d *Deps) SftpPortInUse() int {
 	return d.sftpPort()
 }
 
-// SetSftp sets the SFTP access of a website: on or off, and the SSH keys.
+// SetSftp sets the SFTP access of a website: on or off, the SSH shell, and the SSH keys.
 func (d *Deps) SetSftp(req *agentv1.SetSftpRequest) (jobs.Job, error) {
 	user := req.GetUnixUser()
 	errs := []error{validate.ID(req.GetWebsiteId()), validate.UnixUser(user)}
@@ -124,35 +143,46 @@ func (d *Deps) SetSftp(req *agentv1.SetSftpRequest) (jobs.Job, error) {
 	}
 	return jobs.Job{ID: req.GetJobId(), Key: req.GetWebsiteId(), Steps: []jobs.Step{
 		{Name: "Set SFTP access", Do: func(ctx context.Context) error {
-			return d.setSftpKeys(ctx, user, req.GetEnabled(), req.GetAuthorizedKeys())
+			return d.setSftpKeys(ctx, user, req.GetEnabled(), req.GetShell(), req.GetAuthorizedKeys())
 		}},
 	}}, nil
 }
 
 // setSftpKeys writes the SSH keys of a website user, and the user list of the SFTP container.
-// With no key, it stops the open sessions of the user.
-func (d *Deps) setSftpKeys(ctx context.Context, user string, enabled bool, authorized []string) error {
+// shell gives the user the SSH shell, when enabled is true. With no key, or with no shell
+// after the shell, it stops the open sessions of the user.
+func (d *Deps) setSftpKeys(ctx context.Context, user string, enabled, shell bool, authorized []string) error {
 	if d.Gate != nil {
-		return d.Gate.Call(ctx, opSftpSet, sftpIn{User: user, Enabled: enabled, Keys: authorized}, nil)
+		err := d.Gate.Call(ctx, opSftpSet, sftpIn{User: user, Enabled: enabled, Shell: shell, Keys: authorized}, nil)
+		// The socket of the SSH relay follows the directory that the root helper made or
+		// removed, also after an error.
+		d.syncSSH()
+		return err
 	}
-	// "restrict" turns off forwarding and terminals for each key.
+	prefix := sftpKeyPrefix
+	if enabled && shell {
+		prefix = shellKeyPrefix
+	}
 	var keys strings.Builder
 	keys.WriteString("# Managed by the Cloudfactory agent. Change the keys in the panel.\n")
 	if enabled {
 		for _, k := range authorized {
-			keys.WriteString("restrict " + k + "\n")
+			keys.WriteString(prefix + k + "\n")
 		}
 	}
 	// sshd reads the file as the user, so the user can read it but not change it.
 	keysFile := filepath.Join(d.sftpKeysDir(), user+".keys")
 	// A key that goes away: sshd checks the keys only at the sign-in, so a session of that
-	// key continued (adversarial review, finding G5-12).
-	lostKey := false
+	// key continued (adversarial review, finding G5-12). The sessions of the SSH shell stop
+	// when the shell goes, so that the user gets the SFTP of the container again.
+	lostKey, wasShell := false, false
 	if old, err := os.ReadFile(keysFile); err == nil {
 		for _, line := range strings.Split(string(old), "\n") {
-			if k, ok := strings.CutPrefix(line, "restrict "); ok && !(enabled && slices.Contains(authorized, k)) {
+			k, ok := keyOf(line)
+			if ok && !(enabled && slices.Contains(authorized, k)) {
 				lostKey = true
 			}
+			wasShell = wasShell || strings.HasPrefix(line, shellKeyPrefix)
 		}
 	}
 	if _, err := host.WriteFile(keysFile, keys.String(), 0o644); err != nil {
@@ -167,16 +197,26 @@ func (d *Deps) setSftpKeys(ctx context.Context, user string, enabled bool, autho
 	if err := d.SyncSftpUsers(); err != nil {
 		return err
 	}
-	if !enabled || len(authorized) == 0 || lostKey {
+	if !enabled || len(authorized) == 0 || lostKey || (wasShell && !(enabled && shell)) {
 		d.closeSftpSessions(ctx, user)
 	}
 	return nil
 }
 
+// keyOf gives the key of a line of a keys file.
+func keyOf(line string) (string, bool) {
+	if k, ok := strings.CutPrefix(line, shellKeyPrefix); ok {
+		return k, true
+	}
+	return strings.CutPrefix(line, sftpKeyPrefix)
+}
+
 // removeSftpKeys removes the SSH keys of a website user that the agent removes.
 func (d *Deps) removeSftpKeys(ctx context.Context, user string) error {
 	if d.Gate != nil {
-		return d.Gate.Call(ctx, opSftpRemove, userIn{User: user}, nil)
+		err := d.Gate.Call(ctx, opSftpRemove, userIn{User: user}, nil)
+		d.syncSSH()
+		return err
 	}
 	if err := os.Remove(filepath.Join(d.sftpKeysDir(), user+".keys")); err != nil && !os.IsNotExist(err) {
 		return err
@@ -204,7 +244,8 @@ func (d *Deps) closeSftpSessions(ctx context.Context, user string) {
 
 // SyncSftpUsers writes the user list of the SFTP container: each website user that has at
 // least one SSH key in SftpKeysDir. A user with no key does not exist in the container, so it
-// cannot sign in.
+// cannot sign in. A user whose keys have the option "pty" has the SSH shell: the list puts the
+// user in the group cf-shell, and the user gets the directory of the socket of the SSH relay.
 //
 // Only the root helper makes the list, from the user database of the host. The SFTP container
 // gives a session the UID and the GID of the list, so a list from the worker could give a
@@ -220,16 +261,20 @@ func (d *Deps) SyncSftpUsers() error {
 		return err
 	}
 	var users []string
+	shellUsers := map[string]bool{}
 	for _, e := range entries {
 		user, ok := strings.CutSuffix(e.Name(), ".keys")
 		if !ok || !e.Type().IsRegular() || validate.UnixUser(user) != nil {
 			continue
 		}
-		if hasKey(filepath.Join(d.sftpKeysDir(), e.Name())) {
+		if key, shell := firstKey(filepath.Join(d.sftpKeysDir(), e.Name())); key {
 			users = append(users, user)
+			shellUsers[user] = shell
 		}
 	}
 	slices.Sort(users)
+	var shellNames []string
+	shellIDs := map[int]int{}
 	var passwd, group strings.Builder
 	passwd.WriteString("# Managed by the Cloudfactory agent: the website users of the SFTP service.\n")
 	group.WriteString("# Managed by the Cloudfactory agent: the website users of the SFTP service.\n")
@@ -248,9 +293,19 @@ func (d *Deps) SyncSftpUsers() error {
 			slog.Warn("SFTP: the website user has a system ID", "user", user, "uid", uid, "gid", gid)
 			continue
 		}
-		// The home directory is in the chroot of the session (ChrootDirectory).
-		fmt.Fprintf(&passwd, "%s:x:%d:%d:Cloudfactory website:/app:/usr/sbin/nologin\n", user, uid, gid)
+		// The home directory is in the chroot of the session (ChrootDirectory). The login
+		// shell of a user with the SSH shell is the relay, which sshd starts in its chroot.
+		if shellUsers[user] {
+			fmt.Fprintf(&passwd, "%s:x:%d:%d:Cloudfactory website:/:/cf-ssh\n", user, uid, gid)
+			shellNames = append(shellNames, user)
+			shellIDs[uid] = gid
+		} else {
+			fmt.Fprintf(&passwd, "%s:x:%d:%d:Cloudfactory website:/app:/usr/sbin/nologin\n", user, uid, gid)
+		}
 		fmt.Fprintf(&group, "%s:x:%d:\n", user, gid)
+	}
+	if len(shellNames) > 0 {
+		fmt.Fprintf(&group, "%s:x:%d:%s\n", sftpShellGroup, sftpShellGID, strings.Join(shellNames, ","))
 	}
 	if err := os.MkdirAll(d.sftpUsersDir(), 0o755); err != nil {
 		return err
@@ -259,25 +314,28 @@ func (d *Deps) SyncSftpUsers() error {
 	if _, err := host.WriteFile(filepath.Join(d.sftpUsersDir(), "group"), group.String(), 0o644); err != nil {
 		return err
 	}
-	_, err = host.WriteFile(filepath.Join(d.sftpUsersDir(), "passwd"), passwd.String(), 0o644)
-	return err
+	if _, err := host.WriteFile(filepath.Join(d.sftpUsersDir(), "passwd"), passwd.String(), 0o644); err != nil {
+		return err
+	}
+	return d.syncSSHDirs(shellIDs)
 }
 
-// hasKey reports whether a keys file has at least one key.
-func hasKey(path string) bool {
+// firstKey reports whether a keys file has at least one key, and whether the first key has
+// the SSH shell.
+func firstKey(path string) (key, shell bool) {
 	f, err := os.Open(path)
 	if err != nil {
-		return false
+		return false, false
 	}
 	defer f.Close()
 	s := bufio.NewScanner(f)
 	for s.Scan() {
 		line := strings.TrimSpace(s.Text())
 		if line != "" && !strings.HasPrefix(line, "#") {
-			return true
+			return true, strings.HasPrefix(line, shellKeyPrefix)
 		}
 	}
-	return false
+	return false, false
 }
 
 // EnsureSftp starts the SFTP container, opens its port in the firewall, and then removes the
@@ -322,7 +380,7 @@ func (d *Deps) startSftp(ctx context.Context) error {
 	for _, dir := range []struct {
 		path string
 		mode os.FileMode
-	}{{d.sftpKeysDir(), 0o755}, {d.sftpUsersDir(), 0o755}, {d.sftpHostKeysDir(), 0o700}} {
+	}{{d.sftpKeysDir(), 0o755}, {d.sftpUsersDir(), 0o755}, {d.sftpHostKeysDir(), 0o700}, {d.sshSocketDir(), 0o711}} {
 		if err := os.MkdirAll(dir.path, dir.mode); err != nil {
 			return err
 		}
@@ -341,7 +399,7 @@ func (d *Deps) startSftp(ctx context.Context) error {
 	}
 	unit := quadlet.SftpUnit(quadlet.Sftp{
 		Image: d.SftpImage, Port: port, SitesDir: d.Host.SitesDir, KeysDir: d.sftpKeysDir(),
-		UsersDir: d.sftpUsersDir(), HostKeysDir: d.sftpHostKeysDir(), Gvisor: d.runtime(),
+		UsersDir: d.sftpUsersDir(), HostKeysDir: d.sftpHostKeysDir(), SSHSocketDir: d.sshSocketDir(), Gvisor: d.runtime(),
 	})
 	changed, err := host.WriteFile(filepath.Join(d.systemUnitDir(), quadlet.SftpUnitName), unit, 0o644)
 	if err != nil {

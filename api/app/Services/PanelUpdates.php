@@ -125,6 +125,9 @@ final class PanelUpdates
         if (self::active()) {
             return 'An update of the panel is in progress. Wait until it is complete.';
         }
+        if (AgentRollouts::active()) {
+            return 'An update of the agents is in progress. Wait until it is complete, or stop it.';
+        }
         $server = PanelBackups::server();
         if (! $server) {
             return 'The panel has no agent on its own server.';

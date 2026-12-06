@@ -1,0 +1,32 @@
+# The image builder (docs/container-images.md#builds-from-a-dockerfile). The agent runs it as
+# the Unix user of a website, in the gVisor sandbox of the website, with the limits of the
+# website. It has two uses in a deploy:
+# - Git gets the code of the repository into the new release.
+# - Buildah builds the Dockerfile of the release into an image, and writes the image to an
+#   OCI archive. The agent then loads the archive into the storage of the website user.
+#   podman build -t builder images/builder
+# SPDX-License-Identifier: AGPL-3.0-only
+FROM docker.io/library/alpine:3.23
+
+# Buildah builds with no daemon. It runs as root in the user namespace of the website user,
+# which is not root on the host. In the gVisor sandbox, Buildah makes its own user namespace
+# and mount namespace inside that user namespace, and the isolation "chroot" runs each RUN
+# line. The storage driver "vfs" needs no overlay mount and no FUSE.
+RUN apk add --no-cache buildah ca-certificates git netavark openssh-client-default \
+ && command -v buildah git ssh >/dev/null
+
+# CVE scan, finding 1: take the Alpine security fixes that are newer than the base image. The
+# release workflow gives CF_REFRESH a new value for each build, so this step never comes from
+# the build cache.
+ARG CF_REFRESH
+RUN apk upgrade --no-cache
+
+# The settings of Buildah: the storage, the registries of short names, and the signature
+# policy of the images in FROM lines. The customer selects those images, as for an own image.
+COPY containers/ /etc/containers/
+ENV BUILDAH_ISOLATION=chroot \
+    STORAGE_DRIVER=vfs
+CMD ["buildah", "--version"]
+LABEL org.opencontainers.image.source="https://github.com/itbm/cloudfactory" \
+      org.opencontainers.image.licenses="AGPL-3.0-only" \
+      org.opencontainers.image.description="Cloudfactory image builder (Buildah and Git)"

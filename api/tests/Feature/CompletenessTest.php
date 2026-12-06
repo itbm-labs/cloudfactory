@@ -7,6 +7,7 @@ use App\Enums\JobState;
 use App\Enums\Role;
 use App\Http\Controllers\Api\BackupController;
 use App\Models\AgentJob;
+use App\Models\AuditEntry;
 use App\Models\Database;
 use App\Models\Setting;
 use App\Models\Snapshot;
@@ -137,13 +138,51 @@ class CompletenessTest extends TestCase
 
         $response = $this->putJson($url, ['enabled' => true, 'authorizedKeys' => [$key]])->assertAccepted()->assertJsonMissingPath('password');
         $job = $this->finish($response->json('job.id'));
-        $this->assertSame(['websiteId', 'unixUser', 'enabled', 'authorizedKeys'], array_keys($job->payload));
+        $this->assertSame(['websiteId', 'unixUser', 'enabled', 'shell', 'authorizedKeys'], array_keys($job->payload));
+        $this->assertFalse($job->payload['shell']);
         $this->getJson("/api/v1/websites/{$website->id}")
-            ->assertJsonPath('data.sftp.enabled', true)->assertJsonMissingPath('data.sftp.passwordSet')
+            ->assertJsonPath('data.sftp.enabled', true)->assertJsonPath('data.sftp.shell', false)->assertJsonMissingPath('data.sftp.passwordSet')
             ->assertJsonPath('data.sftp.username', $website->unix_user)->assertJsonPath('data.sftp.authorizedKeys', [$key]);
 
+        // The SSH shell needs the plan switch. The audit log has each change of the shell.
+        $website->plan->update(['features' => ['ssh_shell' => true]]);
+        $this->finish($this->putJson($url, ['enabled' => true, 'shell' => true])->assertAccepted()->json('job.id'));
+        $this->getJson("/api/v1/websites/{$website->id}")->assertJsonPath('data.sftp.shell', true);
+        // A request with no value keeps the shell.
+        $this->assertTrue($this->finish($this->putJson($url, ['enabled' => true])->assertAccepted()->json('job.id'))->payload['shell']);
+        $this->finish($this->putJson($url, ['enabled' => true, 'shell' => false])->assertAccepted()->json('job.id'));
+        $this->assertSame(['Turned on the SSH shell', 'Turned off the SSH shell'], AuditEntry::where('action', 'like', '%SSH shell')->orderBy('id')->pluck('action')->all());
+
         $this->finish($this->putJson($url, ['enabled' => false])->assertAccepted()->json('job.id'));
-        $this->getJson("/api/v1/websites/{$website->id}")->assertJsonPath('data.sftp.enabled', false);
+        $this->getJson("/api/v1/websites/{$website->id}")->assertJsonPath('data.sftp.enabled', false)->assertJsonPath('data.sftp.shell', false);
+    }
+
+    public function test_a_request_that_changes_only_the_ssh_shell_names_the_shell(): void
+    {
+        $key = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJ7m0Yv0Hj8d1bqQn5x9sP1rZ2y3w4v5u6t7s8r9q0p me@laptop';
+        $second = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGtQx2bS8ZJ4Wm1bZ7zO0Zr3wq8yXc2v1q9w8mL3h4kP owner@laptop';
+        $website = $this->website($this->customer($this->plan(['features' => ['ssh_shell' => true]])), $this->server(), $this->image(), 'acme.example', ['sftp_keys' => [$key]]);
+        $this->actingWith($this->user());
+        $url = "/api/v1/websites/{$website->id}/sftp";
+        $title = fn (array $body) => $this->finish($this->putJson($url, $body)->assertAccepted()->json('job.id'))->title;
+
+        // SFTP stays off, and the web panel sends the same keys.
+        $this->assertSame('Turn on the SSH shell', $title(['enabled' => false, 'shell' => true, 'authorizedKeys' => [$key]]));
+        $this->assertSame('Turn off the SSH shell', $title(['enabled' => false, 'shell' => false, 'authorizedKeys' => [$key]]));
+        // SFTP stays on, with the same keys.
+        $this->assertSame('Set SFTP access', $title(['enabled' => true]));
+        $this->assertSame('Turn on the SSH shell', $title(['enabled' => true, 'shell' => true]));
+        $this->assertSame('Turn off the SSH shell', $title(['enabled' => true, 'shell' => false, 'authorizedKeys' => [$key]]));
+        // A request that also changes SFTP or the keys has the title of that change.
+        $this->assertSame('Set SFTP access', $title(['enabled' => true, 'shell' => true, 'authorizedKeys' => [$second]]));
+        $this->assertSame('Turn off SFTP access', $title(['enabled' => false, 'shell' => false]));
+        $this->assertSame('Save the keys for SFTP access', $title(['enabled' => false, 'shell' => true, 'authorizedKeys' => [$key]]));
+
+        $this->assertSame([
+            'Turned on the SSH shell', 'Turned off the SSH shell', 'Changed SFTP access', 'Turned on the SSH shell', 'Turned off the SSH shell',
+            'Changed SFTP access', 'Turned on the SSH shell', 'Turned off SFTP access', 'Turned off the SSH shell',
+            'Changed the keys for SFTP access', 'Turned on the SSH shell',
+        ], AuditEntry::orderBy('id')->pluck('action')->all());
     }
 
     public function test_the_sftp_port_comes_from_the_report_of_the_agent(): void
