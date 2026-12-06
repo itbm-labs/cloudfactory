@@ -89,10 +89,12 @@ class UptimeController extends Controller
             'websiteId' => ['sometimes', 'string', 'max:26'],
         ]);
         $ids = $request->user()->visibleCustomerIds();
+        $websites = $request->user()->visibleWebsiteIds();
         $state = $data['state'] ?? 'all';
         $incidents = UptimeIncident::query()
             ->with(['check.domain', 'check.website'])
             ->whereHas('check.website', fn (Builder $q) => $q->when($ids !== null, fn (Builder $q) => $q->whereIn('customer_id', $ids))
+                ->when($websites !== null, fn (Builder $q) => $q->whereIn('id', $websites))
                 ->when($data['websiteId'] ?? null, fn (Builder $q, string $id) => $q->where('id', strtolower($id))))
             ->when($state === 'open', fn (Builder $q) => $q->whereNull('resolved_at'))
             ->when($state === 'resolved', fn (Builder $q) => $q->whereNotNull('resolved_at'))
@@ -221,8 +223,11 @@ class UptimeController extends Controller
     private function visibleChecks(Request $request): Builder
     {
         $ids = $request->user()->visibleCustomerIds();
+        $websites = $request->user()->visibleWebsiteIds();
 
-        return UptimeCheck::query()->when($ids !== null, fn (Builder $q) => $q->whereHas('website', fn (Builder $q) => $q->whereIn('customer_id', $ids)));
+        return UptimeCheck::query()
+            ->when($ids !== null, fn (Builder $q) => $q->whereHas('website', fn (Builder $q) => $q->whereIn('customer_id', $ids)))
+            ->when($websites !== null, fn (Builder $q) => $q->whereIn('website_id', $websites));
     }
 
     private function findCheck(Request $request, string $websiteId, string $checkId): UptimeCheck

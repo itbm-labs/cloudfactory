@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it } from "vitest";
 import { attention, contextCustomers, visibleWebsites } from "./selectors";
-import { ApiError, backupNow, changePassword, createDatabase, createToken, createWebsite, getState, publicName, setContext, setDocumentRoot, setSftp, setTotp, splitCommand, start, startRollout } from "./store";
+import { ApiError, backupNow, changePassword, createDatabase, createToken, createWebsite, getState, joinCommand, publicName, setContext, setDocumentRoot, setSftp, setTotp, splitCommand, start, startRollout } from "./store";
 import { apiJob, panelApi, reset, signedIn, website } from "../test/panelApi";
 
 afterEach(reset);
@@ -151,6 +151,25 @@ describe("checks before a request", () => {
   it("splits a start command into arguments with no shell", () => {
     expect(splitCommand(`node server.js --title "My app" '--x=a b'`)).toEqual(["node", "server.js", "--title", "My app", "--x=a b"]);
     expect(splitCommand("  ")).toEqual([]);
+  });
+
+  it("writes a start command that splitCommand reads back to the same arguments", () => {
+    expect(joinCommand(["node", "server one.js"])).toBe(`node "server one.js"`);
+    expect(joinCommand(["sh", "-c", "exec node server.js --port $PORT"])).toBe(`sh -c "exec node server.js --port $PORT"`);
+    for (const args of [
+      [],
+      ["node", "server.js"],
+      ["node", "server one.js"],
+      ["sh", "-c", "exec node server.js --port $PORT"],
+      ["echo", ""],
+      ["echo", 'say "hello" now'],
+      ["echo", "it's me"],
+      ["echo", '"quoted"', "'single'"],
+      ["echo", `a"b`, "c'd"],
+      ["echo", "tab\there", "line\nbreak"],
+    ]) {
+      expect(splitCommand(joinCommand(args))).toEqual(args);
+    }
   });
 
   it("refuses a document root outside the website (batch 1, finding 11)", async () => {

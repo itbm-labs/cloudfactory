@@ -9,11 +9,49 @@ import { auditCsv } from "../lib/csv";
 import { daysUntil, longDate, relativeTime, shortDate } from "../lib/format";
 import { EmailDelivery, NotificationSettings } from "../features/Notifications";
 import { PasskeysCard } from "../features/Passkeys";
+import { SecurityPolicySettings } from "../features/SecurityPolicy";
+import { SessionsCard } from "../features/Sessions";
 import { IdentityProviders, SignOnCard } from "../features/SingleSignOn";
 import { DefaultBrandSettings } from "./BrandPage";
 import { CopyField } from "./website/AccessTab";
 
-const SCOPES: TokenScope[] = ["websites:read", "websites:write", "databases:read", "databases:write", "dns:read", "dns:write", "mail:read", "mail:write", "backups:read", "backups:write", "servers:read", "servers:write", "images:read", "images:write", "customers:read", "customers:write", "users:read", "users:write", "audit:read", "notifications:read", "notifications:write", "tokens:read", "tokens:write", "plugins:read", "plugins:write", "exports:read", "exports:write"];
+const SCOPES: TokenScope[] = [
+  "audit:read",
+  "backups:read",
+  "backups:write",
+  "customers:read",
+  "customers:write",
+  "databases:read",
+  "databases:write",
+  "dns:read",
+  "dns:write",
+  "exports:read",
+  "exports:write",
+  "images:read",
+  "images:write",
+  "mail:read",
+  "mail:write",
+  "notifications:read",
+  "notifications:write",
+  "packs:read",
+  "packs:write",
+  "platform:read",
+  "platform:write",
+  "plugins:read",
+  "plugins:write",
+  "servers:read",
+  "servers:write",
+  "storage:read",
+  "storage:write",
+  "team:read",
+  "team:write",
+  "tokens:read",
+  "tokens:write",
+  "users:read",
+  "users:write",
+  "websites:read",
+  "websites:write",
+];
 
 export function SettingsPage() {
   const state = useStore();
@@ -23,13 +61,20 @@ export function SettingsPage() {
   // An administrator sets the SMTP server of the panel, and a reseller its own server.
   const sendsEmail = isAdmin || state.session.user.role === "reseller";
   // Each section has its own address, so that the setup checklist can link to it.
+  // Session controls of the panel need the platform scope.
+  const platform = isAdmin && state.session.user.scopes.includes("platform:write");
+  // One tab on each line, so that two pull requests that add tabs do not conflict.
   const tabs = [
     { id: "security", label: "Sign-in and security" },
+    { id: "sessions", label: "Sessions" },
     { id: "notifications", label: "Notifications" },
     ...(sendsEmail ? [{ id: "email", label: "Email delivery" }] : []),
     { id: "tokens", label: "API tokens" },
     { id: "audit", label: "Audit log" },
-    ...(isAdmin ? [{ id: "sso", label: "Single sign-on" }, { id: "panel", label: "Panel certificate" }, { id: "brand", label: "Brand" }] : []),
+    ...(isAdmin ? [{ id: "sso", label: "Single sign-on" }] : []),
+    ...(platform ? [{ id: "session-controls", label: "Session controls" }] : []),
+    ...(isAdmin ? [{ id: "panel", label: "Panel certificate" }] : []),
+    ...(isAdmin ? [{ id: "brand", label: "Brand" }] : []),
   ];
   const tab = tabs.some((t) => t.id === asked) ? asked! : "security";
   const setTab = (id: string) => navigate(id === "security" ? "/settings" : `/settings/${id}`);
@@ -40,6 +85,8 @@ export function SettingsPage() {
         <PageHeader title="Settings" />
         <Tabs label="Settings sections" current={tab} onSelect={setTab} items={tabs} />
         {tab === "security" && <Security />}
+        {tab === "sessions" && <SessionsCard />}
+        {tab === "session-controls" && <SecurityPolicySettings />}
         {tab === "notifications" && <NotificationSettings />}
         {tab === "email" && <EmailDelivery />}
         {tab === "tokens" && <Tokens />}

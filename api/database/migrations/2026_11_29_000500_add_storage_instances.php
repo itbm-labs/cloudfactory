@@ -1,0 +1,31 @@
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+/**
+ * The storage instances (docs/storage.md). A storage instance is one SeaweedFS process of one
+ * customer on one storage server, in its own gVisor sandbox, with its own Unix user and its
+ * own disk limit. A customer has one storage instance on each storage server that it uses.
+ */
+return new class extends Migration
+{
+    public function up(): void
+    {
+        Schema::create('storage_instances', function (Blueprint $table) {
+            $table->ulid('id')->primary();
+            $table->foreignUlid('customer_id')->constrained();
+            $table->foreignUlid('server_id')->constrained();
+            // The port of the S3 API on the private service address of the server. Only root
+            // and the edge proxy can connect to it.
+            $table->unsignedInteger('port');
+            // "vcpus", "memoryBytes" and "diskBytes".
+            $table->json('limits');
+            $table->string('status')->default('starting');
+            $table->timestamps();
+            $table->unique(['customer_id', 'server_id']);
+            $table->unique(['server_id', 'port']);
+        });
+    }
+};

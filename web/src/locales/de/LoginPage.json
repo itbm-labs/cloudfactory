@@ -1,0 +1,16 @@
+{
+  "6-digit code": "6-stelliger Code",
+  "Back": "Zurück",
+  "Email": "E-Mail",
+  "Forgot your password?": "Passwort vergessen?",
+  "Open your authenticator app.": "Öffnen Sie Ihre Authenticator-App.",
+  "or": "oder",
+  "Password": "Passwort",
+  "Sign in": "Anmelden",
+  "Sign in with a passkey": "Mit einem Passkey anmelden",
+  "Sign in with {name}": "Mit {name} anmelden",
+  "Signing in…": "Anmeldung läuft…",
+  "The password is correct. Type the code from your authenticator app for <strong>{email}</strong>.": "Das Passwort ist richtig. Geben Sie den Code aus Ihrer Authenticator-App für <strong>{email}</strong> ein.",
+  "Use your email and your password.": "Melden Sie sich mit Ihrer E-Mail-Adresse und Ihrem Passwort an.",
+  "Waiting for the passkey…": "Warten auf den Passkey…"
+}

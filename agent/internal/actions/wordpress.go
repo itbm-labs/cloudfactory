@@ -335,6 +335,12 @@ func checkInstall(req *agentv1.InstallWordPressRequest) error {
 	if validate.DatabasePassword(req.GetDatabasePassword()) != nil || validate.DatabasePassword(req.GetAdminPassword()) != nil {
 		errs = append(errs, errors.New("each password must have 16 to 64 letters and digits"))
 	}
+	if len(req.GetPlugins()) > validate.MaxWordpressPlugins {
+		errs = append(errs, fmt.Errorf("an install can have %d plugins", validate.MaxWordpressPlugins))
+	}
+	for _, slug := range req.GetPlugins() {
+		errs = append(errs, validate.WordpressSlug(slug))
+	}
 	return errors.Join(errs...)
 }
 
@@ -376,6 +382,7 @@ func (d *Deps) InstallWordPress(req *agentv1.InstallWordPressRequest) (jobs.Job,
 		dbHost += ":" + strconv.Itoa(int(p))
 	}
 	var inv wpInventory
+	var pluginErrors []string
 	steps := []jobs.Step{
 		{Name: "Check the website", Do: func(ctx context.Context) error {
 			site, err := d.wordpressSite(req.GetWebsiteId())
@@ -463,6 +470,15 @@ else echo used; fi`, "sh", d.siteRoot(site), wpDefaultPage, req.GetDatabaseName(
 			}
 			return nil
 		}},
+		{Name: "Install plugins", Do: func(ctx context.Context) error {
+			site, err := d.wordpressSite(req.GetWebsiteId())
+			if err != nil {
+				return err
+			}
+			pluginErrors = d.wpInstallPlugins(ctx, site, req.GetPlugins())
+			// A job that stops is not a plugin error.
+			return ctx.Err()
+		}},
 		{Name: "Check WordPress", Do: func(ctx context.Context) error {
 			site, err := d.wordpressSite(req.GetWebsiteId())
 			if err != nil {
@@ -473,8 +489,27 @@ else echo used; fi`, "sh", d.siteRoot(site), wpDefaultPage, req.GetDatabaseName(
 		}},
 	}
 	return jobs.Job{ID: req.GetJobId(), Key: req.GetWebsiteId(), Steps: steps, Result: func() map[string]any {
-		return map[string]any{"wordpress": inv.result()}
+		result := map[string]any{"wordpress": inv.result()}
+		if len(pluginErrors) > 0 {
+			result["pluginErrors"] = pluginErrors
+		}
+		return result
 	}}, nil
+}
+
+// wpInstallPlugins installs and activates each plugin from WordPress.org, one at a time. A
+// plugin that does not install does not stop the install of WordPress: the site works without
+// it, and the owner can install it later. The agent gives the error of each such plugin. A step
+// that runs again after a restart finds the plugins of its first run: WP-CLI then only activates
+// them.
+func (d *Deps) wpInstallPlugins(ctx context.Context, site *Site, plugins []string) []string {
+	var failed []string
+	for _, slug := range plugins {
+		if _, err := d.wp(ctx, site, "", "plugin", "install", slug, "--activate"); err != nil {
+			failed = append(failed, slug+": "+wpText(err.Error(), 300))
+		}
+	}
+	return failed
 }
 
 // wpDatabase gives the database server and the name of the database of a WordPress site, or

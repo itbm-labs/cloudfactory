@@ -5,6 +5,8 @@ namespace App\Http\Middleware;
 use App\Enums\Role;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\PluginController;
+use App\Services\SecurityPolicy;
+use App\Services\SupportSession;
 use Closure;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -15,6 +17,8 @@ use Symfony\Component\HttpFoundation\Response;
  *
  * Audit finding B5: a user with a temporary password can only read its own account, set a new
  * password and sign out. The person who made the user knows the temporary password.
+ *
+ * Team roles: a member with a list of websites uses only some routes (EnsureWebsiteList).
  */
 class EnsureActive
 {
@@ -30,6 +34,14 @@ class EnsureActive
         if (PluginController::refusesToken($request)) {
             return response()->json(['message' => 'This plugin is off. An administrator can turn it on in Plugins.'], 403);
         }
+        // Session controls: an administrator uses the panel only from the allowed networks.
+        if ($request->user() && ! SecurityPolicy::allowsAddress($request->user(), $request->ip())) {
+            return response()->json(['message' => AuthController::NETWORK_REFUSED], 403);
+        }
+        // Sign in as a customer: the staff member of a support session must be able to use the panel.
+        if ($response = SupportSession::refuse($request)) {
+            return $response;
+        }
         if ($request->user()?->isSuspended()) {
             return response()->json(['message' => 'This account is suspended. Contact your provider.'], 403);
         }
@@ -38,6 +50,9 @@ class EnsureActive
         }
         if (self::totpSetupRequired($request) && ! in_array($request->route()?->uri(), self::BEFORE_TOTP, true)) {
             return response()->json(['message' => 'Set up TOTP first. Administrators and resellers sign in with a password and a code from an authenticator app.', 'code' => 'totp_setup_required'], 403);
+        }
+        if ($response = EnsureWebsiteList::refuse($request)) {
+            return $response;
         }
 
         return $next($request);

@@ -42,3 +42,37 @@ describe("the backup of a website with a database on a different server", () => 
     await waitFor(() => expect(api.changes.at(-1)).toMatchObject({ method: "POST", path: `/websites/${site.id}/snapshots/${part.id}/restore`, body: { scope: "database", item: part.databases[0] } }));
   });
 });
+
+// G18: a full restore of a website also restores its databases.
+describe("a full restore", () => {
+  const open = async () => {
+    const api = await signedIn("administrator");
+    const site = website("shop.acme.example.com");
+    render(<MemoryRouter><BackupsPanel websiteId={site.id} /></MemoryRouter>);
+    const snapshot = getState().snapshots.find((s) => s.websiteId === site.id && s.part !== "databases" && s.databases.length > 0)!;
+    const url = `/websites/${site.id}/snapshots/${snapshot.id}/restore`;
+    fireEvent.click(screen.getAllByRole("button", { name: "Restore…" })[0]);
+    return { api, snapshot, url, dialog: screen.getByRole("dialog") };
+  };
+
+  it("includes the databases and shows the databases that it does not restore", async () => {
+    const { api, snapshot, url, dialog } = await open();
+    api.on(`POST ${url}`, () => [202, { job: apiJob({ action: "Restore" }), databases: [], skippedDatabases: [{ database: snapshot.databases[0], reason: "The database is now in a database server on a different server. Restore it from a backup of that server." }] }]);
+    expect(within(dialog).getByLabelText("Restore the databases")).toHaveProperty("checked", true);
+    expect(dialog.textContent).toContain(snapshot.databases[0]);
+    fireEvent.click(within(dialog).getByRole("button", { name: "Restore" }));
+    await waitFor(() => expect(screen.getByRole("dialog", { name: "The restore started" }).textContent).toContain("on a different server"));
+    expect(api.changes.at(-1)).toMatchObject({ method: "POST", path: url, body: { scope: "website" } });
+    expect(api.changes.at(-1)!.body).not.toHaveProperty("includeDatabases");
+  });
+
+  it("can restore the files only", async () => {
+    const { api, url, dialog } = await open();
+    api.on(`POST ${url}`, () => [202, { job: apiJob({ action: "Restore" }), databases: [], skippedDatabases: [] }]);
+    fireEvent.click(within(dialog).getByLabelText("Restore the databases"));
+    expect(dialog.textContent).toContain("The databases do not change.");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Restore" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(api.changes.at(-1)).toMatchObject({ method: "POST", path: url, body: { scope: "website", includeDatabases: false } });
+  });
+});

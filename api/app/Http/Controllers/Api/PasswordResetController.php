@@ -8,6 +8,7 @@ use App\Services\Audit;
 use App\Services\LoginThrottle;
 use App\Services\Notifications\Notifier;
 use App\Services\Notifications\Senders;
+use App\Services\SupportSession;
 use Illuminate\Auth\Passwords\TokenRepositoryInterface;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -75,8 +76,9 @@ class PasswordResetController extends Controller
         $user->forceFill(['password' => $data['password'], 'must_change_password' => false, 'temporary_password_at' => null])->save();
         $tokens->delete($user);
         // The same as a password change: a person who knew the old password could have a
-        // session or make a token.
+        // session or make a token, or have started a support session.
         $user->tokens()->delete();
+        SupportSession::endStartedBy($user);
         // The user can sign in at once with the new password from this network.
         LoginThrottle::unlock($email, (string) $request->ip());
         $request->setUserResolver(fn () => $user);

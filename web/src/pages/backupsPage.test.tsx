@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { App } from "../App";
 import type { BackupPolicy } from "../api/types";
 import { reset, signedIn } from "../test/panelApi";
-import { storagePath } from "./BackupsPage";
+import { parseTarget, storagePath } from "./BackupsPage";
 
 afterEach(() => {
   cleanup();
@@ -22,6 +22,10 @@ describe("the storage key of each server", () => {
     expect(storagePath("s3:https://minio.example.com:9000/bucket/servers/ID")).toBe("bucket/servers/ID");
     expect(storagePath("b2:bucket:servers/ID")).toBe("bucket:servers/ID");
     expect(storagePath("azure:container:/servers/ID")).toBe("container:/servers/ID");
+    expect(storagePath("rest:https://backup.example.com:8000/cloudfactory/servers/ID")).toBe("cloudfactory/servers/ID");
+    expect(storagePath("sftp:u1@backup.example.com:/home/backups/servers/ID")).toBe("/home/backups/servers/ID");
+    expect(storagePath("sftp://u1@backup.example.com:23//home/backups/servers/ID")).toBe("/home/backups/servers/ID");
+    expect(storagePath("sftp://u1@backup.example.com:23/backups/servers/ID")).toBe("backups/servers/ID");
   });
 
   it("shows the servers that use the shared key", async () => {
@@ -89,5 +93,55 @@ describe("the storage key of each server", () => {
       cleanup();
       reset();
     }
+  });
+});
+
+/** G18: an SFTP server and a restic REST server as the backup storage. */
+describe("an SFTP server and a REST server", () => {
+  it("divides their repositories into the type and the location", () => {
+    expect(parseTarget("sftp:u1@backup.example.com:/backups")).toEqual({ type: "sftp", location: "u1@backup.example.com:/backups" });
+    expect(parseTarget("sftp://u1@backup.example.com:23//backups")).toEqual({ type: "sftp", location: "//u1@backup.example.com:23//backups" });
+    expect(parseTarget("rest:https://backup.example.com:8000/")).toEqual({ type: "rest", location: "https://backup.example.com:8000/" });
+  });
+
+  it("sends the SSH key and the host keys of an SFTP server", async () => {
+    const api = await signedIn("administrator");
+    render(<MemoryRouter initialEntries={["/backups"]}><App /></MemoryRouter>);
+    api.on("PUT /backup-policy", (body) => body);
+    const policy = screen.getByRole("heading", { name: "Backup policy" }).closest("section")!;
+    fireEvent.change(within(policy).getByLabelText("Storage type"), { target: { value: "sftp" } });
+    // A full repository in the location field sets the type and the location.
+    fireEvent.change(within(policy).getByLabelText("User, host and path"), { target: { value: "sftp://u1@backup.example.com:23//backups" } });
+    expect(policy.textContent).toContain("restic repository: sftp://u1@backup.example.com:23//backups");
+    const key = within(policy).getByLabelText("Private SSH key");
+    expect(key.tagName).toBe("TEXTAREA");
+    // The host keys are missing: the form sends nothing.
+    fireEvent.change(key, { target: { value: "-----BEGIN OPENSSH PRIVATE KEY-----\nAAAA\n-----END OPENSSH PRIVATE KEY-----\n" } });
+    fireEvent.click(within(policy).getByRole("button", { name: "Save policy" }));
+    await waitFor(() => expect(policy.textContent).toContain("Type the host keys of the SFTP server."));
+    expect(api.changes.filter((c) => c.method === "PUT")).toEqual([]);
+
+    fireEvent.change(within(policy).getByLabelText("Host keys of the SFTP server"), { target: { value: "[backup.example.com]:23 ssh-ed25519 AAAA\n" } });
+    fireEvent.click(within(policy).getByRole("button", { name: "Save policy" }));
+    await waitFor(() => expect(api.changes.filter((c) => c.method === "PUT").length).toBe(1));
+    const sent = api.changes.find((c) => c.method === "PUT")!.body as { target: string; credentials: Record<string, string> };
+    expect(sent.target).toBe("sftp://u1@backup.example.com:23//backups");
+    expect(Object.keys(sent.credentials)).toEqual(["SFTP_PRIVATE_KEY", "SFTP_KNOWN_HOSTS"]);
+    expect(sent.credentials.SFTP_PRIVATE_KEY).toContain("\nAAAA\n");
+  });
+
+  it("does not need a user for a REST server", async () => {
+    const api = await signedIn("administrator");
+    render(<MemoryRouter initialEntries={["/backups"]}><App /></MemoryRouter>);
+    api.on("PUT /backup-policy", (body) => body);
+    const policy = screen.getByRole("heading", { name: "Backup policy" }).closest("section")!;
+    fireEvent.change(within(policy).getByLabelText("Storage type"), { target: { value: "rest" } });
+    fireEvent.change(within(policy).getByLabelText("Address and path"), { target: { value: "https://backup.example.com:8000/" } });
+    expect(within(policy).getByLabelText("Password (optional)").getAttribute("type")).toBe("password");
+    fireEvent.click(within(policy).getByRole("button", { name: "Save policy" }));
+    await waitFor(() => expect(api.changes.filter((c) => c.method === "PUT").length).toBe(1));
+    const sent = api.changes.find((c) => c.method === "PUT")!.body as Record<string, unknown>;
+    expect(sent.target).toBe("rest:https://backup.example.com:8000/");
+    expect(sent.credentials).toBeUndefined();
   });
 });

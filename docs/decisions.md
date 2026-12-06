@@ -48,19 +48,33 @@ The cost is one more container on the panel server, with approximately 100 MB of
 SQLite stays for development and for the fast test run. The CI runs all API tests with SQLite
 and with PostgreSQL.
 
-To make a copy of the panel database, run this command as root on the panel server:
+The agent of the panel server makes an encrypted backup of the panel database each night
+(refer to [The recovery key of the panel backups](#the-recovery-key-of-the-panel-backups)). To
+make a different copy of the panel database, run this command as root on the panel server:
 
 ```sh
 runuser -u cf-panel -- env XDG_RUNTIME_DIR=/run/user/$(id -u cf-panel) \
   podman exec cf-panel-db pg_dump --username=cloudfactory --format=custom cloudfactory >panel.dump
 ```
 
+## The recovery key of the panel backups
+
+A recovery key encrypts the backups of the panel, not a password from the panel. Only root on
+the panel server can read the key. The reasons:
+
+- The panel database has the storage keys and the repository passwords of all servers. A
+  backup that the panel can read gives these secrets to each person who gets the panel
+  database or the storage key.
+- The panel cannot restore itself. A restore starts on a server where the panel does not
+  operate, so the operator must give the key in any case.
+
+The cost: the operator must keep a copy of the key. Without it, nobody can restore the panel.
+The installer shows the key when it makes it, and `cf-agent panel recovery-key` shows it again.
+
 ## One backup repository for each server
 
 Each server with the role `web` or `email` has its own restic repository and its own repository
-password.
-An earlier version used one repository and one password for all servers. The reasons for the
-change:
+password. The reasons:
 
 - The agent needs the repository password to make a backup. With one password for all
   servers, a person who has root access to one server can read the backups of all servers.

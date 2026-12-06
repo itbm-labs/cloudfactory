@@ -5,6 +5,7 @@ import type { ServerStorageKey } from "../api/types";
 import { Topbar } from "../components/Layout";
 import { Card, ConfirmButton, Field, FormError, Modal, PageHeader, Status, TableWrap } from "../components/ui";
 import { BackupsPanel } from "../features/BackupsPanel";
+import { PanelBackupsCard } from "../features/PanelBackupsCard";
 
 export function BackupsPage() {
   const state = useStore();
@@ -13,10 +14,11 @@ export function BackupsPage() {
     <>
       <Topbar />
       <main id="main" className="content">
-        <PageHeader title="Backups" description="Each night, the panel backs up files and databases to object storage on a different server. You can restore a full website, one database or one file." />
+        <PageHeader title="Backups" description="Each night, the panel backs up files and databases to storage on a different server. You can restore a full website, one database or one file." />
         <div className="stack">
           {isAdmin && <PolicyCard />}
           {isAdmin && <ServerKeysCard />}
+          {isAdmin && <PanelBackupsCard />}
           <BackupsPanel />
         </div>
       </main>
@@ -24,13 +26,16 @@ export function BackupsPage() {
   );
 }
 
-type StorageType = "s3" | "b2" | "azure" | "gs";
+type StorageType = "s3" | "b2" | "azure" | "gs" | "sftp" | "rest";
+
+/** A credential of a backup target. A multi-line value (an SSH key) has a text area. */
+type Credential = { name: string; label: string; secret?: boolean; optional?: boolean; multiline?: boolean; hint?: string };
 
 /**
- * The types of object storage, with the restic environment variables of each one
+ * The types of backup storage, with the credentials of each one
  * (BackupController::CREDENTIAL_NAMES). The repository of restic is "type:location".
  */
-export const STORAGE: Record<StorageType, { label: string; location: string; placeholder: string; hint: string; credentials: { name: string; label: string; secret?: boolean; optional?: boolean }[] }> = {
+export const STORAGE: Record<StorageType, { label: string; location: string; placeholder: string; hint: string; credentials: Credential[] }> = {
   s3: {
     label: "Amazon S3 or S3-compatible storage",
     location: "Endpoint, bucket and path",
@@ -59,7 +64,35 @@ export const STORAGE: Record<StorageType, { label: string; location: string; pla
     hint: "The bucket, a colon and the path in the bucket.",
     credentials: [{ name: "GOOGLE_PROJECT_ID", label: "Project ID" }, { name: "GOOGLE_ACCESS_TOKEN", label: "Access token", secret: true }],
   },
+  sftp: {
+    label: "SFTP server, for example a storage box",
+    location: "User, host and path",
+    placeholder: "user@backup.example.com:/backups",
+    hint: "The user on the SFTP server, the host and the path. For a port that is not 22, type //user@host:PORT//path.",
+    credentials: [
+      { name: "SFTP_PRIVATE_KEY", label: "Private SSH key", secret: true, multiline: true, hint: "A key with no passphrase. Add its public key to the SFTP server." },
+      { name: "SFTP_KNOWN_HOSTS", label: "Host keys of the SFTP server", multiline: true, hint: "The output of ssh-keyscan -p PORT HOST. Compare the keys with the keys that your provider shows." },
+    ],
+  },
+  rest: {
+    label: "restic REST server",
+    location: "Address and path",
+    placeholder: "https://backup.example.com:8000/cloudfactory",
+    hint: "The address of the REST server and an optional path. Use HTTPS, because the server gets the password with each request.",
+    credentials: [{ name: "RESTIC_REST_USERNAME", label: "User", optional: true }, { name: "RESTIC_REST_PASSWORD", label: "Password", secret: true, optional: true }],
+  },
 };
+
+/** The pattern of a full restic repository that the user can paste in the location field. */
+const REPOSITORY = /^(s3|b2|azure|gs|sftp|rest):/;
+
+/** The input of one credential: a text area for a key, a password field for a secret. */
+function CredentialInput({ credential: c, value, set, placeholder, field }: { credential: Credential; value: string; set: (v: string) => void; placeholder?: string; field: { id: string; "aria-describedby"?: string; "aria-invalid"?: boolean } }) {
+  if (c.multiline) {
+    return <textarea {...field} className="input mono" rows={c.secret ? 6 : 3} autoComplete="off" spellCheck={false} value={value} placeholder={placeholder} onChange={(e) => set(e.target.value)} />;
+  }
+  return <input {...field} className="input mono" type={c.secret ? "password" : "text"} autoComplete="off" spellCheck={false} value={value} placeholder={placeholder} onChange={(e) => set(e.target.value)} />;
+}
 
 /** Divides a restic repository into its type and its location. An unknown type gives S3. */
 export function parseTarget(target: string): { type: StorageType; location: string } {
@@ -86,7 +119,7 @@ function PolicyCard() {
     // The API replaces all credentials, so the user types each one again to change them.
     const missing = fields.filter((f) => !f.optional && !typed[f.name]);
     if (!remove && Object.keys(typed).length && missing.length) {
-      throw new ApiError("Type each credential of the object storage.", Object.fromEntries(missing.map((f) => [`credentials.${f.name}`, `Type the ${f.label.toLowerCase()}.`])));
+      throw new ApiError("Type each credential of the backup storage.", Object.fromEntries(missing.map((f) => [`credentials.${f.name}`, `Type the ${f.label.charAt(0).toLowerCase()}${f.label.slice(1)}.`])));
     }
     // Batch 2, finding 10: wait for the API, so that an error shows and "Saved" does not.
     await setBackupPolicy({
@@ -99,14 +132,14 @@ function PolicyCard() {
   const err = save.error?.fields ?? {};
   // A full repository in the location field (for example from the documentation of restic) sets the type also.
   const setLocation = (value: string) => {
-    const pasted = /^(s3|b2|azure|gs):/.test(value.trim()) ? parseTarget(value) : null;
+    const pasted = REPOSITORY.test(value.trim()) ? parseTarget(value) : null;
     setForm({ ...form, ...(pasted ?? { location: value }) });
   };
   return (
     <Card title="Backup policy">
       <form className="card-body" noValidate onSubmit={(e) => { e.preventDefault(); setSaved(false); void save.run(); }}>
         <FormError error={save.error} />
-        {!p.target && <div className="alert alert-warning" role="note"><p>No object storage is set, so the panel makes no backups. Select the storage, type its location and its credentials, and save the policy.</p></div>}
+        {!p.target && <div className="alert alert-warning" role="note"><p>No backup storage is set, so the panel makes no backups. Select the storage, type its location and its credentials, and save the policy.</p></div>}
         <div className="form-row" style={{ marginTop: p.target ? 0 : 14 }}>
           <Field label="Daily snapshots" error={err.daily}>{(f) => <input {...f} className="input" type="number" min={0} value={form.daily} onChange={(e) => setForm({ ...form, daily: e.target.value })} />}</Field>
           <Field label="Weekly snapshots" error={err.weekly}>{(f) => <input {...f} className="input" type="number" min={0} value={form.weekly} onChange={(e) => setForm({ ...form, weekly: e.target.value })} />}</Field>
@@ -114,8 +147,8 @@ function PolicyCard() {
           <Field label="Start time (UTC)" error={err.time}>{(f) => <input {...f} className="input" type="time" value={form.time} onChange={(e) => setForm({ ...form, time: e.target.value })} />}</Field>
         </div>
         <fieldset className="form-section">
-          <legend>Object storage</legend>
-          <p className="hint">The backups go to object storage on a different server from the websites. restic encrypts each snapshot before it leaves the server.</p>
+          <legend>Backup storage</legend>
+          <p className="hint">The backups go to storage on a different server from the websites. restic encrypts each snapshot before it leaves the server.</p>
           <div className="form-row">
             <Field label="Storage type">
               {(f) => (
@@ -131,7 +164,7 @@ function PolicyCard() {
           {target && <p className="hint">restic repository: <code>{target}</code></p>}
         </fieldset>
         <fieldset className="form-section">
-          <legend>Credentials of the object storage</legend>
+          <legend>Credentials of the backup storage</legend>
           <p className="hint">
             {otherType ? "The credentials in the panel are for a different type of storage. Type the credentials of this storage."
               : set.size ? <>Set: {[...set].map((n) => <code key={n} style={{ marginRight: 6 }}>{n}</code>)}. Leave the fields empty to keep them. To change them, type all of them again.</>
@@ -139,8 +172,8 @@ function PolicyCard() {
           </p>
           <div className="form-row">
             {fields.map((c) => (
-              <Field key={c.name} label={`${c.label}${c.optional ? " (optional)" : ""}`} error={err[`credentials.${c.name}`]}>
-                {(f) => <input {...f} className="input mono" type={c.secret ? "password" : "text"} autoComplete="off" spellCheck={false} value={secrets[c.name] ?? ""} placeholder={set.has(c.name) ? "Set" : ""} onChange={(e) => setSecrets({ ...secrets, [c.name]: e.target.value })} />}
+              <Field key={c.name} label={`${c.label}${c.optional ? " (optional)" : ""}`} hint={c.hint} error={err[`credentials.${c.name}`]}>
+                {(f) => <CredentialInput field={f} credential={c} value={secrets[c.name] ?? ""} placeholder={set.has(c.name) ? "Set" : ""} set={(v) => setSecrets({ ...secrets, [c.name]: v })} />}
               </Field>
             ))}
           </div>
@@ -158,8 +191,12 @@ function PolicyCard() {
 /** The restic repository with no storage type and no host: the bucket and the path that a key must have access to. */
 export function storagePath(repository: string): string {
   const { type, location } = parseTarget(repository);
-  // S3 has "host/bucket/path", with an optional "https://" before the host.
-  return type === "s3" ? location.replace(/^https?:\/\//, "").split("/").slice(1).join("/") : location;
+  // S3 has "host/bucket/path", with an optional "https://" before the host. A REST server has
+  // "https://host:port/path".
+  if (type === "s3" || type === "rest") return location.replace(/^https?:\/\//, "").split("/").slice(1).join("/");
+  // An SFTP server has "user@host:path" or "//user@host:port//path".
+  if (type === "sftp") return location.startsWith("//") ? location.replace(/^\/\/[^/]*\//, "") : location.slice(location.indexOf(":") + 1);
+  return location;
 }
 
 /**
@@ -173,7 +210,10 @@ function ServerKeysCard() {
   const remove = useAction((serverId: string) => setServerStorageKey(serverId, null));
   const servers = p.servers ?? [];
   if (!p.target || servers.length === 0) return null;
-  const fields = STORAGE[parseTarget(p.target).type].credentials;
+  const type = parseTarget(p.target).type;
+  const fields = STORAGE[type].credentials;
+  // An SFTP server and a REST server cannot limit a key to the path of one server.
+  const onePath = type !== "sftp" && type !== "rest";
   const hasShared = (p.credentialNames ?? []).length > 0;
   const own = (s: ServerStorageKey) => s.credentialNames.length > 0;
   // A key from before a change of the storage type cannot open the storage of the new type.
@@ -183,11 +223,18 @@ function ServerKeysCard() {
     <Card title="Storage key of each server">
       <div className="card-body">
         <FormError error={remove.error} />
-        <p className="hint" style={{ marginTop: 0 }}>
-          At the storage provider, make one key for each server. Give the key access to the path of that server only. The panel sends each key to its server only.
-          A person who has root access to one server can then not delete or change the backups of the other servers.
-        </p>
-        {shared.length > 0 && servers.length > 1 && hasShared && (
+        {onePath ? (
+          <p className="hint" style={{ marginTop: 0 }}>
+            At the storage provider, make one key for each server. Give the key access to the path of that server only. The panel sends each key to its server only.
+            A person who has root access to one server can then not delete or change the backups of the other servers.
+          </p>
+        ) : (
+          <p className="hint" style={{ marginTop: 0 }}>
+            {type === "sftp" ? "An SFTP server" : "A REST server"} cannot limit a key to the path of one server. You can give each server its own key, so that you can remove the key of one server.
+            Each key has access to the backups of all servers. To protect the backups from a person with root access to a server, keep a copy that the servers cannot change, for example snapshots of the storage.
+          </p>
+        )}
+        {onePath && shared.length > 0 && servers.length > 1 && hasShared && (
           <div className="alert alert-warning" role="note" style={{ marginTop: 12 }}>
             <p>
               <strong>{shared.length === servers.length ? "All servers use" : shared.length === 1 ? "1 server uses" : `${shared.length} servers use`} the shared key.</strong>{" "}
@@ -202,12 +249,12 @@ function ServerKeysCard() {
           <tbody>
             {servers.map((s) => (
               <tr key={s.serverId}>
-                <td><span className="cell-title mono">{s.server}</span></td>
+                <td style={{ whiteSpace: "nowrap" }}><span className="cell-title mono">{s.server}</span></td>
                 <td><code style={{ overflowWrap: "anywhere" }}>{s.repository ? storagePath(s.repository) : "–"}</code></td>
                 <td>
                   {otherType(s) ? <Status tone="warning">Own key, for a different storage type</Status>
                     : own(s) ? <Status tone="success">Own key</Status>
-                      : hasShared ? <Status tone={servers.length > 1 ? "warning" : "neutral"}>Shared key</Status>
+                      : hasShared ? <Status tone={onePath && servers.length > 1 ? "warning" : "neutral"}>Shared key</Status>
                         : <Status tone="danger">No key</Status>}
                 </td>
                 <td style={{ textAlign: "right" }}>
@@ -245,7 +292,7 @@ function ServerKeyDialog({ server, onClose }: { server: ServerStorageKey; onClos
     const typed = Object.fromEntries(fields.filter((f) => secrets[f.name]?.trim()).map((f) => [f.name, secrets[f.name].trim()]));
     const missing = fields.filter((f) => !f.optional && !typed[f.name]);
     if (missing.length) {
-      throw new ApiError("Type each credential of the key.", Object.fromEntries(missing.map((f) => [`credentials.${f.name}`, `Type the ${f.label.toLowerCase()}.`])));
+      throw new ApiError("Type each credential of the key.", Object.fromEntries(missing.map((f) => [`credentials.${f.name}`, `Type the ${f.label.charAt(0).toLowerCase()}${f.label.slice(1)}.`])));
     }
     await setServerStorageKey(server.serverId, typed);
   });
@@ -259,7 +306,7 @@ function ServerKeyDialog({ server, onClose }: { server: ServerStorageKey; onClos
     >
       <form id="server-key" noValidate onSubmit={async (e) => { e.preventDefault(); if ((await save.run()).ok) onClose(); }}>
         <FormError error={save.error} shown={fields.map((f) => `credentials.${f.name}`)} />
-        <p>Make a key at the storage provider that can read, write, list and delete only below this path:</p>
+        <p>{parseTarget(p.target).type === "sftp" ? "Add the public key of a new SSH key to the SFTP server. The repository of the server is in this path:" : parseTarget(p.target).type === "rest" ? "Add a user to the REST server. The repository of the server is in this path:" : "Make a key at the storage provider that can read, write, list and delete only below this path:"}</p>
         <p style={{ marginTop: 8 }}><code style={{ overflowWrap: "anywhere" }}>{server.repository ? storagePath(server.repository) : ""}</code></p>
         <p className="hint">
           The panel keeps the key encrypted, does not show it again, and sends it to {server.server} only.
@@ -267,8 +314,8 @@ function ServerKeyDialog({ server, onClose }: { server: ServerStorageKey; onClos
         </p>
         <div className="form-row" style={{ marginTop: 14 }}>
           {fields.map((c) => (
-            <Field key={c.name} label={`${c.label}${c.optional ? " (optional)" : ""}`} error={err[`credentials.${c.name}`]}>
-              {(f) => <input {...f} className="input mono" type={c.secret ? "password" : "text"} autoComplete="off" spellCheck={false} value={secrets[c.name] ?? ""} onChange={(e) => setSecrets({ ...secrets, [c.name]: e.target.value })} />}
+            <Field key={c.name} label={`${c.label}${c.optional ? " (optional)" : ""}`} hint={c.hint} error={err[`credentials.${c.name}`]}>
+              {(f) => <CredentialInput field={f} credential={c} value={secrets[c.name] ?? ""} set={(v) => setSecrets({ ...secrets, [c.name]: v })} />}
             </Field>
           ))}
         </div>

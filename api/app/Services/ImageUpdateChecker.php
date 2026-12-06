@@ -41,6 +41,10 @@ class ImageUpdateChecker
         if ($image->pack_id !== null) {
             return 'no update: the pack gives the version';
         }
+        // The customer updates a container image of its own (docs/container-images.md).
+        if ($image->ofCustomer()) {
+            return 'no update: the customer updates the image';
+        }
         try {
             $result = $image->custom ? $this->checkCustom($image) : $this->checkOfficial($image);
             $image->update(['checked_at' => now(), 'check_error' => null]);

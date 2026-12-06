@@ -13,6 +13,7 @@ import { bytes, longDate, percent, ratio, relativeTime } from "../lib/format";
 import { certificateUntil, DISK_LIMIT_NOT_APPLIED, jobActive, WEBSITE_KIND, WEBSITE_STATUS } from "../lib/labels";
 import { AccessTab, SshCard } from "./website/AccessTab";
 import { BackupsTab } from "./website/BackupsTab";
+import { CacheTab } from "./website/CacheTab";
 import { CommandsTab } from "./website/CommandsTab";
 import { CronTab } from "./website/CronTab";
 import { DatabasesTab } from "./website/DatabasesTab";
@@ -42,13 +43,14 @@ const TABS = [
   ["commands", "Commands"],
   ["logs", "Logs"],
   ["security", "Security"],
+  ["cache", "Cache"],
   ["backups", "Backups"],
   ["access", "SFTP"],
   ["settings", "Settings"],
 ] as const;
 
 /** The tabs of a website with domains. A private website and a worker get no requests from the internet. */
-const PUBLIC_ONLY: string[] = ["domains", "uptime"];
+const PUBLIC_ONLY: string[] = ["cache", "domains", "uptime"];
 
 function UpdateBanner({ website }: { website: Website }) {
   const state = useStore();
@@ -192,7 +194,7 @@ function BackupsCard({ website }: { website: Website }) {
   const last = state.snapshots.find((s) => s.websiteId === website.id);
   const p = state.backupPolicy;
   const backup = useAction(backupNow);
-  // Audit item U5: with no object storage, a backup can only fail. The card says so, and has no buttons.
+  // Audit item U5: with no backup storage, a backup can only fail. The card says so, and has no buttons.
   if (!backupsReady(state)) {
     const admin = state.session.user.role === "administrator";
     return (
@@ -201,10 +203,10 @@ function BackupsCard({ website }: { website: Website }) {
           <p><Status tone="warning">Backups are not set up</Status></p>
           <p className="muted" style={{ marginTop: 8 }}>
             {admin
-              ? "The panel has no object storage for backups, so it makes no backup of this website."
+              ? "The panel has no backup storage, so it makes no backup of this website."
               : "Your provider has not set up backups on this panel, so the panel makes no backup of this website. Keep your own copy of the files and the databases."}
           </p>
-          {admin && <div className="btn-group" style={{ marginTop: 14 }}><Link className="btn btn-primary" to="/backups">Set the object storage</Link></div>}
+          {admin && <div className="btn-group" style={{ marginTop: 14 }}><Link className="btn btn-primary" to="/backups">Set the backup storage</Link></div>}
         </div>
       </Card>
     );
@@ -214,7 +216,7 @@ function BackupsCard({ website }: { website: Website }) {
       <div className="card-body">
         <p className="muted">
           {last ? <>Last snapshot {relativeTime(last.at)} ({bytes(last.sizeBytes)}). </> : "No snapshot yet. "}
-          Kept: {p.daily} daily, {p.weekly} weekly, {p.monthly} monthly. Stored in object storage, not on the server of the website.
+          Kept: {p.daily} daily, {p.weekly} weekly, {p.monthly} monthly. Stored in backup storage, not on the server of the website.
         </p>
         <div className="btn-group" style={{ marginTop: 14 }}>
           <Link className="btn" to={`/websites/${website.id}/backups`}>Restore…</Link>
@@ -316,6 +318,7 @@ export function WebsiteDetailPage() {
               <span className={`status-pill status-${status.tone}`}><Status tone={status.tone}>{status.label}</Status></span>
               {website.kind !== "public" && <span className="tag">{WEBSITE_KIND[website.kind]}</span>}
               {website.previewOf && <span className="tag">Preview</span>}
+              {website.maintenance && <span className="badge badge-warning">Maintenance mode</span>}
               {website.managedByTerraform && <TerraformBadge />}
             </div>
             <p className="detail-meta">
@@ -370,6 +373,7 @@ export function WebsiteDetailPage() {
             </Empty>
           </div>
         ))}
+        {tab === "cache" && <CacheTab key={website.id} website={website} />}
         {tab === "backups" && <BackupsTab website={website} />}
         {tab === "access" && <AccessTab website={website} />}
         {tab === "settings" && <SettingsTab website={website} />}

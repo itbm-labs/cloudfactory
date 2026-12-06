@@ -17,6 +17,7 @@ use App\Plans\WebsiteLimits;
 use App\Services\Audit;
 use App\Services\JobDispatcher;
 use App\Validation\Input;
+use App\Validation\PhpIni;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
@@ -31,14 +32,18 @@ class PlanController extends Controller
 {
     public function __construct(private JobDispatcher $jobs) {}
 
-    /** The plans that the user sees (PlanAccess::visibleIds), each with the maker that the user can know. */
+    /**
+     * The plans that the user sees (PlanAccess::visibleIds), each with the maker that the user
+     * can know. Only an administrator sees the server group of a plan.
+     */
     public function index(Request $request): JsonResponse
     {
-        $ids = PlanAccess::visibleIds($request->user());
-        $makers = PlanAccess::knownMakers($request->user());
+        $user = $request->user();
+        $ids = PlanAccess::visibleIds($user);
+        $makers = PlanAccess::knownMakers($user);
         $plans = Plan::with('reseller')->orderBy('name')->when($ids !== null, fn ($q) => $q->whereIn('id', $ids));
 
-        return response()->json(['data' => $plans->get()->map(fn (Plan $p) => PlanAccess::hideMaker(self::present($p), $makers))]);
+        return response()->json(['data' => $plans->get()->map(fn (Plan $p) => PlanAccess::hideServerGroup(PlanAccess::hideMaker(self::present($p), $makers), $user))]);
     }
 
     /** The switches and limits that a plan can set (app/Plans/Features). */
@@ -52,6 +57,7 @@ class PlanController extends Controller
     {
         $resellerId = PlanAccess::resellerOfNew($request->user());
         $plan = new Plan([...self::validated($request), 'reseller_id' => $resellerId]);
+        self::refuseGroupOfResellerPlan($plan);
         ResellerPlanFit::check($plan, $request->user()->isAdministrator());
         $plan->save();
         Audit::record($request, 'Created plan', $plan->name, $plan->reseller_id);
@@ -65,6 +71,7 @@ class PlanController extends Controller
         $oldLimits = $plan->limits;
         $oldDatabaseLimits = $plan->database_limits;
         $new = self::validated($request, $plan);
+        self::refuseGroupOfResellerPlan((clone $plan)->fill($new));
         ResellerPlanFit::check((clone $plan)->fill($new), $request->user()->isAdministrator());
         // The database servers that get the new limits: those with the limits of the plan. A
         // database server with limits that an administrator set for it keeps them.
@@ -104,6 +111,19 @@ class PlanController extends Controller
         return response()->json(null, 204);
     }
 
+    /**
+     * A plan of a reseller has no server group of its own: its new websites go to the group of
+     * the plan of the reseller (Plan::placementGroupId()).
+     *
+     * @throws ValidationException
+     */
+    private static function refuseGroupOfResellerPlan(Plan $plan): void
+    {
+        if ($plan->reseller_id !== null && $plan->server_group_id !== null) {
+            throw ValidationException::withMessages(['serverGroupId' => 'A plan of a reseller has no server group of its own. Its new websites go to the server group of the plan of the reseller.']);
+        }
+    }
+
     private static function validated(Request $request, ?Plan $plan = null): array
     {
         $d = $request->validate([
@@ -137,6 +157,8 @@ class PlanController extends Controller
             // The number of named networks of a customer with the plan, in addition to the
             // network "default". 0 turns named networks off. A new plan gets 0.
             'networks' => ['sometimes', 'integer', 'min:0', 'max:1000'],
+            // The server group of the new websites of the plan (docs/server-groups.md).
+            'serverGroupId' => ['sometimes', 'nullable', 'string', 'exists:server_groups,id'],
             'databaseLimits' => ['sometimes', 'array'],
             'databaseLimits.vcpus' => ['required_with:databaseLimits', 'numeric', 'gt:0', 'max:1024'],
             'databaseLimits.memoryBytes' => ['required_with:databaseLimits', 'integer', 'min:'.DatabaseServer::MIN_MEMORY],
@@ -157,6 +179,7 @@ class PlanController extends Controller
             ...(isset($d['mailStorageBytes']) ? ['mail_storage_bytes' => $d['mailStorageBytes']] : []),
             ...(isset($d['dnsZones']) ? ['dns_zones' => $d['dnsZones']] : []),
             ...(isset($d['networks']) ? ['networks' => $d['networks']] : []),
+            ...(array_key_exists('serverGroupId', $d) ? ['server_group_id' => $d['serverGroupId']] : []),
             // The switches and limits: a request can give only some of them.
             'features' => PlanFeatures::merge($d['features'] ?? [], $plan->features ?? []),
             ...(isset($d['databaseLimits']) ? ['database_limits' => [
@@ -188,6 +211,7 @@ class PlanController extends Controller
         $extensions = array_values(array_intersect($website->extensions, $plan->php_extensions));
         $limitsChanged = $limits && $website->limits != $plan->limits;
         $extensionsChanged = $extensions !== array_values($website->extensions);
+        $oldMemory = (int) ($website->limits['memoryBytes'] ?? 0);
         $website->update(array_filter([
             'limits' => $limitsChanged ? $plan->limits : null,
             'extensions' => $extensionsChanged ? $extensions : null,
@@ -196,11 +220,31 @@ class PlanController extends Controller
             $jobs->dispatch($website->server, AgentAction::SetLimits, ['websiteId' => $website->id, 'unixUser' => $website->unix_user, 'limits' => $website->limits], 'Apply resource limits', $website);
         }
         if ($extensionsChanged) {
-            $jobs->dispatch($website->server, AgentAction::SetRuntime, JobDispatcher::websitePayload($website) + [
-                'previousImageId' => $website->image_id,
-                'previousTag' => $website->currentTag(),
-            ], 'Apply PHP extensions of the plan', $website);
+            self::applyRuntime($jobs, $website, 'Apply PHP extensions of the plan');
+        } elseif ($limitsChanged) {
+            self::applyMemoryToPhpIni($jobs, $website, $oldMemory);
         }
+    }
+
+    /**
+     * A smaller memory limit can be less than a php.ini value, for example memory_limit. The
+     * agent then writes the memory limit in the php.ini file in place of the value. A larger
+     * memory limit can give the website its value again. In both cases, the website gets a new
+     * container with the new file.
+     */
+    public static function applyMemoryToPhpIni(JobDispatcher $jobs, Website $website, int $oldMemoryBytes): void
+    {
+        if ($website->image?->isPhp() && PhpIni::memoryChangesFile((array) $website->php_ini, $oldMemoryBytes, (int) ($website->limits['memoryBytes'] ?? 0))) {
+            self::applyRuntime($jobs, $website, 'Apply the memory limit to php.ini');
+        }
+    }
+
+    private static function applyRuntime(JobDispatcher $jobs, Website $website, string $title): void
+    {
+        $jobs->dispatch($website->server, AgentAction::SetRuntime, JobDispatcher::websitePayload($website) + [
+            'previousImageId' => $website->image_id,
+            'previousTag' => $website->currentTag(),
+        ], $title, $website);
     }
 
     public static function present(Plan $p): array
@@ -227,6 +271,8 @@ class PlanController extends Controller
             'dnsZones' => $p->dns_zones,
             // The number of named networks of a customer with the plan, in addition to "default".
             'networks' => $p->networks ?? 0,
+            // The server group of the new websites of the plan. Null: each server that is not reserved.
+            'serverGroupId' => $p->server_group_id,
             // The value of each switch and limit (GET /v1/plan-features).
             'features' => (object) PlanFeatures::values($p->features),
         ];

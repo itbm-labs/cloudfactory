@@ -6,6 +6,7 @@ import { Card, ConfirmButton, Field, FormError, JobRow, Modal, Status, TableWrap
 import { relativeTime } from "../../lib/format";
 import { jobActive } from "../../lib/labels";
 import { MalwareScanCard } from "./MalwareScanCard";
+import { PanelOnlyCard } from "./PanelOnlyCard";
 
 /** The title of the job that applies a change (SecurityController::update). */
 const JOB_TITLE = "Set website protection";
@@ -79,6 +80,7 @@ export function SecurityTab({ website }: { website: Website }) {
         <IpRulesCard key={JSON.stringify(s.ipRules)} security={s} save={save} />
         <ProtectedPathsCard security={s} save={save} />
       </div>
+      <PanelOnlyCard website={website} />
       <MalwareScanCard website={website} />
     </div>
   );

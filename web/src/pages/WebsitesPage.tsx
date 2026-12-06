@@ -197,11 +197,18 @@ function WebsiteList() {
       }
     >
       {all.length === 0 ? (
-        <div className="placeholder">
-          <h3>No websites yet</h3>
-          <p>Add a website. It gets its own container, Unix user and limits.</p>
-          <Link className="btn btn-primary" to="/websites/new" style={{ marginTop: 12 }}>New website</Link>
-        </div>
+        state.session.user.limitedWebsites ? (
+          <div className="placeholder">
+            <h3>No websites</h3>
+            <p>You see only the websites that a manager of the account gives you. Ask a manager for access.</p>
+          </div>
+        ) : (
+          <div className="placeholder">
+            <h3>No websites yet</h3>
+            <p>Add a website. It gets its own container, Unix user and limits.</p>
+            <Link className="btn btn-primary" to="/websites/new" style={{ marginTop: 12 }}>New website</Link>
+          </div>
+        )
       ) : (
         <>
           <WebsitesTable sites={shown} />
@@ -271,15 +278,18 @@ function NeedsAttention() {
 }
 
 export function WebsitesPage() {
-  const role = useStore().session.user.role;
+  const { role, limitedWebsites } = useStore().session.user;
   return (
     <>
       <Topbar
         primary={
-          <Link className="btn btn-primary" to="/websites/new">
-            <Plus size={18} aria-hidden="true" />
-            <span className="label">New website</span>
-          </Link>
+          // A member with a list of websites cannot add a website.
+          !limitedWebsites && (
+            <Link className="btn btn-primary" to="/websites/new">
+              <Plus size={18} aria-hidden="true" />
+              <span className="label">New website</span>
+            </Link>
+          )
         }
       >
         {/* Only an administrator has the state of the servers. */}

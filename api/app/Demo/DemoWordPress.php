@@ -27,6 +27,12 @@ final class DemoWordPress
         ],
     ];
 
+    /** The names of the plugins that an install can have. */
+    private const PLUGIN_TITLES = ['woocommerce' => 'WooCommerce'];
+
+    /** The versions of the plugins on WordPress.org. */
+    private const PLUGIN_VERSIONS = ['woocommerce' => '10.3.5'];
+
     /** @return array<string, mixed> */
     public static function result(AgentJob $job): array
     {
@@ -35,7 +41,7 @@ final class DemoWordPress
         $p = $job->payload;
 
         return match ($job->action) {
-            AgentAction::InstallWordPress => ['wordpress' => self::withUrl(self::NEW_SITE, $job)],
+            AgentAction::InstallWordPress => ['wordpress' => self::withPlugins(self::withUrl(self::NEW_SITE, $job), (array) ($p['plugins'] ?? []))],
             AgentAction::CheckWordPress, AgentAction::RestoreWordPress => ['wordpress' => $current],
             AgentAction::UpdateWordPress => ['before' => $current, 'wordpress' => self::updated($current, (string) ($p['core'] ?? ''), (array) ($p['plugins'] ?? []), (array) ($p['themes'] ?? []))],
             AgentAction::RunWpCli => ['exitCode' => 0, 'output' => self::output($current, $job), 'ranAt' => now()->toIso8601String(), 'wordpress' => $current],
@@ -62,6 +68,22 @@ final class DemoWordPress
     private static function withUrl(array $inventory, AgentJob $job): array
     {
         return $inventory + ['siteUrl' => 'https://'.$job->website?->name, 'checkedAt' => now()->toIso8601String()];
+    }
+
+    /**
+     * The plugins of an install are active, with the version of WordPress.org.
+     *
+     * @param  array<string, mixed>  $inventory
+     * @param  array<mixed>  $plugins
+     * @return array<string, mixed>
+     */
+    private static function withPlugins(array $inventory, array $plugins): array
+    {
+        foreach (array_filter($plugins, 'is_string') as $slug) {
+            $inventory['plugins'][] = ['name' => $slug, 'title' => self::PLUGIN_TITLES[$slug] ?? $slug, 'status' => 'active', 'version' => self::PLUGIN_VERSIONS[$slug] ?? '1.0.0'];
+        }
+
+        return $inventory;
     }
 
     /**

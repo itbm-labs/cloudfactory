@@ -65,7 +65,7 @@ func TestInstallWordPressSendsThePasswordsOnStdin(t *testing.T) {
 	for _, s := range job.Steps {
 		names = append(names, s.Name)
 	}
-	if got := strings.Join(names, "|"); got != "Check the website|Create database|Download WordPress|Install WordPress|Check WordPress" {
+	if got := strings.Join(names, "|"); got != "Check the website|Create database|Download WordPress|Install WordPress|Install plugins|Check WordPress" {
 		t.Errorf("steps = %s", got)
 	}
 	if err := runSteps(t, job, nil); err != nil {
@@ -116,6 +116,40 @@ func TestInstallWordPressSendsThePasswordsOnStdin(t *testing.T) {
 	plugins := wp["plugins"].([]any)
 	if len(plugins) != 1 || plugins[0].(map[string]any)["update"] != "5.4" {
 		t.Errorf("plugins = %v", plugins)
+	}
+	if f.Called(wpCmd+"plugin install") || job.Result()["pluginErrors"] != nil {
+		t.Errorf("an install with no plugins installed a plugin: %v", job.Result())
+	}
+}
+
+func TestInstallWordPressInstallsThePluginsAndKeepsTheirErrors(t *testing.T) {
+	d, f := withWordPress(t)
+	f.Rules = append([]execx.Rule{{Prefix: wpCmd + "plugin install mailpoet", Err: errors.New("exit status 1: Error: The plugin could not be found.")}}, f.Rules...)
+	req := installRequest()
+	req.Plugins = []string{"woocommerce", "mailpoet"}
+	job, err := d.InstallWordPress(req)
+	if err := runSteps(t, job, err); err != nil {
+		t.Fatalf("a plugin that does not install stopped the install: %v", err)
+	}
+	for _, want := range []string{wpCmd + "plugin install woocommerce --activate", wpCmd + "plugin install mailpoet --activate"} {
+		if !f.Called(want) {
+			t.Errorf("no call %q", want)
+		}
+	}
+	got, _ := job.Result()["pluginErrors"].([]string)
+	if len(got) != 1 || got[0] != "mailpoet: wp plugin install: Error: The plugin could not be found." {
+		t.Errorf("pluginErrors = %q", got)
+	}
+}
+
+func TestInstallWordPressRefusesPluginsThatAreNotSlugs(t *testing.T) {
+	d, _ := withWordPress(t)
+	for _, plugins := range [][]string{{"--all"}, {"../x"}, {"a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k"}} {
+		req := installRequest()
+		req.Plugins = plugins
+		if _, err := d.InstallWordPress(req); err == nil {
+			t.Errorf("plugins %q: no error", plugins)
+		}
 	}
 }
 

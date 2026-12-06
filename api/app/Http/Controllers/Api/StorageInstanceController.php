@@ -1,0 +1,171 @@
+<?php
+
+namespace App\Http\Controllers\Api;
+
+use App\Enums\AgentAction;
+use App\Enums\JobState;
+use App\Http\Controllers\Controller;
+use App\Http\Resources\JobResource;
+use App\Models\AgentJob;
+use App\Models\Customer;
+use App\Models\Server;
+use App\Models\StorageInstance;
+use App\Services\Audit;
+use App\Services\JobDispatcher;
+use App\Services\Storage\StorageInstances;
+use App\Services\Storage\StorageOutcome;
+use App\Services\Storage\StorageServers;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Validation\ValidationException;
+
+/**
+ * The storage instances of the customers (docs/storage.md). A storage instance is one SeaweedFS
+ * process of one customer on one storage server, with its own limits.
+ *
+ * - An administrator makes, changes and removes the storage instances.
+ * - A reseller and a website owner see the storage instances of their customers.
+ */
+class StorageInstanceController extends Controller
+{
+    public function __construct(private JobDispatcher $jobs) {}
+
+    private function visible(Request $request): Builder
+    {
+        $ids = $request->user()->visibleCustomerIds();
+
+        return StorageInstance::query()->with('server')->when($ids !== null, fn (Builder $q) => $q->whereIn('customer_id', $ids));
+    }
+
+    private function find(Request $request, string $id): StorageInstance
+    {
+        return $this->visible($request)->with('customer')->findOrFail($id);
+    }
+
+    public function index(Request $request): JsonResponse
+    {
+        $request->validate([
+            'customerId' => ['nullable', 'string'],
+            'serverId' => ['nullable', 'string'],
+        ]);
+
+        return response()->json(['data' => $this->visible($request)
+            ->when($request->query('customerId'), fn ($q, $id) => $q->where('customer_id', $id))
+            ->when($request->query('serverId'), fn ($q, $id) => $q->where('server_id', $id))
+            ->orderBy('created_at')->orderBy('id')->get()->map(fn (StorageInstance $i) => StorageInstances::present($i))]);
+    }
+
+    public function show(Request $request, string $id): JsonResponse
+    {
+        return response()->json(StorageInstances::present($this->find($request, $id)));
+    }
+
+    public function store(Request $request): JsonResponse
+    {
+        self::refuseNonAdministrator($request);
+        $data = $request->validate([
+            'customerId' => ['required', 'string', 'exists:customers,id'],
+            'serverId' => ['nullable', 'string', 'exists:servers,id'],
+            ...StorageInstances::limitRules(),
+        ]);
+        $customer = Customer::findOrFail($data['customerId']);
+        abort_if($customer->isSuspended(), 409, 'This customer is suspended. Lift the suspension before you make a storage instance.');
+        $server = isset($data['serverId']) ? Server::findOrFail($data['serverId']) : StorageInstances::host($customer);
+        $limits = isset($data['limits']) ? StorageInstances::limits($data['limits']) : null;
+
+        $instance = StorageInstances::make($customer, $server, $limits);
+        $job = $this->dispatch($instance, ['create' => true], "Create storage instance of {$customer->name}");
+        Audit::record($request, 'Created storage instance', "{$customer->name} {$server->name}", $customer->id);
+
+        return response()->json(['storageInstance' => StorageInstances::present($instance->load('server')), 'job' => new JobResource($job)], 202);
+    }
+
+    /** Gives a storage instance new limits. New limits restart the SeaweedFS process. */
+    public function update(Request $request, string $id): JsonResponse
+    {
+        self::refuseNonAdministrator($request);
+        $instance = $this->find($request, $id);
+        $data = $request->validate([...StorageInstances::limitRules(), 'limits' => ['required', 'array']]);
+        self::refuseRemoved($instance);
+        $limits = StorageInstances::limits($data['limits']);
+        $job = null;
+        if ($limits != $instance->limits) {
+            self::refuseOpenChange($instance);
+            // When the job fails, the panel goes back to the limits of "previous".
+            $previous = ['limits' => $instance->limits];
+            $instance->update(['limits' => $limits]);
+            $job = $this->dispatch($instance, ['previous' => $previous], "Change storage instance of {$instance->customer->name}");
+        }
+        Audit::record($request, 'Changed storage instance', "{$instance->customer->name} {$instance->server->name}", $instance->customer_id);
+
+        return response()->json(['storageInstance' => StorageInstances::present($instance->fresh('server')), 'job' => $job ? new JobResource($job) : null]);
+    }
+
+    /** Makes a storage instance again after its first job failed. */
+    public function retry(Request $request, string $id): JsonResponse
+    {
+        self::refuseNonAdministrator($request);
+        $instance = $this->find($request, $id);
+        if ($instance->status !== StorageInstance::FAILED) {
+            throw ValidationException::withMessages(['storageInstance' => 'Only a storage instance that the panel could not make can be made again.']);
+        }
+        abort_if($instance->customer->isSuspended(), 409, 'This customer is suspended. Lift the suspension before you make a storage instance.');
+        StorageServers::checkReady($instance->server, 'storageInstance');
+        self::refuseOpenChange($instance);
+        $instance->update(['status' => StorageInstance::STARTING]);
+        $job = $this->dispatch($instance, ['create' => true], "Create storage instance of {$instance->customer->name}");
+        Audit::record($request, 'Created storage instance again', "{$instance->customer->name} {$instance->server->name}", $instance->customer_id);
+
+        return response()->json(['storageInstance' => StorageInstances::present($instance), 'job' => new JobResource($job)], 202);
+    }
+
+    /** Removes a storage instance. The agent stops the SeaweedFS process and removes its data. */
+    public function destroy(Request $request, string $id): JsonResponse
+    {
+        self::refuseNonAdministrator($request);
+        $instance = $this->find($request, $id);
+        self::refuseRemoved($instance);
+        self::refuseOpenChange($instance);
+        // The panel removes the record when the job succeeds (StorageOutcome).
+        $previous = $instance->status;
+        $instance->update(['status' => StorageInstance::REMOVING]);
+        $job = $this->jobs->dispatch($instance->server, AgentAction::DeleteStorageInstance, ['storageInstance' => $instance->id, 'previousStatus' => $previous],
+            "Remove storage instance of {$instance->customer->name}", ref: StorageOutcome::REF.$instance->id, customerId: $instance->customer_id);
+        Audit::record($request, 'Removed storage instance', "{$instance->customer->name} {$instance->server->name}", $instance->customer_id);
+
+        return response()->json(['job' => new JobResource($job)], 202);
+    }
+
+    /** @param  array<string, mixed>  $extra */
+    private function dispatch(StorageInstance $instance, array $extra, string $title): AgentJob
+    {
+        return $this->jobs->dispatch($instance->server, AgentAction::SetStorageInstance, ['storageInstance' => $instance->forAgent(), ...$extra],
+            $title, ref: StorageOutcome::REF.$instance->id, customerId: $instance->customer_id);
+    }
+
+    private static function refuseNonAdministrator(Request $request): void
+    {
+        abort_unless($request->user()->isAdministrator(), 403, 'Only an administrator can change storage instances.');
+    }
+
+    private static function refuseRemoved(StorageInstance $instance): void
+    {
+        if ($instance->status === StorageInstance::REMOVING) {
+            throw ValidationException::withMessages(['storageInstance' => 'The panel removes this storage instance.']);
+        }
+    }
+
+    /**
+     * One change at a time: the panel goes back to the limits from before a change that
+     * failed, and a second change in the same time would make that record wrong.
+     */
+    private static function refuseOpenChange(StorageInstance $instance): void
+    {
+        $open = AgentJob::where('ref', StorageOutcome::REF.$instance->id)
+            ->whereIn('state', [JobState::Queued->value, JobState::Running->value])->exists();
+        if ($open) {
+            throw ValidationException::withMessages(['storageInstance' => 'A change of this storage instance is in progress. Wait until it is complete.']);
+        }
+    }
+}

@@ -20,6 +20,8 @@ const SCOPE_TEXT: Record<string, string> = {
   "websites:write": "Create, change, start, stop and delete websites, and change their files.",
   "databases:read": "See the databases and the database servers.",
   "databases:write": "Create, change and delete databases and database users.",
+  "storage:read": "See the storage instances of the customers.",
+  "storage:write": "Create, change and delete storage instances.",
   "dns:read": "See the DNS zones and their records.",
   "dns:write": "Change the DNS zones and their records.",
   "mail:read": "See the mail domains, the mailboxes and the aliases.",

@@ -8,12 +8,10 @@ use App\Enums\Role;
 use App\Http\Controllers\Api\AuthController;
 use App\Models\AgentJob;
 use App\Models\Setting;
-use App\Models\Snapshot;
 use App\Models\User;
 use App\Services\AgentClient;
 use App\Services\JobOutcome;
 use App\Services\Totp;
-use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
@@ -26,7 +24,7 @@ class SecondAuditTest extends TestCase
     /** A sign-in session, which has the name that the API checks. */
     private function signIn(User $user): string
     {
-        return $user->createToken(AuthController::SESSION, ['*'], now()->addHour())->plainTextToken;
+        return AuthController::sessionToken($user, now()->addHour())->plainTextToken;
     }
 
     private function finish(AgentJob $job): void
@@ -316,19 +314,10 @@ class SecondAuditTest extends TestCase
         $this->assertSame(self::OWN, $this->sentCredentials($backup($first)));
         $this->assertSame(self::SHARED, $this->sentCredentials($backup($second)));
 
-        // A snapshot in the repository that all servers used needs the shared key.
-        Setting::put('backup_repository_password', Crypt::encryptString('the-old-password'));
-        $old = Snapshot::create(['website_id' => $first->id, 'kind' => 'scheduled', 'restic_id' => 'abc12345', 'databases' => [], 'shared_repository' => true]);
-        $restore = "/api/v1/websites/{$first->id}/snapshots/{$old->id}/restore";
-        // A website has one backup or restore at a time, so the jobs from before are complete.
-        AgentJob::whereIn('state', ['queued', 'running'])->update(['state' => 'succeeded']);
-        $this->assertSame(self::SHARED, $this->sentCredentials($this->postJson($restore, ['scope' => 'website'])->assertAccepted()->json('job.id')));
-
         // With no shared key, the server still gets its own key. The other server gets no key.
         $this->putJson('/api/v1/backup-policy', self::POLICY + ['credentials' => []])->assertOk();
         $this->assertSame(self::OWN, $this->sentCredentials($backup($first)));
         $this->assertSame([], $this->sentCredentials($backup($second)));
-        $this->postJson($restore, ['scope' => 'website'])->assertJsonValidationErrors('snapshot');
         $this->getJson('/api/v1/account')->assertOk()->assertJsonPath('backups.available', false);
         // When each server with websites has its own key, the panel can make backups with no shared key.
         $this->putJson("/api/v1/backup-policy/servers/{$two->id}/credentials", ['credentials' => ['AWS_ACCESS_KEY_ID' => 'AKIAWEB2', 'AWS_SECRET_ACCESS_KEY' => 'web-2-secret']])->assertOk();

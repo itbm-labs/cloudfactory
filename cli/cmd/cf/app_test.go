@@ -380,7 +380,7 @@ func pagedPanel(t *testing.T) (*httptest.Server, *[]string) {
 		case r.URL.Path == "/api/v1/jobs":
 			paged(120, func(i int) string { return fmt.Sprintf(`{"id":"J%d","title":"Job %d","state":"succeeded"}`, i, i) })
 		case r.URL.Path == "/api/v1/backup-policy/repository-password":
-			w.Write([]byte(`{"repositories":[{"serverId":"S1","server":"web-1","repository":"s3:host/bucket/servers/S1","password":"pass-one"},{"serverId":"S2","server":"web-2","repository":"s3:host/bucket/servers/S2","password":"pass-two"}],"shared":{"repository":"s3:host/bucket","password":"pass-old"}}`))
+			w.Write([]byte(`{"repositories":[{"serverId":"S1","server":"web-1","repository":"s3:host/bucket/servers/S1","password":"pass-one"},{"serverId":"S2","server":"web-2","repository":"s3:host/bucket/servers/S2","password":"pass-two"}]}`))
 		case r.URL.Path == "/api/v1/backup-policy" && r.Method == http.MethodGet:
 			w.Write([]byte(`{"daily":7,"weekly":4,"monthly":6,"time":"03:00","target":"s3:old/path","credentialNames":[]}`))
 		case r.URL.Path == "/api/v1/backup-policy" && r.Method == http.MethodPut:
@@ -489,6 +489,29 @@ func TestBackupCredentialsComeFromTheEnvironment(t *testing.T) {
 	}
 }
 
+// G18: the SSH key and the host keys of an SFTP server come from files.
+func TestBackupCredentialsOfAnSFTPServerComeFromFiles(t *testing.T) {
+	srv, calls := pagedPanel(t)
+	defer srv.Close()
+	a, _ := testApp(srv)
+	dir := t.TempDir()
+	key, hosts := filepath.Join(dir, "key"), filepath.Join(dir, "known_hosts")
+	os.WriteFile(key, []byte("KEY LINE 1\nKEY LINE 2\n"), 0o600)
+	os.WriteFile(hosts, []byte("[backup.example.com]:23 ssh-ed25519 AAAA\n"), 0o600)
+	if err := a.dispatch(context.Background(), []string{"backups", "policy", "set", "--target", "sftp://u1@backup.example.com:23//backups", "--ssh-key", key}); err == nil {
+		t.Error("--ssh-key with no --known-hosts is accepted")
+	}
+	if err := a.dispatch(context.Background(), []string{"backups", "policy", "set", "--target", "sftp://u1@backup.example.com:23//backups", "--ssh-key", key, "--known-hosts", hosts}); err != nil {
+		t.Fatal(err)
+	}
+	body := (*calls)[len(*calls)-1]
+	for _, want := range []string{`"SFTP_PRIVATE_KEY":"KEY LINE 1\nKEY LINE 2\n"`, `"SFTP_KNOWN_HOSTS":"[backup.example.com]:23 ssh-ed25519 AAAA\n"`, `"target":"sftp://u1@backup.example.com:23//backups"`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("body %s does not have %s", body, want)
+		}
+	}
+}
+
 func TestBackupRepositoryPassword(t *testing.T) {
 	srv, _ := pagedPanel(t)
 	defer srv.Close()
@@ -498,10 +521,10 @@ func TestBackupRepositoryPassword(t *testing.T) {
 	}
 	// Audit finding S2: each server has its own repository and password.
 	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
-	if len(lines) != 4 {
+	if len(lines) != 3 {
 		t.Fatalf("output:\n%s", out)
 	}
-	for i, want := range [][]string{{"web-1", "s3:host/bucket/servers/S1", "pass-one"}, {"web-2", "s3:host/bucket/servers/S2", "pass-two"}, {"(all servers, earlier version)", "s3:host/bucket", "pass-old"}} {
+	for i, want := range [][]string{{"web-1", "s3:host/bucket/servers/S1", "pass-one"}, {"web-2", "s3:host/bucket/servers/S2", "pass-two"}} {
 		for _, w := range want {
 			if !strings.Contains(lines[i+1], w) {
 				t.Errorf("line %q does not have %q", lines[i+1], w)

@@ -12,6 +12,12 @@ info:
 
     Each API token has scopes and an expiry date (FR-104). A GET request needs the
     `<area>:read` scope. Other methods need `<area>:write`. A write scope also gives read access.
+    A GET request that shows a secret needs the write scope: the TSIG key of the zone transfers
+    (`dns:write`), the TSIG key of a secondary DNS server and the password of the backup
+    repository (`platform:write`). The settings that apply to all customers need the scope
+    `platform`: the plans (POST, PATCH and DELETE), the default brand, the backup policy, the
+    secondary DNS servers and the single sign-on providers. A sign-in session gets the scopes of
+    the team role of the user (TeamRole).
   license:
     name: AGPL-3.0-only
     identifier: AGPL-3.0-only
@@ -42,6 +48,8 @@ tags:
   - name: Previews
     description: The preview websites of the pull requests of a website that deploys from Git.
   - name: Databases
+  - name: Storage
+    description: S3-compatible storage for websites, with SeaweedFS. Refer to docs/storage.md. These routes need the storage scope.
   - name: DNS
     description: DNS hosting. The zones of the customers and their records.
   - name: Certificates
@@ -439,6 +447,28 @@ paths:
               schema: { $ref: '#/components/schemas/Me' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
 
+  /v1/me/interface:
+    patch:
+      tags: [Auth]
+      summary: Change your theme or your language
+      description: >-
+        Needs a sign-in session token. An API token cannot change these settings of the web
+        panel. A field that the request does not have stays the same. A null value removes the
+        choice: the web panel then uses the default of the brand of the user.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/InterfacePreferences' }
+      responses:
+        '200':
+          description: The choices of the user.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/InterfacePreferences' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/Invalid' }
+
   /v1/me/password:
     put:
       tags: [Auth]
@@ -713,7 +743,7 @@ paths:
     get:
       tags: [Auth]
       summary: List the single sign-on providers
-      description: Only for an administrator, with the users scope.
+      description: Only for an administrator, with the users and platform scopes.
       responses:
         '200':
           description: The providers.
@@ -796,11 +826,62 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '422': { $ref: '#/components/responses/Invalid' }
 
+  /v1/me/sessions:
+    get:
+      tags: [Auth]
+      summary: List your sign-in sessions
+      description: The sessions that did not expire, with the device and the client address of the sign-in. The list also has the support sessions of your provider (POST /v1/users/{id}/support-session), with no device and no address. Needs the tokens:read scope.
+      responses:
+        '200':
+          description: The sessions. The session of the request has current true.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: { type: integer }
+                        device: { type: string, description: For example "Firefox on Linux". }
+                        ip: { type: [string, 'null'] }
+                        createdAt: { type: string, format: date-time }
+                        lastUsedAt: { type: [string, 'null'], format: date-time }
+                        expiresAt: { type: [string, 'null'], format: date-time }
+                        current: { type: boolean }
+                        support: { type: boolean, description: A support session of your provider. You can end it. }
+    delete:
+      tags: [Auth]
+      summary: Sign out all your other sessions
+      description: Signs out all your sign-in sessions except the session of the request. It also ends the support sessions that you started (POST /v1/users/{id}/support-session), and deletes the tokens of your plugin pages and actions. Your API tokens stay. Needs the tokens:write scope.
+      responses:
+        '200':
+          description: Signed out.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  signedOut: { type: integer, description: The number of sessions and support sessions that ended. }
+
+  /v1/me/sessions/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: integer } }
+    delete:
+      tags: [Auth]
+      summary: Sign out one session
+      description: Signs out one of your sign-in sessions, or ends a support session as you. The sign-out of a sign-in session also deletes the tokens of your plugin pages and actions. Needs the tokens:write scope.
+      responses:
+        '204': { description: Signed out. }
+        '404': { $ref: '#/components/responses/NotFound' }
+
   /v1/tokens:
     get:
       tags: [Auth]
       summary: List your API tokens
-      description: Needs a session token or the tokens:read scope.
+      description: Needs a session token or the tokens:read scope. The list has no sign-in sessions. Refer to /v1/me/sessions.
       responses:
         '200':
           description: The tokens. The secret part is not shown again.
@@ -879,9 +960,11 @@ paths:
       tags: [Websites]
       summary: Create a website
       description: >-
-        FR-201. The panel selects the web server with the fewest websites when you do not give
-        `serverId`. A healthy server comes before a degraded server. A server in a different state
-        does not get a website. A PHP website starts with the extensions opcache, intl, gd, zip,
+        FR-201. When you do not give `serverId`, the panel selects a web server that accepts new
+        websites, by the server group and the placement policy of the plan (docs/server-groups.md).
+        The default policy selects the server with the fewest websites. A healthy server comes
+        before a degraded server. A server in a different state does not get a website. A PHP
+        website starts with the extensions opcache, intl, gd, zip,
         mysqli, pdo_mysql and pdo_pgsql when the plan has them. The edge proxy serves the primary
         domain only after it is verified (refer to "Add a redirect or an alias").
 
@@ -907,7 +990,7 @@ paths:
                 application: { type: string, maxLength: 100 }
                 imageId: { type: string }
                 planId: { type: string, description: The plan of the customer when you do not give it. Only an administrator or the reseller of the customer can give a different plan. A plan of a reseller is only for the customers below that reseller. }
-                serverId: { type: string }
+                serverId: { type: string, description: 'Only an administrator. Each server with the web role, also a server outside the server group of the plan or a server that does not accept new websites.' }
                 customerId: { type: string, description: Necessary for administrators and resellers. }
                 wordpress:
                   allOf: [{ $ref: '#/components/schemas/WordPressInstall' }]
@@ -1399,16 +1482,51 @@ paths:
                 phpIni:
                   type: object
                   description: >-
-                    Permitted keys and values: memory_limit (16M to the memory limit of the website),
-                    upload_max_filesize and post_max_size (a size up to 16G), max_execution_time (1 to
-                    3600), max_input_vars (100 to 100000), display_errors (On or Off), date.timezone (a
-                    time zone), opcache.memory_consumption (8 to the memory limit in megabytes). The
-                    panel refuses -1 (no limit).
+                    All the php.ini values of the website. The object replaces the values that the
+                    website has, so give each value. An empty object removes all values.
+                    `GET /v1/php-ini-settings` gives the permitted
+                    keys, and the type and the range of each value (the table phpIni of
+                    schema/input-rules.json). A size or a number of megabytes with `memoryBound` cannot
+                    be more than the memory limit of the website. The panel refuses -1 (no limit). An
+                    error has the key `phpIni.KEY` for each value that is not valid.
                   additionalProperties: { type: string }
       responses:
         '202': { $ref: '#/components/responses/WebsiteJob' }
         '200': { description: Nothing changed. `job` is null. }
         '422': { $ref: '#/components/responses/Invalid' }
+
+  /v1/php-ini-settings:
+    get:
+      tags: [Websites]
+      summary: List the php.ini settings that a website can change
+      description: |
+        The keys that `PUT /v1/websites/{websiteId}/runtime` accepts in `phpIni`, with the type and
+        the range of each value. The table phpIni of schema/input-rules.json gives the settings,
+        and the agent checks each value with the same table. Refer to docs/php.md.
+      responses:
+        '200':
+          description: The settings, in alphabetical order of their keys.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      type: object
+                      required: [key, type, description, example, min, max, unit, values, memoryBound]
+                      properties:
+                        key: { type: string, description: 'For example memory_limit.' }
+                        type: { type: string, enum: [bool, enum, int, size, timezone] }
+                        description: { type: string }
+                        example: { type: string, description: 'A valid value, for example 256M.' }
+                        min: { type: [integer, 'null'], description: 'The smallest value of an int (in its unit) or of a size (in bytes).' }
+                        max: { type: [integer, 'null'], description: 'The largest value of an int (in its unit) or of a size (in bytes).' }
+                        unit: { type: [string, 'null'], enum: [bytes, megabytes, seconds, null], description: The unit of an int. }
+                        values: { type: [array, 'null'], items: { type: string }, description: 'The permitted values of an enum, or On and Off for a bool.' }
+                        memoryBound: { type: boolean, description: The value cannot be more than the memory limit of the website. }
 
   /v1/websites/{websiteId}/runtime/revert:
     parameters:
@@ -1853,6 +1971,268 @@ paths:
         '409': { description: The panel could not make the website. }
         '422': { $ref: '#/components/responses/Invalid' }
         '503': { description: The panel cannot connect to the server of the website. }
+
+  /v1/websites/{websiteId}/access:
+    parameters:
+      - { $ref: '#/components/parameters/WebsiteId' }
+    get:
+      tags: [Websites]
+      summary: Read who can open a website
+      description: >-
+        True in `panelOnly` when only the users of the panel who can see the website can open it.
+        The edge proxy then sends each other visitor to the sign-in page of the panel.
+      responses:
+        '200':
+          description: The access of the website.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  access: { $ref: '#/components/schemas/WebsiteAccess' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [Websites]
+      summary: Change who can open a website
+      description: >-
+        With `panelOnly` true, the edge proxy lets a request through to the website only with the
+        access cookie of the website. A visitor with no cookie goes to the page
+        `/websites/{websiteId}/open` of the panel. A user who can see the website gets a one-time
+        ticket there, and the agent changes the ticket for a cookie for 12 hours. A website for
+        panel users only has no page cache, and an uptime check gets a redirect (302). The agent
+        changes only the route of the website in the edge proxy (a job `SetWebsiteEdge`). The
+        container does not restart.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [panelOnly]
+              properties:
+                panelOnly: { type: boolean }
+      responses:
+        '202':
+          description: The panel saved the change. The job applies it.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  access: { $ref: '#/components/schemas/WebsiteAccess' }
+                  job: { $ref: '#/components/schemas/Job' }
+        '200': { description: Nothing changed. `job` is null. }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: The customer of the website is suspended, the panel could not make the website, or the website has no domains (a private website or a worker). }
+        '422': { $ref: '#/components/responses/Invalid' }
+
+  /v1/websites/{websiteId}/access/sign-out:
+    parameters:
+      - { $ref: '#/components/parameters/WebsiteId' }
+    post:
+      tags: [Websites]
+      summary: Sign out all users of a website for panel users only
+      description: >-
+        Makes a new access key for the website (a job `SetWebsiteEdge`). The cookies and the
+        tickets of the old key are not valid, so each user must open the website from the panel
+        again.
+      responses:
+        '202':
+          description: The job gives the new key to the agent.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  job: { $ref: '#/components/schemas/Job' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: All visitors can open the website, the customer is suspended, the panel could not make the website, or the website has no domains. }
+
+  /v1/websites/{websiteId}/access/ticket:
+    parameters:
+      - { $ref: '#/components/parameters/WebsiteId' }
+    post:
+      tags: [Websites]
+      summary: Open a website for panel users only
+      description: >-
+        Gives the address that signs the user in to the website: the path
+        `/.cloudfactory/sign-in` on a domain of the website, with a one-time ticket for 60
+        seconds. Send the browser there at once. The agent sets the access cookie and sends the
+        browser to the path of `to`. An address on a host that is not a domain of the website
+        opens the home page of the primary domain. The panel records each ticket in the audit
+        log.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                to: { type: [string, 'null'], maxLength: 2048, description: 'The https address on the website to open, for example https://example.com/wp-admin/.' }
+      responses:
+        '200':
+          description: The sign-in address.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  url: { type: string, format: uri }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: All visitors can open the website, the customer is suspended, the panel could not make the website, or the website has no domains. }
+        '422': { $ref: '#/components/responses/Invalid' }
+        '429': { description: Too many tickets. Try again after one minute. }
+
+  /v1/websites/{websiteId}/cache:
+    parameters:
+      - { $ref: '#/components/parameters/WebsiteId' }
+    get:
+      tags: [Websites]
+      summary: Read the page cache of a website
+      description: >-
+        The page cache of the website in the edge proxy, and whether the plan of the website
+        permits a page cache.
+      responses:
+        '200':
+          description: The page cache.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  cache: { $ref: '#/components/schemas/WebsiteCache' }
+                  planAllows: { type: boolean, description: True when the plans of the website and of its reseller permit a page cache (the plan feature `page_cache`). }
+                  panelOnly: { type: boolean, description: True when only panel users can open the website. Such a website has no page cache. }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [Websites]
+      summary: Change the page cache of a website
+      description: >-
+        Changes the parts of the page cache that the request has. A part that the request does not
+        have keeps its value. The edge proxy keeps the pages that the website gives to visitors
+        who did not sign in, in the memory of the server. It does not keep a page for a request
+        that is not GET or HEAD, a request with a sign-in, cart or comment cookie of WordPress or
+        WooCommerce, a request with `Authorization`, a file that is not a page, the paths of the
+        administration and of the cart, a path that the request excludes, or an answer with a
+        cookie. The agent changes only the route of the website in the edge proxy (a job
+        `SetWebsiteEdge`), and empties the cache of the website. The container does not restart.
+        Only a website with domains has a page cache. The plan of the website must permit a page
+        cache to turn it on: if not, the error is on `plan`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/WebsiteCacheChange' }
+      responses:
+        '202':
+          description: The panel saved the change. The job applies it.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  cache: { $ref: '#/components/schemas/WebsiteCache' }
+                  planAllows: { type: boolean }
+                  panelOnly: { type: boolean }
+                  job: { $ref: '#/components/schemas/Job' }
+        '200': { description: Nothing changed. `job` is null. }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: The customer of the website is suspended, the panel could not make the website, or the website has no domains (a private website or a worker). }
+        '422': { $ref: '#/components/responses/Invalid' }
+
+  /v1/websites/{websiteId}/cache/purge:
+    parameters:
+      - { $ref: '#/components/parameters/WebsiteId' }
+    post:
+      tags: [Websites]
+      summary: Purge the page cache of a website
+      description: >-
+        Removes the pages of the website from the page cache (a job `PurgeWebsiteCache`). The panel
+        also purges the cache after each deploy, restore, import, WordPress update and WP-CLI
+        command. In a WordPress site, a must-use plugin of the agent purges the cache when the
+        content changes.
+      responses:
+        '202':
+          description: The job removes the pages.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  job: { $ref: '#/components/schemas/Job' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: The page cache of the website is off, only panel users can open the website, the customer is suspended, the panel could not make the website, or the website has no domains. }
+        '429': { description: Too many purges. Try again after one minute. }
+
+  /v1/websites/{websiteId}/maintenance:
+    parameters:
+      - { $ref: '#/components/parameters/WebsiteId' }
+    get:
+      tags: [Websites]
+      summary: Read the maintenance mode of a website
+      description: >-
+        The maintenance mode of the website in the edge proxy, and the IP address of the user. The
+        edge proxy compares the address that connects to it, so use `yourAddress` to let the user
+        see the website.
+      responses:
+        '200':
+          description: The maintenance mode.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  maintenance: { $ref: '#/components/schemas/WebsiteMaintenance' }
+                  yourAddress: { type: string, example: 203.0.113.7 }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [Websites]
+      summary: Change the maintenance mode of a website
+      description: >-
+        Changes the parts of the maintenance mode that the request has. A part that the request
+        does not have keeps its value. In maintenance mode, the edge proxy gives the maintenance
+        page with the status 503 and the header `Retry-After` to each visitor. The allowed
+        addresses see the website, and the protection of the website applies to them. The agent
+        changes only the route of the website in the edge proxy (a job `SetWebsiteEdge`): the
+        container does not restart. Only a website with domains has a maintenance mode.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/WebsiteMaintenanceChange' }
+      responses:
+        '202':
+          description: The panel saved the change. The job applies it.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  maintenance: { $ref: '#/components/schemas/WebsiteMaintenance' }
+                  job: { $ref: '#/components/schemas/Job' }
+        '200': { description: Nothing changed. `job` is null. }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: The customer of the website is suspended, the panel could not make the website, or the website has no domains (a private website or a worker). }
+        '422': { $ref: '#/components/responses/Invalid' }
+
+  /v1/websites/{websiteId}/maintenance/page:
+    parameters:
+      - { $ref: '#/components/parameters/WebsiteId' }
+    get:
+      tags: [Websites]
+      summary: Read the maintenance page of a website
+      description: >-
+        The HTML of the maintenance page that the visitors see, with the brand of the customer and
+        the message of the website. Show it in a sandboxed frame.
+      parameters:
+        - { name: message, in: query, schema: { type: string, maxLength: 1000 }, description: A message to show in place of the saved message, for a preview. An empty value is the message of the brand. }
+      responses:
+        '200':
+          description: The page.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EdgePageHtml' }
+        '404': { $ref: '#/components/responses/NotFound' }
 
   /v1/websites/{websiteId}/malware-scans:
     parameters:
@@ -3358,7 +3738,7 @@ paths:
                   description: A name for the customer, for example "shop". With none, the name is the engine and a number, for example "mariadb-1".
                 customerId: { type: [string, 'null'], description: Default is the customer of the user. }
                 planId: { type: [string, 'null'], description: Default is the plan of the customer. A plan of a reseller is only for the customers below that reseller. }
-                serverId: { type: [string, 'null'], description: An administrator can select each server with the web role. Other users can select a server that has a website of the customer. }
+                serverId: { type: [string, 'null'], description: An administrator can select each server with the web role. Other users can select a server that has a website of the customer and that accepts new websites. }
                 limits: { $ref: '#/components/schemas/DatabaseLimits' }
       responses:
         '202':
@@ -3523,6 +3903,137 @@ paths:
                     items: { $ref: '#/components/schemas/Job' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/Invalid' }
+
+  /v1/storage-instances:
+    get:
+      tags: [Storage]
+      summary: List storage instances
+      description: >-
+        The storage instances of the customers that you can see. A storage instance is one
+        SeaweedFS process of one customer on one storage server, in its own gVisor sandbox, with
+        its own Unix user and its own limits. A customer has one storage instance on each storage
+        server that it uses.
+      parameters:
+        - { name: customerId, in: query, schema: { type: string } }
+        - { name: serverId, in: query, schema: { type: string } }
+      responses:
+        '200':
+          description: The storage instances.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/StorageInstance' } }
+    post:
+      tags: [Storage]
+      summary: Create a storage instance
+      description: >-
+        Only an administrator. With no `serverId`, the panel selects the ready storage server with
+        the smallest total disk limit of its storage instances. With no `limits`, the storage
+        instance gets 1 vCPU, 512 MB of memory and 10 GB of disk space. The response is 422 when
+        the customer has a storage instance on the server, and when storage on the server is not
+        ready. Not tested on a real server.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [customerId]
+              properties:
+                customerId: { type: string }
+                serverId: { type: [string, 'null'], description: A server with the storage role and storage that is ready. }
+                limits: { $ref: '#/components/schemas/StorageLimits' }
+      responses:
+        '202':
+          description: The job makes the storage instance.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  storageInstance: { $ref: '#/components/schemas/StorageInstance' }
+                  job: { $ref: '#/components/schemas/Job' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { description: The customer is suspended. }
+        '422': { $ref: '#/components/responses/Invalid' }
+
+  /v1/storage-instances/{id}:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    get:
+      tags: [Storage]
+      summary: Get a storage instance
+      responses:
+        '200':
+          description: The storage instance.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StorageInstance' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [Storage]
+      summary: Change the limits of a storage instance
+      description: >-
+        Only an administrator. New limits restart the SeaweedFS process. To make the disk smaller,
+        the agent stops the process. When the data does not fit on the smaller disk, the job
+        fails, and the storage instance keeps its limits.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [limits]
+              properties:
+                limits: { $ref: '#/components/schemas/StorageLimits' }
+      responses:
+        '200':
+          description: Changed. `job` is null when the limits did not change.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  storageInstance: { $ref: '#/components/schemas/StorageInstance' }
+                  job: { oneOf: [{ $ref: '#/components/schemas/Job' }, { type: 'null' }] }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/Invalid' }
+    delete:
+      tags: [Storage]
+      summary: Remove a storage instance
+      description: >-
+        Only an administrator. The agent stops the SeaweedFS process and removes its data. The
+        storage instance has the status `removing` until the job is complete.
+      responses:
+        '202': { $ref: '#/components/responses/JobOnly' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/Invalid' }
+
+  /v1/storage-instances/{id}/retry:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    post:
+      tags: [Storage]
+      summary: Make a failed storage instance again
+      description: Only an administrator. For a storage instance with the status `failed`. The response is 422 for each other status.
+      responses:
+        '202':
+          description: The job makes the storage instance.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  storageInstance: { $ref: '#/components/schemas/StorageInstance' }
+                  job: { $ref: '#/components/schemas/Job' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: The customer is suspended. }
         '422': { $ref: '#/components/responses/Invalid' }
 
   /v1/networks:
@@ -4122,7 +4633,7 @@ paths:
     get:
       tags: [DNS]
       summary: Get the TSIG key of the zone transfers
-      description: The audit log records each request. The limit is 10 requests in one minute.
+      description: Needs the scope dns:write, because the answer is a secret. The audit log records each request. The limit is 10 requests in one minute.
       responses:
         '200':
           description: The TSIG key.
@@ -4238,7 +4749,7 @@ paths:
     get:
       tags: [DNS]
       summary: Get the TSIG key of a secondary DNS server
-      description: Administrators only. The audit log records each request. The limit is 10 requests in one minute.
+      description: Administrators only, with the scope platform:write, because the answer is a secret. The audit log records each request. The limit is 10 requests in one minute.
       responses:
         '200':
           description: The TSIG key.
@@ -4433,7 +4944,9 @@ paths:
 
 
         A customer has all its mail domains on one server. By default, that is the first
-        server with email turned on. Only an administrator can set `serverId`. The mail server
+        server with email turned on that accepts new websites: a server of the server group of
+        the plan first, and never a server of a different reserved group
+        (docs/server-groups.md). Only an administrator can set `serverId`. The mail server
         makes the DKIM keys of the domain. When the job is complete, `records` of the mail
         domain has the DNS records to add.
       requestBody:
@@ -4515,6 +5028,42 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/MailDomain' }
         '404': { $ref: '#/components/responses/NotFound' }
+
+  /v1/mail/domains/{id}/logs:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    get:
+      tags: [Email]
+      summary: Search the delivery log of a mail domain
+      description: >-
+        The delivery log has one entry for each step of a message: the mail server accepted,
+        delivered, deferred, bounced or refused it, or put it in a junk folder. The agent reads
+        the log of the mail server from the journal of the server. One mail server has the
+        mail of many customers, so the answer has only the entries of this mail domain. A
+        message from a different sender shows only its recipients in this domain. A message
+        from this domain does not show the destinations of a forwarder of a different
+        customer. The search starts when the panel added the domain. Each member of a mail
+        cluster has its own journal: the panel asks each member that is not offline and merges
+        the entries. The newest entry comes first. To read older entries, send the same search
+        again with `cursor` set to `next`.
+      parameters:
+        - { $ref: '#/components/parameters/MailLogAddress' }
+        - { $ref: '#/components/parameters/MailLogStatus' }
+        - { $ref: '#/components/parameters/LogText' }
+        - { $ref: '#/components/parameters/LogFrom' }
+        - { $ref: '#/components/parameters/LogTo' }
+        - { $ref: '#/components/parameters/LogCursor' }
+        - { $ref: '#/components/parameters/LogLimit' }
+      responses:
+        '200':
+          description: The entries that agree with the search.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MailLogSearchResult' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: The mail server is not ready. }
+        '422': { $ref: '#/components/responses/Invalid' }
+        '503': { description: The panel cannot connect to the mail server. }
 
   /v1/mail/domains/{id}/retry:
     parameters:
@@ -4713,9 +5262,17 @@ paths:
         automatic message. The mail server keeps the text when the autoresponder is off.
 
 
-        The mail server runs one Sieve script for each mailbox. When the autoresponder is on,
-        the filter rules of the mailbox (`filterScript`) stop, and they do not start again when
-        the autoresponder is off.
+        The mail server runs one Sieve script for each mailbox. The filter rules of the webmail
+        include the autoresponder, so they continue to work. Other filter rules, for example the
+        rules of a mail program (`filterScript`), stop while the autoresponder is on. When
+        `filterScriptRestarts` is true, they start again when this request turns off the
+        autoresponder.
+
+
+        When the mailbox is full, the mail server does not change the filter rules of the
+        webmail, and the answer is 422. A request that turns on the autoresponder leaves it
+        off. A request that turns off the autoresponder sets its last day to now, so that it
+        does not answer.
       requestBody:
         required: true
         content:
@@ -4848,6 +5405,14 @@ paths:
         website keeps the files that are not in the snapshot, unless removeNewFiles is true.
         A snapshot with the part `databases` has only databases: the scope must be `database`,
         and the agent of the server of the snapshot does the restore.
+
+
+        G18: a restore of the full website also restores the databases of the snapshot, unless
+        includeDatabases is false. The agent checks the dump of each database before it
+        changes the website. Then it restores the files, and then the databases. The restore
+        includes each database that the website has now, in a database server on the server
+        of the snapshot. skippedDatabases gives the other databases, with the reason. The
+        token needs the scopes websites:write and databases:write.
       requestBody:
         required: true
         content:
@@ -4864,8 +5429,34 @@ paths:
                   description: >-
                     Only with the scope "website". The agent removes all files of the website
                     that are not in the snapshot, for example files that an attacker added.
+                includeDatabases:
+                  type: boolean
+                  default: true
+                  description: >-
+                    Only with the scope "website". False restores the files only, and the token
+                    then needs only the scope websites:write.
       responses:
-        '202': { $ref: '#/components/responses/JobOnly' }
+        '202':
+          description: The restore job is in the queue.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  job: { $ref: '#/components/schemas/Job' }
+                  databases:
+                    type: array
+                    description: The databases that the restore includes, as "engine:name".
+                    items: { type: string }
+                  skippedDatabases:
+                    type: array
+                    description: The databases of the snapshot that a full restore does not include.
+                    items:
+                      type: object
+                      properties:
+                        database: { type: string, description: '"engine:name"' }
+                        reason: { type: string }
+        '403': { $ref: '#/components/responses/Forbidden' }
         '422': { $ref: '#/components/responses/Invalid' }
 
   /v1/exports:
@@ -5109,14 +5700,14 @@ paths:
       - { name: serverId, in: path, required: true, schema: { type: string }, description: The ID of a server with the role "web". }
     put:
       tags: [Backups]
-      summary: Set the object storage key of one server
+      summary: Set the backup storage key of one server
       description: >-
         Administrators only. Make a key at the storage provider that has access to the
         repository of this server only (the field "repository" of the server in the backup
         policy). The panel keeps the key encrypted, never shows it, and sends it to this
         server only. A server with no key of its own gets the shared credentials of the
-        backup policy. A restore from the repository that all servers used in an earlier
-        version always uses the shared credentials.
+        backup policy. With an SFTP target, the key must have SFTP_PRIVATE_KEY and
+        SFTP_KNOWN_HOSTS.
       requestBody:
         required: true
         content:
@@ -5129,7 +5720,7 @@ paths:
                   type: object
                   writeOnly: true
                   minProperties: 1
-                  description: The restic environment variables of the key, for example AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY. They replace the key that the server has.
+                  description: The credentials of the key, for example AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY, or SFTP_PRIVATE_KEY and SFTP_KNOWN_HOSTS. They replace the key that the server has. The names are the same as in the credentials of the backup policy.
                   additionalProperties: { type: string }
       responses:
         '200':
@@ -5142,7 +5733,7 @@ paths:
         '422': { $ref: '#/components/responses/Invalid' }
     delete:
       tags: [Backups]
-      summary: Remove the object storage key of one server
+      summary: Remove the backup storage key of one server
       description: Administrators only. The server then gets the shared credentials of the backup policy.
       responses:
         '200':
@@ -5153,13 +5744,51 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
 
+  /v1/panel-backups:
+    get:
+      tags: [Backups]
+      summary: List the backups of the panel
+      description: >-
+        Administrators only. Each backup is a restic snapshot with the dump of the panel
+        database, the settings and the certificates of the panel, and the identity of the agent
+        of the panel server. The repository is "panel" below the backup target. The recovery key
+        of the panel server encrypts it, and the panel does not have the key. The nightly job
+        makes a backup at the time of the backup policy, and the installer makes one before an
+        update of the panel. To restore a backup, run "cf-agent panel restore" as root on the
+        panel server. The newest backup is first. The answer has up to 100 backups.
+      responses:
+        '200':
+          description: The backups.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, repository, unavailable, running]
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/PanelBackup' } }
+                  repository: { type: [string, 'null'], description: The restic repository of the panel backups. Null when no backup target is set. }
+                  unavailable: { type: [string, 'null'], description: Why the panel cannot make a backup now. Null when it can. }
+                  running: { type: boolean, description: True when a backup of the panel is queued or runs. }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [Backups]
+      summary: Back up the panel now
+      description: >-
+        Administrators only. The agent of the panel server makes a manual backup of the panel
+        with the shared key of the backup storage. The panel keeps the newest manual backups
+        (`manual` in the backup policy). The panel has one backup at a time.
+      responses:
+        '202': { $ref: '#/components/responses/JobOnly' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/Invalid' }
+
   /v1/backup-policy/repository-password:
     get:
       tags: [Backups]
       summary: Get the backup repository and the repository password of each server
       description: >-
-        Administrators only. A token needs the scope backups:write, and the token of a plugin
-        cannot make this request. Each server that has websites has its own restic repository below
+        Administrators only. A token needs the scopes backups:read and platform:write, and the
+        token of a plugin cannot make this request. Each server that has websites has its own restic repository below
         the backup target, and its own repository password. The panel sends a password only to
         its server. Keep a copy of all passwords in a safe place: without the password of a
         server, you cannot restore the websites of that server with restic directly. Get the
@@ -5171,7 +5800,7 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [repositories, shared]
+                required: [repositories]
                 properties:
                   repositories:
                     type: array
@@ -5183,14 +5812,6 @@ paths:
                         server: { type: string, description: The name of the server. }
                         repository: { type: string, nullable: true, description: 'The restic repository of the server, for example s3:s3.amazonaws.com/bucket/servers/SERVER_ID. Null when no backup target is set.' }
                         password: { type: string }
-                  shared:
-                    type: object
-                    nullable: true
-                    description: The repository that all servers used in an earlier version of the panel. The panel uses it only to restore the snapshots from that time. Null when the panel never used it.
-                    required: [repository, password]
-                    properties:
-                      repository: { type: string, nullable: true }
-                      password: { type: string }
         '403': { $ref: '#/components/responses/Forbidden' }
 
   /v1/imports:
@@ -5413,7 +6034,19 @@ paths:
     post:
       tags: [Servers]
       summary: Make a join token
-      description: FR-1201. Give the token to the install script with `--join`. The token works once and expires after one day.
+      description: >-
+        FR-1201. Give the token to the install script with `--join`. The token works once and
+        expires after one day. The new server gets the server group and the location of the
+        token.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                serverGroupId: { type: [string, 'null'], description: The server group of the new server. }
+                location: { type: [string, 'null'], maxLength: 100, description: 'The location of the new server, for example `Frankfurt`.' }
       responses:
         '201':
           description: The token and the install command.
@@ -5427,6 +6060,8 @@ paths:
                   command: { type: string, description: The install command. When the panel has a CA, the command has its fingerprint (--panel-ca-sha256). }
                   installUrl: { type: string, description: 'The address of the installation script in the command: the script of the release of this panel, or the value of CF_INSTALL_URL.' }
                   panelCaSha256: { type: [string, 'null'], description: The SHA-256 fingerprint of the root certificate of the panel CA. }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/Invalid' }
 
   /v1/servers/{id}:
     parameters:
@@ -5453,6 +6088,13 @@ paths:
               properties:
                 name: { type: string, pattern: '^[a-z][a-z0-9-]{1,30}$' }
                 location: { type: string }
+                serverGroupId: { type: [string, 'null'], description: The server group of the server. Null removes the server from its group. }
+                acceptsWebsites:
+                  type: boolean
+                  description: >-
+                    False: the panel puts no new website on the server, and selects it for no new
+                    database server and no new mail domain. The server keeps its websites. An
+                    administrator can still select the server for a new website.
                 roles: { type: array, minItems: 1, items: { $ref: '#/components/schemas/ServerRole' } }
                 gvisorPlatform: { type: string, enum: [systrap, kvm], description: KVM needs a bare-metal server. }
                 updatePolicy: { type: string, enum: [security, all, manual] }
@@ -5805,6 +6447,37 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '422': { $ref: '#/components/responses/Invalid' }
 
+  /v1/servers/{id}/mail/logs:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    get:
+      tags: [Servers]
+      summary: Search the delivery log of the mail server of a server
+      description: >-
+        Only for administrators. The search and the answer are the same as for a mail domain.
+        With no `domain`, the answer has all the entries of the mail server. The panel asks
+        only this server, also when the server is a member of a mail cluster.
+      parameters:
+        - { $ref: '#/components/parameters/MailLogDomain' }
+        - { $ref: '#/components/parameters/MailLogAddress' }
+        - { $ref: '#/components/parameters/MailLogStatus' }
+        - { $ref: '#/components/parameters/LogText' }
+        - { $ref: '#/components/parameters/LogFrom' }
+        - { $ref: '#/components/parameters/LogTo' }
+        - { $ref: '#/components/parameters/LogCursor' }
+        - { $ref: '#/components/parameters/LogLimit' }
+      responses:
+        '200':
+          description: The entries that agree with the search.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MailLogSearchResult' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: 'Email is not turned on for this server, or its mail server is not ready.' }
+        '422': { $ref: '#/components/responses/Invalid' }
+        '503': { description: The panel cannot connect to the mail server. }
+
   /v1/servers/{id}/mail/settings:
     parameters:
       - { $ref: '#/components/parameters/Id' }
@@ -5857,6 +6530,156 @@ paths:
                 properties:
                   server: { $ref: '#/components/schemas/Server' }
                   job: { $ref: '#/components/schemas/Job' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/Invalid' }
+
+  /v1/servers/{id}/storage:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    put:
+      tags: [Servers]
+      summary: Set up storage on a server
+      description: >-
+        For a server with the role `storage`. The agent checks the signature of the SeaweedFS
+        image, gives the host name to the edge proxy, and gets a TLS certificate for the name.
+        The host name must point to the server in the DNS. Not tested on a real server.
+
+
+        The same request sets up storage again when its job failed. The response is 422 when the
+        server does not have the role, when the name is in use, when a change is in progress,
+        and when the host name changes while the server has storage instances.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [hostname]
+              properties:
+                hostname: { type: string, example: s3.example.net }
+      responses:
+        '202':
+          description: The job sets up storage.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  server: { $ref: '#/components/schemas/Server' }
+                  job: { $ref: '#/components/schemas/Job' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/Invalid' }
+
+  /v1/server-groups:
+    get:
+      tags: [Servers]
+      summary: List the server groups
+      description: Only an administrator. Refer to docs/server-groups.md.
+      responses:
+        '200':
+          description: The server groups, by name.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/ServerGroup' } }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [Servers]
+      summary: Add a server group
+      description: >-
+        Only an administrator. Put servers in the group with `PATCH /v1/servers/{id}`, and give
+        plans the group with `serverGroupId`. A new website of a plan with a group goes only to a
+        server of the group.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - { $ref: '#/components/schemas/ServerGroupInput' }
+                - { required: [name] }
+      responses:
+        '201':
+          description: Added.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ServerGroup' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/Invalid' }
+
+  /v1/server-groups/placement:
+    get:
+      tags: [Servers]
+      summary: Get the default placement policy
+      description: Only an administrator. The policy that selects the server of a new website of a plan with no server group.
+      responses:
+        '200':
+          description: The policy.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  policy: { $ref: '#/components/schemas/PlacementPolicy' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    put:
+      tags: [Servers]
+      summary: Set the default placement policy
+      description: Only an administrator. The default is `fewest-websites`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [policy]
+              properties:
+                policy: { $ref: '#/components/schemas/PlacementPolicy' }
+      responses:
+        '200':
+          description: The new policy.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  policy: { $ref: '#/components/schemas/PlacementPolicy' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/Invalid' }
+
+  /v1/server-groups/{id}:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    patch:
+      tags: [Servers]
+      summary: Change a server group
+      description: Only an administrator. A request can give only some of the fields.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ServerGroupInput' }
+      responses:
+        '200':
+          description: Changed.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ServerGroup' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/Invalid' }
+    delete:
+      tags: [Servers]
+      summary: Remove a server group
+      description: >-
+        Only an administrator. The answer is status 422 for a group with servers or with plans.
+        Move the servers to a different group, and select a different group for the plans, first.
+        The join tokens of the group that no server used stop.
+      responses:
+        '204': { description: Removed. }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '422': { $ref: '#/components/responses/Invalid' }
@@ -6031,6 +6854,122 @@ paths:
                           properties:
                             command: { type: string }
                             install: { type: string }
+
+  /v1/container-images:
+    get:
+      tags: [Images]
+      summary: List the container images of the customers
+      description: >-
+        Needs the websites:read scope. The container images of the customers that you can see
+        (docs/container-images.md). Only the websites of its customer can use an image. The
+        API never gives the password of a registry.
+      parameters:
+        - { name: customerId, in: query, schema: { type: string } }
+      responses:
+        '200':
+          description: The images, by name.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/ContainerImage' } }
+                  canAdd: { type: boolean, description: 'True for an administrator, a reseller, and an owner with a plan that has the switch "container_images".' }
+    post:
+      tags: [Images]
+      summary: Add a container image of a customer
+      description: >-
+        The panel asks the registry for the digest of the tag, and pins the image to that
+        digest. The panel connects only to a public address of the registry. The response is
+        422 when the plan of the customer does not have the switch "container_images" (an
+        administrator can add the image), when the registry has no such tag, and when the
+        registry refuses the sign-in.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, reference, tag]
+              properties:
+                customerId: { type: [string, 'null'], description: Default is the customer of the user. }
+                name: { type: string, maxLength: 100 }
+                reference: { type: string, maxLength: 200, description: 'With the host name of the registry and no tag, for example "ghcr.io/acme/shop".' }
+                tag: { type: string, pattern: '^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$' }
+                containerPort: { type: integer, minimum: 1, maximum: 65535, description: The HTTP port of the container. Default 8080. }
+                command: { type: [array, 'null'], items: { type: string }, description: The start command. Empty for the command of the image. }
+                registryUsername: { type: [string, 'null'], maxLength: 255, description: The user name for a private registry. }
+                registryPassword: { type: string, maxLength: 4096, description: The password or the token for a private registry. }
+      responses:
+        '201':
+          description: The image.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ContainerImage' }
+        '409': { description: The customer is suspended. }
+        '422': { $ref: '#/components/responses/Invalid' }
+
+  /v1/container-images/{id}:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    get:
+      tags: [Images]
+      summary: Get a container image of a customer
+      responses:
+        '200':
+          description: The image.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ContainerImage' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [Images]
+      summary: Change or update a container image of a customer
+      description: >-
+        A request with the tag (also the same tag) or with a new sign-in gets the digest from
+        the registry again. Then each website of the image that does not run the current
+        version (the digest, the port and the start command) gets it with a SetRuntime job,
+        also a website whose last update failed. When the job of a website fails, the website
+        keeps the version that it had. A request with no password keeps the password. A null
+        user name removes the sign-in. A user who is not an administrator can change only the
+        name when the plan of the customer does not permit own container images.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string, maxLength: 100 }
+                tag: { type: string, pattern: '^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$' }
+                containerPort: { type: integer, minimum: 1, maximum: 65535 }
+                command: { type: [array, 'null'], items: { type: string } }
+                registryUsername: { type: [string, 'null'], maxLength: 255 }
+                registryPassword: { type: string, maxLength: 4096 }
+      responses:
+        '200':
+          description: The image. No website needed a change.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ContainerImageChange' }
+        '202':
+          description: The image, and the jobs that update its websites.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ContainerImageChange' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: The customer is suspended. }
+        '422': { $ref: '#/components/responses/Invalid' }
+    delete:
+      tags: [Images]
+      summary: Remove a container image of a customer
+      description: >-
+        The response is 409 when a website uses the image, or when an open job can put the
+        image back on a website. A website that used the image before cannot go back to it.
+      responses:
+        '204': { description: The image is removed. }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: A website uses the image, or an open job can go back to it. }
 
   /v1/images:
     get:
@@ -6327,7 +7266,75 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/BrandInput' }
-        '422': { $ref: '#/components/responses/ValidationError' }
+        '422': { $ref: '#/components/responses/Invalid' }
+  /v1/edge-pages:
+    get:
+      tags: [Customers]
+      summary: Read the texts of the website pages of the brand
+      description: >-
+        Only an administrator or a reseller. The pages that the visitors of a website see in
+        place of the website: `maintenance`, `suspended` (the customer is suspended), `stopped` (the
+        owner stopped the website) and `newWebsite` (the first page of a new PHP website). An
+        administrator reads the texts of the default brand. A reseller reads the texts of its own
+        brand. A null text is the built-in text in `defaults`. A reseller that changed no text gets
+        the built-in texts, never the texts of the default brand.
+      responses:
+        '200':
+          description: The texts.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EdgePages' }
+        '403': { description: The user is not an administrator or a reseller. }
+    put:
+      tags: [Customers]
+      summary: Change the texts of the website pages of the brand
+      description: >-
+        Changes the texts that the request has. A null or empty text goes back to the built-in
+        text. The texts are plain text: the panel escapes each character, and an empty line starts
+        a new paragraph. The page also has the name and the colour of the brand, a link to the
+        panel and the support email. The websites of the brand that show a page now (stopped
+        websites and websites in maintenance mode) get the new page at once, at most 500 websites.
+        The other websites get the new page with their next job.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EdgePagesChange' }
+      responses:
+        '200':
+          description: The texts, and the number of jobs that send the new pages.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: '#/components/schemas/EdgePages' }
+                  - { type: object, properties: { jobs: { type: integer } } }
+        '403': { description: The user is not an administrator or a reseller. }
+        '422': { $ref: '#/components/responses/Invalid' }
+  /v1/edge-pages/preview:
+    post:
+      tags: [Customers]
+      summary: Show a website page with texts that are not saved
+      description: Only an administrator or a reseller. The HTML of one page, with the brand of the user and the texts of the request. A missing text is the saved text.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [page]
+              properties:
+                page: { $ref: '#/components/schemas/EdgePageName' }
+                title: { type: [string, 'null'], maxLength: 120 }
+                message: { type: [string, 'null'], maxLength: 1000 }
+      responses:
+        '200':
+          description: The page.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EdgePageHtml' }
+        '403': { description: The user is not an administrator or a reseller. }
+        '422': { $ref: '#/components/responses/Invalid' }
   /v1/plan-features:
     get:
       tags: [Customers]
@@ -6480,7 +7487,7 @@ paths:
     delete:
       tags: [Users]
       summary: Delete a user
-      description: Deletes the user with all sessions and API tokens. You cannot delete your own user. The rules of POST /v1/users apply. To delete an administrator, give your password and your TOTP code in the body.
+      description: Deletes the user with all sessions and API tokens. You cannot delete your own user. An account with more members must keep at least one manager. The rules of POST /v1/users apply. To delete an administrator, give your password and your TOTP code in the body.
       requestBody:
         content:
           application/json:
@@ -6493,6 +7500,7 @@ paths:
         '204': { description: Deleted. }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: The user is the last manager of an account that has more members. }
         '422': { $ref: '#/components/responses/Invalid' }
         '429': { description: Too many wrong passwords or codes for a change to an administrator. The Retry-After header gives the number of seconds to wait. }
 
@@ -6522,6 +7530,208 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '422': { $ref: '#/components/responses/Invalid' }
         '429': { description: Too many requests, or too many wrong passwords or codes for a change to an administrator. The Retry-After header gives the number of seconds to wait. }
+
+  /v1/users/{id}/support-session:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: integer } }
+    post:
+      tags: [Users]
+      summary: Sign in as a user of a customer
+      description: >-
+        Starts a support session: a token that uses the panel as the user, for 60 minutes. An
+        administrator signs in as a user of a customer. A reseller signs in as a user of its own
+        customers. Nobody signs in as an administrator, or as a user of the own account. Only a
+        sign-in session can start a support session, with the scope users:write, your password
+        and your TOTP code. The support session has the scopes of the user that your session also
+        has, but not tokens:write. It cannot change how the user signs in. The user gets an email
+        with the reason, and can end the session. The audit log records each change with your
+        name. To end the session, sign out with its token (POST /v1/auth/logout).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason, password]
+              properties:
+                reason: { type: string, minLength: 5, maxLength: 500, description: Why you sign in as the user. The user sees it in the email. }
+                password: { type: string, description: Your password. }
+                totp: { type: string, pattern: '^[0-9]{6}$', description: Your TOTP code. Necessary when your TOTP is on. }
+      responses:
+        '201':
+          description: The support session.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  token: { type: string }
+                  expiresAt: { type: string, format: date-time }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: The account of the user is suspended, or the user has a temporary password. }
+        '422': { $ref: '#/components/responses/Invalid' }
+        '429': { description: Too many requests, or too many wrong passwords or codes. The Retry-After header gives the number of seconds to wait. }
+
+  /v1/team:
+    get:
+      tags: [Users]
+      summary: List the team of your account
+      description: The members of your own account, with their team roles. For an administrator, the members are the administrators. For a reseller or a website owner, the members are the users of the same customer. The roles list gives the team roles that a member of this account can have. Needs the scope team:read.
+      responses:
+        '200':
+          description: The members and the team roles.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/TeamMember' } }
+                  roles:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        value: { $ref: '#/components/schemas/TeamRole' }
+                        label: { type: string }
+                        description: { type: string }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [Users]
+      summary: Add a team member
+      description: Adds a user to your own account with a team role. The panel sends no email. The answer has a temporary password one time. You cannot give a role with a scope that your token does not have. Needs the scope team:write. An administrator must be in a sign-in session and give the password and, when TOTP is on, a code.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, email, teamRole]
+              properties:
+                name: { type: string, maxLength: 200 }
+                email: { type: string, format: email }
+                teamRole: { $ref: '#/components/schemas/TeamRole' }
+                websiteIds: { $ref: '#/components/schemas/WebsiteList' }
+                password: { type: string, description: Your password. Necessary for an administrator. }
+                totp: { type: string, pattern: '^[0-9]{6}$', description: Your TOTP code. Necessary for an administrator when your TOTP is on. }
+      responses:
+        '201':
+          description: Added.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/NewUser' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/Invalid' }
+        '429': { description: Too many requests, or too many wrong passwords or codes. The Retry-After header gives the number of seconds to wait. }
+
+  /v1/team/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: integer } }
+    patch:
+      tags: [Users]
+      summary: Change the team role or the websites of a member
+      description: A new role, or a change between all websites and a list, deletes the sessions and the API tokens of the member, because they have the old scopes. You cannot change your own role, and the account must keep at least one manager. The rules of POST /v1/team apply.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                teamRole: { $ref: '#/components/schemas/TeamRole' }
+                websiteIds: { $ref: '#/components/schemas/WebsiteList' }
+                password: { type: string, description: Your password. Necessary for an administrator. }
+                totp: { type: string, pattern: '^[0-9]{6}$', description: Your TOTP code. Necessary for an administrator when your TOTP is on. }
+      responses:
+        '200':
+          description: Changed.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TeamMember' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: The member is the last manager of the account. }
+        '422': { $ref: '#/components/responses/Invalid' }
+        '429': { description: Too many requests, or too many wrong passwords or codes. The Retry-After header gives the number of seconds to wait. }
+    delete:
+      tags: [Users]
+      summary: Remove a team member
+      description: Deletes the user with all sessions and API tokens. You cannot remove your own user, and the account must keep at least one manager. The rules of POST /v1/team apply.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                password: { type: string, description: Your password. Necessary for an administrator. }
+                totp: { type: string, pattern: '^[0-9]{6}$', description: Your TOTP code. Necessary for an administrator when your TOTP is on. }
+      responses:
+        '204': { description: Removed. }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: The member is the last manager of the account. }
+        '422': { $ref: '#/components/responses/Invalid' }
+        '429': { description: Too many wrong passwords or codes. The Retry-After header gives the number of seconds to wait. }
+
+  /v1/team/{id}/sign-out:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: integer } }
+    post:
+      tags: [Users]
+      summary: Sign out a team member
+      description: Signs out all sign-in sessions of the member, for example after the loss of a laptop. It also ends the support sessions that the member started, and the support sessions as the member, and deletes the tokens of the plugin pages and actions of the member. The API tokens of the member stay. Needs the scope team:write.
+      responses:
+        '200':
+          description: Signed out.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  signedOut: { type: integer, description: The number of sessions. }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /v1/security-policy:
+    get:
+      tags: [Users]
+      summary: Get the session controls of the panel
+      description: The networks that administrators use the panel from, and the domain names that nobody can add. Only an administrator with the platform scope.
+      responses:
+        '200':
+          description: The policy.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SecurityPolicy' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    put:
+      tags: [Users]
+      summary: Change the session controls of the panel
+      description: >-
+        A field that the request does not give stays. The list of networks must allow your own
+        address. A change to the networks needs a sign-in session, your password and, when TOTP
+        is on, a code. Run "cf-agent panel unlock EMAIL --address IP" on the panel server to add
+        an address when no administrator can sign in.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                administratorNetworks: { type: array, maxItems: 100, items: { type: string }, description: IP addresses and networks in CIDR form. An empty list allows all networks. }
+                blockedDomains: { type: array, maxItems: 1000, items: { type: string }, description: Domain names. A name also blocks all of its sub-domains. }
+                password: { type: string, description: Your password. Necessary for a change to the networks. }
+                totp: { type: string, pattern: '^[0-9]{6}$', description: Your TOTP code. Necessary for a change to the networks when your TOTP is on. }
+      responses:
+        '200':
+          description: Changed.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SecurityPolicy' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/Invalid' }
+        '429': { description: Too many requests, or too many wrong passwords or codes. The Retry-After header gives the number of seconds to wait. }
 
   /v1/setup:
     get:
@@ -7407,9 +8617,10 @@ paths:
       tags: [Plugins]
       summary: Get a token for a plugin page
       description: >-
-        Only a sign-in session can make this request. The token belongs to you, has the scopes
-        of the plugin, and expires after 15 minutes. Your own rights still apply. The web panel
-        sends the token to the frame of the page with postMessage.
+        Only a sign-in session can make this request. The token belongs to you, has only the
+        scopes of the plugin that your team role also has, and expires after 15 minutes. Your
+        own rights still apply. The web panel sends the token to the frame of the page with
+        postMessage.
       responses:
         '201':
           description: The page token.
@@ -7456,8 +8667,8 @@ paths:
       summary: Run a plugin action
       description: >-
         Only a sign-in session can make this request. The panel sends the plugin a signed request
-        with a token that belongs to you, has the scopes of the plugin and expires after 15
-        minutes. You must be able to see the target. The plugin has 10 seconds to answer.
+        with a token that belongs to you, has only the scopes of the plugin that your team role
+        also has, and expires after 15 minutes. You must be able to see the target. The plugin has 10 seconds to answer.
       requestBody:
         required: true
         content:
@@ -7781,6 +8992,27 @@ components:
       in: query
       schema: { type: boolean, default: false }
       description: Also count all the entries that agree with the search, on all pages.
+    MailLogAddress:
+      name: address
+      in: query
+      schema: { type: string, example: info@acme.example.com }
+      description: >-
+        Only the entries with this mail address as the sender, the mailbox that sent the
+        message or a recipient. Use lower-case letters.
+    MailLogStatus:
+      name: status
+      in: query
+      schema: { type: string, example: 'bounced,refused' }
+      description: >-
+        The states of the entries, with commas between them: accepted, delivered, junk,
+        deferred, bounced and refused. The default is all states.
+    MailLogDomain:
+      name: domain
+      in: query
+      schema: { type: string, example: acme.example.com }
+      description: >-
+        Only the entries of this mail domain. A message from a different sender shows only
+        its recipients in this domain. The default is all the entries of the mail server.
 
   responses:
     DatabaseUserJob:
@@ -7904,7 +9136,7 @@ components:
         version: { type: string }
         publisher: { type: string }
         description: { type: string }
-        scopes: { type: array, items: { $ref: '#/components/schemas/Scope' }, description: 'Not tokens:read, tokens:write, users:write, plugins:read, plugins:write, packs:read or packs:write.' }
+        scopes: { type: array, items: { $ref: '#/components/schemas/Scope' }, description: 'Not tokens:read, tokens:write, users:write, plugins:read, plugins:write, packs:read, packs:write, exports:read, exports:write, team:read or team:write.' }
         events: { type: array, items: { $ref: '#/components/schemas/PluginEvent' } }
         webhook: { type: [string, 'null'], description: A path, for example /hooks/cloudfactory. }
         pages:
@@ -8184,7 +9416,42 @@ components:
           additionalProperties: { type: array, items: { type: string } }
     Scope:
       type: string
-      enum: [websites:read, websites:write, databases:read, databases:write, dns:read, dns:write, backups:read, backups:write, mail:read, mail:write, servers:read, servers:write, images:read, images:write, customers:read, customers:write, users:read, users:write, audit:read, tokens:read, tokens:write, plugins:read, plugins:write, packs:read, packs:write]
+      enum:
+        - audit:read
+        - backups:read
+        - backups:write
+        - customers:read
+        - customers:write
+        - databases:read
+        - databases:write
+        - dns:read
+        - dns:write
+        - exports:read
+        - exports:write
+        - images:read
+        - images:write
+        - mail:read
+        - mail:write
+        - notifications:read
+        - notifications:write
+        - packs:read
+        - packs:write
+        - platform:read
+        - platform:write
+        - plugins:read
+        - plugins:write
+        - servers:read
+        - servers:write
+        - storage:read
+        - storage:write
+        - team:read
+        - team:write
+        - tokens:read
+        - tokens:write
+        - users:read
+        - users:write
+        - websites:read
+        - websites:write
     User:
       type: object
       properties:
@@ -8192,14 +9459,38 @@ components:
         name: { type: string }
         email: { type: string }
         role: { type: string, enum: [administrator, reseller, owner] }
+        teamRole: { $ref: '#/components/schemas/TeamRole' }
         customerId: { type: [string, 'null'] }
         totpEnabled: { type: boolean }
         mustChangePassword: { type: boolean, description: The user has a temporary password and must set a new one. }
+    SecurityPolicy:
+      type: object
+      properties:
+        administratorNetworks: { type: array, items: { type: string }, description: 'IP addresses and networks in CIDR form, for example 203.0.113.0/24. An administrator uses the panel only from these networks, with a session or an API token. An empty list allows all networks. The users of plugins and the 15-minute tokens of plugin pages and actions are not in the rule.' }
+        blockedDomains: { type: array, items: { type: string }, description: 'Domain names that nobody, administrators included, can add as a website domain, a DNS zone or a mail domain. A name also blocks all of its sub-domains. The domains and the certificates that use a name now stay.' }
+        yourAddress: { type: string, description: The address of the request, as the panel sees it. }
+    TeamRole:
+      type: string
+      description: The role of the user in the team of its account. The role gives the scopes of a sign-in session (docs/security.md#team-roles).
+      enum:
+        - collaborator
+        - manager
+        - operator
+        - support
+        - viewer
     Me:
       allOf:
         - { $ref: '#/components/schemas/User' }
         - type: object
           properties:
+            scopes: { type: array, items: { $ref: '#/components/schemas/Scope' }, description: The scopes of the token of the request. }
+            limitedWebsites: { type: boolean, description: The user sees only the websites of its list. Refer to WebsiteList. }
+            supportSession:
+              type: [object, 'null']
+              description: In a support session, the staff member who started it. Null for all other tokens.
+              properties:
+                by: { type: string, description: The name of the staff member. }
+                expiresAt: { type: [string, 'null'], format: date-time }
             totpSetupRequired: { type: boolean, description: The user is an administrator or a reseller in a sign-in session with no TOTP. The user must turn on TOTP before all other work. }
             securityNotices:
               type: array
@@ -8207,17 +9498,46 @@ components:
               items:
                 type: object
                 properties:
-                  action: { type: string, enum: [Created administrator, Reset password of administrator, Reset password and removed TOTP of administrator, Deleted administrator] }
-                  target: { type: string, description: The email address of the administrator that changed. }
+                  action: { type: string, enum: [Changed role of administrator, Created administrator, Deleted administrator, Reset password and removed TOTP of administrator, Reset password of administrator] }
+                  target: { type: string, description: The email address of the administrator that changed. For a new administrator or a new team role, the team role follows in brackets, for example "jo@example.com (Support)". }
                   actor: { type: string }
                   at: { type: string, format: date-time }
             brand: { $ref: '#/components/schemas/Brand', description: 'White label: the brand that the user sees. A customer of a reseller sees only the brand of the reseller.' }
+            interface: { $ref: '#/components/schemas/InterfacePreferences' }
+    InterfacePreferences:
+      type: object
+      description: The theme and the language of the web panel that the user chose. A null value means the default of the brand (Brand.theme and Brand.locale).
+      properties:
+        theme: { type: [string, 'null'], enum: [system, light, dark, null], description: '"system" uses the setting of the device.' }
+        locale: { oneOf: [{ $ref: '#/components/schemas/Locale' }, { type: 'null' }] }
+    Locale:
+      type: string
+      description: A language of the web panel, as a language tag (BCP 47). docs/interface.md lists the languages.
+      enum:
+        - de
+        - en
     ManagedUser:
       allOf:
         - { $ref: '#/components/schemas/User' }
         - type: object
           properties:
             createdAt: { type: string, format: date-time }
+    TeamMember:
+      allOf:
+        - { $ref: '#/components/schemas/ManagedUser' }
+        - type: object
+          properties:
+            websiteIds: { $ref: '#/components/schemas/WebsiteList' }
+    WebsiteList:
+      type: [array, 'null']
+      items: { type: string }
+      description: >-
+        The websites that a collaborator or a viewer of a website owner can see. Null gives all
+        websites of the account. A member with a list uses only the routes of its own user, of
+        these websites, and the lists of the websites, the jobs, the uptime checks, the usage
+        alerts, the runtime images and the database servers. It cannot add websites, also not a
+        staging copy or a preview. Such a member gets only the scopes of the websites, the
+        databases, the backups and the tokens.
     NewUser:
       allOf:
         - { $ref: '#/components/schemas/ManagedUser' }
@@ -8388,6 +9708,51 @@ components:
       properties:
         value: { type: string }
         count: { type: integer }
+    MailLogSearchResult:
+      type: object
+      required: [entries, next, readBackTo, partial]
+      properties:
+        entries:
+          type: array
+          description: The newest entry first.
+          items: { $ref: '#/components/schemas/MailLogEntry' }
+        next: { type: [string, 'null'], description: 'The cursor of the next page of older entries, or null at the last page.' }
+        readBackTo:
+          type: [string, 'null']
+          format: date-time
+          description: >-
+            The search read the journal back to this time. Null when it read the full journal.
+            A page with no entries and a `next` means that no entries since this time agree
+            with the search.
+        partial:
+          type: boolean
+          description: >-
+            True when a member of the mail cluster did not answer. Then the list can be
+            incomplete.
+    MailLogEntry:
+      type: object
+      required: [at, status, event, queueId, sender, recipients, account, remote, code, detail, size]
+      properties:
+        at: { type: string, format: date-time, description: 'The time of the line in the journal, with microseconds.' }
+        status:
+          type: string
+          enum: [accepted, delivered, junk, deferred, bounced, refused]
+          description: >-
+            `accepted`: the mail server took the message from a different mail server or from
+            a mailbox. `delivered`: a mailbox or the mail server of the recipient has it.
+            `junk`: a mailbox has it in its junk folder. `deferred`: the mail server tries
+            again later. `bounced`: the mail server stops and sends a bounce message to the
+            sender. `refused`: the mail server refused the message or a recipient, and the
+            sender gets the error.
+        event: { type: string, example: delivery.delivered, description: The event of the mail server. }
+        queueId: { type: [string, 'null'], description: The ID of the message in the queue of the mail server. }
+        sender: { type: string, description: The address of the sender. Empty for a bounce message. }
+        recipients: { type: array, items: { type: string } }
+        account: { type: [string, 'null'], description: The mailbox that signed in and sent the message. }
+        remote: { type: [string, 'null'], description: 'The IP address of the client, or the host name of the mail server of the recipient.' }
+        code: { type: [integer, 'null'], description: The SMTP reply code. }
+        detail: { type: string, description: 'The reply of the other mail server, or the text of the event.' }
+        size: { type: [integer, 'null'], description: The size of the message in bytes. }
     UsageHistory:
       type: object
       properties:
@@ -8487,13 +9852,16 @@ components:
           items: { type: string }
           description: The names of the environment variables of the website. The API never gives the values.
         status: { $ref: '#/components/schemas/WebsiteStatus' }
+        maintenance: { type: boolean, description: True when the edge proxy gives the maintenance page to the visitors. }
         runtime:
           type: object
           properties:
             imageId: { type: string }
             family: { type: string }
             image: { type: string }
-            digest: { type: [string, 'null'] }
+            digest: { type: [string, 'null'], description: The digest that the website runs. }
+            ownImage: { type: boolean, description: True for a container image of the customer (docs/container-images.md). }
+            behind: { type: boolean, description: True when the website runs an older version of its own image. Its last update failed, or it moved to a different server during the update. }
             signatureVerified: { type: boolean }
             phpVersion: { type: [string, 'null'] }
             version: { type: [string, 'null'], description: 'The version of Node.js or Python, for example "24".' }
@@ -8633,6 +10001,13 @@ components:
         adminUser: { type: string, minLength: 3, maxLength: 60, description: 'The first administrator. Not "admin" or "administrator".', example: jane }
         adminEmail: { type: string, format: email }
         locale: { type: [string, 'null'], default: en_GB, description: A WordPress locale., example: de_DE }
+        plugins:
+          type: array
+          maxItems: 10
+          uniqueItems: true
+          description: The plugins from WordPress.org that the panel installs and activates after WordPress. A plugin that does not install does not stop the install. The site then gives the error.
+          items: { type: string, pattern: '^[A-Za-z0-9_][A-Za-z0-9._-]{0,99}$' }
+          example: [woocommerce]
     WordPressAdmin:
       type: object
       description: The sign-in of the first administrator. The panel shows the password one time and does not keep it.
@@ -8923,6 +10298,89 @@ components:
               id: { type: integer, example: 942100 }
               message: { type: string }
               data: { type: string, description: The part of the request that the rule found. }
+    WebsiteAccess:
+      type: object
+      description: Who can open a website.
+      properties:
+        panelOnly: { type: boolean, description: True when only the users of the panel who can see the website can open it. }
+    WebsiteCache:
+      type: object
+      description: The page cache of a website in the edge proxy.
+      properties:
+        enabled: { type: boolean, description: True when the edge proxy keeps the pages of the website. The plan of the website must permit a page cache. }
+        ttlSeconds: { type: integer, minimum: 60, maximum: 86400, description: The time that the edge proxy keeps a page. }
+        exclude: { type: array, maxItems: 50, items: { type: string }, description: 'The paths that the cache does not keep. A path that ends with `/` is the directory and all paths in it, for example /shop/.' }
+    WebsiteCacheChange:
+      type: object
+      description: The parts of the page cache to change.
+      properties:
+        enabled: { type: boolean }
+        ttlSeconds: { type: integer, minimum: 60, maximum: 86400 }
+        exclude: { type: array, maxItems: 50, items: { type: string, maxLength: 200 }, description: All excluded paths. }
+      example:
+        enabled: true
+        ttlSeconds: 600
+        exclude: [/members/]
+    WebsiteMaintenance:
+      type: object
+      description: The maintenance mode of a website in the edge proxy.
+      properties:
+        enabled: { type: boolean }
+        allow: { type: array, maxItems: 200, items: { type: string }, description: 'The IP addresses and ranges that see the website in maintenance mode, for example 203.0.113.0/24.' }
+        message: { type: [string, 'null'], maxLength: 1000, description: The message of this website on the maintenance page. Null is the message of the brand. }
+        since: { type: [string, 'null'], format: date-time, description: The start of the maintenance mode. Null when it is off. }
+    WebsiteMaintenanceChange:
+      type: object
+      description: The parts of the maintenance mode to change.
+      properties:
+        enabled: { type: boolean }
+        allow: { type: array, maxItems: 200, items: { type: string, maxLength: 64 }, description: All allowed addresses. }
+        message: { type: [string, 'null'], maxLength: 1000, description: Null or an empty text is the message of the brand. }
+      example:
+        enabled: true
+        allow: [203.0.113.7]
+        message: The shop opens again at 14:00.
+    EdgePageName:
+      type: string
+      enum: [maintenance, suspended, stopped, newWebsite]
+    EdgePageText:
+      type: object
+      properties:
+        title: { type: [string, 'null'], maxLength: 120 }
+        message: { type: [string, 'null'], maxLength: 1000 }
+    EdgePages:
+      type: object
+      properties:
+        pages:
+          type: object
+          description: The texts that the brand changed. Null is the built-in text.
+          properties:
+            maintenance: { $ref: '#/components/schemas/EdgePageText' }
+            suspended: { $ref: '#/components/schemas/EdgePageText' }
+            stopped: { $ref: '#/components/schemas/EdgePageText' }
+            newWebsite: { $ref: '#/components/schemas/EdgePageText' }
+        defaults:
+          type: object
+          description: The built-in texts of each page.
+          additionalProperties: { $ref: '#/components/schemas/EdgePageText' }
+    EdgePagesChange:
+      type: object
+      required: [pages]
+      properties:
+        pages:
+          type: object
+          properties:
+            maintenance: { $ref: '#/components/schemas/EdgePageText' }
+            suspended: { $ref: '#/components/schemas/EdgePageText' }
+            stopped: { $ref: '#/components/schemas/EdgePageText' }
+            newWebsite: { $ref: '#/components/schemas/EdgePageText' }
+      example:
+        pages:
+          maintenance: { title: Back soon, message: We are updating this website. }
+    EdgePageHtml:
+      type: object
+      properties:
+        html: { type: string, description: 'The page, with the doctype. It has no script.' }
     MalwareScans:
       type: object
       properties:
@@ -9470,6 +10928,16 @@ components:
             present: { type: integer, description: The messages that were in the mailbox already. }
             tooLarge: { type: integer, description: The messages that are larger than the upload limit of the mail server. The restore did not add them. }
             failed: { type: integer, description: The other messages that the mail server did not accept. }
+    PanelBackup:
+      type: object
+      required: [id, kind, resticId, sizeBytes, target, createdAt]
+      properties:
+        id: { type: string }
+        kind: { type: string, enum: [scheduled, manual, update], description: '`update`: the backup before an update of the panel.' }
+        resticId: { type: string, description: The ID of the restic snapshot. Give it to "cf-agent panel restore --snapshot". }
+        sizeBytes: { type: integer }
+        target: { type: string, description: The restic repository of the backup. }
+        createdAt: { type: string, format: date-time }
     AccountExport:
       type: object
       properties:
@@ -9512,22 +10980,39 @@ components:
         monthly: { type: integer, minimum: 0, maximum: 240 }
         time: { type: string, pattern: '^[0-2][0-9]:[0-5][0-9]$', description: The time of the nightly backups, in UTC. }
         manual: { type: integer, readOnly: true, description: The number of manual backups that the panel keeps for each website and each mailbox. The operator sets it with CF_MANUAL_BACKUPS. }
-        target: { type: string, description: 'A restic repository in object storage, for example "s3:s3.amazonaws.com/bucket/path" or "b2:bucket:path".' }
+        target:
+          type: string
+          maxLength: 1000
+          description: >-
+            A restic repository: S3 or compatible storage ("s3:s3.amazonaws.com/bucket/path"),
+            Backblaze B2 ("b2:bucket:path"), Azure ("azure:container:/path"), Google Cloud
+            Storage ("gs:bucket:/path"), an SFTP server ("sftp:user@host:/path" or
+            "sftp://user@host:port//path") or a restic REST server
+            ("rest:https://host:8000/path"). The address has no password and no user of a REST
+            server: they are credentials. The input rule "backupTarget" of
+            schema/input-rules.json has the full form.
         credentials:
           type: [object, 'null']
           writeOnly: true
           description: >-
-            The restic environment variables of the object storage, for example AWS_ACCESS_KEY_ID
-            and AWS_SECRET_ACCESS_KEY. The panel keeps them encrypted and never shows them. Leave
-            out to keep them. An empty object removes them.
-          additionalProperties: { type: string }
+            The credentials of the backup target. The panel keeps them encrypted and never shows
+            them. Leave out to keep them. An empty object removes them. The names are
+            AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, AWS_DEFAULT_REGION, B2_ACCOUNT_ID,
+            B2_ACCOUNT_KEY, AZURE_ACCOUNT_NAME, AZURE_ACCOUNT_KEY, AZURE_ACCOUNT_SAS,
+            GOOGLE_PROJECT_ID, GOOGLE_ACCESS_TOKEN, RESTIC_REST_USERNAME, RESTIC_REST_PASSWORD,
+            SFTP_PRIVATE_KEY and SFTP_KNOWN_HOSTS. An SFTP target needs SFTP_PRIVATE_KEY (a
+            private SSH key with no passphrase) and SFTP_KNOWN_HOSTS (the host keys of the
+            server in the format of known_hosts, for example the output of ssh-keyscan). These
+            two can have more than one line. Each other value is on one line and has up to 4096
+            characters.
+          additionalProperties: { type: string, maxLength: 8192 }
         credentialNames: { type: array, readOnly: true, items: { type: string }, description: The names of the shared credentials that are set. Each server with no key of its own gets these credentials. }
         servers:
           type: array
           readOnly: true
           description: >-
             Administrators only. Each server that has a backup repository, with the names of
-            the credentials of its own object storage key. A server with no names uses the
+            the credentials of its own backup storage key. A server with no names uses the
             shared credentials.
           items:
             type: object
@@ -9587,7 +11072,7 @@ components:
         createdAt: { type: string, format: date-time }
     ServerRole:
       type: string
-      enum: [web, database, email, dns, backup]
+      enum: [web, database, email, dns, backup, storage]
     MailSettings:
       type: object
       description: The spam filter and the outbound relay of a mail server. A new mail server has the default values.
@@ -9610,6 +11095,8 @@ components:
         id: { type: string }
         name: { type: string }
         location: { type: string }
+        serverGroupId: { type: [string, 'null'], description: The server group of the server. Null when the server is in no group. }
+        acceptsWebsites: { type: boolean, description: False when the panel puts no new website on the server. }
         roles: { type: array, items: { $ref: '#/components/schemas/ServerRole' } }
         state:
           type: string
@@ -9657,6 +11144,13 @@ components:
             domains: { type: integer, description: The number of mail domains on the server. A server with mail domains cannot be removed. }
             clusterId: { type: [string, 'null'], description: Not null when the server is a member of this mail cluster. }
             settings: { $ref: '#/components/schemas/MailSettings' }
+        storage:
+          type: [object, 'null']
+          description: The storage of the server. Null until an administrator sets up storage.
+          properties:
+            hostname: { type: string, description: The host name that the S3 clients of the websites connect to. }
+            status: { type: string, enum: [starting, running, failed] }
+            instances: { type: integer, description: The number of storage instances on the server. A server with storage instances cannot be removed. }
         os: { type: [string, 'null'] }
         kernel: { type: [string, 'null'] }
         arch: { type: [string, 'null'] }
@@ -9702,6 +11196,35 @@ components:
         addresses: { type: array, items: { type: string }, description: The public IP addresses that the agent reported. The panel uses them for the A and AAAA records of the websites on the server. }
         websites: { type: [integer, 'null'] }
         lastSeenAt: { type: [string, 'null'], format: date-time }
+    PlacementPolicy:
+      type: string
+      enum: [fewest-websites, least-load, random]
+      description: >-
+        The rule that selects the server of a new website. `fewest-websites`: the server with
+        the fewest websites. `least-load`: the server with the lowest load in the last 30
+        minutes, the higher of the average CPU use and the average memory use. A server with no
+        usage samples comes after the servers with a load. `random`: a random server. A server
+        that the panel can connect to, and a healthy server, always come first.
+    ServerGroupInput:
+      type: object
+      properties:
+        name: { type: string, maxLength: 100, description: 'Required for a new group. Each group has a different name. The panel does not compare the case: `Europe` and `europe` are the same name.' }
+        description: { type: [string, 'null'], maxLength: 500 }
+        placement: { $ref: '#/components/schemas/PlacementPolicy' }
+        reserved:
+          type: boolean
+          description: >-
+            True: only the plans with this group can use the servers of the group. A plan with no
+            group does not use them. The default is false.
+    ServerGroup:
+      allOf:
+        - { $ref: '#/components/schemas/ServerGroupInput' }
+        - type: object
+          properties:
+            id: { type: string }
+            servers: { type: integer, description: The number of servers in the group. }
+            plans: { type: integer, description: The number of plans that use the group. }
+            createdAt: { type: [string, 'null'], format: date-time }
     Image:
       type: object
       properties:
@@ -9731,6 +11254,27 @@ components:
         containerPort: { type: integer }
         command: { type: array, items: { type: string } }
         websites: { type: [integer, 'null'] }
+    ContainerImage:
+      type: object
+      description: A container image of a customer (docs/container-images.md). The API never gives the password of the registry.
+      properties:
+        id: { type: string }
+        customerId: { type: string }
+        customerName: { type: [string, 'null'] }
+        name: { type: string }
+        reference: { type: string }
+        tag: { type: string }
+        digest: { type: string, description: The digest that the panel pinned. The agent pulls this digest only. }
+        containerPort: { type: integer }
+        command: { type: array, items: { type: string } }
+        registryUsername: { type: [string, 'null'], description: The user name for a private registry. Null for a public image. }
+        checkedAt: { type: [string, 'null'], format: date-time, description: The time that the panel got the digest. }
+        websites: { type: integer }
+    ContainerImageChange:
+      type: object
+      properties:
+        image: { $ref: '#/components/schemas/ContainerImage' }
+        jobs: { type: array, items: { $ref: '#/components/schemas/Job' } }
     Rollout:
       type: object
       properties:
@@ -9775,6 +11319,8 @@ components:
         logo: { type: [string, 'null'], description: 'A data URL of a PNG, JPEG or WebP image: 256 KB or less, 2048 by 2048 pixels or less.' }
         panelDomain: { type: [string, 'null'], description: The panel domain of the reseller. The edge proxy of the panel server gets a TLS certificate for it. }
         supportEmail: { type: [string, 'null'], format: email }
+        theme: { type: [string, 'null'], enum: [system, light, dark, null], description: The default theme of the reseller and its customers. Null gives system. }
+        locale: { oneOf: [{ $ref: '#/components/schemas/Locale' }, { type: 'null' }], description: The default language of the reseller and its customers. Null gives the language of the browser. }
         nameServers: { type: [array, 'null'], items: { type: string }, description: One host name for each name server of the panel, in the order of brandStatus.panelNameServers. The zones of the reseller and of its customers get these names. }
         mailHost: { type: [string, 'null'], description: The mail host name that the customers of the reseller see. }
     BrandInput:
@@ -9784,6 +11330,8 @@ components:
         colour: { type: [string, 'null'], pattern: '^#[0-9a-fA-F]{6}$' }
         logo: { type: [string, 'null'] }
         supportEmail: { type: [string, 'null'], format: email }
+        theme: { type: [string, 'null'], enum: [system, light, dark, null], description: 'The default theme. In a change, null gives system.' }
+        locale: { oneOf: [{ $ref: '#/components/schemas/Locale' }, { type: 'null' }], description: The default language. Null gives the language of the browser. }
     PublicBrand:
       type: object
       properties:
@@ -9791,6 +11339,8 @@ components:
         colour: { type: string }
         logo: { type: [string, 'null'] }
         supportEmail: { type: [string, 'null'] }
+        theme: { type: string, enum: [system, light, dark], description: The default theme of the brand. A user can choose a different theme (InterfacePreferences). }
+        locale: { oneOf: [{ $ref: '#/components/schemas/Locale' }, { type: 'null' }], description: 'The default language of the brand. Null means the language of the browser, when the web panel has it, else English.' }
         builtIn: { type: boolean, description: True when the panel has the built-in brand. The web panel then shows the built-in logo. }
     Brand:
       allOf:
@@ -9835,6 +11385,31 @@ components:
         vcpus: { type: number, exclusiveMinimum: 0 }
         memoryBytes: { type: integer, minimum: 536870912, description: 512 MB or more. }
         diskBytes: { type: integer, minimum: 1073741824, description: 1 GB or more. }
+    StorageLimits:
+      type: object
+      description: The limits of a storage instance. The disk limit is the user quota of its Unix user, or a disk image of this size.
+      required: [vcpus, memoryBytes, diskBytes]
+      properties:
+        vcpus: { type: number, exclusiveMinimum: 0 }
+        memoryBytes: { type: integer, minimum: 268435456, description: 256 MB or more. }
+        diskBytes: { type: integer, minimum: 1073741824, description: 1 GB or more. }
+    StorageInstance:
+      type: object
+      properties:
+        id: { type: string }
+        customerId: { type: string }
+        serverId: { type: string, description: The storage server that has the SeaweedFS process. }
+        serverName: { type: [string, 'null'] }
+        endpoint: { type: [string, 'null'], description: 'The S3 endpoint, for example `https://s3.example.net`. The S3 clients use path-style addresses.' }
+        port: { type: integer, description: The port of the S3 API on the private service address of the server. Only root and the edge proxy connect to it. }
+        status:
+          type: string
+          enum: [starting, running, failed, removing]
+          description: >-
+            "starting": the agent makes the storage instance. "failed": the agent could not make
+            the storage instance. "removing": the agent removes the storage instance and its data.
+        limits: { $ref: '#/components/schemas/StorageLimits' }
+        createdAt: { type: string, format: date-time }
     MailCluster:
       type: object
       properties:
@@ -9940,7 +11515,7 @@ components:
         createdAt: { type: string, format: date-time }
     Autoresponder:
       type: object
-      required: [enabled, subject, text, startsAt, endsAt, filterScript]
+      required: [enabled, subject, text, startsAt, endsAt, filterScript, filterScriptRestarts]
       properties:
         enabled: { type: boolean }
         subject: { type: [string, 'null'], description: 'Null: the subject is "Auto:" and the subject of the message.' }
@@ -9950,9 +11525,16 @@ components:
         filterScript:
           type: [string, 'null']
           description: >-
-            The name of the active filter rules (a Sieve script) of the mailbox, for example the
-            rules that the user made in the webmail. They stop when the autoresponder is on.
-            Null when no other script is active.
+            The name of the filter rules (a Sieve script) of the mailbox that stop while the
+            autoresponder is on, for example the rules of a mail program. While the
+            autoresponder is off, they are active. While it is on, they stopped. The filter
+            rules of the webmail do not stop. Null when no filter rules stop, or when the
+            autoresponder is on and the mailbox has more than one script, so that the agent
+            does not know which script stopped. The answer of the PUT request names the script
+            that it stopped.
+        filterScriptRestarts:
+          type: boolean
+          description: True when the filter rules of `filterScript` start again when the panel turns off the autoresponder.
     MailAlias:
       type: object
       required: [id, address, localPart, domainId, customerId, kind, destinations, status]
@@ -10143,6 +11725,15 @@ components:
             The number of named private networks of a customer with the plan, in addition to the
             network "default". 0 turns named networks off. A request with no value keeps the
             value of the plan. A new plan gets 0.
+        serverGroupId:
+          type: [string, 'null']
+          description: >-
+            The server group of the new websites of the plan. Null: each server that is not in
+            a reserved group. A request with no value keeps the group of the plan. A plan of a
+            reseller has no group: its new websites go to the server group of the plan of the
+            reseller. The response is 422 for a group on a plan of a reseller. In an answer to a
+            user that is not an administrator, the value is null: the resellers and the owners
+            do not see the server groups.
         databaseLimits:
           $ref: '#/components/schemas/DatabaseLimits'
           description: >-
@@ -10189,7 +11780,7 @@ components:
             resellerName: { type: [string, 'null'], description: The name of that reseller. }
     NotificationEvent:
       type: string
-      enum: [job.failed, backup.failed, certificate.expiring, account.suspended, account.restored, signin.new_device, usage.alert, server.offline, deploy.attention, uptime.down, uptime.up, password.reset, malware.found]
+      enum: [job.failed, backup.failed, certificate.expiring, account.suspended, account.restored, signin.new_device, signin.support, usage.alert, server.offline, deploy.attention, uptime.down, uptime.up, password.reset, malware.found]
     NotificationPreference:
       type: object
       properties:

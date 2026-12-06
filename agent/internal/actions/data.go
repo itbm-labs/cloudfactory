@@ -612,10 +612,8 @@ func (d *Deps) dropDatabase(ctx context.Context, s dbServer, name string) error 
 	return drv.dropDatabase(ctx, d, s, name)
 }
 
-var targetRE = regexp.MustCompile(`^(s3|b2|azure|gs):\S+$`)
-
-// resticEnv are the environment variables of restic that the panel can set for the object
-// storage. The agent refuses all other names, so that the panel cannot change how restic runs.
+// resticEnv are the environment variables of restic that the panel can set for the backup
+// target. The agent refuses all other names, so that the panel cannot change how restic runs.
 var resticEnv = map[string]bool{
 	// The password of the repository. The panel keeps it, so that all servers use the same
 	// repository with the same password.
@@ -624,9 +622,11 @@ var resticEnv = map[string]bool{
 	"B2_ACCOUNT_ID": true, "B2_ACCOUNT_KEY": true,
 	"AZURE_ACCOUNT_NAME": true, "AZURE_ACCOUNT_KEY": true, "AZURE_ACCOUNT_SAS": true,
 	"GOOGLE_PROJECT_ID": true, "GOOGLE_ACCESS_TOKEN": true,
+	// The user and the password of a restic REST server (restic 0.17 or later).
+	"RESTIC_REST_USERNAME": true, "RESTIC_REST_PASSWORD": true,
 }
 
-// checkCredentials checks the names and the values of the object storage credentials.
+// checkCredentials checks the names and the values of the environment variables of restic.
 func checkCredentials(creds map[string]string) error {
 	for k, v := range creds {
 		if !resticEnv[k] {
@@ -639,37 +639,64 @@ func checkCredentials(creds map[string]string) error {
 	return nil
 }
 
-// repo is a restic repository and the credentials of its object storage.
+// repo is a restic repository and the credentials of its backup target.
 type repo struct {
 	target string
-	creds  map[string]string
+	// creds are the environment variables of restic.
+	creds map[string]string
+	// ssh is the SSH key of an SFTP target (backup_targets.go), or nil.
+	ssh *sftpKey
+	// sshDir is the directory of the SSH files of one restic command, or "".
+	sshDir string
+	// passwordFile is the file of the password of a repository with no RESTIC_PASSWORD: the
+	// recovery key of the panel backups (panelbackup.go). Empty means the key file of the agent.
+	passwordFile string
 }
 
 func newRepo(target string, creds map[string]string) (repo, error) {
 	// "s3://bucket" is a common mistake for "s3:bucket". Change only the "://" after the type,
-	// not the one in "s3:https://host/bucket".
-	if kind, rest, ok := strings.Cut(target, "://"); ok && !strings.Contains(kind, ":") {
+	// not the one in "s3:https://host/bucket". An SFTP target has a URL form of its own.
+	kind, rest, isURL := strings.Cut(target, "://")
+	if isURL && slices.Contains([]string{"s3", "b2", "azure", "gs"}, kind) {
 		target = kind + ":" + rest
 	}
-	if !targetRE.MatchString(target) {
+	if target == "" || validate.BackupTarget(target) != nil {
 		return repo{}, errors.New("no valid backup target is set; an administrator sets it in Backups")
 	}
 	// The target is in the errors of restic and in the log. A name and a password are not
 	// part of it: the credentials have their own fields (adversarial review, finding G4-13).
-	if strings.Contains(target, "@") && strings.Contains(target, "://") {
-		if u, err := url.Parse(target[strings.Index(target, ":")+1:]); err == nil && u.User != nil {
-			return repo{}, errors.New("the backup target must not have a user name or a password in its address; set the access key in Backups")
-		}
+	// The rule of the target refuses them for an SFTP server and a REST server.
+	if hasUserInfo(target) {
+		return repo{}, errors.New("the backup target must not have a user name or a password in its address; set the access key in Backups")
 	}
-	if err := checkCredentials(creds); err != nil {
+	env, ssh, err := splitCredentials(target, creds)
+	if err != nil {
 		return repo{}, err
 	}
-	return repo{target: target, creds: creds}, nil
+	if err := checkCredentials(env); err != nil {
+		return repo{}, err
+	}
+	return repo{target: target, creds: env, ssh: ssh}, nil
+}
+
+// hasUserInfo is true when the URL of an object storage target has a user name or a password,
+// for example "s3:https://key:secret@host/bucket".
+func hasUserInfo(target string) bool {
+	if !strings.Contains(target, "@") || !strings.Contains(target, "://") || strings.HasPrefix(target, "sftp:") {
+		return false
+	}
+	u, err := url.Parse(target[strings.Index(target, ":")+1:])
+	return err == nil && u.User != nil
 }
 
 // restic runs restic on the repository. The credentials go in the environment, not in the
 // arguments. restic waits for a lock of a different job, for example a prune.
 func (d *Deps) restic(ctx context.Context, r repo, args ...string) (string, error) {
+	r, done, err := d.openSSH(ctx, r)
+	if err != nil {
+		return "", err
+	}
+	defer done()
 	argv, env := d.resticCommand(r, args)
 	if len(args) > 0 && args[0] == "backup" {
 		// A backup reads the files of a website, which the website can change at any time.
@@ -682,8 +709,14 @@ func (d *Deps) restic(ctx context.Context, r repo, args ...string) (string, erro
 			}
 			j.ReadOnly = append(j.ReadOnly, a)
 		}
-		if r.creds["RESTIC_PASSWORD"] == "" && d.ResticPasswordFile != "" {
+		if r.passwordFile != "" {
+			j.ReadOnly = append(j.ReadOnly, r.passwordFile)
+		} else if r.creds["RESTIC_PASSWORD"] == "" && d.ResticPasswordFile != "" {
 			j.ReadOnly = append(j.ReadOnly, d.ResticPasswordFile)
+		}
+		// ssh reads the key and the known hosts of an SFTP target in the jail.
+		if r.sshDir != "" {
+			j.ReadOnly = append(j.ReadOnly, r.sshDir)
 		}
 		return d.Run.RunEnv(ctx, env, "", d.agentBinary(), j.Args()...)
 	}
@@ -693,10 +726,15 @@ func (d *Deps) restic(ctx context.Context, r repo, args ...string) (string, erro
 // resticCommand gives the command line and the environment of a restic command.
 func (d *Deps) resticCommand(r repo, args []string) (argv, env []string) {
 	argv = []string{"restic", "--repo", r.target}
-	if r.creds["RESTIC_PASSWORD"] == "" {
+	if r.passwordFile != "" {
+		argv = append(argv, "--password-file", r.passwordFile)
+	} else if r.creds["RESTIC_PASSWORD"] == "" {
 		// The panel sends the password of the repository of this server (RESTIC_PASSWORD).
 		// A local key file is only for a manual set-up.
 		argv = append(argv, "--password-file", d.ResticPasswordFile)
+	}
+	if r.sshDir != "" {
+		argv = append(argv, "-o", "sftp.args="+sftpArgs(r.sshDir))
 	}
 	argv = append(argv, "--json", "--retry-lock", "30m")
 	env = make([]string, 0, len(r.creds))
@@ -710,6 +748,11 @@ func (d *Deps) resticCommand(r repo, args []string) (argv, env []string) {
 // for the commands that read no path and write no path: the backup of a mailbox from stdin,
 // and its restore to stdout. Thus they need no jail.
 func (d *Deps) resticStream(ctx context.Context, r repo, stdin io.Reader, stdout io.Writer, args ...string) error {
+	r, done, err := d.openSSH(ctx, r)
+	if err != nil {
+		return err
+	}
+	defer done()
 	argv, env := d.resticCommand(r, args)
 	return d.Run.StreamEnv(ctx, env, stdin, stdout, argv[0], argv[1:]...)
 }
@@ -1151,7 +1194,9 @@ func parseResticSummary(out string) (id string, size float64) {
 	return "", 0
 }
 
-// Restore puts back a full website, one database or one file from a snapshot (FR-903).
+// Restore puts back a full website, one database or one file from a snapshot (FR-903). A
+// full website can also have its databases: the agent then restores the files and the
+// databases of the snapshot.
 //
 // CF-05: restic restores as root into a new, empty directory that only root can read. Then the
 // website user copies the files into place, so that a link in the website cannot make root
@@ -1176,12 +1221,20 @@ func (d *Deps) Restore(req *agentv1.RestoreRequest) (jobs.Job, error) {
 		return jobs.Job{}, err
 	}
 	app := d.Host.AppDir(unixUser)
-	// include is the absolute path in the snapshot. rel is the path in the app directory.
-	var include, rel string
-	var dbEngine, dbName string
+	// includes are the absolute paths in the snapshot. rel is the path in the app directory,
+	// or "" when the restore has no files.
+	var includes []string
+	var rel string
+	var dbs []restoreDB
 	switch req.GetScope() {
 	case "website":
-		include, rel = app, "."
+		includes, rel = []string{app}, "."
+		for _, db := range req.GetDatabases() {
+			dbs = append(dbs, restoreDB{engine: db.GetEngine(), name: db.GetName(), sum: db.GetDumpSha256(), server: db.GetDatabaseServer()})
+		}
+		if len(dbs) > 0 {
+			includes = append(includes, d.dumpDir(unixUser))
+		}
 	case "file":
 		if err := validate.RestorePath(req.GetItem()); err != nil {
 			return jobs.Job{}, err
@@ -1192,23 +1245,32 @@ func (d *Deps) Restore(req *agentv1.RestoreRequest) (jobs.Job, error) {
 		// restic reads the value of --include as a pattern. With no escape, the file
 		// "a[1].txt" was not restored, and "/*" was all the website (adversarial review,
 		// findings A4-12, G4-08 and X2-04).
-		include, rel = app+resticLiteral.Replace(req.GetItem()), strings.TrimPrefix(req.GetItem(), "/")
+		includes, rel = []string{app + resticLiteral.Replace(req.GetItem())}, strings.TrimPrefix(req.GetItem(), "/")
 	case "database":
 		engine, name, ok := strings.Cut(req.GetItem(), ":")
 		if !ok {
 			return jobs.Job{}, errors.New(`the database must be "engine:name"`)
 		}
-		if err := d.backupEngine(engine); err != nil {
-			return jobs.Job{}, err
-		}
-		_, serverErr := serverKey(req.GetDatabaseServer())
-		if err := errors.Join(validate.TenantDatabaseName(unixUser, name), validate.SHA256(req.GetDumpSha256()), serverErr); err != nil {
-			return jobs.Job{}, err
-		}
-		dbEngine, dbName = engine, name
-		include = filepath.Join(d.dumpDir(unixUser), dumpFile(engine, name))
+		dbs = []restoreDB{{engine: engine, name: name, sum: req.GetDumpSha256(), server: req.GetDatabaseServer()}}
+		includes = []string{filepath.Join(d.dumpDir(unixUser), dumpFile(engine, name))}
 	default:
 		return jobs.Job{}, fmt.Errorf("the restore scope %q is not valid", req.GetScope())
+	}
+	if len(req.GetDatabases()) > 0 && req.GetScope() != "website" {
+		return jobs.Job{}, errors.New("only the restore of a full website can have a list of databases")
+	}
+	if len(dbs) > maxRestoreDatabases {
+		return jobs.Job{}, fmt.Errorf("a restore can have up to %d databases", maxRestoreDatabases)
+	}
+	seen := map[string]bool{}
+	for _, db := range dbs {
+		if err := d.checkRestoreDB(unixUser, db); err != nil {
+			return jobs.Job{}, err
+		}
+		if seen[db.engine+":"+db.name] {
+			return jobs.Job{}, fmt.Errorf("the database %s is in the restore twice", db.name)
+		}
+		seen[db.engine+":"+db.name] = true
 	}
 	if req.GetDeleteExtra() && req.GetScope() != "website" {
 		return jobs.Job{}, errors.New("only the restore of a full website can remove the other files")
@@ -1247,40 +1309,47 @@ func (d *Deps) Restore(req *agentv1.RestoreRequest) (jobs.Job, error) {
 			if err := d.makeStage(ctx, req.GetJobId()); err != nil {
 				return err
 			}
-			if _, err := d.restic(ctx, r, "restore", req.GetSnapshotId(), "--target", staging, "--include", include); err != nil {
+			args := []string{"restore", req.GetSnapshotId(), "--target", staging}
+			for _, include := range includes {
+				args = append(args, "--include", include)
+			}
+			if _, err := d.restic(ctx, r, args...); err != nil {
 				return err
 			}
-			if dbName == "" {
+			// Each dump and each database server is correct before the website changes.
+			servers := make([]dbServer, len(dbs))
+			for i, db := range dbs {
+				sum, err := d.stagedDumpHash(ctx, req.GetJobId(), unixUser, db.engine, db.name)
+				if err != nil {
+					return fmt.Errorf("the snapshot does not have the dump of the database %s: %w", db.name, err)
+				}
+				if sum != db.sum {
+					return fmt.Errorf("the dump of the database %s does not agree with the hash from the backup", db.name)
+				}
+				if servers[i], err = d.serverFor(req.GetWebsiteId(), req.GetCustomer(), db.server, db.engine); err != nil {
+					return err
+				}
+			}
+			if rel != "" {
 				if req.GetDeleteExtra() {
 					// The snapshot is on this server now, so the old files can go.
 					if err := d.emptyAsUser(ctx, unixUser, app); err != nil {
 						return err
 					}
 				}
-				return d.copyStaged(ctx, req.GetJobId(), unixUser, rel)
+				if err := d.copyStaged(ctx, req.GetJobId(), unixUser, rel); err != nil {
+					return err
+				}
 			}
-			sum, err := d.stagedDumpHash(ctx, req.GetJobId(), unixUser, dbEngine, dbName)
-			if err != nil {
-				return err
+			for i, db := range dbs {
+				if err := d.restoreStagedDB(ctx, req.GetJobId(), unixUser, servers[i], db); err != nil {
+					if req.GetScope() == "website" {
+						return fmt.Errorf("the files are restored, but the database %s is not: %w", db.name, err)
+					}
+					return err
+				}
 			}
-			if sum != req.GetDumpSha256() {
-				return errors.New("the dump does not agree with the hash from the backup")
-			}
-			srv, err := d.serverFor(req.GetWebsiteId(), req.GetCustomer(), req.GetDatabaseServer(), dbEngine)
-			if err != nil {
-				return err
-			}
-			if isNumbered(dbEngine) {
-				return d.valkeyRestoreStaged(ctx, req.GetJobId(), unixUser, srv, dbName)
-			}
-			if isManaged(dbEngine) {
-				return d.restorePack(ctx, srv, func(ctx context.Context, client []string) error {
-					return d.loadStagedDump(ctx, req.GetJobId(), unixUser, dbEngine, dbName, client)
-				})
-			}
-			return d.restoreDump(ctx, srv, dbName, func(ctx context.Context, client []string) error {
-				return d.loadStagedDump(ctx, req.GetJobId(), unixUser, dbEngine, dbName, client)
-			})
+			return nil
 		}},
 		{Name: "Health check", Do: func(ctx context.Context) error {
 			site, err := d.State.Get(req.GetWebsiteId())
@@ -1302,6 +1371,37 @@ func (d *Deps) Restore(req *agentv1.RestoreRequest) (jobs.Job, error) {
 			return d.waitSite(ctx, site.Website, site.Port, site.Suffix)
 		}},
 	}, OnFailure: cleanup}, nil
+}
+
+// maxRestoreDatabases is the largest number of databases in one restore.
+const maxRestoreDatabases = 50
+
+// restoreDB is a database of a restore: its dump in the snapshot and its database server.
+type restoreDB struct {
+	engine, name, sum, server string
+}
+
+// checkRestoreDB checks a database of a restore before the job starts.
+func (d *Deps) checkRestoreDB(unixUser string, db restoreDB) error {
+	if err := d.backupEngine(db.engine); err != nil {
+		return err
+	}
+	_, serverErr := serverKey(db.server)
+	return errors.Join(validate.TenantDatabaseName(unixUser, db.name), validate.SHA256(db.sum), serverErr)
+}
+
+// restoreStagedDB loads the restored dump of a database into its database server.
+func (d *Deps) restoreStagedDB(ctx context.Context, jobID, unixUser string, srv dbServer, db restoreDB) error {
+	load := func(ctx context.Context, client []string) error {
+		return d.loadStagedDump(ctx, jobID, unixUser, db.engine, db.name, client)
+	}
+	if isNumbered(db.engine) {
+		return d.valkeyRestoreStaged(ctx, jobID, unixUser, srv, db.name)
+	}
+	if isManaged(db.engine) {
+		return d.restorePack(ctx, srv, load)
+	}
+	return d.restoreDump(ctx, srv, db.name, load)
 }
 
 // resticLiteral makes a path a pattern of restic that agrees only with that path.

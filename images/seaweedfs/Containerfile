@@ -1,0 +1,53 @@
+# The storage instances of a storage server (docs/storage.md). Each storage instance is one
+# SeaweedFS process of one customer ("weed server" with the S3 API), in its own gVisor sandbox.
+# The release pipeline signs the image like all other images (FR-1101).
+#   podman build -t seaweedfs images/seaweedfs
+# SPDX-License-Identifier: AGPL-3.0-only
+# SeaweedFS has the licence Apache-2.0.
+
+# The agent sets the arguments of SeaweedFS for one version. A new version can have different
+# defaults: change the version and the two checksums together, and do the tests of
+# docs/storage.md again.
+FROM docker.io/library/debian:13-slim AS weed
+ARG TARGETARCH
+ARG SEAWEEDFS_VERSION=4.55
+ADD https://github.com/seaweedfs/seaweedfs/releases/download/${SEAWEEDFS_VERSION}/linux_${TARGETARCH:-amd64}.tar.gz /tmp/weed.tar.gz
+RUN case "${TARGETARCH:-amd64}" in \
+      amd64) sum=f156c609eeaf9e5fcfeea33fd70411222005f83760aa95893c9d58eff006b45c ;; \
+      arm64) sum=ced87c09a2a5e87c7c94fd25e36c421670b97fded064026738a69f13ee8c7b96 ;; \
+      *) echo "no checksum for the architecture ${TARGETARCH}" >&2; exit 1 ;; \
+    esac \
+ && echo "${sum}  /tmp/weed.tar.gz" | sha256sum -c - \
+ && tar -xzf /tmp/weed.tar.gz -C /usr/local/bin weed \
+ && chmod 0755 /usr/local/bin/weed
+
+FROM docker.io/library/debian:13-slim
+# CVE scan, finding 3: take the Debian security fixes that are newer than the base image. The
+# release workflow gives CF_REFRESH a new value for each build, so this step never comes from
+# the build cache.
+ARG DEBIAN_FRONTEND=noninteractive
+ARG CF_REFRESH
+RUN apt-get update \
+ && apt-get upgrade -y --no-install-recommends \
+ && rm -rf /var/lib/apt/lists/*
+# The agent starts SeaweedFS as the user 999 and the group 999, which is the user weed of the
+# image. The Unix user of the storage instance on the host owns the data files, and has this ID
+# in the container (quadlet.StorageImageUser). An image with a different ID stops the build.
+RUN groupadd --gid 999 weed \
+ && useradd --uid 999 --gid 999 --no-create-home --home-dir /data --shell /usr/sbin/nologin weed \
+ && test "$(id -u weed):$(id -g weed)" = 999:999 \
+ && install -d -o weed -g weed -m 0700 /data \
+ && install -d -m 0755 /etc/cloudfactory-s3 /etc/seaweedfs
+COPY --from=weed /usr/local/bin/weed /usr/local/bin/weed
+COPY master.toml /etc/seaweedfs/master.toml
+RUN chmod 0644 /etc/seaweedfs/master.toml
+USER weed
+WORKDIR /data
+# Only the S3 API. The agent publishes only this port, on the private service address.
+EXPOSE 8333
+STOPSIGNAL SIGTERM
+ENTRYPOINT ["/usr/local/bin/weed"]
+CMD ["version"]
+LABEL org.opencontainers.image.source="https://github.com/itbm/cloudfactory" \
+      org.opencontainers.image.licenses="AGPL-3.0-only AND Apache-2.0" \
+      org.opencontainers.image.description="Cloudfactory storage instance (SeaweedFS)"

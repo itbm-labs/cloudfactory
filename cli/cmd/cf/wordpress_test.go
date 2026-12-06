@@ -88,6 +88,12 @@ func TestWordPressShowAndInstall(t *testing.T) {
 	if !strings.Contains(out.String(), "Password: Secret-once-1234") || !strings.Contains(out.String(), "https://acme.example/wp-login.php") || !strings.Contains(out.String(), "complete") {
 		t.Errorf("install output = %s", out)
 	}
+	if err := a.dispatch(ctx, []string{"wordpress", "install", "acme.example", "--title", "Acme", "--admin-user", "olu", "--admin-email", "olu@acme.example", "--plugins", "woocommerce,mailpoet"}); err != nil {
+		t.Fatal(err)
+	}
+	if c := lastSite(calls); !reflect.DeepEqual(c.Body["plugins"], []any{"woocommerce", "mailpoet"}) {
+		t.Errorf("install with plugins = %+v", c)
+	}
 	if err := a.dispatch(ctx, []string{"wordpress", "install", "acme.example", "--title", "Acme"}); err == nil {
 		t.Error("install with no administrator gave no error")
 	}

@@ -11,6 +11,8 @@ use App\Models\Server;
 use App\Models\Website;
 use App\Services\DomainPolicy;
 use App\Services\JobDispatcher;
+use App\Services\Placement;
+use App\Services\Storage\StorageServers;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
@@ -60,7 +62,9 @@ class Hosting
     }
 
     /**
-     * Checks the server and the host name of a new plugin container.
+     * Checks the server and the host name of a new plugin container. With no server, the
+     * container goes to the panel server. With no panel server, it goes to a server with the web
+     * role that accepts new websites and is not in a reserved group (docs/server-groups.md).
      *
      * @return array{0: Server, 1: string}
      *
@@ -73,7 +77,8 @@ class Hosting
         }
         $server = $serverId
             ? Server::find($serverId)
-            : (Server::where('local', true)->first() ?? Server::whereJsonContains('roles', 'web')->whereIn('state', Server::WORKING)->first());
+            : (Server::where('local', true)->first()
+                ?? Placement::outsideReservedGroups(Server::whereJsonContains('roles', 'web')->whereIn('state', Server::WORKING)->where('accepts_websites', true))->first());
         if (! $server || ! in_array('web', $server->roles ?? [], true) && ! $server->local) {
             throw ValidationException::withMessages(['serverId' => 'Select a server with the web role, or the panel server.']);
         }
@@ -82,7 +87,7 @@ class Hosting
             throw ValidationException::withMessages(['host' => 'Give a host name such as uptime.plugins.example.com.']);
         }
         $policy = new DomainPolicy;
-        if ($host === strtolower((string) config('cloudfactory.panel_domain')) || in_array($host, $policy->brandDomains(), true) || Server::where('mail_hostname', $host)->exists()) {
+        if ($host === strtolower((string) config('cloudfactory.panel_domain')) || in_array($host, $policy->brandDomains(), true) || Server::where('mail_hostname', $host)->exists() || StorageServers::uses($host)) {
             throw ValidationException::withMessages(['host' => 'The panel or a server uses this host name.']);
         }
         if (Website::where('name', $host)->exists() || Domain::where('name', $host)->exists() || Plugin::where('host', $host)->exists()) {

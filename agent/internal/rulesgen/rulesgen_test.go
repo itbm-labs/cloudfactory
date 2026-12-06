@@ -56,3 +56,57 @@ func TestGenerateRefusesARuleThatTheTwoLanguagesReadDifferently(t *testing.T) {
 		}
 	}
 }
+
+func TestGenerateWritesThePHPIniTable(t *testing.T) {
+	goCode, phpCode, err := Generate([]byte(`{"phpIni": {
+		"error_reporting": {"type": "enum", "description": "Errors.", "example": "E_ALL", "values": ["E_ALL", "E_ALL & ~E_NOTICE"], "bare": true},
+		"memory_limit": {"type": "size", "description": "Memory.", "example": "256M", "min": 16, "max": 64, "memoryBound": true},
+		"opcache.revalidate_freq": {"type": "int", "description": "It's the time.", "example": "2", "min": 0, "max": 60, "unit": "seconds"}
+	}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		`phpIni["error_reporting"] = &IniSetting{Type: "enum", Values: []string{"E_ALL", "E_ALL & ~E_NOTICE"}, Bare: true}`,
+		`phpIni["memory_limit"] = &IniSetting{Type: "size", Min: 16, Max: 64, MemoryBound: true}`,
+		`phpIni["opcache.revalidate_freq"] = &IniSetting{Type: "int", Min: 0, Max: 60, Unit: "seconds"}`,
+	} {
+		if !strings.Contains(string(goCode), want) {
+			t.Errorf("the Go file does not have: %s\n%s", want, goCode)
+		}
+	}
+	for _, want := range []string{
+		`'memory_limit' => ['type' => 'size', 'description' => 'Memory.', 'example' => '256M', 'min' => 16, 'max' => 64, 'memoryBound' => true],`,
+		`'opcache.revalidate_freq' => ['type' => 'int', 'description' => 'It\'s the time.', 'example' => '2', 'min' => 0, 'max' => 60, 'unit' => 'seconds'],`,
+	} {
+		if !strings.Contains(string(phpCode), want) {
+			t.Errorf("the PHP file does not have: %s\n%s", want, phpCode)
+		}
+	}
+}
+
+func TestGenerateRefusesAPHPIniSettingWithNoCompleteFields(t *testing.T) {
+	setting := func(key, fields string) string {
+		return `{"phpIni": {"` + key + `": {"description": "A.", "example": "1", ` + fields + `}}}`
+	}
+	for name, schema := range map[string]string{
+		"a type that does not exist":              setting("a", `"type": "float"`),
+		"an int with no range":                    setting("a", `"type": "int"`),
+		"a range that is not in order":            setting("a", `"type": "int", "min": 5, "max": 1`),
+		"a bool with a range":                     setting("a", `"type": "bool", "min": 0, "max": 1`),
+		"an enum with no values":                  setting("a", `"type": "enum"`),
+		"a bare value that is not a PHP constant": setting("a", `"type": "enum", "values": ["1\nextension=x"], "bare": true`),
+		"a value in quotes with a quote":          setting("a", `"type": "enum", "values": ["x\\" y"]`),
+		"a value in quotes with a variable":       setting("a", `"type": "enum", "values": ["${HOME}"]`),
+		"a bare bool":                             setting("a", `"type": "bool", "bare": true`),
+		"a memory bound in seconds":               setting("a", `"type": "int", "min": 0, "max": 1, "unit": "seconds", "memoryBound": true`),
+		"a unit that does not exist":              setting("a", `"type": "int", "min": 0, "max": 1, "unit": "hours"`),
+		"a key with a quote":                      setting(`a\"b`, `"type": "bool"`),
+		"a key with two dots":                     setting("a.b.c", `"type": "bool"`),
+		"no description":                          `{"phpIni": {"a": {"type": "bool", "example": "On"}}}`,
+	} {
+		if _, _, err := Generate([]byte(schema)); err == nil {
+			t.Errorf("%s: want an error", name)
+		}
+	}
+}

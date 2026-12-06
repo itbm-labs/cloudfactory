@@ -21,6 +21,7 @@ use App\Models\UptimeIncident;
 use App\Models\User;
 use App\Models\Website;
 use App\Services\Certificates\Certificates;
+use App\Services\SupportSession;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Crypt;
@@ -117,8 +118,12 @@ class Notifier
         return "[{$name}: only in the email]";
     }
 
-    /** The users of a customer, and for a customer of a reseller, the users of the reseller. */
-    public static function usersOf(?Customer $customer, bool $withReseller = true): Collection
+    /**
+     * The users of a customer, and for a customer of a reseller, the users of the reseller. A
+     * member with a list of websites gets only the emails about those websites: give the
+     * website of the event.
+     */
+    public static function usersOf(?Customer $customer, bool $withReseller = true, ?Website $website = null): Collection
     {
         if (! $customer) {
             return collect();
@@ -128,7 +133,7 @@ class Notifier
             $ids[] = $customer->reseller_id;
         }
 
-        return User::whereIn('customer_id', $ids)->get();
+        return User::whereIn('customer_id', $ids)->get()->filter(fn (User $u) => $u->seesWebsite($website))->values();
     }
 
     public static function administrators(): Collection
@@ -152,7 +157,7 @@ class Notifier
         // gets the text that the panel shows to the customer. An administrator gets one line
         // of the full text. The administrators are first: an administrator gets one email.
         $forAdministrators = $job->error === null ? null : Str::limit(trim((string) strtok($job->error, "\r\n")), 300);
-        foreach ([[self::administrators(), $forAdministrators], [self::usersOf($customer), JobResource::publicError($job)]] as [$users, $error]) {
+        foreach ([[self::administrators(), $forAdministrators], [self::usersOf($customer, website: $website), JobResource::publicError($job)]] as [$users, $error]) {
             if ($job->action === AgentAction::Backup) {
                 $this->send(NotificationEvent::BackupFailed, $users, [
                     'website' => $website?->name ?? '', 'server' => $server, 'error' => $error ?? '', 'time' => $time,
@@ -193,15 +198,24 @@ class Notifier
         ]);
     }
 
+    /** Sign in as a customer: a staff member of the provider started a support session as the user. */
+    public function supportSession(User $user, string $reason): void
+    {
+        $this->send(NotificationEvent::SupportSignIn, [$user], [
+            'reason' => $reason, 'minutes' => (string) SupportSession::MINUTES, 'time' => now()->format('j M Y H:i T'),
+        ]);
+    }
+
     /**
      * A usage alert (the "usage and alerts" feature makes the alert). The users of the customer
-     * and of its reseller get the email. The key stops a second email for the same alert.
+     * and of its reseller get the email. The key stops a second email for the same alert. A
+     * member with a list of websites gets the alert of a website in its list.
      *
      * @param  array<string, scalar|null>  $values  resource, website, used, limit, percent, level
      */
-    public function usageAlert(Customer $customer, array $values, string $key): int
+    public function usageAlert(Customer $customer, array $values, string $key, ?Website $website = null): int
     {
-        return $this->send(NotificationEvent::UsageAlert, self::usersOf($customer), ['account' => $customer->name] + $values, $key);
+        return $this->send(NotificationEvent::UsageAlert, self::usersOf($customer, website: $website), ['account' => $customer->name] + $values, $key);
     }
 
     /**
@@ -211,7 +225,7 @@ class Notifier
      */
     public function deployNeedsAttention(Website $website, Release $release): void
     {
-        $this->send(NotificationEvent::DeployNeedsAttention, self::usersOf($website->customer), [
+        $this->send(NotificationEvent::DeployNeedsAttention, self::usersOf($website->customer, website: $website), [
             'website' => $website->name,
             'websiteId' => $website->id,
             'branch' => $release->ref,
@@ -254,7 +268,7 @@ class Notifier
         if ($scan->infected_files > $files->count()) {
             $files->push(sprintf('and %d more', $scan->infected_files - $files->count()));
         }
-        $this->send(NotificationEvent::MalwareFound, self::usersOf($website->customer)->concat(self::administrators()), [
+        $this->send(NotificationEvent::MalwareFound, self::usersOf($website->customer, website: $website)->concat(self::administrators()), [
             'website' => $website->name,
             'count' => (string) $scan->infected_files,
             'files' => $files->implode("\n"),
@@ -268,7 +282,7 @@ class Notifier
      */
     public function uptimeDown(UptimeCheck $check, UptimeIncident $incident): int
     {
-        return $this->send(NotificationEvent::UptimeDown, self::usersOf($check->website?->customer)->concat(self::administrators()), [
+        return $this->send(NotificationEvent::UptimeDown, self::usersOf($check->website?->customer, website: $check->website)->concat(self::administrators()), [
             'website' => $check->website?->name ?? '',
             'url' => $check->url(),
             'error' => $incident->error,
@@ -279,7 +293,7 @@ class Notifier
     /** The website of an incident answers again. The same users get the email. */
     public function uptimeUp(UptimeCheck $check, UptimeIncident $incident, string $downtime): int
     {
-        return $this->send(NotificationEvent::UptimeUp, self::usersOf($check->website?->customer)->concat(self::administrators()), [
+        return $this->send(NotificationEvent::UptimeUp, self::usersOf($check->website?->customer, website: $check->website)->concat(self::administrators()), [
             'website' => $check->website?->name ?? '',
             'url' => $check->url(),
             'downtime' => $downtime,
@@ -303,7 +317,7 @@ class Notifier
         $key = $expires && $domain->certificate_state === 'valid'
             ? "certificate:{$domain->id}:{$expires->toDateString()}"
             : "certificate:{$domain->id}:{$domain->certificate_state}:".now()->toDateString();
-        $this->send(NotificationEvent::CertificateExpiring, self::usersOf($website->customer)->concat(self::administrators()), [
+        $this->send(NotificationEvent::CertificateExpiring, self::usersOf($website->customer, website: $website)->concat(self::administrators()), [
             'domain' => $domain->name,
             'website' => $website->name,
             'expiresAt' => $expires?->format('j M Y') ?? 'no certificate',

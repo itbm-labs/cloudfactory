@@ -14,6 +14,7 @@ enum NotificationEvent: string
     case AccountSuspended = 'account.suspended';
     case AccountRestored = 'account.restored';
     case NewDeviceSignIn = 'signin.new_device';
+    case SupportSignIn = 'signin.support';
     case UsageAlert = 'usage.alert';
     case ServerOffline = 'server.offline';
     case DeployNeedsAttention = 'deploy.attention';
@@ -31,6 +32,7 @@ enum NotificationEvent: string
             self::AccountSuspended => 'Account suspended',
             self::AccountRestored => 'Suspension lifted',
             self::NewDeviceSignIn => 'Sign-in from a new device',
+            self::SupportSignIn => 'Support session',
             self::UsageAlert => 'Usage alerts',
             self::ServerOffline => 'Servers that are offline',
             self::DeployNeedsAttention => 'Deploys that need attention',
@@ -50,6 +52,7 @@ enum NotificationEvent: string
             self::AccountSuspended => 'The account is suspended, and its websites are stopped.',
             self::AccountRestored => 'The suspension of the account is lifted.',
             self::NewDeviceSignIn => 'Someone signed in to your user from a device or browser that the panel does not know.',
+            self::SupportSignIn => 'A member of the support team signed in to the panel as you.',
             self::UsageAlert => 'A website, a database server or a mailbox uses almost all of its limit.',
             self::ServerOffline => 'A server did not report to the panel for 5 minutes.',
             self::DeployNeedsAttention => 'A deploy ran a database migration, and then the website failed its health check. The panel did not go back to the previous release.',
@@ -67,6 +70,8 @@ enum NotificationEvent: string
             self::ServerOffline => [Role::Administrator],
             // FR-1009: the users of the customer and of its reseller get the email of a deploy.
             self::AccountSuspended, self::AccountRestored, self::DeployNeedsAttention => [Role::Reseller, Role::Owner],
+            // Nobody signs in as an administrator (SupportSessionController).
+            self::SupportSignIn => [Role::Reseller, Role::Owner],
             default => [Role::Administrator, Role::Reseller, Role::Owner],
         };
     }
@@ -78,11 +83,12 @@ enum NotificationEvent: string
 
     /**
      * A user can turn off each event, except the security events. A user must know about a
-     * suspension of the account and about a sign-in that they did not make.
+     * suspension of the account, about a sign-in that they did not make, and about a support
+     * session.
      */
     public function required(): bool
     {
-        return in_array($this, [self::AccountSuspended, self::NewDeviceSignIn, self::PasswordReset], true);
+        return in_array($this, [self::AccountSuspended, self::NewDeviceSignIn, self::PasswordReset, self::SupportSignIn], true);
     }
 
     /**
@@ -138,6 +144,7 @@ enum NotificationEvent: string
             self::AccountSuspended => ['account' => 'Acme Ltd', 'provider' => 'Cloudfactory', 'supportEmail' => 'support@example.com'],
             self::AccountRestored => ['account' => 'Acme Ltd', 'provider' => 'Cloudfactory'],
             self::NewDeviceSignIn => ['device' => 'Firefox on Linux', 'ip' => '203.0.113.7', 'time' => '15 Nov 2026 09:41 UTC'],
+            self::SupportSignIn => ['reason' => 'The customer asked why the contact form of shop.example.com sends no email.', 'minutes' => '60', 'time' => '15 Nov 2026 10:05 UTC'],
             self::UsageAlert => ['account' => 'Acme Ltd', 'resource' => 'Disk', 'website' => 'shop.example.com', 'subject' => 'website shop.example.com', 'used' => '9.1 GB', 'limit' => '10 GB', 'percent' => '91', 'level' => 'warning'],
             self::ServerOffline => ['server' => 'web-2', 'lastSeen' => '15 Nov 2026 02:55 UTC'],
             self::DeployNeedsAttention => ['website' => 'api.example.com', 'branch' => 'main', 'commit' => '4f9a1c2', 'message' => 'Add the invoice table', 'error' => 'the health check failed after the switch: 9 of 30 checks failed.', 'time' => '15 Nov 2026 14:20 UTC', 'websiteId' => '01jbq3z5k8n6t4w2x9y7r5p3q9'],
@@ -170,6 +177,7 @@ enum NotificationEvent: string
             self::AccountSuspended => 'Your account {{account}} is suspended',
             self::AccountRestored => 'Your account {{account}} is active again',
             self::NewDeviceSignIn => 'New sign-in to {{brand}}',
+            self::SupportSignIn => 'The support team of {{brand}} signed in as you',
             self::UsageAlert => '{{account}} uses {{percent}}% of its {{resource}} limit',
             self::ServerOffline => 'The server {{server}} is offline',
             self::DeployNeedsAttention => 'Examine {{website}}: the health check failed after a migration',
@@ -189,6 +197,7 @@ enum NotificationEvent: string
             self::AccountSuspended => "Hello {{name}},\n\nYour account {{account}} is suspended. Your websites are stopped, and SFTP access is off. Your files, databases and backups are not deleted.\n\nTo lift the suspension, speak to {{provider}}: {{supportEmail}}",
             self::AccountRestored => "Hello {{name}},\n\nThe suspension of your account {{account}} is lifted. The panel starts your websites again, and turns SFTP access on again.\n\n{{panelUrl}}",
             self::NewDeviceSignIn => "Hello {{name}},\n\nSomeone signed in to your user on {{brand}} from a new device.\n\nDevice: {{device}}\nIP address: {{ip}}\nTime: {{time}}\n\nIf this was you, you need not do anything. If not, change your password now, and turn on the authenticator app:\n{{panelUrl}}/settings",
+            self::SupportSignIn => "Hello {{name}},\n\nThe support team of {{brand}} signed in to the panel as you, to help you.\n\nReason: {{reason}}\nTime: {{time}}\n\nThe support session ends after {{minutes}} minutes. The audit log of your account shows each change of the session. A support session cannot change your password, your sign-in settings or your API tokens.\n\nTo end the session now, open the sessions in your settings:\n{{panelUrl}}/settings/sessions",
             self::UsageAlert => "Hello {{name}},\n\n{{account}} uses {{used}} of {{limit}} ({{percent}}%) of its {{resource}} limit.\nFor: {{subject}}\n\nWhen it uses all of the limit, changes can fail. A full mailbox refuses new mail. Remove data that you do not need, or ask for a larger limit:\n{{panelUrl}}/alerts",
             self::ServerOffline => "Hello {{name}},\n\nThe server {{server}} did not report to the panel since {{lastSeen}}. The panel keeps its jobs until it reports again.\n\nMake sure that the server is on and that the agent service runs:\n{{panelUrl}}/servers",
             self::DeployNeedsAttention => "Hello {{name}},\n\nA deploy of {{website}} ran the migration command. After the switch, the website failed its health check:\n\n{{error}}\n\nBranch: {{branch}}\nCommit: {{commit}} {{message}}\nTime: {{time}}\n\nThe website serves the new release. The panel did not go back to the previous release, because the previous release possibly does not operate with the changed database.\n\nExamine the logs of the website, and push a correction. To go back, first restore the database from a backup, and then go back to an earlier release:\n{{panelUrl}}/websites/{{websiteId}}/deploys",

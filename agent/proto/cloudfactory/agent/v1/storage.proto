@@ -1,0 +1,51 @@
+syntax = "proto3";
+
+// Storage servers (docs/storage.md). A server with the role "storage" gives S3-compatible
+// storage to the websites. Each customer has its own SeaweedFS process on the server: a storage
+// instance, with its own Unix user, its own gVisor sandbox and its own disk limit. Only the S3
+// API of the process is open, on a port of the private service address. The edge proxy sends
+// the requests for the storage host name of the server to it.
+package cloudfactory.agent.v1;
+
+option go_package = "github.com/itbm/cloudfactory/agent/gen/cloudfactory/agent/v1;agentv1";
+
+// SetStorageServer checks the SeaweedFS image, gives the storage host name to the edge proxy,
+// and waits for the TLS certificate of the name.
+message SetStorageServerRequest {
+  string job_id = 1;
+  // The name of the S3 endpoint in the DNS, for example "s3.example.net".
+  string hostname = 2;
+}
+
+// StorageInstance is the SeaweedFS process of one customer on the server.
+message StorageInstance {
+  string id = 1;
+  // The ID of the customer.
+  string customer = 2;
+  // The port of the S3 API on the private service address: 18000 to 18999.
+  int32 port = 3;
+  StorageLimits limits = 4;
+}
+
+// StorageLimits are the limits of a storage instance. The disk limit is the user quota of the
+// Unix user of the storage instance, or the size of its disk image. 0 means no limit. agent.proto
+// imports this file, so the message is not the Limits of agent.proto.
+message StorageLimits {
+  double vcpus = 1;
+  int64 memory_bytes = 2;
+  int64 disk_bytes = 3;
+}
+
+// SetStorageInstance makes a storage instance and starts it, or gives it new limits. New
+// limits restart the process.
+message SetStorageInstanceRequest {
+  string job_id = 1;
+  StorageInstance storage_instance = 2;
+}
+
+// DeleteStorageInstance stops a storage instance and removes its Unix user and its data.
+message DeleteStorageInstanceRequest {
+  string job_id = 1;
+  // The ID of the storage instance.
+  string storage_instance = 2;
+}

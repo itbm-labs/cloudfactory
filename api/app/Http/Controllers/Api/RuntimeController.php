@@ -11,9 +11,11 @@ use App\Models\AgentJob;
 use App\Models\Image;
 use App\Models\Website;
 use App\Services\Audit;
+use App\Services\ContainerImages;
 use App\Services\JobDispatcher;
 use App\Validation\Input;
 use App\Validation\InputRules;
+use App\Validation\PhpIni;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
@@ -26,8 +28,6 @@ use Illuminate\Validation\ValidationException;
 class RuntimeController extends Controller
 {
     use Concerns;
-
-    private const INI_KEYS = ['memory_limit', 'upload_max_filesize', 'post_max_size', 'max_execution_time', 'max_input_vars', 'display_errors', 'date.timezone', 'opcache.memory_consumption'];
 
     public function __construct(private JobDispatcher $jobs) {}
 
@@ -75,12 +75,18 @@ class RuntimeController extends Controller
             }
             // R-02: as for a new website, only an administrator selects a custom image. The owner
             // can go back to the previous image, which only an administrator could select.
-            if ($image->custom && ! $request->user()->isAdministrator() && $image->id !== $website->previous_image_id) {
+            ContainerImages::refuseUse($image, $website->customer, $request->user(), 'imageId');
+            if ($image->custom && ! $image->ofCustomer() && ! $request->user()->isAdministrator() && $image->id !== $website->previous_image_id) {
                 throw ValidationException::withMessages(['imageId' => 'Select an official image.']);
             }
             WebsiteController::refuseImageOnServer($image, $website->server, 'imageId');
             // FR-303: keep the previous image, so that the owner can go back in one action.
             $changes += ['previous_image_id' => $website->image_id, 'previous_image_tag' => $website->currentTag(), 'image_id' => $image->id, 'image_tag' => null];
+            // The website runs the current version of the new image (docs/container-images.md).
+            // Only a change of the image puts back the version: an update of the image can come
+            // after a different change.
+            $changes['image_pin'] = null;
+            $revert['image_pin'] = $website->image_pin;
             $newImage = $image;
         }
         if (isset($data['command']) && $data['command'] !== $website->command) {
@@ -117,16 +123,17 @@ class RuntimeController extends Controller
             $changes['extensions'] = array_values($data['extensions']);
         }
         if (isset($data['phpIni'])) {
+            // CF-15: the table phpIni of schema/input-rules.json gives the settings and the range
+            // of each value. The agent checks each value with the same table. The answer has an
+            // error for each value that is not valid, so that the web panel can show each line.
+            $errors = [];
             foreach ($data['phpIni'] as $key => $value) {
-                if (! in_array($key, self::INI_KEYS, true)) {
-                    throw ValidationException::withMessages(["phpIni.{$key}" => "You cannot set {$key}."]);
+                if ($error = PhpIni::check((string) $key, $value, $website->limits['memoryBytes'] ?? PHP_INT_MAX)) {
+                    $errors["phpIni.{$key}"] = $error;
                 }
-                // The agent checks each key and each value with these two rules.
-                $error = self::checkIni($key, $value, $website->limits['memoryBytes'] ?? PHP_INT_MAX)
-                    ?? (Input::valid('iniKey', $key) && Input::valid('iniValue', (string) $value) ? null : InputRules::MESSAGES['iniValue']);
-                if ($error) {
-                    throw ValidationException::withMessages(["phpIni.{$key}" => $error]);
-                }
+            }
+            if ($errors) {
+                throw ValidationException::withMessages($errors);
             }
             $changes['php_ini'] = array_map(fn ($v) => (string) $v, $data['phpIni']);
         }
@@ -257,45 +264,5 @@ class RuntimeController extends Controller
         abort_if($website->customer?->isSuspended() ?? false, 409, 'This customer is suspended. Lift the suspension first.');
 
         return $website;
-    }
-
-    private const SIZE = '/^[1-9][0-9]{0,5}[KMG]?$/';
-
-    /**
-     * CF-15: each php.ini key has its own format and range. The panel refuses "-1" (no limit),
-     * because the website must stay in its limits.
-     */
-    private static function checkIni(string $key, mixed $value, int $memoryBytes): ?string
-    {
-        if (! is_string($value) && ! is_int($value)) {
-            return 'Enter a value.';
-        }
-        $value = (string) $value;
-        $int = fn (int $min, int $max) => preg_match('/^[0-9]{1,7}$/', $value) && (int) $value >= $min && (int) $value <= $max;
-
-        return match ($key) {
-            'memory_limit' => ! preg_match(self::SIZE, $value) ? 'Enter a size, for example 256M.'
-                : (self::bytes($value) > $memoryBytes ? 'The value is more than the memory limit of the website.'
-                : (self::bytes($value) < 16 * 1024 ** 2 ? 'The value must be 16M or more.' : null)),
-            'upload_max_filesize', 'post_max_size' => preg_match(self::SIZE, $value) && self::bytes($value) <= 16 * 1024 ** 3 ? null : 'Enter a size from 1 to 16G, for example 64M.',
-            'max_execution_time' => $int(1, 3600) ? null : 'Enter a number of seconds from 1 to 3600.',
-            'max_input_vars' => $int(100, 100000) ? null : 'Enter a number from 100 to 100000.',
-            'display_errors' => in_array($value, ['On', 'Off', '0', '1'], true) ? null : 'Enter On or Off.',
-            'date.timezone' => in_array($value, timezone_identifiers_list(), true) ? null : 'Enter a time zone, for example Europe/London.',
-            'opcache.memory_consumption' => $int(8, max(8, intdiv($memoryBytes, 1024 ** 2))) ? null : 'Enter a number of megabytes from 8 to the memory limit of the website.',
-            default => 'You cannot set this value.',
-        };
-    }
-
-    private static function bytes(string $value): int
-    {
-        $n = (int) $value;
-
-        return match (strtoupper(substr($value, -1))) {
-            'G' => $n * 1024 ** 3,
-            'M' => $n * 1024 ** 2,
-            'K' => $n * 1024,
-            default => $n,
-        };
     }
 }

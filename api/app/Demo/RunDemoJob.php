@@ -157,6 +157,19 @@ class RunDemoJob implements ShouldQueue
      *
      * @return array<string, mixed>
      */
+    /**
+     * The SHA-256 hash of the dump of each database of a backup, as a real agent gives it. A
+     * full restore then includes the databases.
+     *
+     * @return array<string, string>
+     */
+    private static function dumps(array $p): array
+    {
+        $names = array_map(fn ($d) => ($d['engine'] ?? '').':'.($d['name'] ?? ''), $p['databases'] ?? []);
+
+        return array_combine($names, array_map(fn ($n) => hash('sha256', $n.random_bytes(8)), $names));
+    }
+
     public static function result(AgentJob $job): array
     {
         $p = $job->payload;
@@ -167,8 +180,9 @@ class RunDemoJob implements ShouldQueue
             AgentAction::CreateDatabase => ($p['engine'] ?? '') === Database::VALKEY ? ['number' => self::freeValkeyNumber($job)] : [],
             // The demo agent sends the parts of an account export, as a real agent does.
             AgentAction::ExportWebsite => DemoExport::send($job),
-            AgentAction::Backup => ['snapshotId' => bin2hex(random_bytes(32)), 'sizeBytes' => random_int(40, 900) * 1024 ** 2, 'dumps' => [], 'forgotten' => []],
+            AgentAction::Backup => ['snapshotId' => bin2hex(random_bytes(32)), 'sizeBytes' => random_int(40, 900) * 1024 ** 2, 'dumps' => self::dumps($p), 'forgotten' => []],
             AgentAction::BackupMailbox => self::mailboxBackup($p),
+            AgentAction::BackupPanel => ['snapshotId' => bin2hex(random_bytes(32)), 'sizeBytes' => random_int(8, 60) * 1024 ** 2, 'forgotten' => []],
             // The demonstration has all messages of each backup in the mailbox already.
             AgentAction::RestoreMailbox => ['added' => 0, 'present' => (int) (MailboxSnapshot::where('restic_id', $p['snapshotId'] ?? '')->value('messages') ?? 0), 'tooLarge' => 0, 'failed' => 0, 'firstError' => ''],
             AgentAction::InstallHostUpdates => ['rebootRequired' => false],

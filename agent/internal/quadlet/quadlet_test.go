@@ -89,19 +89,6 @@ func TestIOPSLimitNeedsADevice(t *testing.T) {
 	}
 }
 
-func TestPHPIni(t *testing.T) {
-	if strings.Contains(PHPIni("8.5", []string{"opcache"}, nil), "opcache") {
-		t.Error("PHP 8.5 loads OPcache itself")
-	}
-	got := PHPIni("8.4", []string{"redis", "opcache"}, map[string]string{"memory_limit": "256M", "date.timezone": "Europe/London"})
-	want := "; Managed by the Cloudfactory agent. Change these values in the panel.\n" +
-		"zend_extension=opcache\nextension=redis\n" +
-		"date.timezone = \"Europe/London\"\nmemory_limit = \"256M\"\n"
-	if got != want {
-		t.Errorf("got:\n%s\nwant:\n%s", got, want)
-	}
-}
-
 // CF-04 and CF-13: the edge proxy cannot read the files of the websites, and its admin API is a
 // Unix socket, not a port.
 func TestEdgeUnitHasNoSitesAndNoAdminPort(t *testing.T) {

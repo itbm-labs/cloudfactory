@@ -97,6 +97,9 @@ func (d *Deps) mailDoneFile() string { return filepath.Join(d.mailConfigDir(), "
 // mailRootOps are the operations of the root helper for the mail server (RootOps).
 func (d *Deps) mailRootOps() map[string]gate.Handler {
 	ops := d.mailNodeRootOps()
+	for name, op := range d.mailLogRootOps() {
+		ops[name] = op
+	}
 	for name, op := range d.mailServerRootOps() {
 		ops[name] = op
 	}

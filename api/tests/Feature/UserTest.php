@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Enums\Role;
+use App\Enums\TeamRole;
 use App\Http\Controllers\Api\AuthController;
 use App\Models\AuditEntry;
 use App\Models\User;
@@ -16,7 +17,7 @@ class UserTest extends TestCase
     /** A sign-in session, which has the name that the API checks. */
     private function signIn(User $user): string
     {
-        return $user->createToken(AuthController::SESSION, ['*'], now()->addHour())->plainTextToken;
+        return AuthController::sessionToken($user, now()->addHour())->plainTextToken;
     }
 
     public function test_an_administrator_makes_a_user_for_a_customer(): void
@@ -122,6 +123,20 @@ class UserTest extends TestCase
         $this->postJson("/api/v1/users/{$id}/reset-password")->assertOk();
         $this->deleteJson("/api/v1/users/{$id}")->assertNoContent();
         $this->assertDatabaseMissing('users', ['id' => $id]);
+    }
+
+    public function test_an_account_with_more_members_keeps_a_manager(): void
+    {
+        $customer = $this->customer();
+        $manager = $this->user(Role::Owner, $customer);
+        $member = $this->user(Role::Owner, $customer);
+        $member->forceFill(['team_role' => TeamRole::Collaborator])->save();
+        $this->actingWith($this->user());
+
+        $this->deleteJson("/api/v1/users/{$manager->id}")->assertStatus(409)
+            ->assertJsonPath('message', 'The account must keep at least one manager. Make a different member a manager first.');
+        $this->deleteJson("/api/v1/users/{$member->id}")->assertNoContent();
+        $this->deleteJson("/api/v1/users/{$manager->id}")->assertNoContent();
     }
 
     public function test_a_website_owner_cannot_change_users(): void

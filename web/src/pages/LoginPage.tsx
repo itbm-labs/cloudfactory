@@ -6,6 +6,7 @@ import { signInMethods, signOnUrl, type SignInMethods } from "../api/live";
 import { signIn, signInWithPasskey } from "../api/store";
 import { BrandMark, useBrand } from "../components/Brand";
 import { Field, FormError } from "../components/ui";
+import { ENGLISH, Trans, usePageLang, useT } from "../i18n";
 import { fragmentValue, signOnError } from "../lib/sso";
 import { passkeysSupported } from "../lib/webauthn";
 
@@ -15,6 +16,8 @@ import { passkeysSupported } from "../lib/webauthn";
  * passkey and the single sign-on providers are the other ways to sign in.
  */
 export function LoginPage() {
+  const t = useT("LoginPage");
+  const lang = usePageLang();
   const navigate = useNavigate();
   const location = useLocation();
   const brand = useBrand();
@@ -26,8 +29,10 @@ export function LoginPage() {
   const [step, setStep] = useState<"start" | "totp">("start");
   const pw = useAction(async (totp: string) => signIn(email, password, totp));
   const passkey = useAction(signInWithPasskey);
-  // Each role has its own first page (lib/roles.ts).
-  const go = () => navigate("/");
+  // Each role has its own first page (lib/roles.ts). A user who opened a page of the panel goes
+  // back to it, for example to open a website for panel users only (OpenWebsitePage).
+  const from = (location.state as { from?: { pathname: string; search: string } } | null)?.from;
+  const go = () => navigate(from ? from.pathname + from.search : "/");
   const busy = pw.busy || passkey.busy;
   // FR-103: a passkey works only on a panel domain, and only in a browser that has WebAuthn.
   const passkeys = methods?.passkeys && passkeysSupported();
@@ -39,19 +44,19 @@ export function LoginPage() {
   }, [location, navigate]);
 
   return (
-    <main className="login" id="main">
+    <main className="login" id="main" lang={lang}>
       <div className="card">
         <div className="brand">
           <BrandMark brand={brand} tone="light" />
           <span className="visually-hidden">{brand.name}</span>
         </div>
-        <h1 style={{ fontSize: 22, marginBottom: 6 }}>Sign in</h1>
+        <h1 style={{ fontSize: 22, marginBottom: 6 }}>{t("Sign in")}</h1>
         <p className="muted" style={{ marginBottom: 18 }}>
           {step === "totp"
-            ? <>The password is correct. Type the code from your authenticator app for <strong>{email}</strong>.</>
-            : "Use your email and your password."}
+            ? <Trans t={t} i18nKey="The password is correct. Type the code from your authenticator app for <strong>{email}</strong>." values={{ email }} components={{ strong: <strong /> }} />
+            : t("Use your email and your password.")}
         </p>
-        {ssoError && <div className="alert alert-danger" role="alert"><p>{ssoError}</p></div>}
+        {ssoError && <div className="alert alert-danger" role="alert"><p lang={ENGLISH}>{ssoError}</p></div>}
         <FormError error={pw.error} shown={step === "start" ? ["email", "password"] : ["totp"]} />
         {step === "start" ? (
           <form noValidate onSubmit={async (e) => {
@@ -66,21 +71,21 @@ export function LoginPage() {
               setStep("totp");
             }
           }}>
-            <Field label="Email" error={pw.error?.fields.email}>{(p) => <input {...p} className="input" type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} />}</Field>
-            <Field label="Password" error={pw.error?.fields.password}>{(p) => <input {...p} className="input" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />}</Field>
-            <button type="submit" className="btn btn-primary" style={{ width: "100%", marginTop: 16 }} disabled={busy}>{pw.busy ? "Signing in…" : "Sign in"}</button>
-            {methods?.passwordReset && <div className="sign-in-links"><Link className="btn-link" to="/forgot-password" state={{ email }}>Forgot your password?</Link></div>}
+            <Field label={t("Email")} error={pw.error?.fields.email}>{(p) => <input {...p} className="input" type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} />}</Field>
+            <Field label={t("Password")} error={pw.error?.fields.password}>{(p) => <input {...p} className="input" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />}</Field>
+            <button type="submit" className="btn btn-primary" style={{ width: "100%", marginTop: 16 }} disabled={busy}>{pw.busy ? t("Signing in…") : t("Sign in")}</button>
+            {methods?.passwordReset && <div className="sign-in-links"><Link className="btn-link" to="/forgot-password" state={{ email }}>{t("Forgot your password?")}</Link></div>}
             {(passkeys || providers.length > 0) && <>
-              <div className="divider">or</div>
+              <div className="divider">{t("or")}</div>
               <FormError error={passkey.error} />
               <div className="sign-in-options">
                 {passkeys && (
                   <button type="button" className="btn" disabled={busy} onClick={async () => { pw.clear(); setSsoError(null); if ((await passkey.run()).ok) go(); }}>
-                    <KeyRound size={18} aria-hidden="true" />{passkey.busy ? "Waiting for the passkey…" : "Sign in with a passkey"}
+                    <KeyRound size={18} aria-hidden="true" />{passkey.busy ? t("Waiting for the passkey…") : t("Sign in with a passkey")}
                   </button>
                 )}
                 {/* The browser goes to the provider, and the provider sends it back to the page /sso. */}
-                {providers.map((p) => <a key={p.id} className="btn" href={signOnUrl(p.id)}><LogIn size={18} aria-hidden="true" />Sign in with {p.name}</a>)}
+                {providers.map((p) => <a key={p.id} className="btn" href={signOnUrl(p.id)}><LogIn size={18} aria-hidden="true" />{t("Sign in with {name}", { name: p.name })}</a>)}
               </div>
             </>}
           </form>
@@ -92,11 +97,11 @@ export function LoginPage() {
             // An error that is not about the code (for example, too many attempts) shows on the first step.
             else if (!r.error.fields.totp) setStep("start");
           }}>
-            <Field label="6-digit code" hint="Open your authenticator app." error={pw.error?.fields.totp}>
+            <Field label={t("6-digit code")} hint={t("Open your authenticator app.")} error={pw.error?.fields.totp}>
               {(p) => <input {...p} className="input" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={code} onChange={(e) => setCode(e.target.value)} autoFocus />}
             </Field>
-            <button type="submit" className="btn btn-primary" style={{ width: "100%", marginTop: 16 }} disabled={busy}>{pw.busy ? "Signing in…" : "Sign in"}</button>
-            <button type="button" className="btn-link" onClick={() => { pw.clear(); setStep("start"); }}>Back</button>
+            <button type="submit" className="btn btn-primary" style={{ width: "100%", marginTop: 16 }} disabled={busy}>{pw.busy ? t("Signing in…") : t("Sign in")}</button>
+            <button type="button" className="btn-link" onClick={() => { pw.clear(); setStep("start"); }}>{t("Back")}</button>
           </form>
         )}
       </div>

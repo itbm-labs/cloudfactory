@@ -1,0 +1,23 @@
+{
+    "request": "GET /container-images",
+    "status": 200,
+    "body": {
+        "data": [
+            {
+                "id": "01m7cqzs80g1zfka000000000h",
+                "customerId": "01m7cqzs80h56kh10000000003",
+                "customerName": "Harbour Books",
+                "name": "Stock sync",
+                "reference": "ghcr.io/harbourbooks/stock-sync",
+                "tag": "0.9.0",
+                "digest": "sha256:152aa18447280ee8e2bb1dfb1974e3639a7c1431b66d2f945b068b1bc207a340",
+                "containerPort": 8000,
+                "command": [],
+                "registryUsername": null,
+                "checkedAt": "2026-10-25T10:00:00+00:00",
+                "websites": 0
+            }
+        ],
+        "canAdd": true
+    }
+}

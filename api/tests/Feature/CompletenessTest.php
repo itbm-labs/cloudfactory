@@ -14,8 +14,8 @@ use App\Services\AgentClient;
 use App\Services\JobDispatcher;
 use App\Services\JobOutcome;
 use App\Services\RolloutEngine;
+use App\Validation\Input;
 use Illuminate\Support\Carbon;
-use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
@@ -97,34 +97,8 @@ class CompletenessTest extends TestCase
             'gs:bucket:/cloudfactory/' => "gs:bucket:/cloudfactory/servers/{$id}",
         ] as $target => $want) {
             $this->assertSame($want, BackupController::serverTarget($target, $id));
-            $this->assertMatchesRegularExpression(BackupController::TARGET, $want);
+            $this->assertTrue(Input::valid('backupTarget', $want), $want);
         }
-    }
-
-    public function test_a_snapshot_from_the_repository_of_all_servers_is_restored_with_the_old_password(): void
-    {
-        Setting::put('backup_policy', self::POLICY);
-        Setting::put('backup_repository_password', Crypt::encryptString('the-old-password'));
-        $website = $this->website($this->customer(), $this->server(), $this->image());
-        $website->server->update(['certificate_pem' => 'x', 'certificate_fingerprint' => str_repeat('a', 64)]);
-        $old = Snapshot::create(['website_id' => $website->id, 'kind' => 'scheduled', 'restic_id' => 'abc12345', 'databases' => [], 'shared_repository' => true]);
-        $new = Snapshot::create(['website_id' => $website->id, 'kind' => 'scheduled', 'restic_id' => 'def67890', 'databases' => []]);
-        $this->actingWith($this->user());
-        Http::fake(['*' => Http::response(['jobId' => 'x'])]);
-
-        $id = $this->postJson("/api/v1/websites/{$website->id}/snapshots/{$old->id}/restore", ['scope' => 'website'])->assertAccepted()->json('job.id');
-        app(AgentClient::class)->send(AgentJob::with('server')->findOrFail($id));
-        Http::assertSent(fn ($r) => str_contains($r->url(), 'Restore') && $r->data()['snapshotId'] === 'abc12345' && $r->data()['target'] === self::POLICY['target']
-            && $r->data()['credentials']->RESTIC_PASSWORD === 'the-old-password' && ! array_key_exists('sharedRepository', $r->data()));
-
-        // A website has one backup or restore at a time, so the jobs from before are complete.
-        AgentJob::whereIn('state', ['queued', 'running'])->update(['state' => 'succeeded']);
-        $id = $this->postJson("/api/v1/websites/{$website->id}/snapshots/{$new->id}/restore", ['scope' => 'website'])->assertAccepted()->json('job.id');
-        app(AgentClient::class)->send(AgentJob::with('server')->findOrFail($id));
-        Http::assertSent(fn ($r) => str_contains($r->url(), 'Restore') && $r->data()['snapshotId'] === 'def67890' && $r->data()['target'] === self::POLICY['target'].'/servers/'.$website->server_id
-            && $r->data()['credentials']->RESTIC_PASSWORD === $website->server->backupPassword());
-
-        $this->getJson('/api/v1/backup-policy/repository-password')->assertOk()->assertJsonPath('shared', ['repository' => self::POLICY['target'], 'password' => 'the-old-password']);
     }
 
     public function test_nightly_backups_apply_the_retention_and_remove_forgotten_snapshots(): void
@@ -242,15 +216,18 @@ class CompletenessTest extends TestCase
         $this->actingWith($this->user());
 
         $this->patchJson("/api/v1/customers/{$customer->id}", ['suspended' => true])->assertOk();
-        $this->assertSame(1, AgentJob::where('action', AgentAction::SetWebsitePower->value)->count());
-        $this->assertSame('stop', AgentJob::sole()->payload['power']);
-        $this->finish(AgentJob::sole()->id);
+        $power = fn () => AgentJob::where('action', AgentAction::SetWebsitePower->value);
+        $this->assertSame('stop', $power()->sole()->payload['power']);
+        $this->finish($power()->sole()->id);
 
         $this->patchJson("/api/v1/customers/{$customer->id}", ['suspended' => false])->assertOk();
-        $start = AgentJob::latest('id')->first();
+        $start = $power()->latest('id')->first();
         $this->assertSame(['start', $running->id], [$start->payload['power'], $start->website_id]);
-        $this->assertSame(2, AgentJob::count());
+        $this->assertSame(2, $power()->count());
         $this->assertSame('stopped', $stopped->fresh()->status->value);
+        // The website that the owner stopped gets the page of the suspension, then its own page again.
+        $this->assertSame(2, AgentJob::where('action', AgentAction::SetWebsiteEdge->value)->where('website_id', $stopped->id)->count());
+        $this->assertSame(4, AgentJob::count());
     }
 
     public function test_a_gvisor_platform_change_and_container_tools_go_to_the_agent(): void

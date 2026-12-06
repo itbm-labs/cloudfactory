@@ -10,4 +10,6 @@ enum ServerRole: string
     case Email = 'email';
     case Dns = 'dns';
     case Backup = 'backup';
+    // S3-compatible storage for websites (docs/storage.md).
+    case Storage = 'storage';
 }

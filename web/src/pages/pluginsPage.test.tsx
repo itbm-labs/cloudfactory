@@ -89,7 +89,7 @@ describe("a plugin action", () => {
     // The button also names the plugin, for a screen reader.
     fireEvent.click(await screen.findByRole("button", { name: new RegExp(`^${action.title}.*${action.pluginName}`) }));
     const dialog = screen.getByRole("dialog");
-    expect(dialog.textContent).toContain("It gets access with your rights and the scopes of the plugin, for 15 minutes.");
+    expect(dialog.textContent).toContain("It gets access with your rights and only the scopes of the plugin that your team role also has, for 15 minutes.");
     fireEvent.click(within(dialog).getByRole("button", { name: action.title }));
     await waitFor(() => expect(dialog.textContent).toContain("The website answered in 182 ms."));
     expect(api.changes.find((c) => c.path.startsWith("/plugin-actions/"))?.body).toEqual({ targetId: site.id });

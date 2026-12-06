@@ -49,7 +49,8 @@ describe("Node.js and Python websites", () => {
     expect((screen.getByLabelText("Command that starts the app") as HTMLInputElement).value).toBe("npm start");
     expect((screen.getByLabelText("Install command") as HTMLInputElement).value).toBe("npm ci --omit=dev");
     expect(screen.getByText("Application directory")).toBeTruthy();
-    expect(screen.queryByText("Extensions and php.ini")).toBeNull();
+    expect(screen.queryByText("PHP extensions")).toBeNull();
+    expect(screen.queryByText("php.ini")).toBeNull();
     const list = screen.getByRole("list", { name: "Variables" });
     expect(within(list).getAllByRole("listitem").map((li) => li.querySelector("code")?.textContent)).toEqual(["DATABASE_URL", "NODE_ENV", "SESSION_SECRET"]);
 

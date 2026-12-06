@@ -5,9 +5,12 @@ import (
 	"errors"
 	"os"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/itbm/cloudfactory/agent/internal/maillogs"
 )
 
 const zone = `v1-ed25519-20261114._domainkey.acme.example.com. IN TXT "v=DKIM1; k=ed25519; h=sha256; p=a/UILaqJ="
@@ -98,6 +101,15 @@ func TestRealServer(t *testing.T) {
 			time.Sleep(time.Second)
 		}
 	}
+	levels, err := c.get(ctx, "x:EventTracingLevel", nil, "event", "level")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, event := range maillogs.ExtraEvents {
+		if !slices.ContainsFunc(levels, func(l object) bool { return l["event"] == event && l["level"] == "info" }) {
+			t.Errorf("the server has no level info for %s: %v", event, levels)
+		}
+	}
 	testSettings(ctx, t, c)
 
 	const domain = "cf-test.example.com"
@@ -184,6 +196,10 @@ func TestRealServer(t *testing.T) {
 	lists, err := c.get(ctx, "x:MailingList", nil, "emailAddress", "recipients")
 	if err != nil || len(lists) != 1 || len(lists[0]["recipients"].(object)) != 2 {
 		t.Fatalf("lists %v, err %v", lists, err)
+	}
+	destinations, err := c.Destinations(ctx)
+	if want := []string{"ann@elsewhere.example.net", "info@" + domain}; err != nil || !slices.Equal(destinations["team@"+domain], want) {
+		t.Fatalf("destinations %v, err %v", destinations, err)
 	}
 	if err := c.DeleteDomain(ctx, domain); err == nil {
 		t.Fatal("a domain with a mailbox must stay")

@@ -90,8 +90,8 @@ export function MailboxBackupsDialog({ mailbox, onClose }: { mailbox: Mailbox; o
       <p className="muted small" style={{ marginTop: 12 }}>
         {busy && <>A backup or a restore of this mailbox is in progress. You can start a different one when it is complete.{" "}</>}
         {ready
-          ? <>The panel makes a backup of each mailbox each night, with the retention policy of the websites. It keeps the newest {state.backupPolicy.manual ?? 10} manual backups. {admin ? "Each backup is encrypted with restic and kept in the object storage of the backup policy." : "Backups are encrypted and kept in object storage, not on the mail server."}</>
-          : admin ? "No object storage is set for backups, so the panel makes no backups. Set it in the backup policy on the Backups page." : "Your provider has not set up backups on this panel, so the panel makes no backups."}
+          ? <>The panel makes a backup of each mailbox each night, with the retention policy of the websites. It keeps the newest {state.backupPolicy.manual ?? 10} manual backups. {admin ? "Each backup is encrypted with restic and kept in the backup storage of the backup policy." : "Backups are encrypted and kept in backup storage, not on the mail server."}</>
+          : admin ? "No backup storage is set, so the panel makes no backups. Set it in the backup policy on the Backups page." : "Your provider has not set up backups on this panel, so the panel makes no backups."}
       </p>
     </Modal>
   );

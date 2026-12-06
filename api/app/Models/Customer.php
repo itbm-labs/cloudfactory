@@ -13,6 +13,7 @@ use Illuminate\Database\Query\Builder as QueryBuilder;
 
 #[Fillable([
     'branding',
+    'edge_pages',
     'email',
     'name',
     'plan_id',
@@ -30,6 +31,7 @@ class Customer extends Model
     {
         return [
             'branding' => 'array',
+            'edge_pages' => 'array',
             'suspended' => 'boolean',
             'plan_ids' => 'array',
         ];

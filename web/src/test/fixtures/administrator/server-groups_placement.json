@@ -1,0 +1,7 @@
+{
+    "request": "GET /server-groups/placement",
+    "status": 200,
+    "body": {
+        "policy": "fewest-websites"
+    }
+}

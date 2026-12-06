@@ -1,0 +1,42 @@
+{
+    "request": "GET /edge-pages",
+    "status": 200,
+    "body": {
+        "pages": {
+            "maintenance": {
+                "title": null,
+                "message": null
+            },
+            "suspended": {
+                "title": null,
+                "message": null
+            },
+            "stopped": {
+                "title": null,
+                "message": null
+            },
+            "newWebsite": {
+                "title": null,
+                "message": null
+            }
+        },
+        "defaults": {
+            "maintenance": {
+                "title": "This website is in maintenance",
+                "message": "We are making changes to this website. Please come back soon."
+            },
+            "suspended": {
+                "title": "This website is not available",
+                "message": "This website is suspended."
+            },
+            "stopped": {
+                "title": "This website is not available",
+                "message": "The owner of this website stopped it. Please come back later."
+            },
+            "newWebsite": {
+                "title": "This website is ready",
+                "message": "Upload your files with SFTP or the file manager to replace this page."
+            }
+        }
+    }
+}

@@ -37,6 +37,7 @@ export const SERVER_ROLE: Record<ServerRole, string> = {
   email: "email",
   dns: "DNS",
   backup: "backups",
+  storage: "storage",
 };
 
 export function roleList(roles: ServerRole[]): string {

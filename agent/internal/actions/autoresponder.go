@@ -63,7 +63,7 @@ func (d *Deps) SetAutoresponder(ctx context.Context, req *agentv1.SetAutorespond
 		return nil, err
 	}
 	got, err := c.SetAutoresponder(ctx, domain, localPart, a)
-	if errors.Is(err, stalwart.ErrRefused) {
+	if errors.Is(err, stalwart.ErrRefused) || errors.Is(err, stalwart.ErrFiltersNotChanged) {
 		return nil, &InvalidError{err}
 	}
 	if err != nil {
@@ -111,5 +111,5 @@ func autoresponderProto(a stalwart.Autoresponder) *agentv1.Autoresponder {
 		return t.UTC().Format(time.RFC3339)
 	}
 	return &agentv1.Autoresponder{Enabled: a.Enabled, Subject: a.Subject, Text: a.Text,
-		StartsAt: date(a.StartsAt), EndsAt: date(a.EndsAt), FilterScript: a.FilterScript}
+		StartsAt: date(a.StartsAt), EndsAt: date(a.EndsAt), FilterScript: a.FilterScript, FilterScriptRestarts: a.FilterScriptRestarts}
 }

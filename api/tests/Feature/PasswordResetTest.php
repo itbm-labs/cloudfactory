@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Enums\Role;
+use App\Http\Controllers\Api\AuthController;
 use App\Jobs\SendEmailNotification;
 use App\Models\MailServer;
 use App\Models\NotificationDelivery;
@@ -55,7 +56,7 @@ class PasswordResetTest extends TestCase
     public function test_the_link_sets_a_new_password_and_stops_the_sessions_and_tokens(): void
     {
         $user = $this->user(Role::Owner, $this->customer());
-        $user->createToken('Web session', ['*'], now()->addHours(12));
+        AuthController::sessionToken($user, now()->addHours(12));
         $user->createToken('CI', ['websites:read']);
 
         $this->postJson('/api/v1/auth/password-reset', ['email' => strtoupper($user->email)])

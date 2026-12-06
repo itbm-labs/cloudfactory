@@ -27,6 +27,13 @@
           "automatic_https": { "ignore_loaded_certificates": true }
         }
       }
+    },
+    "cache": {
+      "ttl": "600s",
+      "max_cacheable_body_bytes": 524288,
+      "timeout": { "backend": "300s" },
+      "otter": { "found": true, "configuration": { "size": 1024 } },
+      "api": { "basepath": "/souin-api", "souin": { "enable": true, "basepath": "/souin" } }
     }
   }
 }

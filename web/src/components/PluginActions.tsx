@@ -45,7 +45,7 @@ export function PluginActionDialog({ action, targetId, targetName, onClose }: { 
         <>
           <FormError error={run.error} />
           <p style={{ marginTop: 0 }}>{action.confirm ?? `Run "${action.title}" on ${targetName}?`}</p>
-          <p className="muted small">The plugin <strong>{action.pluginName}</strong> does this action. It gets access with your rights and the scopes of the plugin, for 15 minutes.</p>
+          <p className="muted small">The plugin <strong>{action.pluginName}</strong> does this action. It gets access with your rights and only the scopes of the plugin that your team role also has, for 15 minutes.</p>
         </>
       )}
     </Modal>

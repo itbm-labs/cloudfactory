@@ -117,6 +117,24 @@
                 ]
             },
             {
+                "event": "signin.support",
+                "label": "Support session",
+                "description": "A member of the support team signed in to the panel as you.",
+                "subject": "The support team of {{brand}} signed in as you",
+                "body": "Hello {{name}},\n\nThe support team of {{brand}} signed in to the panel as you, to help you.\n\nReason: {{reason}}\nTime: {{time}}\n\nThe support session ends after {{minutes}} minutes. The audit log of your account shows each change of the session. A support session cannot change your password, your sign-in settings or your API tokens.\n\nTo end the session now, open the sessions in your settings:\n{{panelUrl}}/settings/sessions",
+                "changed": false,
+                "originalSubject": "The support team of {{brand}} signed in as you",
+                "originalBody": "Hello {{name}},\n\nThe support team of {{brand}} signed in to the panel as you, to help you.\n\nReason: {{reason}}\nTime: {{time}}\n\nThe support session ends after {{minutes}} minutes. The audit log of your account shows each change of the session. A support session cannot change your password, your sign-in settings or your API tokens.\n\nTo end the session now, open the sessions in your settings:\n{{panelUrl}}/settings/sessions",
+                "variables": [
+                    "name",
+                    "brand",
+                    "panelUrl",
+                    "reason",
+                    "minutes",
+                    "time"
+                ]
+            },
+            {
                 "event": "usage.alert",
                 "label": "Usage alerts",
                 "description": "A website, a database server or a mailbox uses almost all of its limit.",

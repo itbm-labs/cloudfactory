@@ -6,6 +6,7 @@ import type { Limits, Website } from "../../api/types";
 import { Card, Field, FormError } from "../../components/ui";
 import { GB, MB } from "../../lib/format";
 import { DISK_LIMIT_NOT_APPLIED } from "../../lib/labels";
+import { MaintenanceCard } from "./MaintenanceCard";
 import { TransferDialog } from "./TransferDialog";
 
 /** Resource limits of the website (FR-202). Only administrators can change them. */
@@ -84,6 +85,7 @@ export function SettingsTab({ website }: { website: Website }) {
           )}
         </div>
       </Card>
+      <MaintenanceCard website={website} />
       {/* G33: an administrator, or a reseller, gives the website to a different customer. */}
       {(isAdmin || state.session.user.role === "reseller") && (
         <Card title="Customer">

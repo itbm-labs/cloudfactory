@@ -46,6 +46,13 @@
                 "required": true
             },
             {
+                "event": "signin.support",
+                "label": "Support session",
+                "description": "A member of the support team signed in to the panel as you.",
+                "email": true,
+                "required": true
+            },
+            {
                 "event": "usage.alert",
                 "label": "Usage alerts",
                 "description": "A website, a database server or a mailbox uses almost all of its limit.",

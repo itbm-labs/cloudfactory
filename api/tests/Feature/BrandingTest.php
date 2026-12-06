@@ -46,7 +46,7 @@ class BrandingTest extends TestCase
     public function test_a_new_panel_has_the_built_in_brand(): void
     {
         $this->getJson('/api/v1/brand')->assertOk()
-            ->assertExactJson(['name' => 'Cloudfactory', 'colour' => '#1d5fd6', 'logo' => null, 'supportEmail' => null, 'builtIn' => true]);
+            ->assertExactJson(['name' => 'Cloudfactory', 'colour' => '#1d5fd6', 'logo' => null, 'supportEmail' => null, 'theme' => 'system', 'locale' => null, 'builtIn' => true]);
     }
 
     public function test_the_administrator_sets_the_default_brand(): void

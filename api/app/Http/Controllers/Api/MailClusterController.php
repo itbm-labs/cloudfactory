@@ -12,6 +12,7 @@ use App\Models\MailDomain;
 use App\Models\Server;
 use App\Services\Audit;
 use App\Services\MailClusters;
+use App\Services\Storage\StorageServers;
 use App\Validation\Input;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -66,7 +67,7 @@ class MailClusterController extends Controller
             throw ValidationException::withMessages(['hostname' => 'The name of the cluster is not the name of a member.']);
         }
         foreach ($names as $i => $name) {
-            if (Server::where('mail_hostname', $name)->exists() || MailCluster::where('hostname', $name)->exists() || MailDomain::where('name', $name)->exists()) {
+            if (Server::where('mail_hostname', $name)->exists() || MailCluster::where('hostname', $name)->exists() || MailDomain::where('name', $name)->exists() || StorageServers::uses($name)) {
                 throw ValidationException::withMessages([$i === 0 ? 'hostname' : 'members.'.($i - 1).'.hostname' => 'This name is in use.']);
             }
         }

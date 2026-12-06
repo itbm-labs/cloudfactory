@@ -321,7 +321,7 @@ describe("the email page", () => {
     expect(dialog.textContent).not.toContain("filter rules");
 
     // A day that the user does not change keeps its time.
-    api.on(`PUT /mail/mailboxes/${olu.id}/autoresponder`, (body) => [200, { autoresponder: { ...(body as object), filterScript: null } }]);
+    api.on(`PUT /mail/mailboxes/${olu.id}/autoresponder`, (body) => [200, { autoresponder: { ...(body as object), filterScript: null, filterScriptRestarts: false } }]);
     fireEvent.click(within(dialog).getByRole("checkbox", { name: /Answer new messages automatically/ }));
     fireEvent.change(within(dialog).getByLabelText("Message"), { target: { value: "Back on Monday." } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Save autoresponder" }));
@@ -330,14 +330,15 @@ describe("the email page", () => {
       enabled: false, subject: "Out of office", text: "Back on Monday.", startsAt: "2026-12-19T00:00:00Z", endsAt: "2027-01-04T23:59:59Z",
     } });
 
-    // The autoresponder stops the filter rules of a mailbox: the dialog tells it.
+    // The autoresponder stops the filter rules of a mail program: the dialog tells it.
     const finance = getState().mailboxes.find((m) => m.address === "finance@acme.example.com")!;
     menu(row("finance@acme.example.com"), "Autoresponder");
     dialog = await screen.findByRole("dialog", { name: "Autoresponder of finance@acme.example.com" });
     await waitFor(() => expect(within(dialog).getByLabelText("Subject")).toBeTruthy());
     expect(dialog.textContent).not.toContain("filter rules");
     fireEvent.click(within(dialog).getByRole("checkbox", { name: /Answer new messages automatically/ }));
-    expect(within(dialog).getByRole("note").textContent).toContain("This mailbox has its own filter rules (“filters”)");
+    expect(within(dialog).getByRole("note").textContent).toContain("The filter rules “roundcube” of this mailbox stop while the autoresponder is on");
+    expect(within(dialog).getByRole("note").textContent).toContain("They start again when you turn off the autoresponder here.");
 
     // The message has a limit in bytes.
     fireEvent.change(within(dialog).getByLabelText("Message"), { target: { value: "é".repeat(1001) } });
@@ -354,6 +355,30 @@ describe("the email page", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Save autoresponder" }));
     await waitFor(() => expect(within(dialog).getByText("Type the text of the answer.")).toBeTruthy());
     expect(api.changes.at(-1)!.body).toEqual({ enabled: true, subject: null, text: "", startsAt: null, endsAt: dayBoundary("2027-01-08", true) });
+  });
+
+  it("tells when the filter rules of a mail program do not start again after the autoresponder", async () => {
+    const api = await open("owner");
+    const info = getState().mailboxes.find((m) => m.address === "info@acme.example.com")!;
+    api.on(`GET /mail/mailboxes/${info.id}/autoresponder`, () => [200, { autoresponder: { enabled: false, subject: null, text: "", startsAt: null, endsAt: null, filterScript: "rules", filterScriptRestarts: false } }]);
+    menu(row("info@acme.example.com"), "Autoresponder");
+    const dialog = await screen.findByRole("dialog", { name: "Autoresponder of info@acme.example.com" });
+    await waitFor(() => expect(within(dialog).getByLabelText("Subject")).toBeTruthy());
+    fireEvent.click(within(dialog).getByRole("checkbox", { name: /Answer new messages automatically/ }));
+    expect(within(dialog).getByRole("note").textContent).toContain("After the autoresponder, turn them on again in the mail program that made them.");
+  });
+
+  it("opens the filter rules of a mailbox in the webmail", async () => {
+    await open("owner");
+    menu(row("olu@acme.example.com"), "Filter rules");
+    const dialog = screen.getByRole("dialog", { name: "Filter rules of olu@acme.example.com" });
+    expect(dialog.textContent).toContain("Sign in with the full address olu@acme.example.com");
+    expect(dialog.textContent).toContain("The filter rules continue to work when you turn on the autoresponder in the panel or in the webmail.");
+    const link = within(dialog).getByRole("link", { name: /Open the filter rules/ });
+    expect(link.getAttribute("href")).toBe("https://mail-1.panel.example/settings/filters");
+    expect(link.getAttribute("target")).toBe("_blank");
+    fireEvent.click(within(dialog).getAllByRole("button", { name: "Close" }).at(-1)!);
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 
   it("lists the backups of a mailbox, makes a backup, and restores the messages of a backup", async () => {

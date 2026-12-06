@@ -15,6 +15,7 @@ use App\Models\Snapshot;
 use App\Models\Website;
 use App\Plans\PlanFeatures;
 use App\Services\Audit;
+use App\Services\Backups\SftpCredentials;
 use App\Services\DatabaseServers;
 use App\Services\JobDispatcher;
 use App\Validation\Input;
@@ -164,13 +165,22 @@ class BackupController extends Controller
 
     /**
      * Adds "servers/ID" to the path of a restic repository. The forms are
-     * "s3:host/bucket/path", "b2:bucket:path", "azure:container:/path" and "gs:bucket:/path".
+     * "s3:host/bucket/path", "b2:bucket:path", "azure:container:/path", "gs:bucket:/path",
+     * "rest:https://host:port/path", "sftp:user@host:/path" and "sftp://user@host:port//path".
      */
     public static function serverTarget(string $target, string $serverId): string
     {
-        $suffix = 'servers/'.$serverId;
+        return self::childTarget($target, 'servers/'.$serverId);
+    }
+
+    /**
+     * Adds a path to the path of a restic repository, for example "servers/ID" or "panel"
+     * (serverTarget).
+     */
+    public static function childTarget(string $target, string $suffix): string
+    {
         [$kind, $rest] = array_pad(explode(':', $target, 2), 2, '');
-        if ($kind === 's3') {
+        if (in_array($kind, ['s3', 'rest', 'sftp'], true)) {
             return $kind.':'.rtrim($rest, '/').'/'.$suffix;
         }
         [$bucket, $path] = array_pad(explode(':', $rest, 2), 2, '');
@@ -179,6 +189,15 @@ class BackupController extends Controller
         $start = $path === '' ? ($kind === 'b2' ? '' : '/') : $path.'/';
 
         return "{$kind}:{$bucket}:{$start}{$suffix}";
+    }
+
+    /**
+     * G05: the restic repository of the panel backups. The recovery key of the panel server
+     * encrypts it, not a password of the panel (App\Services\Backups\PanelBackups).
+     */
+    public static function panelRepository(): string
+    {
+        return self::childTarget((string) (self::policy()['target'] ?? ''), 'panel');
     }
 
     /** The number of manual backups that the panel keeps for each website. */
@@ -194,12 +213,19 @@ class BackupController extends Controller
      */
     public static function requireTarget(): void
     {
-        if (! preg_match(self::TARGET, (string) (self::policy()['target'] ?? ''))) {
+        if (! self::hasTarget()) {
             throw ValidationException::withMessages(['target' => 'No backup target is set. An administrator sets it in Backups.']);
         }
     }
 
-    /** FR-903: restore a full website, one database or one file. A mailbox has its own backups (MailBackupController). */
+    /**
+     * FR-903: restore a full website, one database or one file. A mailbox has its own backups
+     * (MailBackupController).
+     *
+     * G18: a full restore also restores the databases of the snapshot, unless includeDatabases
+     * is false. The response names the databases that the restore does not include, with the
+     * reason.
+     */
     public function restore(Request $request, string $websiteId, string $snapshotId): JsonResponse
     {
         $website = $this->findWebsite($request, $websiteId);
@@ -211,9 +237,15 @@ class BackupController extends Controller
             // Audit finding R8: a full restore can remove the files that are not in the backup,
             // for example the files that an attacker added.
             'removeNewFiles' => ['sometimes', 'boolean', 'prohibited_unless:scope,website'],
+            'includeDatabases' => ['sometimes', 'boolean', 'prohibited_unless:scope,website'],
         ]);
+        $withDatabases = $data['scope'] === 'website' && ($data['includeDatabases'] ?? true) && $snapshot->databases;
         // Adversarial review, finding X1-03: a restore changes the databases or the files.
-        $needs = $data['scope'] === 'database' ? ['databases:write'] : ($data['scope'] === 'file' ? ['websites:write'] : ['websites:write', 'databases:write']);
+        $needs = match ($data['scope']) {
+            'database' => ['databases:write'],
+            'file' => ['websites:write'],
+            default => $withDatabases ? ['websites:write', 'databases:write'] : ['websites:write'],
+        };
         foreach ($needs as $scope) {
             abort_unless($request->user()->tokenCan($scope), 403, "This restore needs a token with the scope {$scope}.");
         }
@@ -256,12 +288,10 @@ class BackupController extends Controller
         if ($data['scope'] === 'file') {
             $request->validate(['item' => [Input::rule('restorePath')]]);
         }
+        ['restore' => $databases, 'skipped' => $skipped] = $withDatabases ? self::fullRestoreDatabases($website, $snapshot, $server) : ['restore' => [], 'skipped' => []];
         self::requireTarget();
-        // The key of a server has no access to the repository that all servers used.
-        if ($snapshot->shared_repository && self::credentials() === [] && $server->backupCredentials() !== []) {
-            throw ValidationException::withMessages(['snapshot' => 'This backup is in the repository that all servers used in an earlier version. An administrator must set the shared credentials of the object storage in Backups to restore it.']);
-        }
         $what = $data['scope'] === 'website' ? 'full website' : $data['item'];
+        $names = implode(', ', array_map(fn ($d) => $d['name'], $databases));
         self::refuseBusy($website);
         $job = $this->jobs->dispatch($server, AgentAction::Restore, [
             'websiteId' => $website->id,
@@ -271,15 +301,49 @@ class BackupController extends Controller
             'item' => $data['item'] ?? null,
             'dumpSha256' => $dumpHash,
             ...($databaseServer ? ['databaseServer' => $databaseServer, 'customer' => $website->customer_id] : []),
+            ...($databases ? ['databases' => $databases, 'customer' => $website->customer_id] : []),
             'deleteExtra' => $removeNewFiles,
-            // A snapshot from before the change to one repository for each server is in the
-            // repository that all servers used. AgentClient then sends the old password.
-            'target' => $snapshot->shared_repository ? self::policy()['target'] : self::repository($server),
-            ...($snapshot->shared_repository ? ['sharedRepository' => true] : []),
-        ], "Restore {$what}", $website);
-        Audit::record($request, 'Restored from backup', "{$website->name} {$what}".($removeNewFiles ? ', new files removed' : ''), $website->customer_id);
+            'target' => self::repository($server),
+        ], "Restore {$what}".($databases ? ' with '.count($databases).' '.(count($databases) === 1 ? 'database' : 'databases') : ''), $website);
+        Audit::record($request, 'Restored from backup', "{$website->name} {$what}".($names !== '' ? " with the databases {$names}" : '').($removeNewFiles ? ', new files removed' : ''), $website->customer_id);
 
-        return response()->json(['job' => new JobResource($job)], 202);
+        return response()->json([
+            'job' => new JobResource($job),
+            'databases' => array_map(fn ($d) => "{$d['engine']}:{$d['name']}", $databases),
+            'skippedDatabases' => $skipped,
+        ], 202);
+    }
+
+    /**
+     * G18: the databases of a full restore. The agent of the server of the snapshot restores
+     * each database of the snapshot that the website has now, in a database server on that
+     * server, with the dump hash from the backup. The other databases are in "skipped", with
+     * the reason.
+     *
+     * @return array{restore: list<array{engine: string, name: string, dumpSha256: string, databaseServer: string}>, skipped: list<array{database: string, reason: string}>}
+     */
+    public static function fullRestoreDatabases(Website $website, Snapshot $snapshot, Server $server): array
+    {
+        $restore = $skipped = [];
+        $current = $website->databases()->with('databaseServer')->get()->keyBy(fn ($d) => "{$d->engine}:{$d->name}");
+        foreach ($snapshot->databases ?? [] as $item) {
+            $database = $current[$item] ?? null;
+            $hash = $snapshot->dump_hashes[$item] ?? null;
+            $reason = match (true) {
+                ! $database => 'The website does not have this database now. Make a database with this name, then restore the database from this backup.',
+                ! $database->databaseServer || $database->databaseServer->server_id !== $server->id => 'The database is now in a database server on a different server. Restore it from a backup of that server.',
+                ! $hash => 'The backup has no checked dump of this database.',
+                default => null,
+            };
+            if ($reason !== null) {
+                $skipped[] = ['database' => $item, 'reason' => $reason];
+
+                continue;
+            }
+            $restore[] = ['engine' => $database->engine, 'name' => $database->name, 'dumpSha256' => $hash, 'databaseServer' => $database->database_server_id];
+        }
+
+        return ['restore' => $restore, 'skipped' => $skipped];
     }
 
     /** The policy. The credentials are not in the response: only their names (write-only). */
@@ -307,7 +371,7 @@ class BackupController extends Controller
      */
     private static function serverKeys(): array
     {
-        $hasTarget = (bool) preg_match(self::TARGET, (string) (self::policy()['target'] ?? ''));
+        $hasTarget = self::hasTarget();
 
         return self::repositoryServers()->orderBy('name')->get()->map(fn (Server $s) => [
             'serverId' => $s->id,
@@ -335,10 +399,9 @@ class BackupController extends Controller
         $server = self::repositoryServers()->findOrFail($serverId);
         $data = $request->validate([
             'credentials' => ['required', 'array', 'min:1'],
-            'credentials.*' => ['string', 'max:4096', 'not_regex:/[\r\n\0]/'],
+            'credentials.*' => ['string', 'max:8192'],
         ]);
-        self::checkCredentialNames($data['credentials']);
-        $server->setBackupCredentials($data['credentials']);
+        $server->setBackupCredentials(self::checkCredentials($data['credentials'], true));
         Audit::record($request, 'Set storage key of server', $server->name);
 
         return response()->json(self::presentPolicy());
@@ -355,17 +418,39 @@ class BackupController extends Controller
     }
 
     /**
+     * Checks the names and the values of the credentials of the backup target, and gives the
+     * values that the panel keeps. The SSH key and the known hosts of an SFTP server have more
+     * than one line. Each other value is on one line.
+     *
+     * G18: with an SFTP target, a new set of credentials must have the SSH key and the known
+     * hosts. With $complete, the set must have them also when the target is not new.
+     *
      * @param  array<string, string>  $credentials
+     * @return array<string, string>
      *
      * @throws ValidationException
      */
-    private static function checkCredentialNames(array $credentials): void
+    private static function checkCredentials(array $credentials, bool $complete = false, ?string $target = null): array
     {
-        foreach (array_keys($credentials) as $key) {
+        foreach ($credentials as $key => $value) {
             if (! in_array($key, self::CREDENTIAL_NAMES, true)) {
                 throw ValidationException::withMessages(["credentials.{$key}" => 'Use one of: '.implode(', ', self::CREDENTIAL_NAMES).'.']);
             }
+            $credentials[$key] = match ($key) {
+                'SFTP_PRIVATE_KEY' => SftpCredentials::privateKey($value),
+                'SFTP_KNOWN_HOSTS' => SftpCredentials::knownHosts($value),
+                default => $value,
+            };
+            if (! in_array($key, SftpCredentials::NAMES, true) && (strlen($value) > 4096 || preg_match('/[\r\n\0]/', $value))) {
+                throw ValidationException::withMessages(["credentials.{$key}" => 'Enter a value of up to 4096 characters on one line.']);
+            }
         }
+        $target ??= (string) (self::policy()['target'] ?? '');
+        if (str_starts_with($target, 'sftp:') && ($complete || $credentials !== [])) {
+            SftpCredentials::requireBoth($credentials);
+        }
+
+        return $credentials;
     }
 
     /**
@@ -373,9 +458,6 @@ class BackupController extends Controller
      * mailboxes.
      * An administrator needs them to restore with restic directly, for example when the panel
      * is lost. The panel keeps the passwords encrypted and sends each one only to its server.
-     *
-     * "shared" is the repository that all servers used before audit finding S2. It is null
-     * when the panel never used it.
      */
     public function showRepositoryPassword(Request $request): JsonResponse
     {
@@ -384,8 +466,7 @@ class BackupController extends Controller
         // A token that can only read backups does not get it.
         abort_unless($request->user()->tokenCan('backups:write'), 403, 'This request needs a token with the scope backups:write.');
         Audit::record($request, 'Viewed backup repository passwords', 'restic repositories');
-        $hasTarget = (bool) preg_match(self::TARGET, (string) (self::policy()['target'] ?? ''));
-        $shared = self::sharedRepositoryPassword();
+        $hasTarget = self::hasTarget();
 
         return response()->json([
             'repositories' => self::repositoryServers()->orderBy('name')->get()->map(fn (Server $s) => [
@@ -394,19 +475,7 @@ class BackupController extends Controller
                 'repository' => $hasTarget ? self::repository($s) : null,
                 'password' => $s->backupPassword(),
             ])->all(),
-            'shared' => $shared === null ? null : ['repository' => $hasTarget ? self::policy()['target'] : null, 'password' => $shared],
         ]);
-    }
-
-    /**
-     * The password of the repository that all servers used before audit finding S2, or null.
-     * The panel uses it only to restore a snapshot from that time.
-     */
-    public static function sharedRepositoryPassword(): ?string
-    {
-        $value = Setting::get('backup_repository_password');
-
-        return is_string($value) ? Crypt::decryptString($value) : null;
     }
 
     /** FR-902: the administrator sets the retention policy. */
@@ -417,17 +486,19 @@ class BackupController extends Controller
             'weekly' => ['required', 'integer', 'between:0,520'],
             'monthly' => ['required', 'integer', 'between:0,240'],
             'time' => ['required', 'date_format:H:i'],
-            // The restic repository format, for example "s3:s3.amazonaws.com/bucket/path".
-            'target' => ['required', 'regex:'.self::TARGET],
-            // The environment variables of restic for the object storage. Null keeps the
-            // credentials. An empty object removes them.
+            // The restic repository format, for example "s3:s3.amazonaws.com/bucket/path" or
+            // "sftp:user@host:/path".
+            'target' => ['required', 'string', Input::rule('backupTarget')],
+            // The credentials of the backup target: the environment variables of restic, and
+            // the SSH key of an SFTP server. Null keeps the credentials. An empty object
+            // removes them.
             'credentials' => ['sometimes', 'nullable', 'array'],
-            'credentials.*' => ['string', 'max:4096', 'not_regex:/[\r\n\0]/'],
+            'credentials.*' => ['string', 'max:8192'],
         ]);
-        self::checkCredentialNames($data['credentials'] ?? []);
+        $credentials = self::checkCredentials($data['credentials'] ?? [], false, $data['target']);
         if (array_key_exists('credentials', $data) && $data['credentials'] !== null) {
             // The credentials are encrypted at rest with the application key.
-            Setting::put('backup_credentials', Crypt::encryptString(json_encode((object) $data['credentials'])));
+            Setting::put('backup_credentials', Crypt::encryptString(json_encode((object) $credentials)));
         }
         unset($data['credentials']);
         Setting::put('backup_policy', $data);
@@ -436,14 +507,23 @@ class BackupController extends Controller
         return response()->json(self::presentPolicy());
     }
 
-    public const TARGET = '#^(s3|b2|azure|gs):\S+$#';
+    /** True when the policy has a valid backup target (the input rule "backupTarget"). */
+    public static function hasTarget(): bool
+    {
+        return Input::valid('backupTarget', (string) (self::policy()['target'] ?? ''));
+    }
 
-    /** The restic environment variables that the agent accepts (agent/internal/actions/data.go). */
+    /**
+     * The credentials that the agent accepts (agent/internal/actions/data.go and
+     * backup_targets.go): the environment variables of restic, and the SSH key of an SFTP server.
+     */
     public const CREDENTIAL_NAMES = [
         'AWS_ACCESS_KEY_ID', 'AWS_SECRET_ACCESS_KEY', 'AWS_DEFAULT_REGION',
         'B2_ACCOUNT_ID', 'B2_ACCOUNT_KEY',
         'AZURE_ACCOUNT_NAME', 'AZURE_ACCOUNT_KEY', 'AZURE_ACCOUNT_SAS',
         'GOOGLE_PROJECT_ID', 'GOOGLE_ACCESS_TOKEN',
+        'RESTIC_REST_USERNAME', 'RESTIC_REST_PASSWORD',
+        'SFTP_PRIVATE_KEY', 'SFTP_KNOWN_HOSTS',
     ];
 
     public static function policy(): array
@@ -463,16 +543,14 @@ class BackupController extends Controller
     }
 
     /**
-     * Second audit, finding F08: the credentials of the object storage that a server gets
-     * with a backup job. A server with its own key gets only that key. The key has access to
-     * the repository of the server only, so a restore from the repository that all servers
-     * used in an earlier version gets the shared key.
+     * Second audit, finding F08: the credentials of the backup target that a server gets
+     * with a backup job. A server with its own key gets only that key.
      *
      * @return array<string, string>
      */
-    public static function credentialsFor(Server $server, bool $sharedRepository = false): array
+    public static function credentialsFor(Server $server): array
     {
-        $own = $sharedRepository ? [] : $server->backupCredentials();
+        $own = $server->backupCredentials();
 
         return $own !== [] ? $own : self::credentials();
     }

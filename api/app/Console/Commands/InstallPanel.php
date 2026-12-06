@@ -48,12 +48,13 @@ class InstallPanel extends Command
         $tag = (string) $this->option('image-tag');
         // FR-301 and FR-302. The dates are the end of security support of each PHP version.
         $php = ['8.4' => '2028-12-31', '8.5' => '2029-12-31'];
+        // The images of the panel only: a customer can add an image with the same reference.
         foreach ($php as $version => $ends) {
-            self::upgrade(Image::firstOrCreate(['reference' => "{$registry}/frankenphp-php{$version}"], [
+            self::upgrade(Image::whereNull('customer_id')->firstOrCreate(['reference' => "{$registry}/frankenphp-php{$version}"], [
                 'name' => "FrankenPHP · PHP {$version}", 'family' => 'frankenphp', 'php_version' => $version,
                 'tag' => $tag, 'support_ends_at' => $ends, 'policy' => 'security_automatic', 'signature_verified' => true,
             ]), $tag);
-            self::upgrade(Image::firstOrCreate(['reference' => "{$registry}/apache-php{$version}"], [
+            self::upgrade(Image::whereNull('customer_id')->firstOrCreate(['reference' => "{$registry}/apache-php{$version}"], [
                 'name' => "Apache + PHP-FPM · PHP {$version}", 'family' => 'apache-php-fpm', 'php_version' => $version,
                 'tag' => $tag, 'support_ends_at' => $ends, 'policy' => 'security_automatic', 'signature_verified' => true,
             ]), $tag);
@@ -69,7 +70,7 @@ class InstallPanel extends Command
             ['python', 'python3.14', 'Python 3.14', '3.14', '2030-10-31'],
         ];
         foreach ($apps as [$family, $package, $name, $version, $ends]) {
-            self::upgrade(Image::firstOrCreate(['reference' => "{$registry}/{$package}"], [
+            self::upgrade(Image::whereNull('customer_id')->firstOrCreate(['reference' => "{$registry}/{$package}"], [
                 'name' => $name, 'family' => $family, 'runtime_version' => $version,
                 'tag' => $tag, 'support_ends_at' => $ends, 'policy' => 'security_automatic', 'signature_verified' => true,
             ]), $tag);

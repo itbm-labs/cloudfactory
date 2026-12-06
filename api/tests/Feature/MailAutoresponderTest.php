@@ -35,12 +35,12 @@ class MailAutoresponderTest extends TestCase
         $this->actingWith($this->user(Role::Owner, $this->customer));
         Http::fake([
             // The JSON of the agent has no field with an empty value.
-            self::AGENT.'GetAutoresponder' => Http::response(['text' => 'Back soon.', 'filterScript' => 'filters']),
+            self::AGENT.'GetAutoresponder' => Http::response(['text' => 'Back soon.', 'filterScript' => 'roundcube', 'filterScriptRestarts' => true]),
             self::AGENT.'SetAutoresponder' => fn ($r) => Http::response($r['autoresponder']),
         ]);
 
         $this->getJson("/api/v1/mail/mailboxes/{$mailbox->id}/autoresponder")->assertOk()->assertExactJson(['autoresponder' => [
-            'enabled' => false, 'subject' => null, 'text' => 'Back soon.', 'startsAt' => null, 'endsAt' => null, 'filterScript' => 'filters',
+            'enabled' => false, 'subject' => null, 'text' => 'Back soon.', 'startsAt' => null, 'endsAt' => null, 'filterScript' => 'roundcube', 'filterScriptRestarts' => true,
         ]]);
         Http::assertSent(fn ($r) => str_ends_with($r->url(), '/GetAutoresponder') && $r['domain'] === 'acme.example' && $r['localPart'] === 'info');
 
@@ -125,12 +125,17 @@ class MailAutoresponderTest extends TestCase
                 ->push(['code' => 'failed_precondition', 'message' => 'this server has no mail server. Turn on email for the server first'], 400)
                 // An agent of an earlier release does not have the method.
                 ->push('404 page not found', 404),
-            self::AGENT.'SetAutoresponder' => Http::response(['code' => 'invalid_argument', 'message' => 'the mail server refused the autoresponder: textBody'], 400),
+            self::AGENT.'SetAutoresponder' => Http::sequence()
+                ->push(['code' => 'invalid_argument', 'message' => 'the mail server refused the autoresponder: textBody'], 400)
+                // The agent could not remove the autoresponder from the filter rules of the webmail.
+                ->push(['code' => 'invalid_argument', 'message' => 'the mail server did not change the filter rules of the mailbox: the mailbox is full. The autoresponder does not answer, because its last day is now. Make space in the mailbox, and then turn off the autoresponder again'], 400),
         ]);
         $this->getJson($url)->assertNotFound()->assertJsonPath('message', 'The mail server does not have this mailbox.');
         $this->getJson($url)->assertStatus(503)->assertJsonPath('message', 'The panel cannot connect to the mail server of this mailbox. Try again later.');
         $this->getJson($url)->assertStatus(409)->assertJsonPath('message', 'This server has no mail server. Turn on email for the server first');
         $this->getJson($url)->assertStatus(503)->assertJsonPath('message', 'The agent of this server is from an earlier release. Update the agent of the server.');
         $this->putJson($url, ['enabled' => true, 'subject' => null, 'text' => 'Away', 'startsAt' => null, 'endsAt' => null])->assertStatus(422)->assertJsonPath('message', 'The mail server refused the autoresponder: textBody');
+        $this->putJson($url, ['enabled' => false, 'subject' => null, 'text' => 'Away', 'startsAt' => null, 'endsAt' => null])->assertStatus(422)
+            ->assertJsonPath('message', 'The mail server did not change the filter rules of the mailbox: the mailbox is full. The autoresponder does not answer, because its last day is now. Make space in the mailbox, and then turn off the autoresponder again');
     }
 }

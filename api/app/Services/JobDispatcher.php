@@ -102,7 +102,9 @@ class JobDispatcher
                 'id' => $website->id,
                 'unixUser' => $website->unix_user,
                 'image' => $website->image->reference.':'.$website->currentTag(),
-                'imageDigest' => $website->image->digest,
+                'imageDigest' => ContainerImages::pinned($website, 'digest', $website->image->digest),
+                // The pull of a container image of the customer (docs/container-images.md).
+                ...ContainerImages::forJob($website),
                 'runtime' => $website->image->family,
                 'phpVersion' => $website->image->php_version,
                 'workerMode' => $website->worker_mode,
@@ -113,13 +115,13 @@ class JobDispatcher
                 // Node.js or Python website, the application directory.
                 'documentRoot' => $website->document_root ?? ($website->image->isApp() ? '.' : 'public'),
                 // FR-307: the port and the start command of a custom image.
-                'containerPort' => $website->image->custom ? (int) $website->image->container_port : 0,
+                'containerPort' => $website->image->custom ? (int) ContainerImages::pinned($website, 'containerPort', $website->image->container_port) : 0,
                 // A worker, and a Node.js or Python website, runs the command of the customer in
                 // the shell of its container, as a cron job does. The container is the gVisor
                 // sandbox of the website.
                 'command' => $website->hasStartCommand() && $website->command !== null
                     ? ['sh', '-c', $website->command]
-                    : ($website->image->custom ? ($website->image->command ?? []) : []),
+                    : ($website->image->custom ? ContainerImages::pinned($website, 'command', $website->image->command ?? []) : []),
                 // The environment variables are not in the job: the panel adds the current
                 // values each time that it sends the job (AgentClient).
                 'worker' => $website->isWorker(),

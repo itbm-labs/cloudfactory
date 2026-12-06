@@ -1,0 +1,77 @@
+syntax = "proto3";
+
+// The delivery log of the mail server: the agent reads the log of the mail server (Stalwart)
+// from the journal of the host, and gives one entry for each step of the delivery of a
+// message.
+package cloudfactory.agent.v1;
+
+option go_package = "github.com/itbm/cloudfactory/agent/gen/cloudfactory/agent/v1;agentv1";
+
+message SearchMailLogsRequest {
+  // The mail domains of the search. The answer has an entry only when its sender, the mailbox
+  // that sent it, or one of its recipients is in one of these domains. When only recipients
+  // are in these domains, the entry has only those recipients. One mail server has the mail
+  // of many customers, so the panel always gives the domains of the user.
+  repeated string domains = 1;
+  // True for all entries of the mail server, with no domains. Only an administrator searches
+  // a full mail server.
+  bool all_domains = 2;
+  // A mail address: the entries that have it as the sender, the mailbox or a recipient.
+  string address = 3;
+  // "accepted", "delivered", "junk", "deferred", "bounced" or "refused". No status means all.
+  repeated string statuses = 4;
+  // The words that each entry must have, in upper or lower case. A word that starts with "-"
+  // must not be in the entry. Words in double quotation marks are one word.
+  string text = 5;
+  // RFC 3339. The entries at this time or later.
+  string from = 6;
+  // RFC 3339. The entries before this time.
+  string to = 7;
+  // The value "next" of an earlier result, or the cursor of an entry. The search then gives
+  // the entries that are older.
+  string cursor = 8;
+  // The largest number of entries. 0 means 100.
+  int32 limit = 9;
+}
+
+// One step of the delivery of a message.
+message MailLogEntry {
+  // RFC 3339 with microseconds, in UTC: the time of the line in the journal.
+  string at = 1;
+  // "accepted": the mail server took the message from a different mail server or from a
+  // mailbox. "delivered": a mailbox or the mail server of the recipient has it. "junk": a
+  // mailbox has it in its junk folder. "deferred": the mail server tries again later.
+  // "bounced": the mail server stops and sends a bounce message to the sender. "refused": the
+  // mail server refused the message or a recipient, and the sender gets the error.
+  string status = 2;
+  // The event of the mail server, for example "delivery.delivered".
+  string event = 3;
+  // The ID of the message in the queue of the mail server, if the message has one.
+  string queue_id = 4;
+  // The address of the sender (MAIL FROM). "" for a bounce message.
+  string sender = 5;
+  repeated string recipients = 6;
+  // The mailbox that signed in and sent the message.
+  string account = 7;
+  // The address or the host name of the other side: the client or the mail server of the
+  // recipient.
+  string remote = 8;
+  // The SMTP reply code, if the event has one.
+  int32 code = 9;
+  // The reply of the other mail server, or the text of the event.
+  string detail = 10;
+  // The size of the message in bytes, if the event has it.
+  int64 size = 11;
+  // The cursor for the entries that are older than this entry.
+  string cursor = 12;
+}
+
+message MailLogSearchResult {
+  // The newest entry first.
+  repeated MailLogEntry entries = 1;
+  // The cursor for the older entries, or "" when there are no more.
+  string next = 2;
+  // RFC 3339. The time of the oldest line that the agent read for this result. "" when the
+  // agent read the log to its start.
+  string read_back_to = 3;
+}

@@ -24,6 +24,9 @@ const STATE: Record<DeliveryState, { tone: Tone; label: string }> = {
 export function NotificationSettings() {
   const state = useStore();
   const user = state.session.user;
+  // Each user chooses its own emails. The sent emails need the scope notifications, and a member
+  // with a list of websites cannot read them (EnsureWebsiteList).
+  const sentEmails = user.scopes.some((s) => s.startsWith("notifications:")) && !user.limitedWebsites;
   const prefs = useLoad(readPreferences, []);
   const save = useAction(setPreferences);
   const toggle = async (p: NotificationPreference, on: boolean) => {
@@ -59,7 +62,7 @@ export function NotificationSettings() {
           </table>
         </TableWrap>
       </Card>
-      <SentEmails canRetry={user.role !== "owner"} everyone={user.role !== "owner"} />
+      {sentEmails && <SentEmails canRetry={user.role !== "owner" && user.scopes.includes("notifications:write")} everyone={user.role !== "owner"} />}
     </div>
   );
 }

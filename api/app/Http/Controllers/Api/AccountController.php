@@ -46,7 +46,7 @@ class AccountController extends Controller
             ],
             // Who gives the service to this customer. Null: the operator of the panel.
             'provider' => $reseller ? ['name' => $reseller->name, 'email' => $reseller->email] : null,
-            'plan' => $customer->plan ? PlanAccess::hideMaker(PlanController::present($customer->plan), PlanAccess::knownMakers($user)) : null,
+            'plan' => $customer->plan ? PlanAccess::hideServerGroup(PlanAccess::hideMaker(PlanController::present($customer->plan), PlanAccess::knownMakers($user)), $user) : null,
             'usage' => [
                 'websites' => $websites->count(),
                 'databases' => Database::whereIn('website_id', $websites->pluck('id'))->count(),
@@ -79,8 +79,6 @@ class AccountController extends Controller
      */
     private static function backups(): array
     {
-        $target = (string) (BackupController::policy()['target'] ?? '');
-
-        return ['available' => preg_match(BackupController::TARGET, $target) === 1 && BackupController::hasCredentials()];
+        return ['available' => BackupController::hasTarget() && BackupController::hasCredentials()];
     }
 }

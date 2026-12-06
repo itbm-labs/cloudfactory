@@ -13,6 +13,7 @@ use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 
 #[Fillable([
+    'accepts_websites',
     'addresses',
     'agent_certificates',
     'agent_features',
@@ -64,9 +65,12 @@ use Illuminate\Support\Facades\DB;
     'podman_version',
     'reboot_required',
     'roles',
+    'server_group_id',
     'services',
     'sftp_port',
     'state',
+    'storage_hostname',
+    'storage_status',
     'update_policy',
     'usage',
 ])]
@@ -128,6 +132,7 @@ class Server extends Model
     {
         return [
             'roles' => 'array',
+            'accepts_websites' => 'boolean',
             'mail_cluster_member' => 'array',
             'mail_settings' => 'array',
             'mail_relay_password' => 'encrypted',
@@ -216,6 +221,12 @@ class Server extends Model
     public function websites(): HasMany
     {
         return $this->hasMany(Website::class);
+    }
+
+    /** The server group of this server, or null (docs/server-groups.md). */
+    public function serverGroup(): BelongsTo
+    {
+        return $this->belongsTo(ServerGroup::class);
     }
 
     /** The database servers of the customers on this server. */

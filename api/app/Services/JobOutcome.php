@@ -17,12 +17,14 @@ use App\Models\MailAlias;
 use App\Models\Mailbox;
 use App\Models\MailboxSnapshot;
 use App\Models\MailDomain;
+use App\Models\Plan;
 use App\Models\Release;
 use App\Models\Rollout;
 use App\Models\Snapshot;
 use App\Models\TerminalSession;
 use App\Models\Website;
 use App\Models\WebsiteCommand;
+use App\Services\Backups\PanelBackups;
 use App\Services\Certificates\Certificates;
 use App\Services\Deploys\Deploys;
 use App\Services\Dns\Zones;
@@ -32,6 +34,8 @@ use App\Services\Notifications\Notifier;
 use App\Services\Packs\Packs;
 use App\Services\Plugins\Events;
 use App\Services\Plugins\Hosting;
+use App\Services\Storage\StorageOutcome;
+use App\Validation\PhpIni;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
@@ -122,6 +126,8 @@ class JobOutcome
             Hosting::jobFinished($job, $state === JobState::Succeeded);
             // A preview of a pull request: the first deploy after the website, or a deploy again.
             Previews::jobFinished($job, $state === JobState::Succeeded);
+            // The storage servers and the storage instances of the customers.
+            StorageOutcome::jobFinished($job, $state === JobState::Succeeded);
             if (in_array($job->action, [AgentAction::SetDnsZones, AgentAction::DeleteDnsZones], true)) {
                 Zones::jobFinished($job, $state === JobState::Succeeded);
             }
@@ -133,6 +139,8 @@ class JobOutcome
             }
             // FR-206: the WordPress sites, and the install that waits for a new website.
             WordPress::jobFinished($job, $state === JobState::Succeeded, $result);
+            // A change of the files or the database of a website empties its page cache.
+            WebsiteCache::jobFinished($job, $state === JobState::Succeeded);
             // A part of an account export is complete, or the export failed.
             if ($job->action === AgentAction::ExportWebsite) {
                 AccountExports::jobFinished($job, $state === JobState::Succeeded, $error, $result);
@@ -303,6 +311,9 @@ class JobOutcome
             AgentAction::DeleteMailbox => $this->mailboxRemoved($p),
             AgentAction::DeleteMailAlias => MailAlias::whereKey($p['mailAliasId'] ?? '')->where('status', MailDomain::REMOVING)->delete(),
             AgentAction::BackupMailbox => $this->recordMailboxSnapshot($job, $p, $result),
+            // G05: the agent of the panel server made a backup of the panel.
+            AgentAction::BackupPanel => $job->server->local && PanelBackups::record((string) ($p['kind'] ?? ''), (string) ($result['snapshotId'] ?? ''),
+                (int) ($result['sizeBytes'] ?? 0), (array) ($result['forgotten'] ?? []), (string) ($p['target'] ?? '')),
             // The panel shows the result of the last restore with the backup.
             AgentAction::RestoreMailbox => MailboxSnapshot::whereKey($p['backupId'] ?? '')->where('mailbox_id', $p['mailboxId'] ?? '')->update(['last_restore' => json_encode([
                 'at' => now()->toIso8601String(),
@@ -382,7 +393,7 @@ class JobOutcome
             // Batch 1, finding 3: a change of the PHP settings has the old settings in "revert".
             // An install with a change of the runtime version goes back in the same way.
             AgentAction::InstallDependencies => isset($p['revert']) ? $website?->update($p['revert']) : null,
-            AgentAction::SetRuntime => $website?->update(isset($p['revert']) ? $p['revert'] : [
+            AgentAction::SetRuntime => ContainerImages::changedSince($job, $website) ? null : $website?->update(isset($p['revert']) ? $p['revert'] : [
                 'image_id' => $p['previousImageId'] ?? $website->image_id,
                 'image_tag' => $p['previousTag'] ?? $website->image_tag,
             ]),
@@ -601,7 +612,8 @@ class JobOutcome
         if (($sent['limits'] ?? null) != $now['limits']) {
             $jobs->dispatch($website->server, AgentAction::SetLimits, ['websiteId' => $website->id, 'unixUser' => $website->unix_user, 'limits' => $now['limits']], 'Apply resource limits', $website);
         }
-        $changed = (array) ($sent['phpIni'] ?? []) != (array) $now['phpIni'];
+        $changed = (array) ($sent['phpIni'] ?? []) != (array) $now['phpIni']
+            || PhpIni::memoryChangesFile((array) $now['phpIni'], (int) ($sent['limits']['memoryBytes'] ?? 0), (int) ($now['limits']['memoryBytes'] ?? 0));
         foreach (['image', 'imageDigest', 'extensions', 'workerMode', 'documentRoot', 'command'] as $field) {
             $changed = $changed || ($sent[$field] ?? null) != $now[$field];
         }
@@ -649,7 +661,8 @@ class JobOutcome
     /**
      * SetDatabaseServer failed. A change of the limits has the plan and the limits from before
      * the change in "previous": the agent kept them, for example because the data does not
-     * fit on a smaller disk. The panel records the same.
+     * fit on a smaller disk. The panel records the same. A database server keeps its current
+     * plan when the plan from before the change no longer exists.
      *
      * @param  array<string, mixed>  $p
      */
@@ -659,9 +672,10 @@ class JobOutcome
         if (! is_array($previous) || ! is_array($previous['limits'] ?? null)) {
             return;
         }
+        $planId = is_string($previous['planId'] ?? null) ? $previous['planId'] : null;
         DatabaseServer::find($job->database_server_id)?->update(array_filter([
             'limits' => $previous['limits'],
-            'plan_id' => is_string($previous['planId'] ?? null) ? $previous['planId'] : null,
+            'plan_id' => $planId !== null && Plan::whereKey($planId)->exists() ? $planId : null,
         ], fn ($v) => $v !== null));
     }
 

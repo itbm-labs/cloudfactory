@@ -102,6 +102,36 @@ class WordPressTest extends TestCase
             ->assertJsonPath('wordpress.autoUpdates.core', 'minor')->assertJsonPath('wordpress.autoUpdates.plugins', false);
     }
 
+    public function test_a_shop_gets_its_plugins_and_a_plugin_that_does_not_install_does_not_stop_the_install(): void
+    {
+        $customer = $this->customer();
+        $this->server(['agent_features' => [WordPress::FEATURE]]);
+        $image = $this->image();
+        $this->actingWith($this->user(Role::Owner, $customer));
+        $wordpress = ['title' => 'My shop', 'adminUser' => 'jane', 'adminEmail' => 'jane@shop.example'];
+
+        // Each plugin is a slug of WordPress.org, one time, and an install has up to 10.
+        foreach ([['--all'], ['../x'], ['woocommerce', 'woocommerce'], array_map(fn (int $n) => "plugin-{$n}", range(1, 11)), 'woocommerce'] as $plugins) {
+            $this->postJson('/api/v1/websites', ['name' => 'shop.example', 'imageId' => $image->id, 'wordpress' => $wordpress + ['plugins' => $plugins]])
+                ->assertUnprocessable();
+        }
+        $this->assertSame(0, Website::count());
+
+        $response = $this->postJson('/api/v1/websites', ['name' => 'shop.example', 'imageId' => $image->id, 'planId' => $customer->plan_id, 'application' => 'WooCommerce',
+            'wordpress' => $wordpress + ['plugins' => ['woocommerce']]])->assertAccepted();
+        $this->finish(AgentJob::findOrFail($response->json('job.id')), JobState::Succeeded);
+        $install = $this->lastJob(AgentAction::InstallWordPress);
+        $this->assertSame(['woocommerce'], $install->payload['plugins']);
+        $this->assertContains('Install plugins', $install->steps);
+
+        // WordPress works without the plugin: the site is ready, and it tells the owner.
+        $this->finish($install, JobState::Succeeded, ['wordpress' => self::INVENTORY, 'pluginErrors' => ['woocommerce: wp plugin install: Error: Could not connect to WordPress.org.']]);
+        $website = Website::findOrFail($response->json('website.id'));
+        $this->getJson("/api/v1/websites/{$website->id}/wordpress")->assertOk()
+            ->assertJsonPath('wordpress.status', 'ready')
+            ->assertJsonPath('wordpress.error', 'WordPress is installed, but a plugin did not install. Install it on the WordPress tab. woocommerce: wp plugin install: Error: Could not connect to WordPress.org.');
+    }
+
     public function test_the_panel_refuses_wordpress_that_cannot_work(): void
     {
         $customer = $this->customer();
@@ -280,6 +310,11 @@ class WordPressTest extends TestCase
         $this->assertArrayNotHasKey('args', $job->fresh()->payload);
         $this->getJson("/api/v1/websites/{$website->id}/wordpress/commands")->assertOk()
             ->assertJsonPath('data.0.exitCode', 0)->assertJsonPath('data.0.output', 'Success: Updated user 1.')->assertJsonPath('data.0.status', 'done');
+        // Audit finding S9: the owner does not see the name of a staff member who ran a command.
+        $this->actingWith($this->user());
+        $this->postJson("/api/v1/websites/{$website->id}/wordpress/cli", ['args' => ['plugin', 'list']])->assertAccepted();
+        $this->actingWith($this->user(Role::Owner, $website->customer));
+        $this->getJson("/api/v1/websites/{$website->id}/wordpress/commands")->assertOk()->assertJsonPath('data.0.user', 'Administrator');
 
         foreach ([[], ['shell'], ['--debug', 'db', 'cli'], ['eval', "echo 1;\necho 2;"], array_fill(0, 41, 'x')] as $bad) {
             $this->postJson("/api/v1/websites/{$website->id}/wordpress/cli", ['args' => $bad])->assertJsonValidationErrors('args');

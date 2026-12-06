@@ -26,7 +26,7 @@ class PasskeyTest extends TestCase
     /** A sign-in session of the user, as the web panel has. */
     private function sessionOf(User $user): string
     {
-        return $user->createToken(AuthController::SESSION, ['*'], now()->addHours(12))->plainTextToken;
+        return AuthController::sessionToken($user, now()->addHours(12))->plainTextToken;
     }
 
     private function url(string $path): string

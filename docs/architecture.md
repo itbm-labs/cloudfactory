@@ -186,6 +186,9 @@ container, so a website cannot connect to a different website.
 The database servers are not on this address. Each customer has its own database servers on
 an address of the database network. Refer to [Databases](#databases).
 
+The storage instances publish their S3 API on this address, on the ports 18000 to 18999. The
+edge proxy connects to them. Refer to [Storage](#storage).
+
 ### Shared runtime images
 
 All websites on a server share one read-only copy of each runtime image. A new website with an
@@ -521,6 +524,58 @@ available" to all visitors.
 - An event of the mode `detect` has no host, because Coraza writes the host only in the line
   that it writes when it blocks a request.
 
+### Maintenance mode and the pages of the brand
+
+The edge proxy can give a maintenance page in place of a website, and it gives a page of the
+brand for a stopped or a suspended website. The panel makes the pages with the brand of the
+customer. Refer to [edge.md](edge.md).
+
+### Page cache
+
+The edge proxy can keep the pages of a website in memory, after the protection of the website.
+The module is `cache-handler` (Souin) with the Otter memory store. The memory store keeps a
+number of pages that the agent calculates from the memory of the server. A change of a route
+does not empty the cache, because the store stays when Caddy loads a new configuration.
+
+```text
+ Visitor ──► edge route: purge path ─► maintenance ─► protection ─► cache ─► website
+                           │
+ WordPress plugin ─PURGE──┘──► agent 169.254.77.1:19515 (token check) ──► Souin admin API
+```
+
+- The panel sends `PurgeWebsiteCache` after the jobs that change the files or the database.
+- The must-use plugin of WordPress sends `PURGE` to `/.cloudfactory/purge` on the home domain.
+  The route sends the request to the agent on `169.254.77.1:19515` (`edgehooks`), and sets the
+  ID of the website. The host firewall lets only root and the edge user connect to the private
+  service address, so a website cannot call the agent directly.
+- The agent purges with the Souin admin API on the admin socket of Caddy. The purge removes
+  the keys of the domains of the website.
+
+Refer to [edge.md](edge.md#page-cache).
+
+### Panel users only
+
+The edge proxy can let only the users of the panel open a website. The edge route sends each
+request to the agent on `169.254.77.1:19515` first (`edgehooks`), as `forward_auth` does. The
+agent checks the access cookie of the website with the key of the website, and the panel is not
+part of each request.
+
+```text
+ Visitor ──► edge route ──► agent /verify ──► 204: protection ─► website
+                               │
+                               └─► 302 to panel /websites/{id}/open ──► ticket (HMAC, 60 s)
+                                     ──► website /.cloudfactory/sign-in ──► agent sets cookie
+```
+
+- The panel makes a key of 32 bytes for each website, and keeps it encrypted. The job
+  `SetWebsiteEdge` gives the key and the sign-in page of the panel to the agent.
+- A ticket and a cookie have a signature: an HMAC-SHA256 with the key of the ID of the website,
+  the expiry and the ID of the user. A ticket also has a nonce. The agent keeps the nonces of
+  the tickets in memory until they expire, so a ticket works one time only.
+- The website has no page cache in this mode.
+
+Refer to [edge.md](edge.md#panel-users-only).
+
 ## Malware scan
 
 The agent can scan the files of a website for malware with ClamAV. The user starts a scan
@@ -752,11 +807,55 @@ agent, with no job:
 - In a mail cluster, a different member answers when the server of the mail domain is offline
   (`MailClusters::member`).
 
+#### Filter rules and the autoresponder
+
 The mail server makes a Sieve script with the name `vacation` from the autoresponder. Stalwart
-runs one active Sieve script for each mailbox. When the autoresponder is on, the filter rules
-that the user made in the webmail stop. They do not start again when the autoresponder is off.
-The answer has `filterScript`, the name of the other active script, and the web panel tells the
-user about it.
+runs one active Sieve script for each mailbox. When the script `vacation` becomes active, the
+active script stops.
+
+The webmail keeps its filter rules in a Sieve script that starts with the rules as JSON. The
+webmail makes the Sieve commands from the JSON. It writes the rules into the active script of
+the mailbox, or into a new script `filters` when the mailbox has no script.
+
+Before each change of the autoresponder, the agent reads the scripts of the mailbox and finds
+the script of the filter rules: the active script, or the script that the autoresponder
+stopped (`SetAutoresponder` in `agent/internal/stalwart/autoresponder.go`). The agent knows
+the stopped script only when the mailbox has one script that is not `vacation`. Then:
+
+- When the filter rules are from the webmail, they stay active. To turn on the
+  autoresponder, the agent sets its texts and then adds the flag `includeVacation` to the
+  JSON and the command `include :personal :optional "vacation";` to the script. The webmail
+  does the same when the user turns on the autoresponder in the webmail. Thus the filter
+  rules and the autoresponder both operate. To turn off the autoresponder, the agent removes
+  only the flag and the include that the webmail writes (`agent/internal/stalwart/filters.go`).
+- Other filter rules, for example the rules of a mail program, stop while the autoresponder
+  is on. The answer has `filterScript`, the name of the script, and `filterScriptRestarts`.
+  The web panel and `cf mail autoresponder` tell the user about it.
+- When the panel turns off the autoresponder, the agent first makes the stopped script active
+  again. It does this only when the mailbox has one script that is not `vacation`, also when
+  the user stopped this script before the autoresponder started. When the autoresponder is
+  off, the agent does not start a script that is not active.
+
+Each step leaves the mailbox in a state from which the next request continues. For example,
+when a request fails after the agent made the stopped script active, a new request finds the
+script as the active script.
+
+The mail server does not change a Sieve script of a full mailbox. The answer is then 422:
+
+- When the agent cannot add the include, the autoresponder stays off. A full mailbox refuses
+  new mail, so the autoresponder cannot answer until the mailbox has space.
+- When the agent cannot remove the include, it sets the last day of the autoresponder to now,
+  so that the autoresponder does not answer. The mail server makes the script `vacation`
+  again, and this needs no space in the mailbox. The user turns off the autoresponder again
+  when the mailbox has space.
+
+The agent does not change the forwarding of the webmail for the time of the autoresponder
+("vacation forwarding"). The webmail sets its period to the days of the autoresponder each
+time that the user saves the autoresponder in the webmail. When the panel changes the days,
+the forwarding keeps its earlier period.
+
+The panel does not change the filter rules. On the Email page, the menu of a mailbox has
+**Filter rules**. It opens the filter rules in the webmail (`https://MAIL-HOST/settings/filters`).
 
 ### Webmail (Bulwark)
 
@@ -860,6 +959,87 @@ the mail jobs of that domain.
 The shared name of the cluster has an A or AAAA record for each member. The MX records of the
 mail domains use the shared name. Mail programs and the webmail use the host name of one
 member.
+
+### Delivery log
+
+The delivery log shows each step of the delivery of a message. The owner of a mail domain
+opens it on the Email page (tab **Delivery log**) or with `cf mail logs DOMAIN`. An
+administrator searches the full mail server of a server on the Servers page, or with
+`cf servers mail-logs SERVER`.
+
+```text
+ Email page ──► API ──► agent of each member ──► root helper: mail.journal ──► journalctl
+      ▲                                                                       (cf-mail.service)
+      └── entries, newest first ◄── merge of the members ◄── worker: parse, connect, filter
+```
+
+| Status | What occurred | Events of the mail server |
+| ------ | ------------- | ------------------------- |
+| `accepted` | The mail server took the message from a different mail server or from a mailbox. | `queue.message-queued`, `queue.authenticated-message-queued`, `queue.autogenerated-queued` |
+| `delivered` | A mailbox or the mail server of the recipient has the message. | `delivery.delivered`, `message-ingest.ham` |
+| `junk` | A mailbox has the message in its junk folder. | `message-ingest.spam` |
+| `deferred` | The mail server tries again later. | the temporary errors of `delivery.*`, `delivery.dsn-temp-fail`, `queue.rate-limit-exceeded`, `smtp.rcpt-to-greylisted`, `milter.action-temp-fail`, `message-ingest.error` |
+| `bounced` | The mail server stops and sends a bounce message to the sender. | `delivery.dsn-perm-fail`, `delivery.double-bounce` |
+| `refused` | The mail server refused the message or a recipient. The sender gets the error. | the refusals of `smtp.*`, `spam.classify`, `milter.*`, `mta-hook.*`, `queue.quota-exceeded` |
+
+The search operates in these steps:
+
+1. The mail server (Stalwart) writes one line for each event to its standard output, at the
+   level `info`. The unit of the container has `LogDriver=journald`, so the journal of the host
+   keeps the lines. Podman writes a line of 8 KiB or more as more than one record
+   (`CONTAINER_PARTIAL_MESSAGE`), and the agent joins the parts. The agent sets the level
+   `info` for three events that the mail server writes at the level `debug`: `spam.classify`,
+   `smtp.mail-from-unauthorized` and `smtp.rset`.
+2. The worker of the agent cannot read the journal. It asks the root helper for the lines
+   (`mail.journal`). The helper takes only three numbers: the start, the end and the number of
+   lines. It reads the lines of the user `cf-mail` and of the unit `cf-mail.service`, at most
+   4,500 lines and 16 MiB for each read.
+3. The worker reads the journal from the newest line to the oldest line, in parts of 2,000
+   lines. Before each part, it reads 500 older lines that only give the state of the SMTP
+   connections, also before the time "from". An event of a connection, for example a refusal
+   of the spam filter, does not always have the sender and the recipients. The state of a
+   message ends at a new `EHLO`, `MAIL FROM` or `RSET`, and at an event that ends the message,
+   for example a refusal of the spam filter.
+4. The entry of the queue has the addresses that the client sent in `RCPT TO`. The mail server
+   changes an alias or a forwarder to its destinations, and the worker keeps the addresses of
+   `RCPT TO` for each queue ID.
+5. A permanent error of a different mail server (SMTP code 500 or more) gives no `deferred`
+   entry, because `delivery.dsn-perm-fail` follows for each recipient.
+6. The worker applies the filters: the domains, the address, the status, the words and the
+   times. A search reads at most 20 parts in 30 seconds. When it stops before the start of the
+   journal, it gives a cursor and `readBackTo`, the time back to which it read.
+
+One mail server has the mail of many customers. The panel always sends the domains of the
+search, and the agent shows only this part of each entry:
+
+- When the sender or the mailbox is in the domains, the entry has the recipients in the
+  domains and the recipients of `RCPT TO`. It does not have the destinations of an alias or a
+  forwarder of a different customer. When the worker does not have the start of the message,
+  it removes the destinations of the aliases and forwarders of the other domains
+  (`stalwart.Client.Destinations`).
+- Else the entry has only the recipients in the domains. It does not have the mailbox or the
+  address of a client that sent from a mailbox, because they are of a different customer.
+- An entry never has a mailbox of a different customer.
+- With no recipient left, the entry is not visible.
+
+The search of a mail domain starts when the panel added the domain. The earlier entries can be
+of an earlier owner of the domain name.
+
+In a mail cluster, each member has its own journal. The panel asks each member that is not
+offline, and merges the entries, the newest first (`App\Services\MailLogs`):
+
+- A member that read its journal back to a time can have older entries that the other
+  members do not know. The page has no entry before the latest of these times.
+- The cursor of the panel has the cursor of each member.
+- A member that is offline or that fails gets the cursor "end", and the answer has
+  `partial: true`. The next pages do not ask that member.
+
+The journal keeps the lines for as long as the settings of journald permit (`SystemMaxUse=`).
+The panel keeps no copy.
+
+A new release of Stalwart can change the names of the events. The tests use the lines of
+Stalwart 1.1.1 (`agent/internal/maillogs/testdata`).
+
 ## DNS hosting
 
 A server with the role `dns` and a name server host name is a DNS server. It has one
@@ -1478,7 +1658,8 @@ to look for it and to run WP-CLI.
 A user installs WordPress in one of two ways:
 
 - On the **New website** page, for a public website with a PHP runtime and the application
-  WordPress or WooCommerce. The panel installs WordPress after the job `CreateWebsite`.
+  WordPress or WooCommerce. The panel installs WordPress after the job `CreateWebsite`. For
+  WooCommerce, the panel also installs the WooCommerce plugin.
 - With **Install WordPress** on the **WordPress** tab of a website that runs.
 
 The panel makes a MariaDB database and a database user with the name `<Unix user>_wp`, in a
@@ -1500,7 +1681,11 @@ The job `InstallWordPress` has these steps:
    updates, not WordPress. For Apache, the agent writes the rewrite rules to `.htaccess`.
    FrankenPHP sends each request with no file to `index.php`. The passwords go to WP-CLI on
    standard input, not in the arguments.
-5. **Check WordPress.** The agent reads the versions and the updates.
+5. **Install plugins.** `wp plugin install --activate` for each plugin of the install request
+   (`wordpress.plugins` in the API, up to 10 slugs from WordPress.org). A plugin that does not
+   install does not stop the job: WordPress works without it. The result of the job gives the
+   error of each such plugin, and the WordPress tab shows them.
+6. **Check WordPress.** The agent reads the versions and the updates.
 
 The site address is `https://<website name>`. A domain that is not verified is not in the
 records of the agent (CF-03), so the panel gives the address in the job.
@@ -2073,6 +2258,32 @@ Adminer:
 - The payload key `hostedPlugin` lets `Hosting::jobFinished` set the state of the container:
   `running`, `stopped` or `failed`.
 
+## Storage
+
+A server with the role `storage` runs one storage instance for each customer that has
+storage on it. A storage instance is one SeaweedFS process (`weed server` with the S3 API)
+in its own gVisor sandbox, with its own Unix user (`s3-<id>`) and its own limits, as a
+database server has. The full description is in [storage.md](storage.md).
+
+The flow of a storage instance:
+
+1. An administrator turns on storage on a server with the host name of the S3 endpoint.
+   The panel sends `SetStorageServer`. The agent checks the SeaweedFS image, adds the route
+   `cf-storage` for the host name to the edge proxy, and gets the TLS certificate.
+2. An administrator makes a storage instance for a customer. The panel gives it a free port
+   from 18000 to 18999 and sends `SetStorageInstance`.
+3. The root helper makes the Unix user, the disk (a user quota or a disk image), the data
+   directory, an empty identity file and the unit. It starts the unit.
+4. The worker waits until the S3 API answers on the port. A request with no key gets the
+   status 403, so a status below 500 shows that SeaweedFS operates.
+5. `DeleteStorageInstance` stops the unit, removes the Unix user and removes the files.
+
+The agent keeps the host name and the storage instances in its state file. When the agent
+starts, it gives the host name to the edge proxy again and starts each storage instance with
+the image and the unit of this agent version (`RefreshStorage`).
+
+> Not tested on a real server.
+
 ## The mesh between servers
 
 The mesh is the set of encrypted tunnels between the servers of one panel. A tunnel lets two
@@ -2506,16 +2717,30 @@ updated websites back to the old tag.
 ## Backups
 
 The agent makes the backups with restic. The panel sends the address of the repository, the
-credentials of the object storage and the repository password with each job. The agent does
+credentials of the backup storage and the repository password with each job. The agent does
 not keep them.
+
+- The backup storage is S3 or compatible storage, Backblaze B2, Azure Blob Storage, Google
+  Cloud Storage, an SFTP server or a restic REST server. The input rule `backupTarget` in
+  `schema/input-rules.json` has the forms of the address. The panel and the agent use the same
+  rule.
+- restic opens an SFTP server with ssh. The panel sends the private SSH key and the host keys
+  of the SFTP server with the credentials. For each restic command, the root helper writes
+  them to a new directory that only root can read (`restic-ssh/<ID>` in the data directory),
+  and removes the directory after the command. ssh gets one fixed set of options: the key,
+  the host keys, no configuration file, strict host key checking and no questions
+  (`agent/internal/actions/backup_targets.go`). The policy of the root helper accepts only
+  this set. ssh does not use the keys or the configuration of root.
+- A REST server gets its user and its password in the environment of restic
+  (`RESTIC_REST_USERNAME` and `RESTIC_REST_PASSWORD`, restic 0.17 or later). The address has
+  no password, so that the password is not in the errors and in the process list.
 
 - Each server with the role `web` or `email` has its own repository,
   `<target>/servers/<server ID>`, and its own password. The panel makes the password at the first use and keeps it encrypted.
 - Each of these servers can have its own key for the object storage, which an administrator
   sets (`PUT /v1/backup-policy/servers/{serverId}/credentials`). The panel sends that key
   with the jobs of that server only (`BackupController::credentialsFor`). A server with no
-  key of its own gets the shared key of the backup policy. A restore from the repository
-  that all servers used in an earlier version always gets the shared key.
+  key of its own gets the shared key of the backup policy.
 - A backup has the files of the website and a dump of each MariaDB and PostgreSQL database.
   The panel keeps the SHA-256 sum of each dump, and the agent compares the dump with this sum
   before a restore. A backup has no Valkey data.
@@ -2534,8 +2759,6 @@ not keep them.
   date after which its backups can go (30 days by default).
 - On Sunday, each healthy server removes the backups of those websites from its repository,
   and then the data that no snapshot uses.
-- A snapshot from the time when all servers used one repository has a mark. The panel
-  restores it from the old repository with the old password.
 
 ## Account exports
 
@@ -2659,6 +2882,9 @@ default brand, so a customer of a reseller does not see the name of the hosting 
   panel until the reseller gives a new list.
 - **Mail host.** A reseller can set a mail host name. The email hosting shows it to the customers
   of the reseller.
+- **Theme and language.** A brand gives the default theme and the default language of the web
+  panel. Each user can choose a different theme and language. Refer to
+  [interface.md](interface.md).
 
 Refer to the [screenshots](screenshots/white-label).
 
@@ -2677,6 +2903,33 @@ five Quadlet units for the user `cf-panel`. Each unit is a container in gVisor.
 
 The edge proxy sends the panel domain to the ports 19080 and 19081. It ends the TLS connection
 of the browser with the certificate of the panel domain.
+
+### Backups of the panel
+
+Each night, after the backups of the websites, the panel starts a backup of the panel
+(`BackupPanel`) on the panel server. The installer makes one before an update
+(`cf-agent panel backup --kind update`), and an administrator can make one at any time.
+
+```text
+ root helper ──► pg_dump in cf-panel-db ──► /var/lib/cloudfactory/panel-backup/panel.dump
+ worker ──► root helper ──► restic backup in a jail ──► <target>/panel
+```
+
+- The snapshot has the dump of the panel database, `panel.env`, the certificates of the panel
+  (`panel/pki`), the CA of the panel in the edge proxy, and the settings and the certificate
+  of the agent of the panel server. The paths are fixed: the worker gives no path.
+- The password of the repository is the recovery key in `/etc/cloudfactory/panel-recovery.key`.
+  Only root can read it, and the jail shows it to restic. The worker and the panel do not have
+  it. With this key, the policy of the root helper permits only a backup of the panel paths,
+  the list of the panel snapshots and the retention (`agent/internal/actions/panelbackup.go`).
+- The panel sends the shared key of the backup storage with the job, and no password.
+- Each snapshot has the tags `panel` and `kind=scheduled`, `kind=manual` or `kind=update`. The
+  retention applies to the snapshots of one kind.
+- `cf-agent panel restore` runs as root, with no panel. It restores a snapshot into a
+  directory that only root can read, stops the panel, puts back the files with the owners of
+  this server, loads the dump with `pg_restore --single-transaction`, and starts the panel
+  (`agent/internal/actions/panelrestore.go`). The API applies the migrations of a later
+  release when it starts.
 
 ### The panel certificate
 

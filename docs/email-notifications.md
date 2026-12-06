@@ -14,6 +14,7 @@ the emails that they get.
 | Account suspended             | `account.suspended`    | Resellers, owners (always on)                      |
 | Suspension lifted             | `account.restored`     | Resellers, owners                                  |
 | Sign-in from a new device     | `signin.new_device`    | All users (always on)                              |
+| Support session               | `signin.support`       | Resellers, owners (always on)                      |
 | Usage alerts                  | `usage.alert`          | Administrators, resellers, owners                  |
 | Servers that are offline      | `server.offline`       | Administrators                                     |
 | Deploys that need attention   | `deploy.attention`     | Resellers, owners                                  |
@@ -37,6 +38,8 @@ Who gets the email of an event:
 - **Sign-in from a new device:** the user. The web panel keeps a random device ID in the
   browser. The first sign-in of a user gives no email. A client with no device ID, for example
   the `cf` command, is known by its user agent.
+- **Support session:** the user, when a member of the support staff signs in as the user. The
+  email has the reason. Refer to [security.md](security.md#support-sessions).
 - **Usage alert:** the users of the customer and of its reseller. The usage alerts feature
   makes the alert. A mailbox that is 90% full also gets an alert. The email names the mailbox.
 - **Server offline:** the administrators, when a server does not report for 5 minutes.
@@ -127,7 +130,11 @@ address becomes a link.
 ## Select the emails that you get (all users)
 
 Go to **Settings**, then **Notifications**. Turn each event on or off. You cannot turn off the
-security emails: account suspended, sign-in from a new device, and password reset.
+security emails: account suspended, sign-in from a new device, password reset, and support
+session.
+
+Each team role can choose its own emails. The API needs the scope `notifications` or the scope
+`tokens` of the own account for `/v1/me/notification-preferences`.
 
 With the command line tool:
 

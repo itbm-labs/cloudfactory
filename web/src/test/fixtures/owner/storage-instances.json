@@ -1,0 +1,23 @@
+{
+    "request": "GET /storage-instances",
+    "status": 200,
+    "body": {
+        "data": [
+            {
+                "id": "01m7cqzs8093r7v60000000001",
+                "customerId": "01m7cqzs80h56kh10000000004",
+                "serverId": "01m7cqzs807rnxfq0000000002",
+                "serverName": "web-2",
+                "endpoint": "https://s3.panel.example",
+                "port": 18000,
+                "status": "running",
+                "limits": {
+                    "vcpus": 1,
+                    "memoryBytes": 536870912,
+                    "diskBytes": 21474836480
+                },
+                "createdAt": "2026-11-14T10:00:00+00:00"
+            }
+        ]
+    }
+}

@@ -94,6 +94,10 @@ func (d *Deps) allowAddress(address string) error {
 		if website || port == edgeHTTPSPort || port == d.sftpPort() || port == quadlet.PanelAgentPort || port == quadlet.PanelTerminalPort || port == quadlet.MailAdminPort {
 			return nil
 		}
+		// The S3 API of a storage instance. It refuses each request with no key.
+		if quadlet.CheckStoragePort(port) == nil {
+			return nil
+		}
 		return fmt.Errorf("the worker cannot connect to port %d of the service address", port)
 	}
 	if _, err := quadlet.DatabaseNumber(host); err != nil {

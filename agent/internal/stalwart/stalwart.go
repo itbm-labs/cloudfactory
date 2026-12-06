@@ -16,10 +16,13 @@ import (
 	"io"
 	"net/http"
 	"reflect"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/itbm/cloudfactory/agent/internal/maillogs"
 )
 
 // AdminUser is the name of the administrator that the container gets in its environment
@@ -313,7 +316,8 @@ func (c *Client) reload(ctx context.Context, action string) error {
 //   - the rules of the server that name port 25, which now is Ports.SMTP;
 //   - the host name, with a domain of the same name for the reports of the server;
 //   - the TLS certificate from files;
-//   - the log on the standard output, for the journal of the host;
+//   - the log on the standard output, for the journal of the host, with the events of the
+//     delivery log;
 //   - no download of the web interface or of the network lists from the internet;
 //   - the rules of the spam filter from a file of the image.
 //
@@ -637,7 +641,8 @@ func (c *Client) ReloadCertificate(ctx context.Context) error {
 }
 
 // logToStdout replaces the log files with a log on the standard output. The file system of
-// the container is read-only, and the journal of the host keeps the output.
+// the container is read-only, and the journal of the host keeps the output. The agent reads
+// the delivery log from it (package maillogs).
 func (c *Client) logToStdout(ctx context.Context) error {
 	tracers, err := c.get(ctx, "x:Tracer", nil, "enable")
 	if err != nil {
@@ -661,7 +666,41 @@ func (c *Client) logToStdout(ctx context.Context) error {
 			return err
 		}
 	}
-	return c.destroy(ctx, "x:Tracer", remove...)
+	if err := c.destroy(ctx, "x:Tracer", remove...); err != nil {
+		return err
+	}
+	return c.eventLevels(ctx)
+}
+
+// eventLevels sets the level "info" for the events of the delivery log that the server writes
+// only at the level "debug" (maillogs.ExtraEvents).
+func (c *Client) eventLevels(ctx context.Context) error {
+	levels, err := c.get(ctx, "x:EventTracingLevel", nil, "event", "level")
+	if err != nil {
+		return err
+	}
+	found := map[string]bool{}
+	for _, l := range levels {
+		event, _ := l["event"].(string)
+		id, _ := l["id"].(string)
+		if !slices.Contains(maillogs.ExtraEvents, event) {
+			continue
+		}
+		found[event] = true
+		if l["level"] != "info" {
+			if err := c.update(ctx, "x:EventTracingLevel", id, object{"level": "info"}); err != nil {
+				return err
+			}
+		}
+	}
+	for _, event := range maillogs.ExtraEvents {
+		if !found[event] {
+			if _, err := c.create(ctx, "x:EventTracingLevel", object{"event": event, "level": "info"}); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 // noDownloads stops the downloads of the server from the internet: the web interface and the

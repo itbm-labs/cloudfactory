@@ -15,6 +15,8 @@ export function WebsiteMenu({ website, bordered = false }: { website: Website; b
   const [open, setOpen] = useState(false);
   const [confirm, setConfirm] = useState<null | "stop" | "delete" | "move">(null);
   const admin = useStore().session.user.role === "administrator";
+  // A member with a list of websites cannot add websites, also not a staging copy (EnsureWebsiteList).
+  const limited = useStore().session.user.limitedWebsites ?? false;
   const [typed, setTyped] = useState("");
   const [error, setError] = useState<{ title: string; text: string } | null>(null);
   const [staging, setStaging] = useState<{ websiteId: string; name: string; credentials: StagingCredential[]; wordpress?: StagingWordPress } | null>(null);
@@ -84,7 +86,7 @@ export function WebsiteMenu({ website, bordered = false }: { website: Website; b
             ? item("Stop", () => setConfirm("stop"), busy)
             : item("Start", () => attempt("Cannot start the website", () => setPower(website.id, "start")), busy)}
           {item("Restart", () => attempt("Cannot restart the website", () => setPower(website.id, "restart")), !running || moving)}
-          {item("Make staging copy", () => attempt("Cannot make a staging copy", async () => {
+          {!limited && item("Make staging copy", () => attempt("Cannot make a staging copy", async () => {
             const { websiteId, name, credentials, wordpress } = await createStagingCopy(website.id);
             // The API shows the passwords of the new database users once.
             if (credentials?.length) setStaging({ websiteId, name, credentials, wordpress });

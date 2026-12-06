@@ -98,6 +98,8 @@ WEBSITE_NETWORKS=""
 # Without user quotas, the agent makes a disk image for each new website and each new database
 # server that has a disk limit.
 DISK_QUOTAS=1
+# G05: an update of a panel makes a backup of the panel first, unless the operator refuses it.
+PANEL_BACKUP=1
 
 usage() {
 	cat <<'USAGE'
@@ -116,7 +118,7 @@ Options:
                        panel CA. Give it when the panel uses the "internal" certificate. The
                        panel shows the full command in Servers > Add server.
   --name NAME          The name of this server in the panel. The default is the host name.
-  --roles ROLES        The roles of this server: web, database, email, dns, backup.
+  --roles ROLES        The roles of this server: web, database, email, dns, backup, storage.
                        The default is "web" for --join, and all roles for a new panel.
   --address HOST       The host name or IP address that the panel uses to reach this server.
   --panel-ip IP        Accept the agent port only from this IP address (the panel).
@@ -142,6 +144,7 @@ Options:
                        database servers. Each new website and each new database server with
                        a disk limit then gets a disk image, unless you turn on the quotas
                        yourself.
+  --skip-panel-backup  On an update of a panel, do not make a backup of the panel first.
   --check              Do only the checks. Do not change the system.
   --help               Show this help.
 USAGE
@@ -184,6 +187,7 @@ while [ $# -gt 0 ]; do
 	--allow-website-smtp) WEBSITE_SMTP=1 ;;
 	--allow-website-network) WEBSITE_NETWORKS="$WEBSITE_NETWORKS $(value "$@")"; shift ;;
 	--no-disk-quotas) DISK_QUOTAS=0 ;;
+	--skip-panel-backup) PANEL_BACKUP=0 ;;
 	--check) CHECK_ONLY=1 ;;
 	--help | -h) usage; exit 0 ;;
 	*) usage >&2; fail "unknown option: $1" ;;
@@ -301,10 +305,12 @@ check_arguments() {
 	# The same check as validate.SftpPort in the agent.
 	case "$SFTP_PORT" in
 	*[!0-9]* | 0*) problem "--sftp-port $SFTP_PORT is not a port number." ;;
-	22 | 80 | 443 | 3306 | 5432 | 6379 | 7443 | 8080 | 8443 | 19080 | 19081 | 19432 | 19443 | 19514) problem "--sftp-port $SFTP_PORT is in use by a different Cloudfactory service." ;;
+	22 | 80 | 443 | 3306 | 5432 | 6379 | 7443 | 8080 | 8443 | 19080 | 19081 | 19432 | 19443 | 19514 | 19515) problem "--sftp-port $SFTP_PORT is in use by a different Cloudfactory service." ;;
 	*)
 		if [ "$SFTP_PORT" -gt 65535 ]; then
 			problem "--sftp-port $SFTP_PORT is not a port number."
+		elif [ "$SFTP_PORT" -ge 18000 ] && [ "$SFTP_PORT" -le 18999 ]; then
+			problem "--sftp-port $SFTP_PORT is in the range of the storage ports (18000 to 18999)."
 		elif [ "$SFTP_PORT" -ge 20000 ] && [ "$SFTP_PORT" -le 29999 ]; then
 			problem "--sftp-port $SFTP_PORT is in the range of the website ports (20000 to 29999)."
 		fi
@@ -1065,6 +1071,17 @@ cat >/etc/containers/policy.json <<POLICY
   }
 }
 POLICY
+# The container images of the customers (docs/container-images.md) have no signature of the
+# release key. The agent pulls each one by its digest, as the Unix user of its website, with
+# this policy. Root owns the file, so a website user cannot change it.
+cat >"$CF_ETC/container-images-policy.json" <<'POLICY'
+{
+  "default": [{ "type": "reject" }],
+  "transports": {
+    "docker": { "": [{ "type": "insecureAcceptAnything" }] }
+  }
+}
+POLICY
 cat >/etc/containers/registries.d/cloudfactory.yaml <<REGISTRIES
 docker:
   $REGISTRY:
@@ -1234,6 +1251,16 @@ ENV
 	# unless you give --certificate.
 	set -- --domain "$DOMAIN" --registry "$REGISTRY"
 	[ -n "$CERTIFICATE" ] && set -- "$@" --certificate "$CERTIFICATE"
+	# G05: the recovery key of the panel backups. Only root can read it, and the panel does not
+	# have it. The script makes it once.
+	RECOVERY=$(/usr/local/bin/cf-agent panel recovery-key) || fail "could not make the recovery key of the panel backups."
+	# An update of a panel that operates: a backup of the panel first. The installer can then
+	# put back the panel when the update fails ("cf-agent panel restore").
+	if [ "$PANEL_BACKUP" -eq 1 ] && systemctl --user --machine=cf-panel@ is-active --quiet cf-panel-api.service 2>/dev/null; then
+		step "Back up the panel before the update"
+		/usr/local/bin/cf-agent panel backup --kind update ||
+			fail "the backup of the panel failed. Correct the cause, or run the script again with --skip-panel-backup."
+	fi
 	/usr/local/bin/cf-agent panel install "$@"
 
 	step "Make the first administrator"
@@ -1259,7 +1286,7 @@ ENV
 	[ "${#PANEL_PIN}" -eq 64 ] || fail "could not read the fingerprint of $CF_DATA/panel/pki/panel.crt."
 	# pasta maps this address in the panel containers to 127.0.0.1 on the host.
 	[ -n "$ADDRESS" ] || ADDRESS=169.254.1.3
-	[ -n "$ROLES" ] || ROLES=web,database,email,dns,backup
+	[ -n "$ROLES" ] || ROLES=web,database,email,dns,backup,storage
 fi
 
 step "Join the panel and start the agent"
@@ -1286,6 +1313,11 @@ if [ "$MODE" = panel ]; then
 	info "The panel is installed. Open https://$DOMAIN"
 	# The certificate method of the panel, and the root certificate of the panel CA.
 	/usr/local/bin/cf-agent panel certificate || true
+	# A new recovery key: the operator must keep a copy now.
+	case "$RECOVERY" in
+	"Made a new recovery key"*) info "$RECOVERY" ;;
+	*) info "The recovery key of the panel backups is in $CF_ETC/panel-recovery.key. Keep a copy in a safe place, away from this server." ;;
+	esac
 	if [ -n "${PASSWORD:-}" ]; then
 		info "Sign in as $EMAIL with this password: $PASSWORD"
 		info "This password is temporary. The panel asks you for a new password when you sign in."

@@ -248,6 +248,11 @@ class Zones
         if (DomainPolicy::within($name, $catalog) || DomainPolicy::within($catalog, $name)) {
             throw ValidationException::withMessages(['name' => 'This name is reserved for the panel or a server.']);
         }
+        // Session controls: nobody can use a blocked domain name or its sub-domains. A zone above
+        // a blocked name stays possible, as for a website domain.
+        if ($this->policy->isBlocked($name)) {
+            throw ValidationException::withMessages(['name' => 'This name is blocked. Ask your provider.']);
+        }
         if (! $user->isAdministrator()) {
             foreach ([...$this->policy->reserved(), ...self::nameServers()] as $reserved) {
                 if (DomainPolicy::within($name, $reserved) || DomainPolicy::within($reserved, $name)) {

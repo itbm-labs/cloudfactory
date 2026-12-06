@@ -1,6 +1,9 @@
 // Types for the panel API. They follow the schemas in openapi/openapi.yaml.
 // live.ts maps the answers of the API to these types.
 
+import type { ThemeChoice } from "../lib/theme";
+import type { InterfacePreferences } from "./interface";
+
 export type Role = "administrator" | "reseller" | "owner";
 
 export interface User {
@@ -8,7 +11,25 @@ export interface User {
   name: string;
   email: string;
   role: Role;
+  /** The role of the user in the team of its account. */
+  teamRole: TeamRole;
+  /** The scopes of the session. The panel shows only the pages of these scopes. */
+  scopes: TokenScope[];
+  /** The user sees only the websites of its list. The panel shows only the pages of websites. */
+  limitedWebsites?: boolean;
+  /** Sign in as a customer: a staff member uses the panel as this user. The panel shows a banner. */
+  supportSession?: SupportSession | null;
 }
+
+/** A support session (docs/security.md#support-sessions). */
+export interface SupportSession {
+  /** The name of the staff member. */
+  by: string;
+  expiresAt: string | null;
+}
+
+/** The role of a user in the team of its account (api/app/Enums/TeamRole.php). */
+export type TeamRole = "manager" | "support" | "operator" | "collaborator" | "viewer";
 
 /** Audit finding B5: a user who can sign in, as an administrator or a reseller sees it. */
 export interface ManagedUser {
@@ -16,6 +37,7 @@ export interface ManagedUser {
   name: string;
   email: string;
   role: Role;
+  teamRole: TeamRole;
   /** Not set for an administrator. */
   customerId?: string;
   totpEnabled: boolean;
@@ -60,6 +82,10 @@ export interface Runtime {
   documentRoot?: string;
   /** The digest of the image that the website runs. Empty when the panel knows the image by tag only. */
   digest?: string;
+  /** The website runs a container image of its customer (docs/container-images.md). */
+  ownImage?: boolean;
+  /** The website runs an older version of its own container image: its last update failed, or it moved during the update. */
+  behind?: boolean;
   signatureVerified?: boolean;
 }
 
@@ -215,6 +241,8 @@ export interface Website {
   use: ResourceUse;
   /** The traffic of the website in the current calendar month (UTC), in and out. */
   bandwidthBytes: number;
+  /** True when the edge proxy gives the maintenance page to the visitors (docs/edge.md). */
+  maintenance: boolean;
   domains: Domain[];
   /** The SFTP access from the panel API. */
   sftp?: SftpAccess;
@@ -363,7 +391,7 @@ export interface RuntimeImage {
   command?: string[];
 }
 
-export type ServerRole = "web" | "database" | "email" | "dns" | "backup";
+export type ServerRole = "web" | "database" | "email" | "dns" | "backup" | "storage";
 
 export type ServerState = "healthy" | "updating" | "agent_update" | "degraded" | "offline" | "rebooting" | "joining";
 
@@ -391,6 +419,10 @@ export interface Server {
   id: string;
   name: string;
   location: string;
+  /** The server group of the server (api/serverGroups.ts). Undefined: no group. */
+  serverGroupId?: string;
+  /** False: the panel puts no new website on the server. */
+  acceptsWebsites: boolean;
   roles: ServerRole[];
   agentVersion: string;
   cpuPercent: number;
@@ -415,6 +447,8 @@ export interface Server {
   agentUpdateAvailable?: boolean;
   /** The mail server of this server. Undefined when email is off. */
   mail?: ServerMail;
+  /** S3-compatible storage on this server (docs/storage.md). Undefined until an administrator sets it up. */
+  storage?: ServerStorage;
   /** The host and the port that the panel uses to connect to the agent. */
   agentAddress?: string;
   /** The reason when the panel could not connect to the agent. The jobs of the server then fail. */
@@ -729,11 +763,13 @@ export interface Autoresponder {
   /** RFC 3339 in UTC. Null: no start, or no end. */
   startsAt: string | null;
   endsAt: string | null;
-  /** Not null: the active filter rules (Sieve script) of the mailbox. They stop when the autoresponder is on. */
+  /** Not null: the filter rules (Sieve script) that stop while the autoresponder is on, for example the rules of a mail program. The filter rules of the webmail do not stop. */
   filterScript: string | null;
+  /** True: the filter rules of filterScript start again when the panel turns off the autoresponder. */
+  filterScriptRestarts: boolean;
 }
 
-export type AutoresponderInput = Omit<Autoresponder, "filterScript">;
+export type AutoresponderInput = Omit<Autoresponder, "filterScript" | "filterScriptRestarts">;
 
 /**
  * A backup of a mailbox: a restic snapshot of all folders and messages, in the repository of
@@ -794,6 +830,15 @@ export interface ServerMail {
   clusterId?: string | null;
   /** The spam filter and the outbound relay. A new mail server has the default settings. */
   settings: MailSettings;
+}
+
+/** The storage of a server with the storage role (docs/storage.md). */
+export interface ServerStorage {
+  /** The S3 clients connect to https://<hostname>. */
+  hostname: string;
+  status: "starting" | "running" | "failed";
+  /** The number of storage instances on the server. */
+  instances: number;
 }
 
 /** The spam filter and the outbound relay of a mail server. An administrator sets them. */
@@ -1030,6 +1075,11 @@ export interface Plan {
    * does not give it.
    */
   networks?: number;
+  /**
+   * The server group of the new websites of the plan (api/serverGroups.ts). Null: each server
+   * that is not reserved. Always null for a user that is not an administrator.
+   */
+  serverGroupId?: string | null;
   /** The value of each feature of the plan (api/planFeatures.ts), by the key of the feature. */
   features: Record<string, boolean | number>;
 }
@@ -1073,6 +1123,10 @@ export interface Brand {
   /** A data URL of a PNG, JPEG or WebP image, or null. */
   logo: string | null;
   supportEmail: string | null;
+  /** The default theme of the users of the brand (docs/interface.md). */
+  theme?: ThemeChoice;
+  /** The default language of the users of the brand. Null: the language of the browser. */
+  locale?: string | null;
   /** True when the panel has the built-in brand: the panel shows the built-in logo. */
   builtIn: boolean;
   source?: "panel" | "reseller";
@@ -1087,6 +1141,8 @@ export interface BrandFields {
   colour?: string;
   logo?: string;
   supportEmail?: string;
+  theme?: ThemeChoice;
+  locale?: string;
 }
 
 export interface ResellerBranding extends BrandFields {
@@ -1117,20 +1173,41 @@ export interface BrandStatus {
 }
 
 export type TokenScope =
-  | "websites:read" | "websites:write"
-  | "dns:read" | "dns:write"
-  | "mail:read" | "mail:write"
-  | "databases:read" | "databases:write"
-  | "backups:read" | "backups:write"
-  | "tokens:read" | "tokens:write"
-  | "plugins:read" | "plugins:write"
-  | "servers:read" | "servers:write"
-  | "images:read" | "images:write"
-  | "customers:read" | "customers:write"
-  | "users:read" | "users:write"
   | "audit:read"
-  | "notifications:read" | "notifications:write"
-  | "exports:read" | "exports:write";
+  | "backups:read"
+  | "backups:write"
+  | "customers:read"
+  | "customers:write"
+  | "databases:read"
+  | "databases:write"
+  | "dns:read"
+  | "dns:write"
+  | "exports:read"
+  | "exports:write"
+  | "images:read"
+  | "images:write"
+  | "mail:read"
+  | "mail:write"
+  | "notifications:read"
+  | "notifications:write"
+  | "packs:read"
+  | "packs:write"
+  | "platform:read"
+  | "platform:write"
+  | "plugins:read"
+  | "plugins:write"
+  | "servers:read"
+  | "servers:write"
+  | "storage:read"
+  | "storage:write"
+  | "team:read"
+  | "team:write"
+  | "tokens:read"
+  | "tokens:write"
+  | "users:read"
+  | "users:write"
+  | "websites:read"
+  | "websites:write";
 
 /**
  * An account export (docs/account-export.md): an archive of the account of a customer with the
@@ -1313,12 +1390,9 @@ export interface State {
   /** The account exports that the user can see. A token with no exports scope sees none. */
   exports: AccountExport[];
   images: RuntimeImage[];
+  /** The theme and the language that the user chose (api/interface.ts). */
+  interface?: InterfacePreferences;
   jobs: Job[];
-  /** The fingerprint of the panel CA for the join command. */
-  joinCaSha256?: string;
-  /** The installation script of the release of the panel, for the join command. */
-  joinInstallUrl?: string;
-  joinToken: string;
   mailAliases: MailAlias[];
   mailClusters: MailCluster[];
   mailDomains: MailDomain[];

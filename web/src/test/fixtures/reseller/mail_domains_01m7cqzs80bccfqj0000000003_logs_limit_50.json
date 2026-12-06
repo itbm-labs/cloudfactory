@@ -1,0 +1,763 @@
+{
+    "request": "GET /mail/domains/01m7cqzs80bccfqj0000000003/logs?limit=50",
+    "status": 200,
+    "body": {
+        "entries": [
+            {
+                "at": "2026-11-14T09:58:40.599339Z",
+                "status": "delivered",
+                "event": "message-ingest.ham",
+                "queueId": "348060745258308418",
+                "sender": "morgan@gmail.example.com",
+                "recipients": [
+                    "shop@harbourbooks.example.net"
+                ],
+                "account": null,
+                "remote": null,
+                "code": null,
+                "detail": "Message ingested",
+                "size": 59118
+            },
+            {
+                "at": "2026-11-14T09:58:40.196339Z",
+                "status": "accepted",
+                "event": "queue.message-queued",
+                "queueId": "348060745258308418",
+                "sender": "morgan@gmail.example.com",
+                "recipients": [
+                    "shop@harbourbooks.example.net"
+                ],
+                "account": null,
+                "remote": "198.51.100.14",
+                "code": null,
+                "detail": "Queued message for delivery",
+                "size": 59118
+            },
+            {
+                "at": "2026-11-14T09:56:20.095675Z",
+                "status": "delivered",
+                "event": "message-ingest.ham",
+                "queueId": "344798433293742505",
+                "sender": "grace.fischer@northwind.example.com",
+                "recipients": [
+                    "shop@harbourbooks.example.net"
+                ],
+                "account": null,
+                "remote": null,
+                "code": null,
+                "detail": "Message ingested",
+                "size": 20494
+            },
+            {
+                "at": "2026-11-14T09:56:19.881675Z",
+                "status": "accepted",
+                "event": "queue.authenticated-message-queued",
+                "queueId": "344798433293742505",
+                "sender": "grace.fischer@northwind.example.com",
+                "recipients": [
+                    "shop@harbourbooks.example.net"
+                ],
+                "account": null,
+                "remote": null,
+                "code": null,
+                "detail": "Queued message submission for delivery",
+                "size": 20494
+            },
+            {
+                "at": "2026-11-14T09:47:02.350569Z",
+                "status": "delivered",
+                "event": "delivery.delivered",
+                "queueId": "346848463443569326",
+                "sender": "shop@harbourbooks.example.net",
+                "recipients": [
+                    "tom.hughes@gmail.example.com"
+                ],
+                "account": null,
+                "remote": "smtp.relay.example.net",
+                "code": 250,
+                "detail": "250 2.0.0 Ok: queued as 51BF8",
+                "size": 30358
+            },
+            {
+                "at": "2026-11-14T09:47:00.154569Z",
+                "status": "accepted",
+                "event": "queue.authenticated-message-queued",
+                "queueId": "346848463443569326",
+                "sender": "shop@harbourbooks.example.net",
+                "recipients": [
+                    "tom.hughes@gmail.example.com"
+                ],
+                "account": "shop@harbourbooks.example.net",
+                "remote": "203.0.113.7",
+                "code": null,
+                "detail": "Queued message submission for delivery",
+                "size": 30358
+            },
+            {
+                "at": "2026-11-14T09:37:01.758929Z",
+                "status": "junk",
+                "event": "message-ingest.spam",
+                "queueId": "343503034498556405",
+                "sender": "morgan@reseller.example.org",
+                "recipients": [
+                    "shop@harbourbooks.example.net"
+                ],
+                "account": null,
+                "remote": null,
+                "code": null,
+                "detail": "Possible spam message ingested",
+                "size": 25008
+            },
+            {
+                "at": "2026-11-14T09:37:01.528929Z",
+                "status": "accepted",
+                "event": "queue.message-queued",
+                "queueId": "343503034498556405",
+                "sender": "morgan@reseller.example.org",
+                "recipients": [
+                    "shop@harbourbooks.example.net"
+                ],
+                "account": null,
+                "remote": "192.0.2.77",
+                "code": null,
+                "detail": "Queued message for delivery",
+                "size": 25008
+            },
+            {
+                "at": "2026-11-14T09:34:35.542561Z",
+                "status": "delivered",
+                "event": "message-ingest.ham",
+                "queueId": "345383382591340150",
+                "sender": "info@acme.example.com",
+                "recipients": [
+                    "shop@harbourbooks.example.net"
+                ],
+                "account": null,
+                "remote": null,
+                "code": null,
+                "detail": "Message ingested",
+                "size": 5057
+            },
+            {
+                "at": "2026-11-14T09:34:35.336561Z",
+                "status": "accepted",
+                "event": "queue.authenticated-message-queued",
+                "queueId": "345383382591340150",
+                "sender": "info@acme.example.com",
+                "recipients": [
+                    "shop@harbourbooks.example.net"
+                ],
+                "account": null,
+                "remote": null,
+                "code": null,
+                "detail": "Queued message submission for delivery",
+                "size": 5057
+            },
+            {
+                "at": "2026-11-14T09:23:42.359568Z",
+                "status": "delivered",
+                "event": "message-ingest.ham",
+                "queueId": "346223620578597439",
+                "sender": "noreply@gmail.example.com",
+                "recipients": [
+                    "shop@harbourbooks.example.net"
+                ],
+                "account": null,
+                "remote": null,
+                "code": null,
+                "detail": "Message ingested",
+                "size": 19118
+            },
+            {
+                "at": "2026-11-14T09:23:42.232568Z",
+                "status": "accepted",
+                "event": "queue.message-queued",
+                "queueId": "346223620578597439",
+                "sender": "noreply@gmail.example.com",
+                "recipients": [
+                    "shop@harbourbooks.example.net"
+                ],
+                "account": null,
+                "remote": "192.0.2.77",
+                "code": null,
+                "detail": "Queued message for delivery",
+                "size": 19118
+            },
+            {
+                "at": "2026-11-14T09:14:24.540425Z",
+                "status": "delivered",
+                "event": "delivery.delivered",
+                "queueId": "347150646909596560",
+                "sender": "shop@harbourbooks.example.net",
+                "recipients": [
+                    "morgan@gmail.example.com",
+                    "morgan@partner.example.net"
+                ],
+                "account": null,
+                "remote": "smtp.relay.example.net",
+                "code": 250,
+                "detail": "250 2.0.0 Ok: queued as 491AA",
+                "size": 9491
+            },
+            {
+                "at": "2026-11-14T09:14:23.779425Z",
+                "status": "accepted",
+                "event": "queue.authenticated-message-queued",
+                "queueId": "347150646909596560",
+                "sender": "shop@harbourbooks.example.net",
+                "recipients": [
+                    "morgan@gmail.example.com",
+                    "morgan@partner.example.net"
+                ],
+                "account": "shop@harbourbooks.example.net",
+                "remote": "192.0.2.44",
+                "code": null,
+                "detail": "Queued message submission for delivery",
+                "size": 9491
+            },
+            {
+                "at": "2026-11-14T09:07:49.808985Z",
+                "status": "delivered",
+                "event": "message-ingest.ham",
+                "queueId": "344004937700502136",
+                "sender": "priya.shah@reseller.example.org",
+                "recipients": [
+                    "shop@harbourbooks.example.net"
+                ],
+                "account": null,
+                "remote": null,
+                "code": null,
+                "detail": "Message ingested",
+                "size": 30498
+            },
+            {
+                "at": "2026-11-14T09:07:49.317985Z",
+                "status": "accepted",
+                "event": "queue.message-queued",
+                "queueId": "344004937700502136",
+                "sender": "priya.shah@reseller.example.org",
+                "recipients": [
+                    "shop@harbourbooks.example.net"
+                ],
+                "account": null,
+                "remote": "198.51.100.14",
+                "code": null,
+                "detail": "Queued message for delivery",
+                "size": 30498
+            },
+            {
+                "at": "2026-11-14T08:57:50.024425Z",
+                "status": "delivered",
+                "event": "message-ingest.ham",
+                "queueId": "343124609590613323",
+                "sender": "morgan@gmail.example.com",
+                "recipients": [
+                    "shop@harbourbooks.example.net"
+                ],
+                "account": null,
+                "remote": null,
+                "code": null,
+                "detail": "Message ingested",
+                "size": 41939
+            },
+            {
+                "at": "2026-11-14T08:57:49.739425Z",
+                "status": "accepted",
+                "event": "queue.message-queued",
+                "queueId": "343124609590613323",
+                "sender": "morgan@gmail.example.com",
+                "recipients": [
+                    "shop@harbourbooks.example.net"
+                ],
+                "account": null,
+                "remote": "192.0.2.77",
+                "code": null,
+                "detail": "Queued message for delivery",
+                "size": 41939
+            },
+            {
+                "at": "2026-11-14T08:52:51.031230Z",
+                "status": "delivered",
+                "event": "delivery.delivered",
+                "queueId": "346477723895267538",
+                "sender": "shop@harbourbooks.example.net",
+                "recipients": [
+                    "priya.shah@gmail.example.com"
+                ],
+                "account": null,
+                "remote": "smtp.relay.example.net",
+                "code": 250,
+                "detail": "250 2.0.0 Ok: queued as 2D7A5",
+                "size": 31833
+            },
+            {
+                "at": "2026-11-14T08:52:48.417230Z",
+                "status": "accepted",
+                "event": "queue.authenticated-message-queued",
+                "queueId": "346477723895267538",
+                "sender": "shop@harbourbooks.example.net",
+                "recipients": [
+                    "priya.shah@gmail.example.com"
+                ],
+                "account": "shop@harbourbooks.example.net",
+                "remote": "203.0.113.7",
+                "code": null,
+                "detail": "Queued message submission for delivery",
+                "size": 31833
+            },
+            {
+                "at": "2026-11-14T08:48:21.607190Z",
+                "status": "junk",
+                "event": "message-ingest.spam",
+                "queueId": "348041793352114257",
+                "sender": "tom.hughes@gmail.example.com",
+                "recipients": [
+                    "shop@harbourbooks.example.net"
+                ],
+                "account": null,
+                "remote": null,
+                "code": null,
+                "detail": "Possible spam message ingested",
+                "size": 52040
+            },
+            {
+                "at": "2026-11-14T08:48:21.292190Z",
+                "status": "accepted",
+                "event": "queue.message-queued",
+                "queueId": "348041793352114257",
+                "sender": "tom.hughes@gmail.example.com",
+                "recipients": [
+                    "shop@harbourbooks.example.net"
+                ],
+                "account": null,
+                "remote": "203.0.113.25",
+                "code": null,
+                "detail": "Queued message for delivery",
+                "size": 52040
+            },
+            {
+                "at": "2026-11-14T08:46:37.140993Z",
+                "status": "delivered",
+                "event": "message-ingest.ham",
+                "queueId": "346995537190235197",
+                "sender": "info@acme.example.com",
+                "recipients": [
+                    "shop@harbourbooks.example.net"
+                ],
+                "account": null,
+                "remote": null,
+                "code": null,
+                "detail": "Message ingested",
+                "size": 47829
+            },
+            {
+                "at": "2026-11-14T08:46:36.943993Z",
+                "status": "accepted",
+                "event": "queue.authenticated-message-queued",
+                "queueId": "346995537190235197",
+                "sender": "info@acme.example.com",
+                "recipients": [
+                    "shop@harbourbooks.example.net"
+                ],
+                "account": null,
+                "remote": null,
+                "code": null,
+                "detail": "Queued message submission for delivery",
+                "size": 47829
+            },
+            {
+                "at": "2026-11-14T08:39:29.655251Z",
+                "status": "delivered",
+                "event": "message-ingest.ham",
+                "queueId": "347618133322976419",
+                "sender": "tom.hughes@gmail.example.com",
+                "recipients": [
+                    "shop@harbourbooks.example.net"
+                ],
+                "account": null,
+                "remote": null,
+                "code": null,
+                "detail": "Message ingested",
+                "size": 20761
+            },
+            {
+                "at": "2026-11-14T08:39:29.116251Z",
+                "status": "accepted",
+                "event": "queue.message-queued",
+                "queueId": "347618133322976419",
+                "sender": "tom.hughes@gmail.example.com",
+                "recipients": [
+                    "shop@harbourbooks.example.net"
+                ],
+                "account": null,
+                "remote": "203.0.113.25",
+                "code": null,
+                "detail": "Queued message for delivery",
+                "size": 20761
+            },
+            {
+                "at": "2026-11-14T08:38:13.667650Z",
+                "status": "delivered",
+                "event": "message-ingest.ham",
+                "queueId": "348977209136674305",
+                "sender": "morgan@reseller.example.org",
+                "recipients": [
+                    "shop@harbourbooks.example.net"
+                ],
+                "account": null,
+                "remote": null,
+                "code": null,
+                "detail": "Message ingested",
+                "size": 2529609
+            },
+            {
+                "at": "2026-11-14T08:38:12.849650Z",
+                "status": "accepted",
+                "event": "queue.message-queued",
+                "queueId": "348977209136674305",
+                "sender": "morgan@reseller.example.org",
+                "recipients": [
+                    "shop@harbourbooks.example.net"
+                ],
+                "account": null,
+                "remote": "192.0.2.77",
+                "code": null,
+                "detail": "Queued message for delivery",
+                "size": 2529609
+            },
+            {
+                "at": "2026-11-14T08:29:19.265655Z",
+                "status": "delivered",
+                "event": "message-ingest.ham",
+                "queueId": "344066012159761167",
+                "sender": "shop@harbourbooks.example.net",
+                "recipients": [
+                    "shop@harbourbooks.example.net"
+                ],
+                "account": null,
+                "remote": null,
+                "code": null,
+                "detail": "Message ingested",
+                "size": 48077
+            },
+            {
+                "at": "2026-11-14T08:29:18.972655Z",
+                "status": "accepted",
+                "event": "queue.authenticated-message-queued",
+                "queueId": "344066012159761167",
+                "sender": "shop@harbourbooks.example.net",
+                "recipients": [
+                    "shop@harbourbooks.example.net"
+                ],
+                "account": "shop@harbourbooks.example.net",
+                "remote": "192.0.2.44",
+                "code": null,
+                "detail": "Queued message submission for delivery",
+                "size": 48077
+            },
+            {
+                "at": "2026-11-14T08:28:31.085085Z",
+                "status": "delivered",
+                "event": "message-ingest.ham",
+                "queueId": "340632763148416169",
+                "sender": "orders@outlook.example.com",
+                "recipients": [
+                    "shop@harbourbooks.example.net"
+                ],
+                "account": null,
+                "remote": null,
+                "code": null,
+                "detail": "Message ingested",
+                "size": 51018
+            },
+            {
+                "at": "2026-11-14T08:28:30.492085Z",
+                "status": "accepted",
+                "event": "queue.message-queued",
+                "queueId": "340632763148416169",
+                "sender": "orders@outlook.example.com",
+                "recipients": [
+                    "shop@harbourbooks.example.net"
+                ],
+                "account": null,
+                "remote": "192.0.2.77",
+                "code": null,
+                "detail": "Queued message for delivery",
+                "size": 51018
+            },
+            {
+                "at": "2026-11-14T08:12:42.232740Z",
+                "status": "delivered",
+                "event": "message-ingest.ham",
+                "queueId": "346742787910499460",
+                "sender": "morgan@newsletter.example.com",
+                "recipients": [
+                    "shop@harbourbooks.example.net"
+                ],
+                "account": null,
+                "remote": null,
+                "code": null,
+                "detail": "Message ingested",
+                "size": 29950
+            },
+            {
+                "at": "2026-11-14T08:12:42.112740Z",
+                "status": "accepted",
+                "event": "queue.message-queued",
+                "queueId": "346742787910499460",
+                "sender": "morgan@newsletter.example.com",
+                "recipients": [
+                    "shop@harbourbooks.example.net"
+                ],
+                "account": null,
+                "remote": "198.51.100.14",
+                "code": null,
+                "detail": "Queued message for delivery",
+                "size": 29950
+            },
+            {
+                "at": "2026-11-14T08:03:50.778798Z",
+                "status": "delivered",
+                "event": "delivery.delivered",
+                "queueId": "341629250561240592",
+                "sender": "shop@harbourbooks.example.net",
+                "recipients": [
+                    "accounts@outlook.example.com"
+                ],
+                "account": null,
+                "remote": "smtp.relay.example.net",
+                "code": 250,
+                "detail": "250 2.0.0 Ok: queued as B1C33",
+                "size": 16748
+            },
+            {
+                "at": "2026-11-14T08:03:06.575983Z",
+                "status": "delivered",
+                "event": "message-ingest.ham",
+                "queueId": "345171687529277590",
+                "sender": "morgan@reseller.example.org",
+                "recipients": [
+                    "shop@harbourbooks.example.net"
+                ],
+                "account": null,
+                "remote": null,
+                "code": null,
+                "detail": "Message ingested",
+                "size": 26569
+            },
+            {
+                "at": "2026-11-14T08:03:06.306983Z",
+                "status": "accepted",
+                "event": "queue.message-queued",
+                "queueId": "345171687529277590",
+                "sender": "morgan@reseller.example.org",
+                "recipients": [
+                    "shop@harbourbooks.example.net"
+                ],
+                "account": null,
+                "remote": "2001:db8:5::25",
+                "code": null,
+                "detail": "Queued message for delivery",
+                "size": 26569
+            },
+            {
+                "at": "2026-11-14T08:01:30.879952Z",
+                "status": "junk",
+                "event": "message-ingest.spam",
+                "queueId": "340731747993474997",
+                "sender": "noreply@mailbox.example.net",
+                "recipients": [
+                    "shop@harbourbooks.example.net"
+                ],
+                "account": null,
+                "remote": null,
+                "code": null,
+                "detail": "Possible spam message ingested",
+                "size": 34008
+            },
+            {
+                "at": "2026-11-14T08:01:30.652952Z",
+                "status": "accepted",
+                "event": "queue.message-queued",
+                "queueId": "340731747993474997",
+                "sender": "noreply@mailbox.example.net",
+                "recipients": [
+                    "shop@harbourbooks.example.net"
+                ],
+                "account": null,
+                "remote": "2001:db8:5::25",
+                "code": null,
+                "detail": "Queued message for delivery",
+                "size": 34008
+            },
+            {
+                "at": "2026-11-14T07:59:23.519044Z",
+                "status": "delivered",
+                "event": "message-ingest.ham",
+                "queueId": "348575103404767637",
+                "sender": "priya.shah@mailbox.example.net",
+                "recipients": [
+                    "shop@harbourbooks.example.net"
+                ],
+                "account": null,
+                "remote": null,
+                "code": null,
+                "detail": "Message ingested",
+                "size": 38601
+            },
+            {
+                "at": "2026-11-14T07:59:23.321044Z",
+                "status": "accepted",
+                "event": "queue.message-queued",
+                "queueId": "348575103404767637",
+                "sender": "priya.shah@mailbox.example.net",
+                "recipients": [
+                    "shop@harbourbooks.example.net"
+                ],
+                "account": null,
+                "remote": "192.0.2.77",
+                "code": null,
+                "detail": "Queued message for delivery",
+                "size": 38601
+            },
+            {
+                "at": "2026-11-14T07:57:55.233713Z",
+                "status": "delivered",
+                "event": "delivery.delivered",
+                "queueId": "340146108763825905",
+                "sender": "shop@harbourbooks.example.net",
+                "recipients": [
+                    "priya.shah@outlook.example.com"
+                ],
+                "account": null,
+                "remote": "smtp.relay.example.net",
+                "code": 250,
+                "detail": "250 2.0.0 Ok: queued as 97F67",
+                "size": 1266164
+            },
+            {
+                "at": "2026-11-14T07:51:35.585016Z",
+                "status": "refused",
+                "event": "smtp.mailbox-does-not-exist",
+                "queueId": null,
+                "sender": "morgan@gmail.example.com",
+                "recipients": [
+                    "webmaster@harbourbooks.example.net"
+                ],
+                "account": null,
+                "remote": "203.0.113.25",
+                "code": 550,
+                "detail": "Mailbox does not exist",
+                "size": null
+            },
+            {
+                "at": "2026-11-14T07:50:44.214001Z",
+                "status": "delivered",
+                "event": "delivery.delivered",
+                "queueId": "345584663501080579",
+                "sender": "shop@harbourbooks.example.net",
+                "recipients": [
+                    "morgan@gmail.example.com"
+                ],
+                "account": null,
+                "remote": "smtp.relay.example.net",
+                "code": 250,
+                "detail": "250 2.0.0 Ok: queued as 8B1D4",
+                "size": 34229
+            },
+            {
+                "at": "2026-11-14T07:44:58.060798Z",
+                "status": "deferred",
+                "event": "delivery.dsn-temp-fail",
+                "queueId": "341629250561240592",
+                "sender": "shop@harbourbooks.example.net",
+                "recipients": [
+                    "accounts@outlook.example.com"
+                ],
+                "account": null,
+                "remote": "smtp.relay.example.net",
+                "code": 451,
+                "detail": "451 4.7.1 Try again later",
+                "size": 16748
+            },
+            {
+                "at": "2026-11-14T07:44:56.640798Z",
+                "status": "accepted",
+                "event": "queue.authenticated-message-queued",
+                "queueId": "341629250561240592",
+                "sender": "shop@harbourbooks.example.net",
+                "recipients": [
+                    "accounts@outlook.example.com"
+                ],
+                "account": "shop@harbourbooks.example.net",
+                "remote": "203.0.113.7",
+                "code": null,
+                "detail": "Queued message submission for delivery",
+                "size": 16748
+            },
+            {
+                "at": "2026-11-14T07:42:11.226713Z",
+                "status": "deferred",
+                "event": "delivery.dsn-temp-fail",
+                "queueId": "340146108763825905",
+                "sender": "shop@harbourbooks.example.net",
+                "recipients": [
+                    "priya.shah@outlook.example.com"
+                ],
+                "account": null,
+                "remote": "smtp.relay.example.net",
+                "code": 451,
+                "detail": "451 4.7.1 Try again later",
+                "size": 1266164
+            },
+            {
+                "at": "2026-11-14T07:42:08.658713Z",
+                "status": "accepted",
+                "event": "queue.authenticated-message-queued",
+                "queueId": "340146108763825905",
+                "sender": "shop@harbourbooks.example.net",
+                "recipients": [
+                    "priya.shah@outlook.example.com"
+                ],
+                "account": "shop@harbourbooks.example.net",
+                "remote": "192.0.2.44",
+                "code": null,
+                "detail": "Queued message submission for delivery",
+                "size": 1266164
+            },
+            {
+                "at": "2026-11-14T07:32:03.852001Z",
+                "status": "deferred",
+                "event": "delivery.dsn-temp-fail",
+                "queueId": "345584663501080579",
+                "sender": "shop@harbourbooks.example.net",
+                "recipients": [
+                    "morgan@gmail.example.com"
+                ],
+                "account": null,
+                "remote": "smtp.relay.example.net",
+                "code": 451,
+                "detail": "451 4.7.1 Try again later",
+                "size": 34229
+            },
+            {
+                "at": "2026-11-14T07:32:01.807001Z",
+                "status": "accepted",
+                "event": "queue.authenticated-message-queued",
+                "queueId": "345584663501080579",
+                "sender": "shop@harbourbooks.example.net",
+                "recipients": [
+                    "morgan@gmail.example.com"
+                ],
+                "account": "shop@harbourbooks.example.net",
+                "remote": "2001:db8:4e::7a",
+                "code": null,
+                "detail": "Queued message submission for delivery",
+                "size": 34229
+            }
+        ],
+        "next": "eyIwMW03Y3F6czgwN3JueGZxMDAwMDAwMDAwNCI6ImV5SmtaVzF2SWpvMU1IMCJ9",
+        "readBackTo": "2026-11-14T07:32:01.807001Z",
+        "partial": false
+    }
+}

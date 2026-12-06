@@ -1,16 +1,18 @@
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { useAction, useStore } from "../api/hooks";
+import { useAction, useLoad, useStore } from "../api/hooks";
 import { plansUnder } from "../api/resellerPlans";
 import { ApiError, createWebsite, makeCustomer } from "../api/store";
 import type { WordPressAdmin } from "../api/types";
 import { contextCustomers } from "../api/selectors";
+import { listServerGroups } from "../api/serverGroups";
 import type { RuntimeImage, WebsiteKind } from "../api/types";
 import { Topbar } from "../components/Layout";
 import { Card, Field, FormError, PageHeader } from "../components/ui";
 import { bytes } from "../lib/format";
 import { AdminCredentials, emptyInstall, WordPressFields } from "./website/WordPressTab";
 import { PHP_FAMILIES } from "../lib/labels";
+import { OwnImageChoices } from "./OwnImageChoices";
 
 /** The value of the customer field for a customer that does not exist yet. */
 const NEW_CUSTOMER = "new";
@@ -23,6 +25,9 @@ const KINDS: { id: WebsiteKind; title: string; text: string }[] = [
 ];
 
 const APPLICATIONS = ["WordPress", "WooCommerce", "Laravel", "Symfony", "Custom PHP", "Express", "Next.js", "Node.js app", "Flask", "Django", "FastAPI", "Python app", "Static site"];
+
+/** The plugins that the panel installs with WordPress for each application. */
+const WORDPRESS_PLUGINS: Record<string, string[]> = { WooCommerce: ["woocommerce"] };
 
 /** The usual image family for each application. */
 const FAMILY: Record<string, RuntimeImage["family"]> = {
@@ -105,6 +110,8 @@ export function NewWebsitePage() {
   const choosePlan = platform || state.session.user.role === "administrator";
   const [imageId, setImageId] = useState(() => defaultImage(runtimes, "frankenphp"));
   const image = runtimes.find((i) => i.id === imageId);
+  // The selected image is an own image of the customer when it is not in the runtimes. This is also true when the runtimes do not load.
+  const own = imageId !== "" && !image;
   const groups = runtimeGroups(runtimes);
   const group = groups.find((g) => g.images.some((i) => i.id === imageId));
   const app = isAppImage(image);
@@ -126,7 +133,11 @@ export function NewWebsitePage() {
   const [planId, setPlanId] = useState(() => state.customers.find((c) => c.id === customerId)?.planId ?? plansUnder(state, null)[0]?.id ?? "");
   // A plan of a reseller is only for the customers below that reseller. A new customer has no reseller.
   const plans = plansUnder(state, state.customers.find((c) => c.id === customerId)?.resellerId);
-  const [serverId, setServerId] = useState(webServers[0]?.id ?? "");
+  // Empty: the panel selects the server by the server group and the policy of the plan
+  // (docs/server-groups.md). An administrator can select a server.
+  const [serverId, setServerId] = useState("");
+  const serverGroups = useLoad(() => (state.session.user.role === "administrator" ? listServerGroups() : Promise.resolve([])), []);
+  const groupName = (id?: string) => serverGroups.data?.find((g) => g.id === id)?.name;
   // FR-206: the panel installs WordPress in a new public PHP website.
   const wordpressApp = application === "WordPress" || application === "WooCommerce";
   const php = image?.family === "frankenphp" || image?.family === "apache-php-fpm";
@@ -149,7 +160,7 @@ export function NewWebsitePage() {
     }
     return createWebsite({
       name, application, imageId, planId, serverId, customerId: owner, kind, command: app ? startValue : command, installCommand: app ? installValue : undefined, app,
-      wordpress: canInstall && installWordPress ? wordpress : undefined,
+      wordpress: canInstall && installWordPress ? { ...wordpress, plugins: WORDPRESS_PLUGINS[application] } : undefined,
     });
   });
 
@@ -223,6 +234,8 @@ export function NewWebsitePage() {
                       setCustomerId(e.target.value);
                       const plan = state.customers.find((c) => c.id === e.target.value)?.planId ?? (plansUnder(state, null).some((x) => x.id === planId) ? planId : plansUnder(state, null)[0]?.id);
                       if (plan) setPlanId(plan);
+                      // An own image belongs to one customer. The next customer gets the usual image of the application.
+                      if (!image) setImageId(defaultImage(runtimes, FAMILY[application] ?? "frankenphp"));
                     }}>
                       {customers.map((c) => <option key={c.id} value={c.id}>{c.id === state.session.contextId && !platform ? `${c.name} (this account)` : c.name}</option>)}
                       {platform && <option value={NEW_CUSTOMER}>New customer…</option>}
@@ -266,6 +279,7 @@ export function NewWebsitePage() {
                   </fieldset>
                 )}
               </div>
+              <OwnImageChoices customerId={customerId} imageId={imageId} onSelect={setImageId} />
               {image?.supportEndsAt && <p className="hint" style={{ marginTop: 10 }}>Security support for {image.name} ends in {new Date(image.supportEndsAt).toLocaleDateString("en-GB", { month: "long", year: "numeric" })}.</p>}
               {image?.pack && PHP_FAMILIES.includes(image.family) && <p className="hint">This version of PHP comes from the pack {image.pack.name}. Use it to move a website that needs it, then change to a newer version.</p>}
               {app && (
@@ -278,7 +292,7 @@ export function NewWebsitePage() {
                   </Field>
                 </div>
               )}
-              <p className="hint" style={{ marginTop: 10 }}>Each image is signed and scanned. The container runs in gVisor.</p>
+              <p className="hint" style={{ marginTop: 10 }}>{own ? "The panel does not check the signature of an own image, and does not scan it." : "Each image is signed and scanned."} The container runs in gVisor.</p>
             </div>
           </Card>
           {canInstall && (
@@ -290,7 +304,7 @@ export function NewWebsitePage() {
                 </label>
                 <p className="hint" style={{ marginBottom: installWordPress ? 14 : 0 }}>
                   {installWordPress
-                    ? <>The panel makes a MariaDB database and a user, and installs the latest WordPress. Then it updates WordPress with a restore point and a health check.{application === "WooCommerce" ? <> To add the shop, install the WooCommerce plugin in WordPress, or run <code>plugin install woocommerce --activate</code> on the WordPress tab.</> : null}</>
+                    ? <>The panel makes a MariaDB database and a user, and installs the latest WordPress{application === "WooCommerce" ? " with the WooCommerce plugin" : ""}. Then it updates WordPress with a restore point and a health check.</>
                     : "Upload WordPress with SFTP. Then select Find WordPress on the WordPress tab."}
                 </p>
                 {installWordPress && <WordPressFields value={wordpress} onChange={setWordpress} errors={err} prefix="wordpress." />}
@@ -319,10 +333,15 @@ export function NewWebsitePage() {
                 </p>
               )}
               {webServers.length > 0 && <div style={{ marginTop: 16 }}>
-                <Field label="Server" error={err.serverId}>
+                <Field label="Server" hint="A server that you select can be outside the server group of the plan, or not accept new websites." error={err.serverId}>
                   {(p) => (
                     <select {...p} className="select" value={serverId} onChange={(e) => setServerId(e.target.value)}>
-                      {webServers.map((s) => <option key={s.id} value={s.id}>{s.name}{s.location ? ` (${s.location})` : ""} · CPU {s.cpuPercent}%</option>)}
+                      <option value="">Automatic: the server group and the policy of the plan</option>
+                      {webServers.map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.name}{s.location ? ` (${s.location})` : ""} · CPU {s.cpuPercent}%{groupName(s.serverGroupId) ? ` · Group ${groupName(s.serverGroupId)}` : ""}{s.acceptsWebsites ? "" : " · No new websites"}
+                        </option>
+                      ))}
                     </select>
                   )}
                 </Field>

@@ -37,21 +37,21 @@ class SetupController extends Controller
     private static function backups(): array
     {
         $target = (string) (BackupController::policy()['target'] ?? '');
-        $hasTarget = preg_match(BackupController::TARGET, $target) === 1;
+        $hasTarget = BackupController::hasTarget();
         $hasCredentials = BackupController::hasCredentials();
         $detail = match (true) {
-            ! $hasTarget => 'No object storage is set.',
-            ! $hasCredentials => "The object storage is {$target}, but it has no credentials.",
+            ! $hasTarget => 'No backup storage is set.',
+            ! $hasCredentials => "The backup storage is {$target}, but it has no credentials.",
             default => "Backups go to {$target}.",
         };
 
         return self::item(
             'backups',
-            'Set the object storage for backups',
+            'Set the backup storage',
             $hasTarget && $hasCredentials,
-            'Without object storage, the panel makes no backups. A scheduled backup and a manual backup fail, and you cannot restore a website.',
+            'Without backup storage, the panel makes no backups. A scheduled backup and a manual backup fail, and you cannot restore a website.',
             $detail,
-            'Set the object storage',
+            'Set the backup storage',
             '/backups',
         );
     }

@@ -56,7 +56,13 @@ func usersPanel(t *testing.T) (*httptest.Server, *[]string) {
 		case "GET /websites/W1":
 			w.Write([]byte(`{"data":{"id":"W1","name":"acme.example"}}`))
 		case "POST /websites/W1/snapshots/abc123/restore":
+			var in map[string]any
+			json.Unmarshal(body, &in)
 			w.WriteHeader(http.StatusAccepted)
+			if in["scope"] == "website" && in["includeDatabases"] == nil {
+				w.Write([]byte(`{"job":null,"databases":["mariadb:acme_shop"],"skippedDatabases":[{"database":"mariadb:acme_old","reason":"The website does not have this database now."}]}`))
+				return
+			}
 			w.Write([]byte(`{"job":null}`))
 		default:
 			w.WriteHeader(http.StatusNotFound)
@@ -214,6 +220,28 @@ func TestRestoreCanRemoveNewFiles(t *testing.T) {
 	}
 	if got := last(calls); got != `POST /websites/W1/snapshots/abc123/restore {"scope":"website"}` {
 		t.Errorf("call = %s", got)
+	}
+}
+
+// G18: a full restore includes the databases, and names the databases that it does not include.
+func TestAFullRestoreIncludesTheDatabases(t *testing.T) {
+	srv, calls := usersPanel(t)
+	a, out := usersApp(srv)
+	ctx := context.Background()
+	if err := a.dispatch(ctx, []string{"backups", "restore", "W1", "abc123"}); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "The restore does not include the database mariadb:acme_old. The website does not have this database now.") {
+		t.Errorf("output:\n%s", out)
+	}
+	if err := a.dispatch(ctx, []string{"backups", "restore", "W1", "abc123", "--no-databases"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := last(calls); got != `POST /websites/W1/snapshots/abc123/restore {"includeDatabases":false,"scope":"website"}` {
+		t.Errorf("call = %s", got)
+	}
+	if err := a.dispatch(ctx, []string{"backups", "restore", "W1", "abc123", "--scope", "database", "--item", "mariadb:acme_shop", "--no-databases"}); err == nil {
+		t.Error("--no-databases was accepted for one database")
 	}
 }
 

@@ -20,6 +20,7 @@ use App\Services\JobDispatcher;
 use App\Services\MailSettings;
 use App\Services\Mesh;
 use App\Services\PanelCertificate;
+use App\Services\Storage\StorageServers;
 use App\Validation\Input;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -49,6 +50,10 @@ class ServerController extends Controller
         $data = $request->validate([
             'name' => ['sometimes', 'regex:/^[a-z][a-z0-9-]{1,30}$/', Rule::unique('servers', 'name')->ignore($server->id)],
             'location' => ['sometimes', 'string', 'max:100'],
+            // The server group of the server (docs/server-groups.md). Null: no group.
+            'serverGroupId' => ['sometimes', 'nullable', 'string', 'exists:server_groups,id'],
+            // False: the panel puts no new website on the server. An administrator can still select it.
+            'acceptsWebsites' => ['sometimes', 'boolean'],
             'roles' => ['sometimes', 'array', 'min:1'],
             'roles.*' => [Rule::enum(ServerRole::class)],
             // FR-1112: security updates only, all updates, or manual.
@@ -63,6 +68,7 @@ class ServerController extends Controller
         if (isset($data['roles']) && ! in_array('email', $data['roles'], true) && $server->mailDomains()->exists()) {
             throw ValidationException::withMessages(['roles' => 'This server has mail domains. Remove the mail domains before you remove the email role.']);
         }
+        StorageServers::refuseRoleRemoval($server, $data['roles'] ?? null);
         if (($data['gvisorPlatform'] ?? null) === 'kvm' && ! $server->bare_metal) {
             throw ValidationException::withMessages(['gvisorPlatform' => 'The KVM platform needs a bare-metal server.']);
         }
@@ -111,7 +117,7 @@ class ServerController extends Controller
         if ($data['hostname'] !== $server->mail_hostname && $server->mailDomains()->exists()) {
             throw ValidationException::withMessages(['hostname' => 'This server has mail domains. Their DNS records use the host name, thus it cannot change.']);
         }
-        if (Server::where('mail_hostname', $data['hostname'])->where('id', '!=', $server->id)->exists() || MailDomain::where('name', $data['hostname'])->exists()) {
+        if (Server::where('mail_hostname', $data['hostname'])->where('id', '!=', $server->id)->exists() || MailDomain::where('name', $data['hostname'])->exists() || StorageServers::uses($data['hostname'])) {
             throw ValidationException::withMessages(['hostname' => 'This name is in use.']);
         }
         $open = AgentJob::where('server_id', $server->id)->where('action', AgentAction::SetMailServer->value)
@@ -188,12 +194,24 @@ class ServerController extends Controller
         return response()->json(['server' => self::present($server), 'job' => new JobResource($job)], 202);
     }
 
-    /** FR-1201: a token for "install.sh --join". It works for one server, for 24 hours. */
+    /**
+     * FR-1201: a token for "install.sh --join". It works for one server, for 24 hours. The new
+     * server gets the server group and the location of the token.
+     */
     public function joinToken(Request $request): JsonResponse
     {
         AuthController::refusePlugin($request);
+        $data = $request->validate([
+            'serverGroupId' => ['sometimes', 'nullable', 'string', 'exists:server_groups,id'],
+            'location' => ['sometimes', 'nullable', 'string', 'max:100'],
+        ]);
         $token = 'cfj_'.Str::random(32);
-        JoinToken::create(['token_hash' => hash('sha256', $token), 'expires_at' => now()->addDay()]);
+        JoinToken::create([
+            'token_hash' => hash('sha256', $token),
+            'expires_at' => now()->addDay(),
+            'server_group_id' => $data['serverGroupId'] ?? null,
+            'location' => ($data['location'] ?? '') !== '' ? $data['location'] : null,
+        ]);
         Audit::record($request, 'Made server join token');
 
         // The new server trusts the CA of the panel by the fingerprint of its root certificate.
@@ -316,6 +334,7 @@ class ServerController extends Controller
         if ($server->mail_cluster_id !== null) {
             throw ValidationException::withMessages(['server' => 'This server is a member of a mail cluster. The panel cannot remove a member of a cluster.']);
         }
+        StorageServers::refuseRemoval($server);
         $answered = Zones::servers()->contains('id', $server->id);
         // The tunnels of the server go with it. The other servers then close their side.
         $peers = Mesh::peersOf($server);
@@ -362,6 +381,10 @@ class ServerController extends Controller
             'id' => $s->id,
             'name' => $s->name,
             'location' => $s->location,
+            // The server group of the server, or null (docs/server-groups.md).
+            'serverGroupId' => $s->server_group_id,
+            // False: the panel puts no new website on the server.
+            'acceptsWebsites' => (bool) ($s->accepts_websites ?? true),
             'roles' => $s->roles,
             'state' => $state,
             'agentVersion' => $s->agent_version,
@@ -411,6 +434,8 @@ class ServerController extends Controller
                 'clusterId' => $s->mail_cluster_id,
                 'settings' => MailSettings::present($s),
             ],
+            // Storage (docs/storage.md): null until an administrator sets it up.
+            'storage' => StorageServers::present($s),
             'websites' => $s->websites_count ?? null,
             'lastSeenAt' => $s->last_seen_at?->toIso8601String(),
         ];

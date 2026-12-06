@@ -7,6 +7,8 @@
                 "id": "01m7cqzs807rnxfq0000000004",
                 "name": "mail-1",
                 "location": "London",
+                "serverGroupId": null,
+                "acceptsWebsites": true,
                 "roles": [
                     "email"
                 ],
@@ -83,6 +85,7 @@
                         }
                     }
                 },
+                "storage": null,
                 "websites": 0,
                 "lastSeenAt": "2026-11-14T10:00:00+00:00"
             },
@@ -90,6 +93,8 @@
                 "id": "01m7cqzs807rnxfq0000000001",
                 "name": "web-1",
                 "location": "London",
+                "serverGroupId": "01m7cqzs804h205p0000000001",
+                "acceptsWebsites": true,
                 "roles": [
                     "web",
                     "database",
@@ -172,6 +177,7 @@
                     "diskPercent": 41
                 },
                 "mail": null,
+                "storage": null,
                 "websites": 8,
                 "lastSeenAt": "2026-11-14T10:00:00+00:00"
             },
@@ -179,10 +185,13 @@
                 "id": "01m7cqzs807rnxfq0000000002",
                 "name": "web-2",
                 "location": "Amsterdam",
+                "serverGroupId": "01m7cqzs804h205p0000000001",
+                "acceptsWebsites": true,
                 "roles": [
                     "web",
                     "database",
-                    "dns"
+                    "dns",
+                    "storage"
                 ],
                 "state": "healthy",
                 "agentVersion": "0.1.9",
@@ -287,6 +296,11 @@
                     "diskPercent": 22
                 },
                 "mail": null,
+                "storage": {
+                    "hostname": "s3.panel.example",
+                    "status": "running",
+                    "instances": 2
+                },
                 "websites": 6,
                 "lastSeenAt": "2026-11-14T10:00:00+00:00"
             },
@@ -294,6 +308,8 @@
                 "id": "01m7cqzs807rnxfq0000000003",
                 "name": "web-3",
                 "location": "Frankfurt",
+                "serverGroupId": "01m7cqzs804h205p0000000001",
+                "acceptsWebsites": false,
                 "roles": [
                     "web"
                 ],
@@ -366,6 +382,7 @@
                     "diskPercent": 12
                 },
                 "mail": null,
+                "storage": null,
                 "websites": 1,
                 "lastSeenAt": "2026-11-14T10:00:00+00:00"
             }

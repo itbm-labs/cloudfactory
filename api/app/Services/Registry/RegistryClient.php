@@ -2,6 +2,7 @@
 
 namespace App\Services\Registry;
 
+use Closure;
 use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Http;
@@ -10,9 +11,19 @@ use RuntimeException;
 /**
  * A small client for the OCI distribution API. It reads tags, manifest digests and cosign
  * signatures from a public registry, for example ghcr.io or Docker Hub (FR-1110).
+ *
+ * For a registry of a customer (ContainerRegistry), the client can also sign in with a user
+ * name and a password, and it connects only to the addresses that $pin gives for each host.
  */
 class RegistryClient
 {
+    /**
+     * @param  array{username: string, password: string}|null  $login  the sign-in to a private registry
+     * @param  (Closure(string $host, int $port): list<string>)|null  $pin  the addresses that the
+     *                                                                      client can connect to for a host, or an exception
+     */
+    public function __construct(private ?array $login = null, private ?Closure $pin = null) {}
+
     private const MANIFEST_TYPES = [
         'application/vnd.oci.image.index.v1+json',
         'application/vnd.docker.distribution.manifest.list.v2+json',
@@ -125,20 +136,53 @@ class RegistryClient
     private function request(string $host, string $repository, string $method, string $path, array $headers = []): Response
     {
         $headers += ['Accept' => implode(', ', self::MANIFEST_TYPES)];
-        $response = $this->client($repository)->withHeaders($headers)->{$method}("https://{$host}{$path}");
-        if ($response->status() === 401 && ! isset($this->tokens[$repository])) {
-            $this->tokens[$repository] = $this->token($response->header('WWW-Authenticate'), $repository);
-            $response = $this->client($repository)->withHeaders($headers)->{$method}("https://{$host}{$path}");
+        $url = "https://{$host}{$path}";
+        $response = $this->client($repository, $url)->withHeaders($headers)->{$method}($url);
+        if ($response->status() === 401 && ! isset($this->tokens[$repository]) && ! isset($this->basic[$repository])) {
+            $challenge = (string) $response->header('WWW-Authenticate');
+            if ($this->login !== null && preg_match('/^Basic\b/i', $challenge)) {
+                // A registry with basic authentication, for example a small private registry.
+                $this->basic[$repository] = true;
+            } else {
+                $this->tokens[$repository] = $this->token($challenge, $repository);
+            }
+            $response = $this->client($repository, $url)->withHeaders($headers)->{$method}($url);
         }
 
         return $response;
     }
 
-    private function client(string $repository): PendingRequest
+    /** @var array<string, true> The repositories that use basic authentication. */
+    private array $basic = [];
+
+    private function client(string $repository, string $url): PendingRequest
     {
-        $client = Http::timeout(15)->withOptions(['allow_redirects' => ['max' => 3, 'protocols' => ['https']]]);
+        $client = $this->http($url);
+        if (isset($this->basic[$repository]) && $this->login !== null) {
+            return $client->withBasicAuth($this->login['username'], $this->login['password']);
+        }
 
         return isset($this->tokens[$repository]) ? $client->withToken($this->tokens[$repository]) : $client;
+    }
+
+    /**
+     * A request to the address of a URL. With $pin, the request connects only to the addresses
+     * that $pin gives, and it follows no redirect. Thus a registry of a customer cannot make the
+     * panel connect to an address in the private network of the operator.
+     */
+    private function http(string $url): PendingRequest
+    {
+        if ($this->pin === null) {
+            return Http::timeout(15)->withOptions(['allow_redirects' => ['max' => 3, 'protocols' => ['https']]]);
+        }
+        $host = (string) parse_url($url, PHP_URL_HOST);
+        $port = (int) (parse_url($url, PHP_URL_PORT) ?? 443);
+        $addresses = implode(',', array_map(fn (string $ip) => str_contains($ip, ':') ? "[{$ip}]" : $ip, ($this->pin)($host, $port)));
+
+        return Http::timeout(15)->connectTimeout(5)->withOptions([
+            'allow_redirects' => false,
+            'curl' => [CURLOPT_RESOLVE => ["{$host}:{$port}:{$addresses}"]],
+        ]);
     }
 
     /** Gets an anonymous pull token from the realm in the challenge of the registry. */
@@ -157,7 +201,12 @@ class RegistryClient
         }
         // Adversarial review, finding I1-12: the address comes from the registry. The panel
         // follows no redirect from it.
-        $response = Http::timeout(15)->withOptions(['allow_redirects' => false])->get($params['realm'], array_filter([
+        $request = $this->pin === null ? Http::timeout(15)->withOptions(['allow_redirects' => false]) : $this->http($params['realm']);
+        if ($this->login !== null) {
+            // A private registry gives a pull token for the user.
+            $request = $request->withBasicAuth($this->login['username'], $this->login['password']);
+        }
+        $response = $request->get($params['realm'], array_filter([
             'service' => $params['service'] ?? null,
             'scope' => "repository:{$repository}:pull",
         ]));

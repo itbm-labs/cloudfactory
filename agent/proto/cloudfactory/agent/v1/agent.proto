@@ -11,7 +11,15 @@ syntax = "proto3";
 // lowerCamelCase, for example "jobId".
 package cloudfactory.agent.v1;
 
+import "cloudfactory/agent/v1/mail_logs.proto";
+
 option go_package = "github.com/itbm/cloudfactory/agent/gen/cloudfactory/agent/v1;agentv1";
+
+// The messages of each area are in a file of the area. One import on each line, in alphabetical
+// order (docs/development.md#agent-protocol).
+import "cloudfactory/agent/v1/container_images.proto";
+import "cloudfactory/agent/v1/edge.proto";
+import "cloudfactory/agent/v1/storage.proto";
 
 service AgentService {
   // The methods that make a job, in alphabetical order. Keep the order: then two pull requests
@@ -22,6 +30,9 @@ service AgentService {
   // Makes a backup of all folders and messages of one mailbox in the restic repository of
   // this server.
   rpc BackupMailbox(BackupMailboxRequest) returns (JobAccepted);
+  // Makes an encrypted backup of the panel on the panel server: a dump of the panel database,
+  // the settings and the certificates of the panel, and the identity of the agent.
+  rpc BackupPanel(BackupPanelRequest) returns (JobAccepted);
   // Reads the versions of WordPress, of its plugins and of its themes, and the updates that
   // are available. The result has the inventory.
   rpc CheckWordPress(CheckWordPressRequest) returns (JobAccepted);
@@ -36,6 +47,7 @@ service AgentService {
   rpc DeleteMailAlias(MailAddressRequest) returns (JobAccepted);
   rpc DeleteMailDomain(MailDomainRequest) returns (JobAccepted);
   rpc DeleteMailbox(MailAddressRequest) returns (JobAccepted);
+  rpc DeleteStorageInstance(DeleteStorageInstanceRequest) returns (JobAccepted);
   rpc DeleteWebsite(DeleteWebsiteRequest) returns (JobAccepted);
   rpc Deploy(DeployRequest) returns (JobAccepted);
   // Account export (docs/account-export.md): the agent sends the files and the database dumps
@@ -70,6 +82,7 @@ service AgentService {
   rpc OpenTerminal(OpenTerminalRequest) returns (JobAccepted);
   rpc PrepareMailNode(PrepareMailNodeRequest) returns (JobAccepted);
   rpc PruneBackups(PruneBackupsRequest) returns (JobAccepted);
+  rpc PurgeWebsiteCache(PurgeWebsiteCacheRequest) returns (JobAccepted);
   rpc Reboot(HostRequest) returns (JobAccepted);
   rpc ReceiveDatabaseServer(ReceiveDatabaseServerRequest) returns (JobAccepted);
   rpc ReceiveWebsite(ReceiveWebsiteRequest) returns (JobAccepted);
@@ -121,6 +134,13 @@ service AgentService {
   rpc SetPanelCertificate(SetPanelCertificateRequest) returns (JobAccepted);
   rpc SetRuntime(WebsiteRequest) returns (JobAccepted);
   rpc SetSftp(SetSftpRequest) returns (JobAccepted);
+  // Storage servers (storage.proto).
+  rpc SetStorageInstance(SetStorageInstanceRequest) returns (JobAccepted);
+  rpc SetStorageServer(SetStorageServerRequest) returns (JobAccepted);
+  // Sets the settings of a website in the edge proxy that are not its protection: the
+  // maintenance mode and the page of a stopped website (WebsiteEdge). The agent keeps the value
+  // with the website and changes only the edge route. The container does not restart.
+  rpc SetWebsiteEdge(SetWebsiteEdgeRequest) returns (JobAccepted);
   rpc SetWebsitePower(SetWebsitePowerRequest) returns (JobAccepted);
   // Sets the protection of a website in the edge proxy: the firewall, the IP address rules,
   // the password-protected paths and the sign-in limit (WebsiteSecurity). The agent keeps the
@@ -162,6 +182,10 @@ service AgentService {
   // for the requests that are not for a website: the panel, the webmail and the mail host.
   // This method does not make a job.
   rpc SearchLogs(SearchLogsRequest) returns (LogSearchResult);
+  // Searches the delivery log of the mail server. The root helper reads the log of the mail
+  // server from the journal of the host. The agent gives only the entries of the domains of
+  // the request. This method does not make a job.
+  rpc SearchMailLogs(SearchMailLogsRequest) returns (MailLogSearchResult);
   rpc SetAutoresponder(SetAutoresponderRequest) returns (Autoresponder);
   rpc SetFileMode(SetFileModeRequest) returns (FileModeSet);
   rpc WriteFile(WriteFileRequest) returns (FileEntry);
@@ -197,8 +221,12 @@ message Website {
   string unix_user = 2;
   // The image reference with the tag, for example "ghcr.io/cloudfactory/frankenphp-php8.4:8.4.0-1".
   string image = 3;
-  // The digest that the agent pulls, for example "sha256:...". Empty for a custom image.
+  // The digest that the agent pulls, for example "sha256:...". Empty for a custom image that
+  // has no digest yet.
   string image_digest = 4;
+  // Set for an image of the customer (docs/container-images.md), with runtime "custom" and a
+  // digest. Empty for each other image.
+  ContainerImage container_image = 30;
   // "frankenphp", "apache-php-fpm", "node", "python" or "custom".
   string runtime = 5;
   string php_version = 6;
@@ -243,6 +271,9 @@ message Website {
   // time that it sends a job with the website, as for the environment variables. No value
   // means no protection.
   WebsiteSecurity security = 19;
+  // The maintenance mode and the page of a stopped website (edge.proto). The panel adds the
+  // current value each time that it sends a job with the website. No value means the defaults.
+  WebsiteEdge edge = 20;
 }
 
 // The protection of a website in the edge proxy (docs/architecture.md#protection-of-a-website).
@@ -443,11 +474,17 @@ message Autoresponder {
   // The period of the autoresponder, in RFC 3339 (UTC). Empty: no start, or no end.
   string starts_at = 4;
   string ends_at = 5;
-  // Only in an answer: the name of the active Sieve script of the mailbox, for example the
-  // filter rules that the user made in the webmail. The mail server runs one script for each
-  // mailbox, so the autoresponder stops this script when it is on. Empty: no other script is
-  // active.
+  // Only in an answer: the name of the Sieve script with the filter rules of the mailbox that
+  // stop while the autoresponder is on, for example the rules of a mail program. While the
+  // autoresponder is off, the script is active. While it is on, the script stopped. The mail
+  // server runs one script for each mailbox. The filter rules of the webmail include the
+  // autoresponder, so they do not stop. Empty: no rules stop, or the autoresponder is on and
+  // the mailbox has more than one script, so the agent does not know which script stopped.
+  // The answer of SetAutoresponder names the script that it stopped.
   string filter_script = 6;
+  // Only in an answer: true when the agent makes filter_script active again when it turns off
+  // the autoresponder.
+  bool filter_script_restarts = 7;
 }
 
 message SetAutoresponderRequest {
@@ -519,12 +556,15 @@ message WebsiteRequest {
   // database copy and its user in wp-config.php of the copy, so that the copy never uses the
   // database of the live site.
   WordPressCopy copy_wordpress = 11;
+  // CreateWebsite: the first page of a new PHP website, HTML. The panel makes it with the brand
+  // of the customer. The agent puts it in the empty document root. Empty: the built-in page.
+  string default_page = 12;
   // SetRuntime: the website goes to a different customer (a transfer). The agent records the
   // website with the customer of website.database_instance, and the new container gets the
   // address of the database servers of that customer. Without it, the customer of a website
   // does not change. After a request with transfer that failed, the panel sets it on the next
   // SetRuntime of the website.
-  bool transfer = 12;
+  bool transfer = 13;
 }
 
 // The database of the WordPress site of a staging copy.
@@ -571,6 +611,10 @@ message SetWebsitePowerRequest {
   string unix_user = 3;
   // "start", "stop" or "restart".
   string power = 4;
+  // The settings of the website in the edge proxy. The panel adds the current value each time
+  // that it sends the job, so that a stopped website gets the right page: the page of a
+  // suspension, or the page of a stop by its owner.
+  WebsiteEdge edge = 5;
 }
 
 message SetWebsiteSecurityRequest {
@@ -752,6 +796,34 @@ message RestoreRequest {
   // Scope "database": the ID of the customer of the website. It is necessary for a website
   // of a different server.
   string customer = 12;
+  // Scope "website": the databases to restore with the files. The agent checks the dump of
+  // each database before it changes the website. Then it restores the files, and then the
+  // databases.
+  repeated DatabaseRestore databases = 13;
+}
+
+// A database of a full restore of a website.
+message DatabaseRestore {
+  string engine = 1;
+  string name = 2;
+  // The SHA-256 hash of the dump at backup time.
+  string dump_sha256 = 3;
+  // The ID of its database server.
+  string database_server = 4;
+}
+
+// G05: a backup of the panel. The repository has its own password: the recovery key in a file
+// that only root on the panel server can read. The panel does not have the recovery key, so
+// the request has no RESTIC_PASSWORD.
+message BackupPanelRequest {
+  string job_id = 1;
+  // "scheduled", "manual" or "update" (the backup before an update of the panel).
+  string kind = 2;
+  // The restic repository of the panel backups, for example "s3:s3.amazonaws.com/bucket/panel".
+  string target = 3;
+  map<string, string> credentials = 4;
+  // When set, the agent removes the snapshots of this kind that the policy does not keep.
+  Retention retention = 5;
 }
 
 // Makes a backup of one mailbox. The snapshot has the tags "mailbox=<mailbox_id>" and
@@ -1539,6 +1611,10 @@ message InstallWordPressRequest {
   // The address of the site: "https://" and the name of the website. The edge proxy can serve
   // the name later, when the owner verifies the domain.
   string url = 12;
+  // The slugs of the plugins from WordPress.org that the agent installs and activates after
+  // WordPress, for example "woocommerce". Up to 10. A plugin that does not install does not stop
+  // the install: the result gives its error.
+  repeated string plugins = 13;
 }
 
 message CheckWordPressRequest {

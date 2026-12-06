@@ -335,7 +335,8 @@ export function DeploysTab({ website }: { website: Website }) {
         </div>
       </div>
       {/* The table of the previews needs the full width. */}
-      {source && !preview && <PreviewsCard website={website} source={source} />}
+      {/* A member with a list of websites cannot add websites, also not a preview (EnsureWebsiteList). */}
+      {source && !preview && !state.session.user.limitedWebsites && <PreviewsCard website={website} source={source} />}
     </div>
   );
 }

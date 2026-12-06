@@ -176,9 +176,11 @@ class UsageController extends Controller
             'subjectId' => ['sometimes', 'string', 'max:26'],
         ]);
         $ids = $request->user()->visibleCustomerIds();
+        $websites = $request->user()->visibleWebsiteIds();
         $state = $data['state'] ?? 'open';
         $alerts = UsageAlert::query()
             ->when($ids !== null, fn (Builder $q) => $q->whereIn('customer_id', $ids))
+            ->when($websites !== null, fn (Builder $q) => $q->where('subject_type', UsageAlert::WEBSITE)->whereIn('subject_id', $websites))
             ->when($state === 'open', fn (Builder $q) => $q->whereNull('resolved_at'))
             ->when($state === 'resolved', fn (Builder $q) => $q->whereNotNull('resolved_at'))
             ->when($data['subjectType'] ?? null, fn (Builder $q, $t) => $q->where('subject_type', $t))

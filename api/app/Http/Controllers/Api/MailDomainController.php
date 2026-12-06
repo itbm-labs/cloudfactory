@@ -79,6 +79,9 @@ class MailDomainController extends Controller
         if (MailDomain::where('name', $name)->exists()) {
             throw ValidationException::withMessages(['name' => 'This domain is a mail domain already.']);
         }
+        if ($this->policy->isBlocked($name)) {
+            throw ValidationException::withMessages(['name' => 'This name is blocked. Ask your provider.']);
+        }
         if ($this->policy->isReserved($name, $customer->id) || Server::where('mail_hostname', $name)->exists()) {
             throw ValidationException::withMessages(['name' => 'The panel or a server uses this domain. Use a different domain.']);
         }

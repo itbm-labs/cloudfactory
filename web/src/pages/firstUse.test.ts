@@ -113,7 +113,7 @@ describe("a job that waits for the server", () => {
 
 describe("a server from the panel API", () => {
   const api = (over: object) => toServer({
-    id: "s1", name: "web-01", location: "", roles: ["web"], state: "healthy", agentVersion: "0.1.9", os: null, kernel: null, arch: null,
+    id: "s1", name: "web-01", location: "", serverGroupId: null, acceptsWebsites: true, roles: ["web"], state: "healthy", agentVersion: "0.1.9", os: null, kernel: null, arch: null,
     podmanVersion: null, gvisorVersion: null, gvisorPlatform: "systrap", bareMetal: false, updatePolicy: "security", maintenanceWindow: "02:00-05:00",
     pendingUpdates: [], lastUpdateAt: null, rebootRequired: false, services: [], usage: null, ...over,
   });

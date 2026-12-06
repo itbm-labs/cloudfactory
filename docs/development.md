@@ -195,6 +195,17 @@ A failed job shows a short text and a reference to a customer. Only an administr
 error of the server (`web/src/lib/jobFailure.ts`). The API still sends the full error to all
 roles, so the web panel hides it. Do not rely on this to keep a secret.
 
+### Texts of the web panel
+
+The web panel shows its texts in the language of the user. Refer to
+[translations.md](translations.md).
+
+- In a file of `web/src/i18n/migrated.txt`, write each text with `t()`. Do not write a text
+  in JSX or in an attribute. A test examines these files.
+- Put `lang={usePageLang()}` on the root element of a translated part. Put `lang={ENGLISH}` on
+  each English text in it, for example a text that the API sends.
+- When you change an English text, change its key in each catalogue in `web/src/locales`.
+
 ### Tests of the web panel
 
 The tests use the answers of the real API for the sample data. The files are in

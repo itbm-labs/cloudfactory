@@ -4,8 +4,10 @@
 
 import { useEffect, useSyncExternalStore } from "react";
 import { useStore } from "../api/hooks";
+import { useInterface } from "../api/interface";
 import { signInBrand } from "../api/live";
 import type { Brand } from "../api/types";
+import { BRAND_THEME_KEY, DARK, applyScheme, blend, contrast, isThemeChoice, onSystemSchemeChange, readStoredTheme, resolveScheme, storeTheme, systemPrefersDark, themeChoice, tintFor, type Scheme } from "../lib/theme";
 
 export function Logo() {
   return (
@@ -57,42 +59,96 @@ export function mix(hex: string, amount: number): string {
   return `#${channel((n >> 16) & 255)}${channel((n >> 8) & 255)}${channel(n & 255)}`;
 }
 
-/** The colours of the panel for a brand colour. */
-export function brandColours(colour: string): Record<string, string> {
+/**
+ * The colours of the panel for a brand colour (the --primary tokens of styles/app.css).
+ *
+ * - Light: the colour of the brand. White text on it has a contrast of 4.5:1 or more (the API
+ *   checks it), so the colour also has that contrast on a white page.
+ * - Dark: the buttons get the first tint of the colour that has a contrast of 3:1 with the dark
+ *   surface, and white text on the tint keeps 4.5:1. The links and the lines get the first tint
+ *   that has 4.5:1 with the dark surfaces. Thus a dark brand colour stays easy to see.
+ */
+export function brandColours(colour: string, scheme: Scheme = "light"): Record<string, string> {
+  if (scheme === "light") {
+    return {
+      "--primary": colour,
+      "--primary-hover": mix(colour, -0.15),
+      "--primary-text": colour,
+      "--primary-text-hover": mix(colour, -0.15),
+      "--primary-soft": mix(colour, 0.9),
+      "--primary-border": mix(colour, 0.65),
+    };
+  }
+  const fill = tintFor(colour, [DARK.surface], 3, (tint) => contrast(tint, "#ffffff") >= 4.5);
+  const soft = blend(colour, DARK.surface, 0.82);
+  const text = tintFor(colour, [DARK.surfaceMuted, soft], 4.5);
   return {
-    "--primary": colour,
-    "--primary-hover": mix(colour, -0.15),
-    "--primary-soft": mix(colour, 0.9),
-    "--primary-border": mix(colour, 0.65),
+    "--primary": fill,
+    "--primary-hover": mix(fill, -0.15),
+    "--primary-text": text,
+    "--primary-text-hover": blend(text, "#ffffff", 0.3),
+    "--primary-soft": soft,
+    "--primary-border": blend(colour, DARK.surface, 0.55),
   };
 }
 
-/** Applies the brand to the page: the colours, the title of the browser tab and the icon. */
+/** The setting of the device, light or dark. The value changes when the setting changes. */
+function useSystemDark(): boolean {
+  return useSyncExternalStore(onSystemSchemeChange, systemPrefersDark, () => false);
+}
+
+/**
+ * The colours that the person sees (docs/interface.md). After the sign-in: the choice of the
+ * user, else the default of the brand. Before the panel has the data of the user: the choice
+ * that this browser keeps, else the default of the brand of the domain, else the copy of that
+ * default.
+ */
+export function useScheme(): Scheme {
+  const state = useStore();
+  const brand = useBrand();
+  const prefs = useInterface();
+  const systemDark = useSystemDark();
+  const known = state.session.signedIn && state.brand !== undefined;
+  // Until GET /brand answers, the copy of the default of the brand of the domain.
+  const choice = known ? themeChoice(prefs.theme, brand.theme) : themeChoice(readStoredTheme(), brand.theme, readStoredTheme(BRAND_THEME_KEY));
+  useEffect(() => {
+    if (known) storeTheme(choice);
+    // The brand of the domain, after GET /brand: the built-in brand has no theme.
+    else if (isThemeChoice(brand.theme)) storeTheme(brand.theme, BRAND_THEME_KEY);
+  }, [known, choice, brand.theme]);
+  return resolveScheme(choice, systemDark);
+}
+
+/** Applies the brand to the page: the theme, the colours, the title of the browser tab and the icon. */
 export function BrandTheme() {
   const brand = useBrand();
+  const scheme = useScheme();
   useEffect(() => {
+    applyScheme(scheme);
     const root = document.documentElement;
-    for (const [name, value] of Object.entries(brandColours(brand.colour))) root.style.setProperty(name, value);
+    for (const [name, value] of Object.entries(brandColours(brand.colour, scheme))) root.style.setProperty(name, value);
+  }, [brand.colour, scheme]);
+  useEffect(() => {
     document.title = brand.name;
     const icon = document.querySelector<HTMLLinkElement>("link[rel='icon']");
     if (icon) {
       icon.href = brand.logo ?? "/favicon.svg";
       icon.type = brand.logo ? brand.logo.slice(5, brand.logo.indexOf(";")) : "image/svg+xml";
     }
-  }, [brand.colour, brand.name, brand.logo]);
+  }, [brand.name, brand.logo]);
   return null;
 }
 
 /**
- * The logo and the name of the brand. "nav" is for the dark menu, "light" for a light page
- * such as the sign-in page.
+ * The logo and the name of the brand. "nav" is for the dark menu, "light" for a surface such as
+ * the card of the sign-in page.
  */
 export function BrandMark({ brand, tone = "nav" }: { brand: Brand; tone?: "nav" | "light" }) {
   if (brand.builtIn) {
     return (
       <>
-        {tone === "nav" ? <Logo /> : <span style={{ background: "#0f1b33", borderRadius: 8, padding: 4, display: "inline-flex" }}><Logo /></span>}
-        <span aria-hidden="true" style={{ color: tone === "nav" ? "#fff" : "var(--text)" }}>cloudfactory<span>.io</span></span>
+        {tone === "nav" ? <Logo /> : <span style={{ background: "var(--nav-bg)", borderRadius: 8, padding: 4, display: "inline-flex" }}><Logo /></span>}
+        <span aria-hidden="true" style={{ color: tone === "nav" ? "var(--nav-strong)" : "var(--text)" }}>cloudfactory<span>.io</span></span>
       </>
     );
   }
@@ -101,7 +157,7 @@ export function BrandMark({ brand, tone = "nav" }: { brand: Brand; tone?: "nav" 
       {brand.logo
         ? <img className="brand-logo" src={brand.logo} alt="" />
         : <span className="brand-initial" aria-hidden="true" style={{ background: brand.colour }}>{brand.name.trim().charAt(0).toUpperCase() || "?"}</span>}
-      <span className="brand-name" aria-hidden="true" style={{ color: tone === "nav" ? "#fff" : "var(--text)" }}>{brand.name}</span>
+      <span className="brand-name" aria-hidden="true" style={{ color: tone === "nav" ? "var(--nav-strong)" : "var(--text)" }}>{brand.name}</span>
     </>
   );
 }

@@ -42,7 +42,7 @@ class Manifest
      * "packs", it can install a runtime on each server. With "exports", it can get the
      * environment variables of all websites of an account.
      */
-    public const FORBIDDEN_SCOPES = ['tokens:read', 'tokens:write', 'users:write', 'plugins:read', 'plugins:write', 'packs:read', 'packs:write', 'exports:read', 'exports:write'];
+    public const FORBIDDEN_SCOPES = ['tokens:read', 'tokens:write', 'users:write', 'plugins:read', 'plugins:write', 'packs:read', 'packs:write', 'exports:read', 'exports:write', 'team:read', 'team:write'];
 
     /**
      * Adversarial review, finding A7-02: the scope that a plugin must have to get an event or

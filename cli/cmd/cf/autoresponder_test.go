@@ -14,7 +14,7 @@ func TestTheAutoresponderOfAMailbox(t *testing.T) {
 	if err := a.dispatch(ctx, []string{"mail", "mailboxes", "autoresponder", "info@acme.example.com"}); err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"Autoresponder: off", `Subject:       "Auto:" and the subject of the message`, "Last day:      2027-01-04T23:59:59Z", `filter rules "filters"`, "Back soon."} {
+	for _, want := range []string{"Autoresponder: off", `Subject:       "Auto:" and the subject of the message`, "Last day:      2027-01-04T23:59:59Z", `filter rules "rules" of the mailbox stop while the autoresponder is on. They start again`, "Back soon."} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("output does not have %q:\n%s", want, out)
 		}

@@ -1,19 +1,22 @@
 import { UsagePanel } from "../components/UsageCharts";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { useAction, useStore } from "../api/hooks";
+import { useAction, useLoad, useStore } from "../api/hooks";
 import { failedServices } from "../api/selectors";
+import { listServerGroups } from "../api/serverGroups";
 import { checkConnection, installUpdates, loopbackName, newJoinToken, rebootServer, refresh, removeServer, setServer, setServerMail, updateAgent } from "../api/store";
 import type { HostUpdatePolicy, Server, ServerRole } from "../api/types";
 import { Topbar } from "../components/Layout";
 import { CopyField } from "./website/AccessTab";
 import { MailClustersCard } from "./MailClusters";
+import { ServerMailLog } from "./MailLogs";
 import { MailSettingsPanel } from "./MailSettings";
-import { Card, ConfirmButton, Empty, Field, FormError, JobRow, Meter, Modal, PageHeader, Status, TableWrap } from "../components/ui";
+import { Card, ConfirmButton, Empty, Field, FormError, JobRow, Meter, Modal, PageHeader, Status, TableWrap, Toggle } from "../components/ui";
 import { relativeTime } from "../lib/format";
 import { HOST_POLICY_LABEL, jobActive, roleList, SERVER_ROLE, SERVER_STATE } from "../lib/labels";
 import { PluginActionsCard } from "../components/PluginActions";
 import { LogSearch } from "../features/LogSearch";
+import { StorageServerCard } from "../features/StorageServerCard";
 
 /** The command that shows why a service does not run. The edge proxy and the panel are services of their own users. */
 function serviceCommand(name: string): string {
@@ -27,6 +30,8 @@ function serverStatus(s: Server) {
 
 export function ServersTable() {
   const state = useStore();
+  const groups = useLoad(listServerGroups, []);
+  const groupName = (id?: string) => groups.data?.find((g) => g.id === id)?.name;
   return (
     <TableWrap>
       <table>
@@ -34,8 +39,8 @@ export function ServersTable() {
         <tbody>
           {state.servers.map((s) => (
             <tr key={s.id}>
-              <td><Link className="cell-title mono" to={`/servers/${s.id}`}>{s.name}</Link></td>
-              <td>{s.location || "–"}</td>
+              <td><Link className="cell-title mono" to={`/servers/${s.id}`}>{s.name}</Link>{!s.acceptsWebsites && <span className="cell-sub">No new websites</span>}</td>
+              <td>{s.location || "–"}{groupName(s.serverGroupId) && <span className="cell-sub">Group {groupName(s.serverGroupId)}</span>}</td>
               <td>{roleList(s.roles)}</td>
               <td><code>{s.agentVersion}</code></td>
               <td>{s.cpuPercent}%</td>
@@ -70,19 +75,27 @@ function quote(value: string): string {
   return /^[A-Za-z0-9_.,:/@=+-]+$/.test(value) ? value : `'${value.replace(/'/g, `'\\''`)}'`;
 }
 
-const ROLES: ServerRole[] = ["web", "database", "email", "dns", "backup"];
+const ROLES: ServerRole[] = ["web", "database", "email", "dns", "backup", "storage"];
 
 function AddServerDialog({ onClose }: { onClose: () => void }) {
-  const state = useStore();
   const navigate = useNavigate();
   const [name, setName] = useState("");
   const [roles, setRoles] = useState<ServerRole[]>(["web"]);
-  const token = useAction(newJoinToken);
-  const makeToken = token.run;
-  // Each dialog gets a new token, because the panel shows a token only once.
-  useEffect(() => { void makeToken(); }, [makeToken]);
+  // The token gives the new server its group and its location. A change makes a new token.
+  const groups = useLoad(listServerGroups, []);
+  const [groupId, setGroupId] = useState("");
+  const [location, setLocation] = useState("");
+  const [tokenFor, setTokenFor] = useState({ groupId: "", location: "" });
+  // Each dialog gets a new token, because the panel shows a token only once. useLoad keeps only
+  // the answer to the last request, so the command has the token of the group and the location
+  // that the dialog shows.
+  const token = useLoad(() => newJoinToken({ serverGroupId: tokenFor.groupId || null, location: tokenFor.location }), [tokenFor]);
+  const ready = token.data && !token.loading && !token.error ? token.data : null;
+  const renew = (next: { groupId: string; location: string }) => {
+    if (next.groupId !== tokenFor.groupId || next.location !== tokenFor.location) setTokenFor(next);
+  };
   const name_ = name.trim().toLowerCase();
-  const cmd = joinCommand({ installUrl: state.joinInstallUrl, token: state.joinToken, panelHost: window.location.host, caSha256: state.joinCaSha256, name: name_, roles });
+  const cmd = ready ? joinCommand({ installUrl: ready.installUrl, token: ready.token, panelHost: window.location.host, caSha256: ready.caSha256, name: name_, roles }) : "";
   // A different server cannot connect to a name such as panel.localhost.
   const local = loopbackName(window.location.hostname);
   return (
@@ -100,7 +113,7 @@ function AddServerDialog({ onClose }: { onClose: () => void }) {
         navigate("/servers");
       }}>
         <p>1. Get a new server with Debian 13 or Ubuntu 26.04 LTS, on x86-64 or ARM64.</p>
-        <p>2. Give the server a name and roles. The command below changes to match.</p>
+        <p>2. Give the server a name and roles, and optionally a location and a server group. The command below changes to match.</p>
         <p>3. Sign in to the server as root and run this command. The script checks the system first. It does not change the system until all checks pass.</p>
         {local && (
           <div className="alert alert-warning" role="status">
@@ -108,14 +121,31 @@ function AddServerDialog({ onClose }: { onClose: () => void }) {
           </div>
         )}
         {/* The panel shows a token only once. Before the token comes, there is no command to copy. */}
-        {!state.joinToken
-          ? <p className="muted" role="status">{token.error ? "The panel could not make a token." : "The panel makes a token…"}</p>
+        {!ready
+          ? <p className="muted" role="status">{token.loading ? "The panel makes a token…" : "The panel could not make a token."}</p>
           : <CopyField value={cmd} label="Join command" />}
-        <p className="muted small">The token is for one server and expires in 24 hours. <button type="button" className="btn-link" disabled={token.busy} onClick={() => void token.run()}>Make a new token</button></p>
+        {(tokenFor.groupId || tokenFor.location) && ready && (
+          <p className="muted small">The new server gets {[
+            tokenFor.groupId && `the server group ${groups.data?.find((g) => g.id === tokenFor.groupId)?.name ?? ""}`,
+            tokenFor.location && `the location ${tokenFor.location}`,
+          ].filter(Boolean).join(" and ")}.</p>
+        )}
+        <p className="muted small">The token is for one server and expires in 24 hours. <button type="button" className="btn-link" disabled={token.loading} onClick={token.reload}>Make a new token</button></p>
         <p className="muted small">The panel must also connect to the new server, on port 7443. If the new server is behind NAT, add <code>--address</code> with its public IP address to the command.</p>
-        <FormError error={token.error} />
+        <FormError error={token.error} shown={["location", "serverGroupId"]} />
         <div className="form-row">
           <Field label="Name">{(p) => <input {...p} className="input mono" value={name} onChange={(e) => setName(e.target.value)} placeholder="web-03" autoCapitalize="none" />}</Field>
+          <Field label="Location" hint="Optional. For example Frankfurt." error={token.error?.fields.location}>
+            {(p) => <input {...p} className="input" value={location} maxLength={100} onChange={(e) => setLocation(e.target.value)} onBlur={() => renew({ groupId, location: location.trim() })} />}
+          </Field>
+          <Field label="Server group" hint="Optional. Refer to Server groups." error={token.error?.fields.serverGroupId}>
+            {(p) => (
+              <select {...p} className="select" value={groupId} onChange={(e) => { setGroupId(e.target.value); renew({ groupId: e.target.value, location: location.trim() }); }}>
+                <option value="">No group</option>
+                {(groups.data ?? []).map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
+              </select>
+            )}
+          </Field>
         </div>
         <fieldset className="checkbox-list">
           <legend>Roles</legend>
@@ -158,6 +188,42 @@ export function ServersPage() {
       </main>
       {params.get("add") && <AddServerDialog onClose={() => setParams({})} />}
     </>
+  );
+}
+
+/**
+ * The server group of the server, and the switch "Accept new websites" (docs/server-groups.md).
+ * A server that does not accept new websites keeps its websites.
+ */
+function NewWebsitesCard({ server }: { server: Server }) {
+  const groups = useLoad(listServerGroups, []);
+  const save = useAction(setServer);
+  return (
+    <Card title="New websites" actions={<Link to="/server-groups">Server groups</Link>}>
+      <div className="card-body">
+        <FormError error={groups.error ?? save.error} />
+        <Field label="Server group" hint="A plan with a server group puts its new websites only on the servers of that group.">
+          {(p) => (
+            <select {...p} className="select" value={server.serverGroupId ?? ""} disabled={save.busy || !groups.data} onChange={(e) => void save.run(server.id, { serverGroupId: e.target.value || null })}>
+              <option value="">No group</option>
+              {(groups.data ?? []).map((g) => <option key={g.id} value={g.id}>{g.name}{g.reserved ? " (reserved)" : ""}</option>)}
+            </select>
+          )}
+        </Field>
+        <div style={{ marginTop: 14 }}>
+          <Toggle checked={server.acceptsWebsites} label="Accept new websites" disabled={save.busy} onChange={(value) => void save.run(server.id, { acceptsWebsites: value })}>
+            <span>
+              <strong>Accept new websites</strong>
+              <span className="cell-sub">
+                {server.acceptsWebsites
+                  ? "The panel can put new websites, database servers and mail domains on this server."
+                  : "The panel puts no new website, database server or mail domain on this server. The current websites stay. An administrator can still select this server for a new website."}
+              </span>
+            </span>
+          </Toggle>
+        </div>
+      </div>
+    </Card>
   );
 }
 
@@ -392,6 +458,7 @@ function ServerDetail({ id }: { id: string }) {
               )}
             </Card>
             <MailCard server={server} busy={busy} />
+            <StorageServerCard server={server} busy={busy} />
             <Card title="Update policy">
               <div className="card-body">
                 <Field label="Host updates" hint="Security updates install each day, in less than 24 hours after their release.">
@@ -409,6 +476,7 @@ function ServerDetail({ id }: { id: string }) {
                 </form>
               </div>
             </Card>
+            <NewWebsitesCard server={server} />
             <DnsCard server={server} />
             <PluginActionsCard target="server" targetId={server.id} targetName={server.name} />
             {!server.panel && (
@@ -499,6 +567,7 @@ function ServerDetail({ id }: { id: string }) {
           <UsagePanel key={server.id} subject="server" id={server.id} />
         </div>
         <ServerAccessLog key={`log-${server.id}`} server={server} />
+        {server.mail && <ServerMailLog key={`mail-log-${server.id}`} server={server} />}
       </main>
     </>
   );

@@ -37,7 +37,9 @@ class JobController extends Controller
                 ->whereIn('website_id', $this->visibleWebsites($request)->select('id'))
                 ->orWhereIn('database_server_id', DatabaseServer::whereIn('customer_id', $user->visibleCustomerIds())->select('id'))
                 ->orWhereIn('dns_zone_id', DnsZone::whereIn('customer_id', $user->visibleCustomerIds())->select('id'))
-                ->orWhereIn('customer_id', $user->visibleCustomerIds())));
+                ->orWhereIn('customer_id', $user->visibleCustomerIds())))
+            // Team roles: a member with a list of websites sees only the jobs of those websites.
+            ->when($user->visibleWebsiteIds() !== null, fn ($q) => $q->whereIn('website_id', $user->visibleWebsiteIds()));
     }
 
     public function index(Request $request): AnonymousResourceCollection

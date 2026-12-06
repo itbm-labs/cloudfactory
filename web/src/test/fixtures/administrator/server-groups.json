@@ -1,0 +1,28 @@
+{
+    "request": "GET /server-groups",
+    "status": 200,
+    "body": {
+        "data": [
+            {
+                "id": "01m7cqzs804h205p0000000001",
+                "name": "Europe",
+                "description": "The shared servers in London, Amsterdam and Frankfurt.",
+                "placement": "fewest-websites",
+                "reserved": false,
+                "servers": 3,
+                "plans": 0,
+                "createdAt": "2026-11-14T10:00:00+00:00"
+            },
+            {
+                "id": "01m7cqzs804h205p0000000002",
+                "name": "United States",
+                "description": "The servers for the customers in the United States.",
+                "placement": "least-load",
+                "reserved": true,
+                "servers": 0,
+                "plans": 0,
+                "createdAt": "2026-11-14T10:00:00+00:00"
+            }
+        ]
+    }
+}

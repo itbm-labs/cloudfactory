@@ -27,7 +27,7 @@ const METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"];
 const LOCALE = "en-GB";
 
 /** "14 Nov 10:15:02" in the time zone of the browser. */
-function logTime(iso: string): string {
+export function logTime(iso: string): string {
   const d = new Date(iso);
   const day = d.toLocaleDateString(LOCALE, { day: "numeric", month: "short" });
   const time = d.toLocaleTimeString(LOCALE, { hour: "2-digit", minute: "2-digit", second: "2-digit" });

@@ -2,7 +2,9 @@
 
 namespace Tests\Feature;
 
+use App\Enums\JobState;
 use App\Enums\Role;
+use App\Models\AgentJob;
 use App\Models\AuditEntry;
 use App\Models\Customer;
 use App\Models\Import;
@@ -10,9 +12,11 @@ use App\Models\Mailbox;
 use App\Models\MailDomain;
 use App\Models\Plan;
 use App\Models\Server;
+use App\Models\ServerGroup;
 use App\Plans\PlanFeatures;
 use App\Plans\PlanLimit;
 use App\Services\Imports\Planner;
+use App\Services\JobOutcome;
 use Tests\TestCase;
 
 /**
@@ -76,6 +80,55 @@ class ResellerPlansTest extends TestCase
         $this->assertSame($this->reseller->id, AuditEntry::where('action', 'Changed plan')->sole()->customer_id);
     }
 
+    public function test_a_plan_of_a_reseller_uses_the_server_group_of_the_plan_of_the_reseller(): void
+    {
+        $group = ServerGroup::create(['name' => 'Northwind servers', 'reserved' => true]);
+        $customer = $this->northwind(['server_group_id' => $group->id]);
+        $small = $this->planOf($this->reseller);
+        $customer->update(['plan_id' => $small->id]);
+        $this->server(['name' => 'web-outside']);
+        $inside = $this->server(['name' => 'web-inside', 'server_group_id' => $group->id]);
+        $image = $this->image();
+
+        $this->assertSame($group->id, $small->placementGroupId());
+        $this->actingWith($this->user(Role::Owner, $customer));
+        $this->postJson('/api/v1/websites', ['name' => 'shop.bakery.example', 'imageId' => $image->id])->assertAccepted()
+            ->assertJsonPath('website.serverId', $inside->id);
+    }
+
+    public function test_only_an_administrator_sees_the_server_group_of_a_plan(): void
+    {
+        $group = ServerGroup::create(['name' => 'Northwind servers', 'reserved' => true]);
+        $customer = $this->northwind(['server_group_id' => $group->id]);
+        $agency = $this->reseller->plan_id;
+
+        $this->actingWith($this->user());
+        $this->assertSame([$group->id], collect($this->getJson('/api/v1/plans')->assertOk()->json('data'))->where('id', $agency)->pluck('serverGroupId')->all());
+        // The resellers and the owners do not see the server groups (docs/server-groups.md).
+        foreach ([[Role::Reseller, $this->reseller], [Role::Owner, $customer]] as [$role, $of]) {
+            $this->actingWith($this->user($role, $of));
+            $this->assertSame([null], collect($this->getJson('/api/v1/plans')->assertOk()->json('data'))->where('id', $agency)->pluck('serverGroupId')->all(), $role->value);
+            $this->getJson('/api/v1/account')->assertOk()->assertJsonPath('plan.id', $agency)->assertJsonPath('plan.serverGroupId', null);
+        }
+    }
+
+    public function test_a_plan_of_a_reseller_has_no_server_group_of_its_own(): void
+    {
+        $group = ServerGroup::create(['name' => 'Europe']);
+        $this->northwind();
+        $this->actingWith($this->user(Role::Reseller, $this->reseller));
+        $this->postJson('/api/v1/plans', $this->body(['serverGroupId' => $group->id]))->assertUnprocessable()
+            ->assertJsonValidationErrors(['serverGroupId' => 'A plan of a reseller has no server group of its own.']);
+        $this->assertSame(0, Plan::whereNotNull('reseller_id')->count());
+
+        $small = $this->planOf($this->reseller);
+        $this->actingWith($this->user());
+        $this->patchJson("/api/v1/plans/{$small->id}", $this->body(['serverGroupId' => $group->id]))->assertUnprocessable()
+            ->assertJsonValidationErrors('serverGroupId');
+        $this->patchJson("/api/v1/plans/{$small->id}", $this->body(['serverGroupId' => null]))->assertOk()
+            ->assertJsonPath('serverGroupId', null);
+    }
+
     public function test_a_plan_of_the_provider_has_no_reseller(): void
     {
         $this->actingWith($this->user());
@@ -112,6 +165,9 @@ class ResellerPlansTest extends TestCase
         $this->assertSame('Your plan does not include the PHP extension imagick.', $response->json('errors.phpExtensions.0'));
         $this->assertSame('Your plan does not include the web terminal and commands.', $response->json('errors')['features.terminal'][0]);
         $this->assertSame(1, Plan::count());
+        // The message names a switch in a sentence: the switch is off by default in the plan of the reseller.
+        $response = $this->postJson('/api/v1/plans', $this->body(['features' => ['container_images' => true, 'terminal' => false]]))->assertUnprocessable();
+        $this->assertSame('Your plan does not include own container images.', $response->json('errors')['features.container_images'][0]);
 
         // The same plan in the limits of the plan of the reseller.
         $this->postJson('/api/v1/plans', $this->body(['features' => ['terminal' => false]], ['diskIops' => 1000, 'inodes' => 100000, 'bandwidthBytes' => 50 * self::GB]))->assertCreated();
@@ -411,6 +467,26 @@ class ResellerPlansTest extends TestCase
         $this->deleteJson("/api/v1/plans/{$starter->id}")->assertJsonValidationErrors(['plan' => 'The Starter plan has 1 user: 1 reseller can give it. Give them a different plan, and then delete this plan.']);
     }
 
+    public function test_a_plan_that_an_open_change_of_a_database_server_needs_cannot_be_deleted(): void
+    {
+        $customer = $this->northwind();
+        $one = $this->planOf($this->reseller, 'Northwind One');
+        $two = $this->planOf($this->reseller, 'Northwind Two');
+        $two->update(['database_limits' => ['vcpus' => 0.5, 'memoryBytes' => 512 * self::MB, 'diskBytes' => 2 * self::GB]]);
+        $server = $this->databaseServerOf($this->website($customer, $this->server(), $this->image()), 'mariadb', ['plan_id' => $one->id]);
+        $this->actingWith($this->user(Role::Reseller, $this->reseller));
+
+        // When the job of the change fails, the database server goes back to the plan One.
+        $jobId = $this->patchJson("/api/v1/database-servers/{$server->id}", ['planId' => $two->id])->assertOk()->json('job.id');
+        $this->deleteJson("/api/v1/plans/{$one->id}")->assertJsonValidationErrors(['plan' => 'A change of the database server mariadb-1 from the Northwind One plan is in progress. Wait until it is complete, and then delete this plan.']);
+        $this->assertNotNull($one->fresh());
+
+        // A plan that the panel deleted before the job failed: the database server keeps its plan.
+        $one->delete();
+        app(JobOutcome::class)->finish(AgentJob::findOrFail($jobId), JobState::Failed, 'The data does not fit on the smaller disk.');
+        $this->assertSame([JobState::Failed, $two->id], [AgentJob::findOrFail($jobId)->state, $server->fresh()->plan_id]);
+    }
+
     /** Top (reseller) > Middle (reseller) > Bottom (owner), and Top > Sibling (owner), each with a mail domain. */
     private function mailTree(array $topPlan): array
     {
@@ -442,9 +518,13 @@ class ResellerPlansTest extends TestCase
         $this->mailboxOf($sibling, 'info');
         $this->mailboxOf($middle, 'info');
 
-        // A customer two levels down.
+        // A customer two levels down. Its provider is Middle: the message does not show the plan
+        // of the reseller above Middle (white label).
         $this->actingWith($this->user(Role::Owner, $bottom));
-        $this->newMailbox($bottom, 'info')->assertJsonValidationErrors(['localPart' => 'The Top plan of your provider allows 2 mailboxes in total.']);
+        $this->newMailbox($bottom, 'info')->assertUnprocessable()->assertJsonPath('errors.localPart', ['Your provider has no space for more mailboxes.']);
+        // A customer of Top. Top is its provider.
+        $this->actingWith($this->user(Role::Owner, $sibling));
+        $this->newMailbox($sibling, 'sales')->assertJsonValidationErrors(['localPart' => 'The Top plan of your provider allows 2 mailboxes in total.']);
         // The reseller itself.
         $this->actingWith($this->user(Role::Reseller, $top));
         $this->newMailbox($top, 'info')->assertJsonValidationErrors(['localPart' => 'The Top plan allows 2 mailboxes in total, for you and your customers.']);
@@ -463,7 +543,11 @@ class ResellerPlansTest extends TestCase
         $this->mailboxOf($middle, 'info');
 
         $this->actingWith($this->user(Role::Owner, $bottom));
-        $this->newMailbox($bottom, 'info', 2 * self::GB)->assertJsonValidationErrors(['quotaBytes' => 'The Top plan of your provider allows 3 GB of mail storage in total. 1 GB is free.']);
+        $this->newMailbox($bottom, 'info', 2 * self::GB)->assertUnprocessable()->assertJsonPath('errors.quotaBytes', ['Your provider has no space for more mail storage.']);
+        // Top is the provider of its own customer: the message gives the plan and the free space.
+        $this->actingWith($this->user(Role::Owner, $sibling));
+        $this->newMailbox($sibling, 'sales', 2 * self::GB)->assertJsonValidationErrors(['quotaBytes' => 'The Top plan of your provider allows 3 GB of mail storage in total. 1 GB is free.']);
+        $this->actingWith($this->user(Role::Owner, $bottom));
         $this->newMailbox($bottom, 'info', self::GB)->assertAccepted();
         $this->assertSame(3, Mailbox::count());
     }
@@ -479,7 +563,7 @@ class ResellerPlansTest extends TestCase
 
         // The check leaves out the old size of the mailbox, and does not count it as a new mailbox.
         $this->patchJson("/api/v1/mail/mailboxes/{$mailbox->id}", ['quotaBytes' => 2 * self::GB])
-            ->assertJsonValidationErrors(['quotaBytes' => 'The Top plan of your provider allows 3 GB of mail storage in total. 1 GB is free.']);
+            ->assertJsonValidationErrors(['quotaBytes' => 'Your provider has no space for more mail storage.']);
         $this->patchJson("/api/v1/mail/mailboxes/{$mailbox->id}", ['quotaBytes' => self::GB])->assertOk();
         $this->assertSame(self::GB, $mailbox->fresh()->quota_bytes);
         $top->plan->update(['mail_storage_bytes' => 4 * self::GB]);

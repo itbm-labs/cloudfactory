@@ -13,6 +13,7 @@ use App\Models\MailDomain;
 use App\Models\Server;
 use App\Models\Setting;
 use App\Models\Website;
+use App\Services\Backups\PanelBackups;
 use App\Services\JobDispatcher;
 use Illuminate\Console\Attributes\Description;
 use Illuminate\Console\Attributes\Signature;
@@ -37,7 +38,7 @@ class RunBackups extends Command
     public function handle(JobDispatcher $jobs): int
     {
         $policy = BackupController::policy();
-        if (! preg_match(BackupController::TARGET, (string) ($policy['target'] ?? ''))) {
+        if (! BackupController::hasTarget()) {
             $this->line('No backup target is set.');
 
             return self::SUCCESS;
@@ -84,6 +85,14 @@ class RunBackups extends Command
                 $mailboxes++;
             });
         $this->line("Started {$mailboxes} mailbox backups.");
+
+        // G05: the encrypted backup of the panel, on the panel server.
+        if ($reason = PanelBackups::unavailable()) {
+            $this->line("No panel backup: {$reason}");
+        } elseif (! PanelBackups::busy()) {
+            PanelBackups::start($jobs, 'scheduled', 'Nightly backup of the panel');
+            $this->line('Started the panel backup.');
+        }
 
         // Audit finding S2: each server has its own repository, and removes its unused data
         // each week. A server that is not healthy does it in a later week.

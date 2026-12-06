@@ -1,0 +1,9 @@
+{
+    "request": "GET /websites/01m7cqzs80jjfnwd0000000009/access",
+    "status": 200,
+    "body": {
+        "access": {
+            "panelOnly": false
+        }
+    }
+}

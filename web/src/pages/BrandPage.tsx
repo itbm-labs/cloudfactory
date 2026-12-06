@@ -9,7 +9,10 @@ import type { Brand, BrandFields, Customer } from "../api/types";
 import { BrandMark, BUILT_IN, brandColours } from "../components/Brand";
 import { Topbar } from "../components/Layout";
 import { Card, Field, FormError, PageHeader, Status } from "../components/ui";
+import { EdgePagesCard } from "../features/EdgePages";
 import { longDate, relativeTime } from "../lib/format";
+import { THEME_CHOICES, type Scheme, type ThemeChoice } from "../lib/theme";
+import { LANGUAGES } from "../i18n";
 import { CopyField } from "./website/AccessTab";
 
 /** The largest logo, as the API checks it. */
@@ -28,11 +31,14 @@ export function contrastWithWhite(hex: string): number {
 
 const HEX = /^#[0-9a-fA-F]{6}$/;
 
+const THEME_LABEL: Record<ThemeChoice, string> = { system: "System: the setting of the device", light: "Light", dark: "Dark" };
+const SCHEMES: Scheme[] = ["light", "dark"];
+
 type BrandChange = { [K in keyof BrandFields]?: BrandFields[K] | null };
 
 /**
- * The name, colour, logo and support email of a brand, with a preview. "fallback" gives the
- * values that the panel shows for an empty field.
+ * The name, colour, logo, support email, default theme and default language of a brand, with a
+ * preview in the two themes. "fallback" gives the values that the panel shows for an empty field.
  */
 export function BrandForm({ saved, fallback, onSave, description }: {
   saved: BrandFields;
@@ -44,6 +50,8 @@ export function BrandForm({ saved, fallback, onSave, description }: {
   const [colour, setColour] = useState(saved.colour ?? "");
   const [logo, setLogo] = useState<string | null>(saved.logo ?? null);
   const [email, setEmail] = useState(saved.supportEmail ?? "");
+  const [theme, setTheme] = useState<ThemeChoice>(saved.theme ?? "system");
+  const [locale, setLocale] = useState(saved.locale ?? "");
   const [logoError, setLogoError] = useState<string | null>(null);
   const [error, setError] = useState<ApiError | null>(null);
   const [busy, setBusy] = useState(false);
@@ -65,7 +73,7 @@ export function BrandForm({ saved, fallback, onSave, description }: {
 
   const save = async () => {
     setBusy(true); setError(null); setDone(false);
-    const change: BrandChange = { name: name.trim() || null, colour: colour.trim() || null, logo, supportEmail: email.trim() || null };
+    const change: BrandChange = { name: name.trim() || null, colour: colour.trim() || null, logo, supportEmail: email.trim() || null, theme: theme === "system" ? null : theme, locale: locale || null };
     try {
       await onSave(change);
       setDone(true);
@@ -80,7 +88,7 @@ export function BrandForm({ saved, fallback, onSave, description }: {
     <Card title="Name, colour and logo">
       <form className="card-body" noValidate onSubmit={(e) => { e.preventDefault(); void save(); }}>
         <p className="muted" style={{ marginBottom: 16 }}>{description}</p>
-        <FormError error={error} shown={["name", "colour", "logo", "supportEmail", "branding.name", "branding.colour", "branding.logo", "branding.supportEmail"]} />
+        <FormError error={error} shown={["name", "colour", "logo", "supportEmail", "theme", "locale", "branding.name", "branding.colour", "branding.logo", "branding.supportEmail", "branding.theme", "branding.locale"]} />
         <div className="brand-form">
           <div>
             <Field label="Name" hint={`Shown in the menu, on the sign-in page and in the browser tab. Empty: ${fallback.name}.`} error={error?.fields.name ?? error?.fields["branding.name"]}>
@@ -110,16 +118,36 @@ export function BrandForm({ saved, fallback, onSave, description }: {
             <Field label="Support email" hint={fallback.supportEmail ? `Your customers see a help link to it in the menu. Empty: ${fallback.supportEmail}.` : "Your customers see a help link to it in the menu."} error={error?.fields.supportEmail ?? error?.fields["branding.supportEmail"]}>
               {(p) => <input {...p} className="input" type="email" value={email} placeholder={fallback.supportEmail ?? "support@example.com"} onChange={(e) => setEmail(e.target.value)} />}
             </Field>
+            <Field label="Default theme" hint="The theme of a user who did not select one. Each user can select a theme in the user menu." error={error?.fields.theme ?? error?.fields["branding.theme"]}>
+              {(p) => (
+                <select {...p} className="select" value={theme} onChange={(e) => setTheme(e.target.value as ThemeChoice)}>
+                  {THEME_CHOICES.map((c) => <option key={c} value={c}>{THEME_LABEL[c]}</option>)}
+                </select>
+              )}
+            </Field>
+            <Field label="Default language" hint="The language of a user who did not select one. Each user can select a language in the user menu." error={error?.fields.locale ?? error?.fields["branding.locale"]}>
+              {(p) => (
+                <select {...p} className="select" value={locale} onChange={(e) => setLocale(e.target.value)}>
+                  <option value="">The language of the browser, else English</option>
+                  {LANGUAGES.map((l) => <option key={l.tag} value={l.tag} lang={l.tag}>{l.name}</option>)}
+                </select>
+              )}
+            </Field>
           </div>
           <div>
             <p className="label-like">Preview</p>
-            <div className="brand-preview-panel" style={brandColours(shownColour) as React.CSSProperties}>
-              <div className="brand-preview-nav"><span className="brand"><BrandMark brand={preview} /></span></div>
-              <div className="brand-preview-page">
-                <p style={{ fontWeight: 600, marginBottom: 8 }}>Sign in to {preview.name}</p>
-                <span className="btn btn-primary" aria-hidden="true">Sign in</span>
-                <p style={{ marginTop: 10 }}><a href="#preview" onClick={(e) => e.preventDefault()}>A link</a></p>
-              </div>
+            {/* The panel changes the colour for the dark theme, so that it stays easy to see. */}
+            <div className="brand-previews">
+              {SCHEMES.map((scheme) => (
+                <div key={scheme} className="brand-preview-panel" data-theme={scheme} style={brandColours(shownColour, scheme) as React.CSSProperties}>
+                  <div className="brand-preview-nav"><span className="brand"><BrandMark brand={preview} /></span></div>
+                  <div className="brand-preview-page">
+                    <p style={{ fontWeight: 600, marginBottom: 8 }}>Sign in to {preview.name} <span className="muted">({scheme === "light" ? "light" : "dark"} theme)</span></p>
+                    <span className="btn btn-primary" aria-hidden="true">Sign in</span>
+                    <p style={{ marginTop: 10 }}><a href="#preview" onClick={(e) => e.preventDefault()}>A link</a></p>
+                  </div>
+                </div>
+              ))}
             </div>
           </div>
         </div>
@@ -147,6 +175,8 @@ export function DefaultBrandSettings() {
     colour: saved.colour === BUILT_IN.colour ? undefined : saved.colour,
     logo: saved.logo ?? undefined,
     supportEmail: saved.supportEmail ?? undefined,
+    theme: saved.theme === "system" ? undefined : saved.theme,
+    locale: saved.locale ?? undefined,
   };
   return (
     <div className="stack">
@@ -156,6 +186,7 @@ export function DefaultBrandSettings() {
         description="The administrators and the customers of the panel see this brand. Each reseller can set its own brand: its customers see only the brand of the reseller."
         onSave={async (change) => { setSaved(await saveDefaultBrand(change)); return { ok: true }; }}
       />
+      <EdgePagesCard />
     </div>
   );
 }
@@ -189,6 +220,7 @@ function ResellerBrand({ reseller }: { reseller: Customer }) {
       <PanelDomainCard reseller={reseller} />
       {(reseller.brandStatus?.panelNameServers.length ?? 0) > 0 && <NameServersCard reseller={reseller} />}
       <MailHostCard reseller={reseller} />
+      <EdgePagesCard />
     </div>
   );
 }

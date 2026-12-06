@@ -318,6 +318,10 @@ class AccountExportTest extends TestCase
         $id = $this->postJson('/api/v1/exports', ['customerId' => $this->customer->id])->assertStatus(202)->json('id');
         // One export of an account at a time.
         $this->postJson('/api/v1/exports', ['customerId' => $this->customer->id])->assertStatus(422)->assertJsonValidationErrors('export');
+        // Audit finding S9: the customer does not see the name of the staff member.
+        $this->actingWith($this->user(Role::Owner, $this->customer));
+        $this->getJson("/api/v1/exports/{$id}")->assertOk()->assertJsonPath('createdBy', 'Administrator');
+        $this->getJson('/api/v1/exports')->assertOk()->assertJsonPath('data.0.createdBy', 'Administrator');
 
         // A reseller exports the account of its customer. The owner of a different account does not see the export.
         $reseller = $this->customer(null, ['name' => 'Hosting Co', 'email' => 'it@hosting.example', 'role' => 'reseller']);

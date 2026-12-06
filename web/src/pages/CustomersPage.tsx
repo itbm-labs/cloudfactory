@@ -9,9 +9,10 @@ import { ConfirmIdentityFields, NO_CONFIRMATION } from "../components/ConfirmIde
 import { Topbar } from "../components/Layout";
 import { Card, Field, FormError, Modal, PageHeader, RowMenu, Status, TableWrap, Tabs, type RowAction } from "../components/ui";
 import { bytes, shortDate } from "../lib/format";
-import { ROLE_LABEL } from "../lib/roles";
+import { ROLE_LABEL, TEAM_ROLE_LABEL } from "../lib/roles";
 import { CopyField } from "./website/AccessTab";
 import { AccountExportsPanel } from "../features/AccountExports";
+import { SupportSessionDialog } from "../features/SupportSession";
 
 /** The customers and their users. Only an administrator and a reseller have this page. */
 export function CustomersPage() {
@@ -186,7 +187,7 @@ function PlanChangeDialog({ customer, onClose }: { customer: Customer; onClose: 
 }
 
 /** Audit finding B5: the panel shows a temporary password one time only. */
-function AccessDialog({ access, onClose }: { access: NewAccess; onClose: () => void }) {
+export function AccessDialog({ access, onClose }: { access: NewAccess; onClose: () => void }) {
   return (
     <Modal title={`Temporary password for ${access.email}`} onClose={onClose} footer={<button type="button" className="btn btn-primary" onClick={onClose}>Done</button>}>
       <p>The panel shows this password one time only. Give it to the user in a safe way. The panel sends no email.</p>
@@ -208,6 +209,7 @@ function Users() {
   const [access, setAccess] = useState<NewAccess | null>(null);
   const [resetting, setResetting] = useState<ManagedUser | null>(null);
   const [deleting, setDeleting] = useState<ManagedUser | null>(null);
+  const [supporting, setSupporting] = useState<ManagedUser | null>(null);
   // An administrator has no customer. The value "" in the form is an administrator.
   const customers = admin ? state.customers : state.customers.filter((c) => c.resellerId === state.session.contextId);
   const [form, setForm] = useState({ name: "", email: "", customerId: customers[0]?.id ?? "" });
@@ -218,8 +220,11 @@ function Users() {
   const closeAdd = () => { setOpen(false); setConfirm(NO_CONFIRMATION); add.clear(); };
   const customer = (id?: string) => state.customers.find((c) => c.id === id);
   const self = (u: ManagedUser) => u.id === state.session.user.id;
-  const canChange = (u: ManagedUser) => !self(u) && (admin || (role === "reseller" && customer(u.customerId)?.resellerId === state.session.contextId));
-  const canAdd = admin || (role === "reseller" && customers.length > 0);
+  // Only a manager (the scope team:write) changes administrators (UserController::refuse).
+  const manager = state.session.user.scopes.includes("team:write");
+  const canChange = (u: ManagedUser) => !self(u) && (admin ? (!!u.customerId || manager) : role === "reseller" && customer(u.customerId)?.resellerId === state.session.contextId);
+  // Without customers, a new user of an administrator is an administrator, which needs a manager.
+  const canAdd = (admin && (manager || customers.length > 0)) || (role === "reseller" && customers.length > 0);
   return (
     <Card title="Users" actions={canAdd && <button type="button" className="btn btn-primary" onClick={() => setOpen(true)}>Add user</button>}>
       <div className="card-body" style={{ paddingBottom: 12 }}>
@@ -233,7 +238,7 @@ function Users() {
             {state.users.map((u) => (
               <tr key={u.id}>
                 <td><strong>{u.name}</strong><span className="cell-sub">{u.email}</span></td>
-                <td>{ROLE_LABEL[u.role]}</td>
+                <td>{ROLE_LABEL[u.role]}<span className="cell-sub">{TEAM_ROLE_LABEL[u.teamRole]}</span></td>
                 <td>{u.customerId ? customer(u.customerId)?.name ?? "Removed customer" : <span className="muted">All customers</span>}</td>
                 <td>
                   {u.mustChangePassword ? <Status tone="warning">Temporary password</Status> : u.totpEnabled ? <Status tone="success">Password and TOTP</Status> : <Status tone="neutral">Password only</Status>}
@@ -242,6 +247,8 @@ function Users() {
                 <td className="cell-actions">
                   {self(u) ? <span className="muted small nowrap">Your account</span> : canChange(u) && (
                     <RowMenu label={`Actions for ${u.email}`} actions={[
+                      // Sign in as a customer: not for an administrator, and not for a user with a temporary password.
+                      ...(u.customerId && !u.mustChangePassword ? [{ label: "Sign in as this user…", onSelect: () => setSupporting(u) }] : []),
                       { label: "Reset password…", onSelect: () => setResetting(u) },
                       { label: "Delete user…", onSelect: () => setDeleting(u), danger: true },
                     ]} />
@@ -270,7 +277,7 @@ function Users() {
               {(p) => (
                 <select {...p} className="select" value={form.customerId} onChange={(e) => setForm({ ...form, customerId: e.target.value })}>
                   {customers.map((c) => <option key={c.id} value={c.id}>{c.name} ({c.role === "reseller" ? "reseller" : "website owner"})</option>)}
-                  {admin && <option value="">No customer: administrator</option>}
+                  {admin && manager && <option value="">No customer: administrator</option>}
                 </select>
               )}
             </Field>
@@ -278,6 +285,7 @@ function Users() {
           </form>
         </Modal>
       )}
+      {supporting && <SupportSessionDialog user={supporting} onClose={() => setSupporting(null)} />}
       {resetting && <ResetDialog user={resetting} onClose={() => setResetting(null)} onDone={(a) => { setResetting(null); setAccess(a); }} />}
       {deleting && !deleting.customerId && <DeleteAdministratorDialog user={deleting} onClose={() => setDeleting(null)} />}
       {deleting?.customerId && (

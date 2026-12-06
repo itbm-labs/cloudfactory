@@ -6,6 +6,7 @@ use App\Enums\UpdatePolicy;
 use App\Enums\WebsiteStatus;
 use App\Validation\InputRules;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Concerns\HasUlids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -14,9 +15,13 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 #[Fillable([
     'name', 'family', 'reference', 'tag', 'digest', 'available_tag', 'available_digest', 'php_version',
+    'registry_password',
+    'registry_username',
     'support_ends_at', 'policy', 'custom', 'signature_verified', 'checked_at', 'check_error', 'container_port', 'command', 'runtime_version',
+    'customer_id',
     'pack_id', 'default_command', 'default_install',
 ])]
+#[Hidden(['registry_password'])]
 class Image extends Model
 {
     use HasFactory, HasUlids;
@@ -28,10 +33,26 @@ class Image extends Model
             'support_ends_at' => 'date',
             'custom' => 'boolean',
             'signature_verified' => 'boolean',
+            'registry_password' => 'encrypted',
             'checked_at' => 'datetime',
             'container_port' => 'integer',
             'command' => 'array',
         ];
+    }
+
+    /**
+     * The customer of a container image of a customer (docs/container-images.md), or null for
+     * an image of the panel. Only the websites of that customer can use the image.
+     */
+    public function customer(): BelongsTo
+    {
+        return $this->belongsTo(Customer::class);
+    }
+
+    /** True for a container image of a customer (docs/container-images.md). */
+    public function ofCustomer(): bool
+    {
+        return $this->customer_id !== null;
     }
 
     public function websites(): HasMany

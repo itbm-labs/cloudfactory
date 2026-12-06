@@ -2,8 +2,12 @@
 
 namespace App\Plans;
 
+use App\Enums\AgentAction;
+use App\Enums\JobState;
 use App\Enums\Role;
+use App\Models\AgentJob;
 use App\Models\Customer;
+use App\Models\DatabaseServer;
 use App\Models\Plan;
 use App\Models\User;
 use Illuminate\Validation\ValidationException;
@@ -112,6 +116,23 @@ final class PlanAccess
     }
 
     /**
+     * Removes the server group of a plan from the answer for a user that is not an
+     * administrator. The resellers and the owners do not see the server groups
+     * (docs/server-groups.md).
+     *
+     * @param  array<string, mixed>  $presented  The plan of PlanController::present().
+     * @return array<string, mixed>
+     */
+    public static function hideServerGroup(array $presented, User $user): array
+    {
+        if (! $user->isAdministrator()) {
+            $presented['serverGroupId'] = null;
+        }
+
+        return $presented;
+    }
+
+    /**
      * True when a customer below the reseller $resellerId can have the plan, or a website or a
      * database server of that customer: a plan of the provider, or a plan of that reseller or of
      * a reseller above it. $resellerId is null for a customer of the provider.
@@ -143,12 +164,22 @@ final class PlanAccess
 
     /**
      * Refuses to delete a plan that a customer, a website or a database server has, or that a
-     * reseller can give (the plans that an administrator sets for a reseller).
+     * reseller can give (the plans that an administrator sets for a reseller). Also a plan that
+     * an open change of a database server needs: when the job fails, the database server goes
+     * back to the plan that it had (JobOutcome).
      *
      * @throws ValidationException
      */
     public static function refuseInUse(Plan $plan): void
     {
+        // The payload is encrypted, so the panel reads it in PHP. Few jobs are open at a time.
+        $change = AgentJob::where('action', AgentAction::SetDatabaseServer->value)
+            ->whereIn('state', [JobState::Queued->value, JobState::Running->value])->whereNotNull('database_server_id')->get()
+            ->first(fn (AgentJob $job) => ($job->payload['previous']['planId'] ?? null) === $plan->id);
+        if ($change !== null) {
+            $name = DatabaseServer::whereKey($change->database_server_id)->value('name') ?? 'a database server';
+            throw ValidationException::withMessages(['plan' => "A change of the database server {$name} from the {$plan->name} plan is in progress. Wait until it is complete, and then delete this plan."]);
+        }
         $users = array_filter([
             'customers' => Customer::where('plan_id', $plan->id)->count(),
             'resellers' => Customer::whereJsonContains('plan_ids', $plan->id)->count(),

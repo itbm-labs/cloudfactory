@@ -89,10 +89,15 @@ the script before you run it.
 ## Documentation
 
 - [Architecture](docs/architecture.md)
+- [Theme and language of the web panel](docs/interface.md)
+- [Translations of the web panel](docs/translations.md)
 - [Security model](docs/security.md)
 - [Packs: runtimes from publishers](docs/packs.md)
+- [PHP settings of a website](docs/php.md)
 - [Installation](docs/installation.md)
+- [Server groups and the placement of new websites](docs/server-groups.md)
 - [Private networks: a guide for customers](docs/private-networks.md)
+- [Container images of the customers](docs/container-images.md)
 - [Import an account from a different panel](docs/imports.md)
 - [Email notifications](docs/email-notifications.md)
 - [Account export](docs/account-export.md)

@@ -197,7 +197,7 @@ func TestEnsureBaseAddsTheFirewallLog(t *testing.T) {
 		t.Errorf("logging = %v", fake.logging)
 	}
 	calls := len(fake.calls)
-	if err := c.EnsureBase(context.Background()); err != nil || fake.calls[len(fake.calls)-1] != "GET /config/logging" || len(fake.calls) != calls+2 {
+	if err := c.EnsureBase(context.Background()); err != nil || strings.Contains(strings.Join(fake.calls[calls:], " "), "POST") {
 		t.Errorf("second EnsureBase: %v, calls %v", err, fake.calls[calls:])
 	}
 }

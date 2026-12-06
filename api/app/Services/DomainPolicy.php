@@ -8,11 +8,13 @@ use App\Models\Plugin;
 use App\Models\Server;
 use App\Models\User;
 use App\Services\Dns\Zones;
+use App\Services\Storage\StorageServers;
 
 /**
  * CF-03 and CF-20: which domains a customer can use.
  *
- * - Nobody can use the panel domain, the host name of a server, or a sub-domain of one of these.
+ * - Nobody can use the panel domain, the host name of a server, a blocked domain name
+ *   (SecurityPolicy), or a sub-domain of one of these.
  * - Nobody else can use the panel domain of a reseller (R-03: only that exact name, not its zone).
  * - The edge proxy serves a domain only after the customer proves that they control it, with a
  *   DNS TXT record. A domain is verified at once when the user is an administrator, when it
@@ -42,8 +44,26 @@ class DomainPolicy
         foreach (Plugin::whereNotNull('host')->pluck('host') as $host) {
             $domains[] = $host;
         }
+        // The S3 endpoints of the storage servers (docs/storage.md).
+        array_push($domains, ...StorageServers::hostnames());
 
         return self::normalise($domains);
+    }
+
+    /**
+     * Session controls: true when the name is a blocked domain name or a sub-domain of one. The
+     * certificates do not use this list (Certificates::reserved), so the domains and the
+     * certificates that customers have now stay.
+     */
+    public function isBlocked(string $name): bool
+    {
+        foreach (self::normalise(SecurityPolicy::blockedDomains()) as $domain) {
+            if (self::within($name, $domain)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
@@ -60,9 +80,12 @@ class DomainPolicy
         return self::normalise($domains);
     }
 
-    /** True when the name is reserved for the panel, a server or a different reseller. */
+    /** True when the name is reserved for the panel, a server or a different reseller, or is blocked. */
     public function isReserved(string $name, ?string $exceptCustomerId = null): bool
     {
+        if ($this->isBlocked($name)) {
+            return true;
+        }
         foreach ($this->reserved() as $domain) {
             if (self::within($name, $domain)) {
                 return true;

@@ -127,6 +127,10 @@ func MailUnit(m Mail) string {
 		"Group="+MailContainerUser,
 		"ReadOnly=true",
 		"Tmpfs=/tmp",
+		// The journal of the host keeps the log of the mail server, and the agent reads the
+		// delivery log from it. A different default of Podman (containers.conf) does not
+		// change that.
+		"LogDriver=journald",
 		"",
 		"[Service]",
 		"Restart=always",

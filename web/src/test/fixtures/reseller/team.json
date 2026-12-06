@@ -1,0 +1,37 @@
+{
+    "request": "GET /team",
+    "status": 200,
+    "body": {
+        "data": [
+            {
+                "id": 3,
+                "name": "Sam Reseller",
+                "email": "reseller@example.com",
+                "role": "reseller",
+                "teamRole": "manager",
+                "customerId": "01m7cqzs80h56kh10000000001",
+                "totpEnabled": false,
+                "mustChangePassword": false,
+                "createdAt": "2026-11-14T10:00:00+00:00",
+                "websiteIds": null
+            }
+        ],
+        "roles": [
+            {
+                "value": "manager",
+                "label": "Manager",
+                "description": "Sees and changes all. Adds and removes team members."
+            },
+            {
+                "value": "support",
+                "label": "Support",
+                "description": "Helps the customers: changes their websites, email, DNS, databases, backups and users. Does not change the settings of the panel, the servers or the team."
+            },
+            {
+                "value": "viewer",
+                "label": "Viewer",
+                "description": "Reads all. Changes nothing."
+            }
+        ]
+    }
+}

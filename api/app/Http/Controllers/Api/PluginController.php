@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Enums\Role;
 use App\Http\Controllers\Controller;
 use App\Http\Middleware\AllowPluginOrigins;
+use App\Models\AccessToken;
 use App\Models\Customer;
 use App\Models\DnsAccount;
 use App\Models\Plugin;
@@ -26,6 +27,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
+use Laravel\Sanctum\NewAccessToken;
 
 /**
  * Plugins. A plugin is a program that the administrator runs outside the panel. The panel
@@ -391,12 +393,13 @@ class PluginController extends Controller
 
         $name = self::PAGE_TOKEN_PREFIX.$plugin->id;
         $user->tokens()->where('name', $name)->delete();
-        $token = $user->createToken($name, $plugin->scopes() ?: ['none'], now()->addMinutes(self::PAGE_TOKEN_MINUTES));
+        $scopes = self::delegatedScopes($request, $plugin);
+        $token = self::delegatedToken($user, $name, $scopes);
 
         return response()->json([
             'token' => $token->plainTextToken,
             'expiresAt' => $token->accessToken->expires_at?->toIso8601String(),
-            'scopes' => $plugin->scopes(),
+            'scopes' => $scopes,
             'page' => self::presentPage($plugin, $page),
             'user' => ['id' => $user->id, 'name' => $user->name, 'role' => $user->role->value, 'customerId' => $user->customer_id],
         ], 201);
@@ -439,7 +442,8 @@ class PluginController extends Controller
 
         $name = Actions::TOKEN_PREFIX.$plugin->id;
         $user->tokens()->where('name', $name)->delete();
-        $token = $user->createToken($name, $plugin->scopes() ?: ['none'], now()->addMinutes(self::PAGE_TOKEN_MINUTES));
+        $scopes = self::delegatedScopes($request, $plugin);
+        $token = self::delegatedToken($user, $name, $scopes);
         $requestId = strtolower((string) Str::ulid());
         $result = $caller->post($plugin, $plugin->urlOf($action['path']), 'plugin.action', $requestId, [
             'id' => $requestId,
@@ -448,7 +452,7 @@ class PluginController extends Controller
             'user' => ['id' => $user->id, 'name' => $user->name, 'role' => $user->role->value, 'customerId' => $user->customer_id],
             'token' => $token->plainTextToken,
             'expiresAt' => $token->accessToken->expires_at?->toIso8601String(),
-            'scopes' => $plugin->scopes(),
+            'scopes' => $scopes,
             'apiBase' => rtrim((string) config('app.url'), '/').'/api/v1',
             'createdAt' => now()->toIso8601String(),
         ], Actions::TIMEOUT);
@@ -501,6 +505,33 @@ class PluginController extends Controller
         abort_unless($user->canSeeCustomer($customer->id), 404);
 
         return [$customer->name, $customer->id];
+    }
+
+    /**
+     * Team roles: the scopes of the plugin that the session of the user also has. A page or an
+     * action of a plugin does not give a member more rights than its team role.
+     *
+     * @return list<string>
+     */
+    private static function delegatedScopes(Request $request, Plugin $plugin): array
+    {
+        $current = $request->user()->currentAccessToken();
+
+        return array_values(array_filter($plugin->scopes(), fn (string $scope) => AuthController::tokenHas($current, $scope)));
+    }
+
+    /**
+     * The token of a page or an action of a plugin, for 15 minutes. Its kind is "plugin": the
+     * plugin server calls the API with it from its own address (SecurityPolicy::allowsAddress).
+     *
+     * @param  list<string>  $scopes
+     */
+    private static function delegatedToken(User $user, string $name, array $scopes): NewAccessToken
+    {
+        $token = $user->createToken($name, $scopes ?: ['none'], now()->addMinutes(self::PAGE_TOKEN_MINUTES));
+        $token->accessToken->forceFill(['kind' => AccessToken::PLUGIN])->save();
+
+        return $token;
     }
 
     /** True when the token of the request is from a plugin, or from a page of a plugin, that is off. */

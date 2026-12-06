@@ -12,6 +12,7 @@ use App\Models\Database;
 use App\Models\DatabaseServer;
 use App\Models\DatabaseUser;
 use App\Models\Server;
+use App\Models\User;
 use App\Models\Website;
 use App\Models\WordPressCommand;
 use App\Models\WordPressSite;
@@ -68,14 +69,14 @@ final class WordPress
      * the install request. The install request has the passwords: it is encrypted, and the
      * panel removes it when it sends the install job. The caller runs this in a transaction.
      *
-     * @param  array{title: string, adminUser: string, adminEmail: string, locale?: string|null}  $input
+     * @param  array{title: string, adminUser: string, adminEmail: string, locale?: string|null, plugins?: list<string>}  $input
      * @return array{0: WordPressSite, 1: string} The site and the password of the administrator.
      *
      * @throws ValidationException
      */
-    public static function prepare(Website $website, array $input): array
+    public static function prepare(Website $website, array $input, User $user): array
     {
-        $server = self::databaseServer($website);
+        $server = self::databaseServer($website, $user);
         $old = $website->wordpress;
         // An install that failed keeps its database. The new install uses it again.
         $database = $old?->database;
@@ -101,6 +102,7 @@ final class WordPress
             'adminPassword' => $password,
             'locale' => $input['locale'] ?? 'en_GB',
             'url' => "https://{$website->name}",
+            'plugins' => array_values($input['plugins'] ?? []),
         ];
         $site = WordPressSite::updateOrCreate(['website_id' => $website->id], [
             'database_id' => $database->id,
@@ -125,25 +127,37 @@ final class WordPress
             $prefix.'adminUser' => ['required', 'string', Input::rule('wordpressUser')],
             $prefix.'adminEmail' => ['required', 'string', 'max:254', fn (string $attribute, mixed $value, \Closure $fail) => Input::valid('mailAddress', Str::lower((string) $value)) ? null : $fail(InputRules::MESSAGES['mailAddress'])],
             $prefix.'locale' => ['sometimes', 'nullable', 'string', Input::rule('wordpressLocale')],
+            // The plugins from WordPress.org that the agent installs and activates, for example
+            // "woocommerce" for a shop.
+            $prefix.'plugins' => ['sometimes', 'array', 'list', 'max:'.InputRules::MAX_WORDPRESS_PLUGINS],
+            $prefix.'plugins.*' => ['string', 'distinct', Input::rule('wordpressSlug')],
         ];
     }
 
     /**
      * A MariaDB database server of the customer on the server of the website, with space for one
      * more database. With none, the panel makes one. WP-CLI connects to it from the container of
-     * the website, so a database server on a different server is not for a new site.
+     * the website, so a database server on a different server is not for a new site. Only an
+     * administrator makes one on a server that does not accept new websites
+     * (docs/server-groups.md).
      *
      * @throws ValidationException
      */
-    private static function databaseServer(Website $website): DatabaseServer
+    private static function databaseServer(Website $website, User $user): DatabaseServer
     {
         $local = DatabaseServer::with('plan')->withCount('databases')
             ->where(['customer_id' => $website->customer_id, 'server_id' => $website->server_id, 'engine' => 'mariadb'])
             ->whereNotIn('status', [DatabaseServer::REMOVING, DatabaseServer::MOVING])
             ->orderBy('port')->get()
             ->first(fn (DatabaseServer $s) => $s->databases_count < $s->plan->databases);
+        if ($local) {
+            return $local;
+        }
+        if (! $website->server->accepts_websites && ! $user->isAdministrator()) {
+            throw ValidationException::withMessages(['wordpress' => "The website has no MariaDB database server with space for WordPress, and the server {$website->server->name} does not accept new database servers now. Ask an administrator to install WordPress."]);
+        }
 
-        return $local ?? DatabaseServers::make($website->customer, $website->server, 'mariadb', field: 'wordpress');
+        return DatabaseServers::make($website->customer, $website->server, 'mariadb', field: 'wordpress');
     }
 
     /** The first free name of the form <unix user>_wp, <unix user>_wp2 and so on. */
@@ -382,7 +396,7 @@ final class WordPress
         match ($job->action) {
             AgentAction::RunWpCli => self::commandRan($job, $site, $succeeded, $result),
             AgentAction::InstallWordPress => $site && ($succeeded
-                ? self::apply($site, $result['wordpress'] ?? [], ['status' => WordPressSite::READY, 'error' => null])
+                ? self::apply($site, $result['wordpress'] ?? [], ['status' => WordPressSite::READY, 'error' => self::pluginErrors($result)])
                 : $site->update(['status' => WordPressSite::FAILED, 'error' => JobResource::publicError($job)])),
             AgentAction::CheckWordPress => $site && self::checked($job, $site, $succeeded, $result, (bool) ($p['automatic'] ?? false)),
             AgentAction::UpdateWordPress => $site && self::updated($job, $site, $succeeded, $result),
@@ -395,6 +409,22 @@ final class WordPress
                 : $site->update(['status' => WordPressSite::READY, 'error' => 'The panel did not change the site address of the copy: '.JobResource::publicError($job)])),
             default => null,
         };
+    }
+
+    /**
+     * The text of the plugins that did not install with WordPress, or null. WordPress works
+     * without them, so the install succeeds and the site shows the text.
+     *
+     * @param  array<string, mixed>  $result
+     */
+    private static function pluginErrors(array $result): ?string
+    {
+        $errors = array_values(array_filter((array) ($result['pluginErrors'] ?? []), 'is_string'));
+        if ($errors === []) {
+            return null;
+        }
+
+        return Str::limit('WordPress is installed, but '.(count($errors) === 1 ? 'a plugin' : 'some plugins').' did not install. Install '.(count($errors) === 1 ? 'it' : 'them').' on the WordPress tab. '.implode(' ', array_map(fn (string $e) => rtrim(Str::limit($e, 300, ''), '.').'.', array_slice($errors, 0, InputRules::MAX_WORDPRESS_PLUGINS))), 2000, '');
     }
 
     /**

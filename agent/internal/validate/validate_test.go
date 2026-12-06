@@ -147,8 +147,7 @@ func TestValues(t *testing.T) {
 		{Image, "registry.example.com:5000/team/app:v2"},
 		{Digest, ""},
 		{Digest, "sha256:" + "ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12"},
-		{IniKey, "opcache.memory_consumption"},
-		{IniValue, "256M"},
+		{IniSize, "256M"},
 		{Version, "0.1.0"},
 		{RestorePath, "/public/index.php"},
 	}
@@ -172,8 +171,7 @@ func TestValues(t *testing.T) {
 		{Image, "ghcr.io/cloudfactory/app"},
 		{Image, "--privileged"},
 		{Digest, "sha256:xyz"},
-		{IniKey, "disable functions"},
-		{IniValue, "1\nextension=evil.so"},
+		{IniSize, "1\nextension=evil.so"},
 		{Version, "latest"},
 		{RestorePath, "/../etc/passwd"},
 		{RestorePath, "public/index.php"},
@@ -203,12 +201,12 @@ func TestPanelURL(t *testing.T) {
 }
 
 func TestSftpPort(t *testing.T) {
-	for _, p := range []int{2200, 2222, 1022, 65535} {
+	for _, p := range []int{2200, 2222, 1022, 17999, 19000, 65535} {
 		if err := SftpPort(p); err != nil {
 			t.Errorf("SftpPort(%d): %v", p, err)
 		}
 	}
-	for _, p := range []int{0, -1, 65536, 22, 80, 443, 7443, 8080, 8443, 3306, 5432, 6379, 19080, 19081, 19432, 19443, 19514, 20000, 29999} {
+	for _, p := range []int{0, -1, 65536, 22, 80, 443, 7443, 8080, 8443, 3306, 5432, 6379, 18000, 18999, 19080, 19081, 19432, 19443, 19514, 19515, 20000, 29999} {
 		if err := SftpPort(p); err == nil {
 			t.Errorf("SftpPort(%d) is accepted", p)
 		}

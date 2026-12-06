@@ -151,7 +151,7 @@ class Packs
             throw ValidationException::withMessages(['manifest' => 'The panel has no free block of ports for a new database pack. Remove a database pack first.']);
         }
         foreach ($spec['images'] as $img) {
-            $other = Image::where('reference', $img['repository'])
+            $other = Image::where('reference', $img['repository'])->whereNull('customer_id')
                 ->where(fn ($q) => $q->whereNull('pack_id')->orWhere('pack_id', '!=', $upgrade?->id ?? ''))
                 ->with('pack')->first();
             if ($other !== null) {

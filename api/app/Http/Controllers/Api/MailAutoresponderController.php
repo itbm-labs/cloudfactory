@@ -119,7 +119,7 @@ class MailAutoresponderController extends Controller
      * field with an empty value.
      *
      * @param  array<string, mixed>  $a
-     * @return array{enabled: bool, subject: ?string, text: string, startsAt: ?string, endsAt: ?string, filterScript: ?string}
+     * @return array{enabled: bool, subject: ?string, text: string, startsAt: ?string, endsAt: ?string, filterScript: ?string, filterScriptRestarts: bool}
      */
     public static function present(array $a): array
     {
@@ -132,9 +132,10 @@ class MailAutoresponderController extends Controller
             'text' => (string) ($a['text'] ?? ''),
             'startsAt' => $text('startsAt'),
             'endsAt' => $text('endsAt'),
-            // Not null: the name of the active filter rules (a Sieve script) of the mailbox.
-            // They stop while the autoresponder is on.
+            // Not null: the name of the filter rules (a Sieve script) of the mailbox that stop
+            // while the autoresponder is on. True: they start again when it is off.
             'filterScript' => $text('filterScript'),
+            'filterScriptRestarts' => (bool) ($a['filterScriptRestarts'] ?? false),
         ];
     }
 }

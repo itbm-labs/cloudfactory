@@ -18,7 +18,7 @@ class Audit
         $user = $request->user();
 
         self::announce(AuditEntry::create([
-            'user_id' => $user?->id,
+            'user_id' => self::actorId($request),
             'actor' => self::actor($request),
             'ip' => $request->ip(),
             'action' => $action,
@@ -27,10 +27,16 @@ class Audit
         ]), $user?->plugin_id);
     }
 
-    /** The name of the person of a request in a log: the user, and the name of an API token. */
+    /**
+     * The name of the person of a request in a log: the user, and the name of an API token. In a
+     * support session, the staff member and the user (SupportSession).
+     */
     public static function actor(Request $request): string
     {
         $user = $request->user();
+        if ($staff = SupportSession::staff($request)) {
+            return "{$staff->name} (support session as {$user->email})";
+        }
         $token = $user?->currentAccessToken();
         $actor = $user?->name ?? 'System';
         if ($token && method_exists($token, 'getAttribute') && $token->getAttribute('name')) {
@@ -38,6 +44,15 @@ class Audit
         }
 
         return $actor;
+    }
+
+    /**
+     * The user ID of the person of a request in a log. In a support session, it is the staff
+     * member, so that the customer sees "Administrator" or "Your provider" (hiddenActors).
+     */
+    public static function actorId(Request $request): ?int
+    {
+        return SupportSession::staff($request)?->id ?? $request->user()?->id;
     }
 
     /**

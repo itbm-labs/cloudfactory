@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { DETAIL_LIMIT, LiveError, load, request, setUnauthorisedHandler, toDatabaseServer, toJob, toPanelCertificate, toRuntimeImage, toServer, toWebsite, waitForJob } from "./live";
+import { DETAIL_LIMIT, LiveError, beginSupportSession, endSupportSession, hasSession, load, request, setUnauthorisedHandler, toDatabaseServer, toJob, toPanelCertificate, toRuntimeImage, toServer, toWebsite, waitForJob } from "./live";
 import { emptyState } from "./store";
 import { defaultImage } from "../pages/NewWebsitePage";
 
@@ -41,6 +41,27 @@ describe("request", () => {
     answer(401, { message: "Unauthenticated." });
     await expect(request("GET", "/me")).rejects.toMatchObject({ status: 401 });
     expect(handler).not.toHaveBeenCalled();
+  });
+
+  it("keeps the session of the staff member after a late answer of a support session", async () => {
+    const handler = vi.fn();
+    setUnauthorisedHandler(handler);
+    beginSupportSession("1|staff");
+    beginSupportSession("2|support");
+    let late: (r: Response) => void = () => {};
+    vi.stubGlobal("fetch", vi.fn((_url: string, init: RequestInit) => (init.method === "GET" ? new Promise<Response>((resolve) => { late = resolve; }) : Promise.resolve(new Response(null, { status: 204 })))));
+    const pending = request("GET", "/websites");
+    endSupportSession();
+    late(new Response(JSON.stringify({ message: "Unauthenticated." }), { status: 401 }));
+    await expect(pending).rejects.toMatchObject({ status: 401 });
+    expect(handler).not.toHaveBeenCalled();
+    expect(hasSession()).toBe(true);
+
+    // A 401 with the token in use signs out.
+    answer(401, { message: "Unauthenticated." });
+    await expect(request("GET", "/me")).rejects.toMatchObject({ status: 401 });
+    expect(handler).toHaveBeenCalledTimes(1);
+    expect(hasSession()).toBe(false);
   });
 });
 
@@ -105,7 +126,7 @@ describe("mappers", () => {
   });
 
   it("maps whether the agent of a server can operate database servers", () => {
-    const server = { id: "s1", name: "web-1", location: "", roles: ["web" as const], state: "healthy" as const, agentVersion: "0.2.0", os: null, kernel: null, arch: null,
+    const server = { id: "s1", name: "web-1", location: "", serverGroupId: null, acceptsWebsites: true, roles: ["web" as const], state: "healthy" as const, agentVersion: "0.2.0", os: null, kernel: null, arch: null,
       podmanVersion: null, gvisorVersion: null, gvisorPlatform: "systrap" as const, bareMetal: false, updatePolicy: "security" as const, maintenanceWindow: "02:00-05:00",
       pendingUpdates: [], lastUpdateAt: null, rebootRequired: false, services: [], usage: null };
     expect(toServer({ ...server, databaseInstances: true }).databaseInstances).toBe(true);

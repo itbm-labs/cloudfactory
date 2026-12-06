@@ -8,7 +8,8 @@
             "text": "",
             "startsAt": null,
             "endsAt": null,
-            "filterScript": "filters"
+            "filterScript": "roundcube",
+            "filterScriptRestarts": true
         }
     }
 }

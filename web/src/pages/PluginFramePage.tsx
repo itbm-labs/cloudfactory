@@ -12,8 +12,9 @@ const RENEW_MS = 12 * 60 * 1000;
 /**
  * A page of a plugin. The page has the origin of the plugin, not of the panel, so it cannot
  * read the panel, its storage or the session token. The panel gives the page a short token of
- * the signed-in user, with the scopes of the plugin, only to the origin of the page and only
- * when the page asks for it ("cloudfactory:ready"). Refer to docs/plugins.md.
+ * the signed-in user, with the scopes of the plugin that the team role of the user also has,
+ * only to the origin of the page and only when the page asks for it ("cloudfactory:ready").
+ * Refer to docs/plugins.md.
  */
 export function PluginFramePage() {
   const { pluginId = "", pageId = "" } = useParams();

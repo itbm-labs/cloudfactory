@@ -1,6 +1,8 @@
 {
   "comment": "The input rules of the panel API and the agent. The generator agent/cmd/cf-rules writes the Go checks (agent/internal/validate/rules_gen.go) and the PHP rules (api/app/Validation/InputRules.php) from this file. Refer to schema/README.md.",
   "fragments": {
+    "backupHost": "([A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?|\\[[0-9A-Fa-f:.]{2,45}\\])",
+    "backupPath": "[A-Za-z0-9._~-]+(/[A-Za-z0-9._~-]+)*",
     "cronDays": "(\\*|(0?[1-9]|[12][0-9]|3[01])(-(0?[1-9]|[12][0-9]|3[01]))?)(/[1-9][0-9]?)?(,(\\*|(0?[1-9]|[12][0-9]|3[01])(-(0?[1-9]|[12][0-9]|3[01]))?)(/[1-9][0-9]?)?)*",
     "cronHours": "(\\*|([01]?[0-9]|2[0-3])(-([01]?[0-9]|2[0-3]))?)(/[1-9][0-9]?)?(,(\\*|([01]?[0-9]|2[0-3])(-([01]?[0-9]|2[0-3]))?)(/[1-9][0-9]?)?)*",
     "cronMinutes": "(\\*|[0-5]?[0-9](-[0-5]?[0-9])?)(/[1-9][0-9]?)?(,(\\*|[0-5]?[0-9](-[0-5]?[0-9])?)(/[1-9][0-9]?)?)*",
@@ -11,10 +13,12 @@
     "gitHost": "[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?(:[0-9]{1,5})?",
     "gitPath": "[A-Za-z0-9_][A-Za-z0-9._~/-]{0,199}",
     "hexGroup": "[0-9a-f]{1,4}",
+    "hostName": "[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?",
     "imageName": "[a-z0-9]([a-z0-9.-]*[a-z0-9])?(:[0-9]+)?(/[a-z0-9._-]+)+",
     "imageTag": "[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}",
     "label": "[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?",
     "octet": "(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])",
+    "sftpUser": "[A-Za-z0-9_][A-Za-z0-9._-]{0,63}",
     "shortNumber": "(0|[1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5])"
   },
   "rules": {
@@ -35,6 +39,14 @@
       "empty": true,
       "echo": false,
       "message": "Enter a text of up to 2000 characters. A letter with an accent counts as two characters."
+    },
+    "backupTarget": {
+      "what": "backup target",
+      "doc": "The restic repository of the backups. It is S3 or compatible storage, Backblaze B2, Azure Blob Storage, Google Cloud Storage, an SFTP server or a restic REST server. The address has no user name or password of the REST server: they are credentials. The host of an SFTP server starts with a letter or a digit, so that ssh cannot read it as an option.",
+      "pattern": "^(s3:\\S+|(b2|azure|gs):\\S+|rest:https?://{backupHost}(:{shortNumber})?(/{backupPath})?/?|sftp:({sftpUser}@)?{hostName}:/?{backupPath}/?|sftp://({sftpUser}@)?{backupHost}(:{shortNumber})?//?{backupPath}/?)$",
+      "not": ["(^|[/:])\\.\\.?(/|$)"],
+      "maxLength": 1000,
+      "message": "Enter a restic repository, for example s3:s3.amazonaws.com/bucket/path, sftp:user@host:/path or rest:https://host:8000/path."
     },
     "commandArgument": {
       "what": "argument of the start command",
@@ -158,6 +170,22 @@
       "maxLength": 253,
       "message": "Enter a domain name in lower-case letters, for example shop.example.com."
     },
+    "edgePageMessage": {
+      "what": "text of the page",
+      "doc": "The message of a page that the edge proxy gives for a website: the maintenance page, the page of a suspended or a stopped website, or the first page of a new website. It can have line breaks, but no other control characters. The panel puts the text in the page as plain text, never as HTML.",
+      "pattern": "^[^\\x00-\\x09\\x0b\\x0c\\x0e-\\x1f\\x7f]+$",
+      "maxLength": 1000,
+      "echo": false,
+      "message": "Enter a message of up to 1000 characters. A letter with an accent counts as two characters."
+    },
+    "edgePageTitle": {
+      "what": "title of the page",
+      "doc": "The title of a page that the edge proxy gives for a website (edgePageMessage). It is on one line and has no control characters. The panel puts the text in the page as plain text, never as HTML.",
+      "pattern": "^[^\\x00-\\x1f\\x7f]+$",
+      "maxLength": 120,
+      "echo": false,
+      "message": "Enter a title of up to 120 characters on one line."
+    },
     "envName": {
       "what": "name of an environment variable",
       "doc": "The name of an environment variable of a website container. PORT, HOST, HOME, PATH, PWD, SERVER_NAME and the names that start with CF_, FRANKENPHP_, CADDY_, XDG_ or APACHE_ are for the agent and the image: they change the web server of the container.",
@@ -254,19 +282,17 @@
       "pattern": "^{imageTag}$",
       "message": "Use 1 to 128 letters, digits, underscores, dots and hyphens. Do not start with a dot or a hyphen."
     },
-    "iniKey": {
-      "what": "php.ini key",
-      "doc": "The name of a php.ini setting.",
-      "pattern": "^[a-z_.]{1,64}$",
-      "message": "Use 1 to 64 lower-case letters, underscores and dots."
+    "iniNumber": {
+      "what": "php.ini number",
+      "doc": "A whole number for a php.ini setting, with no zero at the start: PHP reads 0100 as an octal number. The table phpIni gives the range of each setting.",
+      "pattern": "^(0|[1-9][0-9]{0,6})$",
+      "message": "Enter a whole number with no zero at the start."
     },
-    "iniValue": {
-      "what": "php.ini value",
-      "doc": "A php.ini value. It is on one line, has no double quotes and does not end with a backslash.",
-      "pattern": "^[^\"\\n\\r\\x00]*$",
-      "not": ["\\\\$"],
-      "maxLength": 200,
-      "message": "Use at most 200 characters on one line, with no double quotes and no backslash at the end."
+    "iniSize": {
+      "what": "php.ini size",
+      "doc": "A size for a php.ini setting: a number of 1 to 6 digits with K, M or G at the end, or a number of bytes. The table phpIni gives the range of each setting.",
+      "pattern": "^([1-9][0-9]{0,12}|[1-9][0-9]{0,5}[KMGkmg])$",
+      "message": "Enter a size, for example 256M."
     },
     "ipv4": {
       "what": "IPv4 address",
@@ -378,6 +404,21 @@
       "go": "PHPVersion",
       "message": "Use a PHP version such as 8.3: two numbers with a dot between them."
     },
+    "registryPassword": {
+      "what": "registry password",
+      "doc": "The password or the access token of a user of a private container registry. It is on one line and has no control characters.",
+      "pattern": "^[^\\x00-\\x1f\\x7f]+$",
+      "maxLength": 4096,
+      "echo": false,
+      "message": "Enter a password or a token of 1 to 4096 characters on one line."
+    },
+    "registryUser": {
+      "what": "registry user name",
+      "doc": "The user name of a private container registry. It has no space, no control characters and no \":\".",
+      "pattern": "^[^\\x00-\\x20\\x7f:]+$",
+      "maxLength": 255,
+      "message": "Enter a user name of 1 to 255 characters with no spaces and no \":\"."
+    },
     "restorePath": {
       "what": "path",
       "doc": "The path of a file or a directory in a website. It starts with \"/\". It has no empty part, no \".\" part, no \"..\" part and no \"/\" at the end.",
@@ -430,6 +471,30 @@
       "maxLength": 8192,
       "echo": false,
       "message": "Enter one public SSH key on one line, for example: ssh-ed25519 AAAA... name. Do not put options before the key."
+    },
+    "sshKnownHosts": {
+      "what": "known hosts of the SFTP server",
+      "go": "SSHKnownHosts",
+      "doc": "The public host keys of an SFTP server, in the format of known_hosts: one key on each line, for example the output of ssh-keyscan. It has no comments and no empty lines.",
+      "pattern": "^((@cert-authority |@revoked )?[!-~]+ [A-Za-z0-9@.-]{1,64} [A-Za-z0-9+/]+={0,3}( [ -~]{0,200})?(\\n|$))+$",
+      "maxLength": 8192,
+      "echo": false,
+      "message": "Paste the public host keys of the SFTP server, one key on each line, for example the output of ssh-keyscan -p PORT HOST."
+    },
+    "sshPrivateKey": {
+      "what": "private SSH key",
+      "go": "SSHPrivateKey",
+      "doc": "A private SSH key with no passphrase, in the OpenSSH format or in the PEM format. A PEM key with a passphrase has headers, so it does not agree.",
+      "pattern": "^-----BEGIN (OPENSSH |RSA |EC )?PRIVATE KEY-----\\n([A-Za-z0-9+/=]{1,76}\\n)+-----END (OPENSSH |RSA |EC )?PRIVATE KEY-----\\n?$",
+      "maxLength": 8192,
+      "echo": false,
+      "message": "Paste a private SSH key with no passphrase. It starts with -----BEGIN OPENSSH PRIVATE KEY-----."
+    },
+    "timeZone": {
+      "what": "time zone",
+      "doc": "The name of a time zone, for example Europe/London. The panel also finds the name in the list of time zones of PHP.",
+      "pattern": "^[A-Za-z][A-Za-z0-9_+-]{0,31}(/[A-Za-z0-9_+-]{1,32}){0,2}$",
+      "message": "Enter a time zone, for example Europe/London."
     },
     "tsigName": {
       "what": "TSIG key name",
@@ -504,6 +569,14 @@
       "doc": "The types of DNS record that a user can make.",
       "values": ["A", "AAAA", "CNAME", "MX", "TXT", "SRV", "CAA", "NS"]
     },
+    "iniBooleans": {
+      "doc": "The values of a php.ini setting that is on or off.",
+      "values": ["On", "Off", "on", "off", "1", "0"]
+    },
+    "mailLogStatuses": {
+      "doc": "The states of an entry of the delivery log of a mail server.",
+      "values": ["accepted", "delivered", "junk", "deferred", "bounced", "refused"]
+    },
     "phpRuntimes": {
       "doc": "The built-in PHP runtimes. A PHP pack (cf-php/1) adds versions of PHP to one of them.",
       "values": ["frankenphp", "apache-php-fpm"]
@@ -537,6 +610,14 @@
     "buildCommands": {
       "doc": "The largest number of build commands of a deploy.",
       "value": 10
+    },
+    "cacheExcludePaths": {
+      "doc": "The largest number of paths that the page cache of a website does not keep.",
+      "value": 50
+    },
+    "cacheTtl": {
+      "doc": "The longest time in seconds that the page cache keeps a page of a website.",
+      "value": 86400
     },
     "certificateBytes": {
       "doc": "The largest size of a certificate chain or of a private key in PEM format, in bytes.",
@@ -596,6 +677,10 @@
       "doc": "The largest number of DNS zones in one job of the agent.",
       "value": 100
     },
+    "edgePageBytes": {
+      "doc": "The largest size of a page that the edge proxy gives for a website, in bytes: the maintenance page, the page of a stopped website and the first page of a new website. The panel makes the pages.",
+      "value": 32768
+    },
     "environmentVariables": {
       "doc": "The largest number of environment variables of a website.",
       "value": 50
@@ -624,10 +709,19 @@
       "doc": "The largest number of status codes or of methods in a search in the logs.",
       "value": 10
     },
+    "lowCacheTtl": {
+      "doc": "The shortest time in seconds that the page cache keeps a page of a website.",
+      "value": 60,
+      "smallest": true
+    },
     "lowSignInLimit": {
       "doc": "The smallest sign-in limit of a website that is not 0.",
       "value": 3,
       "smallest": true
+    },
+    "mailLogDomains": {
+      "doc": "The largest number of mail domains in one search of the delivery log.",
+      "value": 100
     },
     "packImages": {
       "doc": "The largest number of images in one pack.",
@@ -657,6 +751,10 @@
       "doc": "The largest number of sign-in paths of a website.",
       "value": 20
     },
+    "wordpressPlugins": {
+      "doc": "The largest number of plugins that the agent installs with a new WordPress site.",
+      "value": 10
+    },
     "wordpressUpdates": {
       "doc": "The largest number of plugins or themes in one update of a WordPress site.",
       "value": 200
@@ -664,6 +762,144 @@
     "wpCliArguments": {
       "doc": "The largest number of arguments of one WP-CLI command.",
       "value": 40
+    }
+  },
+  "phpIni": {
+    "allow_url_fopen": {
+      "type": "bool",
+      "description": "PHP can open a file at a URL, for example with file_get_contents().",
+      "example": "Off"
+    },
+    "date.timezone": {
+      "type": "timezone",
+      "description": "The time zone of the date and time functions of PHP.",
+      "example": "Europe/London"
+    },
+    "display_errors": {
+      "type": "bool",
+      "description": "PHP shows the errors in the page. Use Off on a live website.",
+      "example": "Off"
+    },
+    "error_reporting": {
+      "type": "enum",
+      "description": "The types of error that PHP reports.",
+      "example": "E_ALL & ~E_DEPRECATED",
+      "values": ["E_ALL", "E_ALL & ~E_DEPRECATED", "E_ALL & ~E_DEPRECATED & ~E_NOTICE", "E_ALL & ~E_NOTICE", "E_ERROR | E_WARNING | E_PARSE"],
+      "bare": true
+    },
+    "max_execution_time": {
+      "type": "int",
+      "description": "The longest time that a script can run.",
+      "example": "60",
+      "min": 1,
+      "max": 3600,
+      "unit": "seconds"
+    },
+    "max_file_uploads": {
+      "type": "int",
+      "description": "The largest number of files in one upload.",
+      "example": "20",
+      "min": 1,
+      "max": 1000
+    },
+    "max_input_time": {
+      "type": "int",
+      "description": "The longest time that PHP can use to read the data of a request.",
+      "example": "60",
+      "min": 1,
+      "max": 3600,
+      "unit": "seconds"
+    },
+    "max_input_vars": {
+      "type": "int",
+      "description": "The largest number of input variables in one request.",
+      "example": "1000",
+      "min": 100,
+      "max": 100000
+    },
+    "memory_limit": {
+      "type": "size",
+      "description": "The largest quantity of memory that one script can use.",
+      "example": "256M",
+      "min": 16777216,
+      "max": 1099511627776,
+      "memoryBound": true
+    },
+    "opcache.max_accelerated_files": {
+      "type": "int",
+      "description": "The largest number of scripts in the OPcache.",
+      "example": "10000",
+      "min": 200,
+      "max": 1000000
+    },
+    "opcache.memory_consumption": {
+      "type": "int",
+      "description": "The memory of the OPcache.",
+      "example": "128",
+      "min": 8,
+      "max": 1048576,
+      "unit": "megabytes",
+      "memoryBound": true
+    },
+    "opcache.revalidate_freq": {
+      "type": "int",
+      "description": "The time between two checks of OPcache for changed scripts.",
+      "example": "2",
+      "min": 0,
+      "max": 3600,
+      "unit": "seconds"
+    },
+    "opcache.validate_timestamps": {
+      "type": "bool",
+      "description": "OPcache checks for changed scripts. Off is faster, but then a changed script has no effect until the website starts again.",
+      "example": "On"
+    },
+    "output_buffering": {
+      "type": "int",
+      "description": "The size of the output buffer. 0 turns the buffer off.",
+      "example": "4096",
+      "min": 0,
+      "max": 1048576,
+      "unit": "bytes"
+    },
+    "post_max_size": {
+      "type": "size",
+      "description": "The largest size of the data of one request. Make it larger than upload_max_filesize.",
+      "example": "64M",
+      "min": 1,
+      "max": 17179869184
+    },
+    "realpath_cache_size": {
+      "type": "size",
+      "description": "The size of the cache of file paths.",
+      "example": "4096K",
+      "min": 4096,
+      "max": 67108864
+    },
+    "session.gc_maxlifetime": {
+      "type": "int",
+      "description": "The time after which PHP can delete the data of a session.",
+      "example": "1440",
+      "min": 60,
+      "max": 2592000,
+      "unit": "seconds"
+    },
+    "short_open_tag": {
+      "type": "bool",
+      "description": "PHP reads <? as the start of PHP code.",
+      "example": "Off"
+    },
+    "upload_max_filesize": {
+      "type": "size",
+      "description": "The largest size of one uploaded file.",
+      "example": "64M",
+      "min": 1,
+      "max": 17179869184
+    },
+    "zlib.output_compression": {
+      "type": "bool",
+      "description": "PHP compresses the pages with gzip. Usually the web server of the website already compresses them.",
+      "example": "Off"
     }
   }
 }

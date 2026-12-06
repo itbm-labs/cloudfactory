@@ -67,6 +67,9 @@ const (
   cf-agent panel certificate [internal|letsencrypt]
   cf-agent panel reset-password EMAIL [--remove-totp]
   cf-agent panel unlock EMAIL [--address IP]
+  cf-agent panel backup [--kind manual|update]
+  cf-agent panel recovery-key
+  cf-agent panel restore --target REPOSITORY --recovery-key-file FILE [--snapshot ID]
   cf-agent rollback
   cf-agent version`
 )
@@ -367,6 +370,12 @@ const panelUsage = `usage:
   cf-agent panel certificate [METHOD]                       Show or change the certificate method of the panel.
   cf-agent panel reset-password EMAIL [--remove-totp]       Give a user a new temporary password.
   cf-agent panel unlock EMAIL [--address IP]                Remove the sign-in lock of an account.
+  cf-agent panel backup [--kind manual|update]              Make a backup of the panel now.
+  cf-agent panel recovery-key                               Show the recovery key of the panel backups.
+  cf-agent panel restore --target REPOSITORY --recovery-key-file FILE [--snapshot ID]
+                         [--ssh-key FILE --known-hosts FILE]
+                                                            Put back a backup of the panel. The credentials of
+                                                            the backup storage come from the environment.
 
 METHOD is "internal" (a certificate from the CA of the panel) or "letsencrypt".`
 
@@ -385,6 +394,8 @@ func panelCmd(ctx context.Context, args []string) error {
 		return panelCertificate(ctx, args[1:])
 	case "reset-password", "unlock":
 		return panelAccount(ctx, args[0], args[1:])
+	case "backup", "recovery-key", "restore":
+		return panelBackupCmd(ctx, args[0], args[1:])
 	default:
 		return errors.New(panelUsage)
 	}

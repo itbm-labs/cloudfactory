@@ -95,7 +95,7 @@ class WebsiteCommandController extends Controller
                 self::RUNNING_MAX.' commands of this website run now. Wait until one ends.');
             $command = $website->commands()->create([
                 'customer_id' => $website->customer_id,
-                'user_id' => $request->user()?->id,
+                'user_id' => Audit::actorId($request),
                 'actor' => Audit::actor($request),
                 'ip' => $request->ip(),
                 'source' => WebsiteCommand::SOURCE_RUN,

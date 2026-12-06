@@ -6,6 +6,8 @@ use App\Enums\AgentAction;
 use App\Enums\JobState;
 use App\Enums\NotificationEvent;
 use App\Enums\Role;
+use App\Enums\TeamRole;
+use App\Http\Controllers\Api\AuthController;
 use App\Jobs\SendEmailNotification;
 use App\Models\AgentJob;
 use App\Models\MailServer;
@@ -264,6 +266,19 @@ class EmailNotificationTest extends TestCase
         $this->assertSame(['job.failed' => false, 'usage.alert' => false], $owner->fresh()->notification_preferences);
         $this->putJson('/api/v1/me/notification-preferences', ['events' => ['signin.new_device' => false]])->assertUnprocessable();
         $this->putJson('/api/v1/me/notification-preferences', ['events' => ['server.offline' => true]])->assertUnprocessable();
+    }
+
+    public function test_a_viewer_chooses_its_own_emails(): void
+    {
+        $viewer = $this->user(Role::Owner, $this->customer());
+        $viewer->forceFill(['team_role' => TeamRole::Viewer])->save();
+        $token = AuthController::sessionToken($viewer)->plainTextToken;
+
+        $events = collect($this->withToken($token)->getJson('/api/v1/me/notification-preferences')->assertOk()->json('data'))->keyBy('event');
+        $this->assertTrue($events['signin.support']['required']);
+        $this->withToken($token)->putJson('/api/v1/me/notification-preferences', ['events' => ['job.failed' => false]])->assertOk();
+        $this->assertSame(['job.failed' => false], $viewer->fresh()->notification_preferences);
+        $this->withToken($token)->putJson('/api/v1/me/notification-preferences', ['events' => ['signin.support' => false]])->assertUnprocessable();
     }
 
     public function test_a_sign_in_from_a_new_device_sends_an_email(): void

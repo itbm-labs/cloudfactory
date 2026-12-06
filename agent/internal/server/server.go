@@ -62,6 +62,10 @@ func (s *Service) BackupMailbox(_ context.Context, r *connect.Request[agentv1.Ba
 	return s.submit(s.Deps.BackupMailbox(r.Msg))
 }
 
+func (s *Service) BackupPanel(_ context.Context, r *connect.Request[agentv1.BackupPanelRequest]) (*connect.Response[agentv1.JobAccepted], error) {
+	return s.submit(s.Deps.BackupPanel(r.Msg))
+}
+
 func (s *Service) CheckWordPress(_ context.Context, r *connect.Request[agentv1.CheckWordPressRequest]) (*connect.Response[agentv1.JobAccepted], error) {
 	return s.submit(s.Deps.CheckWordPress(r.Msg))
 }

@@ -659,7 +659,7 @@ func (d *Deps) removeServerData(ctx context.Context, s dbServer) error {
 const removedPrefix = ".removed-"
 
 // removeOldServerData removes the data directories of a removal that did not complete, for
-// example because the agent stopped.
+// example because the agent stopped: of the database servers and of the storage instances.
 func (d *Deps) removeOldServerData(ctx context.Context) {
 	if d.Gate != nil {
 		if err := d.Gate.Call(ctx, opDBRemoveOld, nil, nil); err != nil {
@@ -667,15 +667,16 @@ func (d *Deps) removeOldServerData(ctx context.Context) {
 		}
 		return
 	}
-	dir := filepath.Join(d.dbHome(), "servers")
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return
-	}
-	for _, e := range entries {
-		if strings.HasPrefix(e.Name(), removedPrefix) {
-			if err := os.RemoveAll(filepath.Join(dir, e.Name())); err != nil {
-				slog.Warn("remove the data of an old database server", "dir", e.Name(), "err", err)
+	for _, dir := range []string{filepath.Join(d.dbHome(), "servers"), filepath.Join(d.dbHome(), "storage")} {
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			continue
+		}
+		for _, e := range entries {
+			if strings.HasPrefix(e.Name(), removedPrefix) {
+				if err := os.RemoveAll(filepath.Join(dir, e.Name())); err != nil {
+					slog.Warn("remove the data of an old database server or storage instance", "dir", e.Name(), "err", err)
+				}
 			}
 		}
 	}

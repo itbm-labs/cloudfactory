@@ -126,6 +126,10 @@ reseller when a plan that the reseller made does not fit in it any more. It also
 give a reseller a different plan when a plan that the reseller made does not fit in it. Make
 the plan that the reseller made smaller first. Then change the plan of the reseller.
 
+A plan of a reseller has no server group. The new websites of the plan go to the server group of
+the plan of the reseller (docs/server-groups.md). Thus a reseller cannot put websites on servers
+that its own plan does not give it.
+
 Who can get a plan of a reseller:
 
 - Only the customers below that reseller, and their websites and database servers.

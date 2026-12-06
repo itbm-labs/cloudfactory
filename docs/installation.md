@@ -200,7 +200,7 @@ The backups of the websites that the server had stay in the object storage, in t
 | `--panel URL`      | The `https://` address of the panel. Use it with `--join`.               |
 | `--panel-ca-sha256 SHA256` | The SHA-256 fingerprint of the root certificate of the panel CA. Use it with `--join`. |
 | `--name NAME`      | The name of the server in the panel. The default is the host name.       |
-| `--roles ROLES`    | The roles of the server: `web`, `database`, `email`, `dns`, `backup`.    |
+| `--roles ROLES`    | The roles of the server: `web`, `database`, `email`, `dns`, `backup`, `storage`. A new panel gets all roles. |
 | `--address HOST`   | The host name or IP address that the panel uses to reach the server. The default is the full host name, for example `web2.example.com`, when the server finds an address for it. In other cases, the default is the IP address that the server uses for its connection to the panel. |
 | `--panel-ip IP`    | Accept the agent port only from this IP address.                         |
 | `--ssh-port PORT`  | Keep this SSH port open in the firewall. Give the option for each port. The default is the ports of the SSH service of the server, or 22. |
@@ -210,6 +210,7 @@ The backups of the websites that the server had stay in the object storage, in t
 | `--allow-website-smtp` | Let the websites connect to port 25 (SMTP) of other servers. Refer to [Connections from the websites](#connections-from-the-websites). |
 | `--allow-website-network NETWORK` | Let the websites connect to this private address or network, for example `10.0.5.0/24`. You can use this option more than one time. |
 | `--no-disk-quotas` | Do not turn on the user quotas of the file systems. Without user quotas, each new website and each new database server with a disk limit gets a disk image. Refer to [Disk quotas](#disk-quotas). |
+| `--skip-panel-backup` | On an update of a panel, do not make a backup of the panel first. Refer to [Update to a new release](#update-to-a-new-release). |
 | `--check`          | Do only the checks. Do not change the system.                            |
 
 ## What the script does
@@ -264,22 +265,81 @@ that you run it.
 
 ### Backups
 
-The panel does not make backups until you set the object storage.
+The panel does not make backups until you set the backup storage.
 
 1. Sign in as an administrator and open **Backups**.
-2. In **Object storage**, select the storage type: S3 or compatible, Backblaze B2, Azure Blob
-   Storage or Google Cloud Storage.
+2. In **Backup storage**, select the storage type: S3 or compatible, Backblaze B2, Azure Blob
+   Storage, Google Cloud Storage, an SFTP server or a restic REST server.
 3. Type the location on a different server from the websites, for example
    `s3.eu-west-2.amazonaws.com/my-bucket/cloudfactory` for S3 or `my-bucket:cloudfactory` for
    B2. The page shows the restic repository that it makes from the type and the location, for
    example `s3:s3.eu-west-2.amazonaws.com/my-bucket/cloudfactory`. You can also paste a full
    restic repository.
-4. Type the credentials of the object storage in **Credentials**, for example the access key
+4. Type the credentials of the backup storage in **Credentials**, for example the access key
    ID and the secret access key. The panel keeps them encrypted and does not show them again.
 5. Select **Save policy**.
 
 The time of the nightly backups is in UTC. With the CLI, put the credentials in the
 environment, then run `cf backups policy set --target REPOSITORY --credentials-from-env`.
+
+#### An SFTP server
+
+An SFTP server can be a storage box of a hosting provider or a server of your own. restic
+connects with SSH. The panel needs a private SSH key with no passphrase and the host keys of
+the SFTP server.
+
+1. On a computer, make a key for the backups:
+
+   ```sh
+   ssh-keygen -t ed25519 -N "" -C cloudfactory-backups -f cloudfactory-backups
+   ```
+
+2. Add the public key `cloudfactory-backups.pub` to the SFTP server. For a storage box, use
+   the procedure of the provider. For a server of your own, add the key to
+   `~/.ssh/authorized_keys` of the backup user.
+3. Get the host keys of the SFTP server. Replace `23` with the SSH port of the server:
+
+   ```sh
+   ssh-keyscan -p 23 u123456.your-storagebox.de
+   ```
+
+4. Compare the keys with the host keys that the provider shows. Do not continue if they do
+   not agree.
+5. In **Backups**, select **SFTP server, for example a storage box**.
+6. Type the user, the host and the path, for example
+   `u123456@u123456.your-storagebox.de:/home/cloudfactory`. For a port that is not 22, use
+   the URL form: `//u123456@u123456.your-storagebox.de:23//home/cloudfactory`. Two slashes
+   before the path make it an absolute path.
+7. Paste the private key in **Private SSH key**, and the output of `ssh-keyscan` in **Host
+   keys of the SFTP server**.
+8. Select **Save policy**.
+
+With the CLI, give the two files:
+
+```sh
+cf backups policy set --target sftp://u123456@u123456.your-storagebox.de:23//home/cloudfactory \
+  --ssh-key cloudfactory-backups --known-hosts known_hosts
+```
+
+The servers connect only to an SFTP server with a host key that you gave. ssh on a server does
+not use the SSH keys or the SSH configuration of root. Delete the private key from your
+computer after you save the policy, or keep it in a safe place.
+
+#### A restic REST server
+
+The [REST server](https://github.com/restic/rest-server) of restic keeps the backups on a
+server of your own. The servers need restic 0.17 or later, which Debian 13 and Ubuntu 26.04
+have.
+
+1. Start the REST server with HTTPS and a user for the panel, for example with
+   `--tls --htpasswd-file`.
+2. In **Backups**, select **restic REST server**.
+3. Type the address and an optional path, for example
+   `https://backup.example.com:8000/cloudfactory`.
+4. Type the user and the password in **Credentials**. Do not put them in the address.
+5. Select **Save policy**.
+
+Use HTTPS: the REST server gets the password with each request.
 
 #### One repository for each server
 
@@ -315,10 +375,7 @@ To prevent this, give each server with the role `web` or `email` its own key:
 4. Do steps 2 and 3 again for each server. Do them also after you add a server.
 5. When each server has its own key, you can remove the shared key: select
    **Remove credentials** in the backup policy, and delete the key at the storage provider.
-   Do this only if you have no backups from an earlier version (refer to
-   [Backups from an earlier version](#backups-from-an-earlier-version)): the panel restores
-   those backups with the shared key. With no shared key, a new server makes no backups
-   until you set its key.
+   With no shared key, a new server makes no backups until you set its key.
 
 With the API, send `PUT /api/v1/backup-policy/servers/SERVER-ID/credentials` with the
 credentials. `DELETE` on the same address removes the key, and the server uses the shared key
@@ -371,6 +428,12 @@ only, set **File name prefix** to the path of the server, and select **Read and 
 for a key that has access to one path only. If the provider cannot limit a key to a path, the
 servers must use the shared key. Then versioning or an object lock is the only protection.
 
+**SFTP servers and REST servers.** An SFTP server and a restic REST server cannot limit a key
+to the path of one server. You can give each server its own SSH key or its own user, so that
+you can remove the access of one server. But each key has access to the backups of all
+servers. To protect the backups from a person with root access to a server, keep a copy that
+the servers cannot change, for example the snapshots of a storage box.
+
 After you set a key, start a manual backup of one website on that server. If the backup
 fails with an "access denied" error, compare the path in the policy of the key with the path
 on the **Backups** page.
@@ -411,11 +474,24 @@ does this in a later week.
 
 #### Restore
 
-A restore of the full website puts the files from the backup into the website and starts the
-website again. It does not delete the files that are not in the backup. To delete them, select
-**Remove files that are not in the backup**, or use `cf backups restore --remove-new-files`.
-A restore of the full website does not restore the databases. Restore each database
-separately.
+A restore of the full website puts the files and the databases from the backup into the
+website, and starts the website again. The agent checks the dump of each database before it
+changes the website. Then it restores the files, and then the databases.
+
+- To keep the current databases, clear **Restore the databases**, or use
+  `cf backups restore --no-databases`.
+- The restore does not delete the files that are not in the backup. To delete them, select
+  **Remove files that are not in the backup**, or use `cf backups restore --remove-new-files`.
+
+The restore includes each database that the website has now, in a database server on the
+server of the website. The panel shows the other databases of the backup, with the reason:
+
+- A database in a database server on a different server has a backup on that server.
+  Restore it from that backup: select **One database**.
+- A database that the website does not have now is not in the restore. Make the database
+  with the same name, then restore it from the backup: select **One database**.
+
+With an API token, a restore of the databases needs the scope `databases:write`.
 
 #### Restore a mailbox
 
@@ -435,13 +511,63 @@ does not change or remove a message of the mailbox, so you can restore the same 
 A message that is larger than the mail server accepts stays in the backup. The list of backups
 shows the result of the last restore of each backup.
 
-#### Backups from an earlier version
+#### Back up and restore the panel
 
-An earlier version of release 0.1 used one repository and one password for all servers. The
-panel can restore the snapshots from that time: it uses the old repository and the old
-password for them. `cf backups policy password` shows that repository in the row
-"(all servers, earlier version)". The panel does not remove data from the old repository.
-Delete the old repository in the object storage when you do not need its snapshots.
+Each night, the agent of the panel server makes an encrypted backup of the panel. The backup
+has:
+
+- the panel database,
+- the settings of the panel (`panel.env`, with the key that encrypts the secrets in the
+  database),
+- the certificates of the panel, and the certificate authority of the panel,
+- the settings and the certificate of the agent of the panel server.
+
+The backups go to the repository `panel` below the backup target, with the shared key of the
+backup storage. The installer also makes a backup before an update of the panel. To make a
+backup now, select **Back up now** in **Panel backups** on the **Backups** page, or run
+`cf backups panel create`.
+
+The recovery key of the panel server encrypts the backups. Only root on the panel server can
+read the key, and the panel does not have it. A person who gets a copy of the panel database or
+the storage key thus cannot read the panel backups. The installer shows the key one time, when
+it makes it. To show the key again, run this command as root on the panel server:
+
+```sh
+cf-agent panel recovery-key
+```
+
+Keep a copy of the key in a safe place, away from the panel server. Without the key, nobody
+can restore the panel.
+
+To restore the panel on the same server:
+
+1. Write the recovery key to a file that only root can read, for example
+   `/root/panel-recovery.key`.
+2. Set the credentials of the backup storage in the environment, for example
+   `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`.
+3. Run this command as root. Use the repository that **Panel backups** shows:
+
+   ```sh
+   cf-agent panel restore --target s3:s3.amazonaws.com/bucket/path/panel \
+     --recovery-key-file /root/panel-recovery.key
+   ```
+
+The restore uses the newest backup. To use a different backup, add `--snapshot ID` with the
+snapshot ID from **Panel backups** or `cf backups panel`. For an SFTP server, add
+`--ssh-key FILE` and `--known-hosts FILE`. The restore stops the panel, puts back the files and
+the database, and starts the panel again. The panel server then keeps the recovery key of the
+backup, so the next backups go to the same repository.
+
+To restore the panel on a new server:
+
+1. Install a new panel with the same domain and the same release, or a later release. Refer to
+   [Install the panel](#install-the-panel).
+2. Do the steps of the restore on the new server.
+3. Point the DNS of the panel domain to the new server.
+
+The other servers then connect to the restored panel, because the panel has the same
+certificates. If the new server has a different IP address, also change `--panel-ip` on the
+other servers. The restore refuses a backup of a panel with a different domain.
 
 ### Users
 
@@ -487,6 +613,8 @@ If no administrator can sign in, run these commands as root on the panel server:
 cf-agent panel reset-password you@example.com
 # Remove the sign-in lock of an account after too many failed attempts.
 cf-agent panel unlock you@example.com
+# Also let administrators sign in from an address that the administrator networks do not allow.
+cf-agent panel unlock you@example.com --address 203.0.113.9
 ```
 
 ### Single sign-on
@@ -539,8 +667,9 @@ the redirect URI, the entity ID and the ACS URL at each provider.
 1. Download and verify the `install.sh` of the new release (refer to
    [Verify the script](#verify-the-script)).
 2. Run the script as root on the panel server, with the same options as for the installation.
-   The script installs the new agent. The agent then changes the panel containers and the
-   edge proxy to the images of the new release. The data of the panel stays.
+   The script makes a backup of the panel, and installs the new agent. The agent then changes
+   the panel containers and the edge proxy to the images of the new release. The data of the
+   panel stays.
 3. In the panel, go to **Servers**. For each other server, open the server and select
    **Update agent**. With the CLI: `cf servers update-agent SERVER`. The agent checks the
    signature of the new binary, and the previous binary comes back if the new agent does not
@@ -548,6 +677,11 @@ the redirect URI, the entity ID and the ACS URL at each provider.
 
 If you updated the agent on the panel server in a different way, run `cf-agent panel update`
 as root there. This command changes the panel to the version of the agent.
+
+If the backup of the panel fails, the script stops before it changes the panel. Correct the
+cause, or run the script again with `--skip-panel-backup`. If the update fails after the
+backup, restore the backup of the kind "Before an update". Refer to
+[Back up and restore the panel](#back-up-and-restore-the-panel).
 
 Release 0.1.9 and the earlier releases had one shared MariaDB container and one shared
 PostgreSQL container on each server. This release does not have them, and the update removes
@@ -1033,6 +1167,21 @@ also has the files of the database servers of the customers.
 Then run the installation script of this release on the server, with all your options. The
 script writes the firewall rules of this release, which have no rule for the ports of the
 shared containers.
+
+### Storage
+
+A server with the role `storage` gives the customers S3-compatible storage for their
+websites (SeaweedFS). Each customer gets its own storage instance, with its own limits.
+
+1. At the DNS provider of a host name for the S3 endpoint, for example `s3.example.net`, add
+   an A record with the address of the server. Add an AAAA record for an IPv6 address.
+2. On the page of the server, in the card **Storage**, type the host name and select
+   **Turn on storage**.
+3. Go to **Storage** and make a storage instance for a customer.
+
+Refer to [storage.md](storage.md) for the full procedure and the limits.
+
+> Not tested on a real server.
 
 ### DNS hosting
 

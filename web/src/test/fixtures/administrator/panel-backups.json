@@ -1,0 +1,83 @@
+{
+    "request": "GET /panel-backups",
+    "status": 200,
+    "body": {
+        "data": [
+            {
+                "id": "01m7cqzs80yz1wab0000000001",
+                "kind": "scheduled",
+                "resticId": "5520cc9b62f1057913284566ca3f3965725e64ef840db6bda71f0215f5361a50",
+                "sizeBytes": 49283072,
+                "target": "s3:s3.eu-central.example/cloudfactory-backups/panel",
+                "createdAt": "2026-11-14T03:01:00+00:00"
+            },
+            {
+                "id": "01m7cqzs80yz1wab0000000002",
+                "kind": "scheduled",
+                "resticId": "92d091ac3a25c57f4f9f351187da575d31b099685407b8df8c8a9d695c70149d",
+                "sizeBytes": 48234496,
+                "target": "s3:s3.eu-central.example/cloudfactory-backups/panel",
+                "createdAt": "2026-11-13T03:01:00+00:00"
+            },
+            {
+                "id": "01m7cqzs80yz1wab0000000009",
+                "kind": "manual",
+                "resticId": "eab2399354522d3e44edf1cf44c68ce16c5fa13c5f9713b0933121d677d951b3",
+                "sizeBytes": 48234496,
+                "target": "s3:s3.eu-central.example/cloudfactory-backups/panel",
+                "createdAt": "2026-11-12T10:05:00+00:00"
+            },
+            {
+                "id": "01m7cqzs80yz1wab0000000003",
+                "kind": "scheduled",
+                "resticId": "0c09cb84cac622552a3594e539560ba15c34618caf3d677ee97e7677cc3abdd7",
+                "sizeBytes": 47185920,
+                "target": "s3:s3.eu-central.example/cloudfactory-backups/panel",
+                "createdAt": "2026-11-12T03:01:00+00:00"
+            },
+            {
+                "id": "01m7cqzs80yz1wab0000000004",
+                "kind": "scheduled",
+                "resticId": "b704339edc441fee3dbb8f9b198fa5134b79a202c1f141fa39d058f8c1efe3a8",
+                "sizeBytes": 46137344,
+                "target": "s3:s3.eu-central.example/cloudfactory-backups/panel",
+                "createdAt": "2026-11-11T03:01:00+00:00"
+            },
+            {
+                "id": "01m7cqzs80yz1wab0000000008",
+                "kind": "update",
+                "resticId": "4b49d054a4c68668d34b0379caf4441c8a8244b5b0aaf205d93aab25395533b3",
+                "sizeBytes": 46137344,
+                "target": "s3:s3.eu-central.example/cloudfactory-backups/panel",
+                "createdAt": "2026-11-10T14:20:00+00:00"
+            },
+            {
+                "id": "01m7cqzs80yz1wab0000000005",
+                "kind": "scheduled",
+                "resticId": "d2c0cbfceef341b501a049da18da97f0387c34109a2eef1e8a45b6518f50a07c",
+                "sizeBytes": 45088768,
+                "target": "s3:s3.eu-central.example/cloudfactory-backups/panel",
+                "createdAt": "2026-11-10T03:01:00+00:00"
+            },
+            {
+                "id": "01m7cqzs80yz1wab0000000006",
+                "kind": "scheduled",
+                "resticId": "40e77674def28e72e5f4d2391ffef8601cd9c6a0100f1495c690ee48780b3cff",
+                "sizeBytes": 44040192,
+                "target": "s3:s3.eu-central.example/cloudfactory-backups/panel",
+                "createdAt": "2026-11-09T03:01:00+00:00"
+            },
+            {
+                "id": "01m7cqzs80yz1wab0000000007",
+                "kind": "scheduled",
+                "resticId": "94487e54cac08d1b3729a198208091941dcd2f329db146b88d1c8cc0e1f52bdf",
+                "sizeBytes": 42991616,
+                "target": "s3:s3.eu-central.example/cloudfactory-backups/panel",
+                "createdAt": "2026-11-08T03:01:00+00:00"
+            }
+        ],
+        "repository": "s3:s3.eu-central.example/cloudfactory-backups/panel",
+        "unavailable": null,
+        "running": false
+    }
+}

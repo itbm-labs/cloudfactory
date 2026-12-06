@@ -10,7 +10,7 @@ import { jobActive, PHP_FAMILIES, phpFamilyName, POLICY_LABEL } from "../lib/lab
 // The API of this release has no Git deploys or build containers.
 const CATALOGUE = [
   { name: "WordPress", family: "frankenphp", runtime: "FrankenPHP · PHP 8.5", text: "Blog and content site. The panel installs WordPress with a MariaDB database, and updates it with a restore point." },
-  { name: "WooCommerce", family: "frankenphp", runtime: "FrankenPHP · PHP 8.4", text: "WordPress with a shop. The panel installs WordPress with a MariaDB database. Then install the WooCommerce plugin." },
+  { name: "WooCommerce", family: "frankenphp", runtime: "FrankenPHP · PHP 8.4", text: "WordPress with a shop. The panel installs WordPress and the WooCommerce plugin, with a MariaDB database." },
   { name: "Laravel", family: "frankenphp", runtime: "FrankenPHP worker · PHP 8.5", text: "Upload the files with SFTP. Worker mode is available for Laravel Octane." },
   { name: "Symfony", family: "frankenphp", runtime: "FrankenPHP · PHP 8.5", text: "Upload the files with SFTP, with the vendor directory." },
   { name: "Static site", family: "edge", runtime: "Caddy · static files", text: "A small Caddy container serves the files. Upload them with SFTP." },

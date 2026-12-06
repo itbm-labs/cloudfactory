@@ -3,11 +3,13 @@
 namespace App\Http\Controllers\Api;
 
 use App\Enums\Role;
+use App\Enums\TeamRole;
 use App\Http\Controllers\Controller;
 use App\Models\Customer;
 use App\Models\User;
 use App\Services\Audit;
 use App\Services\LoginThrottle;
+use App\Services\SupportSession;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -89,6 +91,11 @@ class UserController extends Controller
         if ($response = self::refuse($request, $target->customer, $target->customer_id !== null)) {
             return $response;
         }
+        // Team roles: an account with more members keeps at least one manager.
+        $others = User::whereNull('plugin_id')->where('id', '!=', $target->id)
+            ->when($target->customer_id === null, fn ($q) => $q->whereNull('customer_id'), fn ($q) => $q->where('customer_id', $target->customer_id));
+        abort_if($target->team_role === TeamRole::Manager && $others->exists() && ! (clone $others)->where('team_role', TeamRole::Manager->value)->exists(), 409,
+            'The account must keep at least one manager. Make a different member a manager first.');
         if ($target->customer_id === null) {
             AuthController::confirmIdentity($request);
         }
@@ -134,7 +141,8 @@ class UserController extends Controller
 
     /**
      * Sets a new temporary password, removes all sessions, tokens, passkeys and connected
-     * single sign-on accounts, and removes the sign-in locks. A passkey and an account of an
+     * single sign-on accounts, and removes the sign-in locks. It also ends the support sessions
+     * that the user started. A passkey and an account of an
      * identity provider are a full sign-in: after a reset, only the person with the temporary
      * password can sign in.
      */
@@ -143,6 +151,7 @@ class UserController extends Controller
         $password = self::temporaryPassword();
         $user->forceFill(['password' => $password, 'must_change_password' => true, 'temporary_password_at' => now()] + ($removeTotp ? ['totp_secret' => null, 'totp_last_step' => null] : []))->save();
         $user->tokens()->delete();
+        SupportSession::endStartedBy($user);
         $user->passkeys()->delete();
         $user->identities()->delete();
         LoginThrottle::unlock($user->email);
@@ -165,6 +174,8 @@ class UserController extends Controller
      *   the users scope cannot, because a new administrator has all rights. Audit finding F09:
      *   the administrator also gives the password and, when TOTP is on, a code
      *   (AuthController::confirmIdentity).
+     * - Only a manager (the scope team:write) changes administrators. A member of the support
+     *   staff changes only the users of customers (docs/security.md#team-roles).
      */
     private static function refuse(Request $request, ?Customer $customer, bool $forCustomer): ?JsonResponse
     {
@@ -184,6 +195,9 @@ class UserController extends Controller
         }
         if ($customer === null && ! AuthController::isSession($request)) {
             return response()->json(['message' => 'Sign in to the panel to change administrators. An API token cannot change them.'], 403);
+        }
+        if ($customer === null && ! AuthController::tokenHas($user->currentAccessToken(), 'team:write')) {
+            return response()->json(['message' => 'Only a manager can change administrators.'], 403);
         }
 
         return null;
@@ -205,6 +219,7 @@ class UserController extends Controller
             'name' => $u->name,
             'email' => $u->email,
             'role' => $u->role->value,
+            'teamRole' => $u->team_role->value,
             'customerId' => $u->customer_id,
             'totpEnabled' => $u->totp_secret !== null,
             'mustChangePassword' => (bool) $u->must_change_password,

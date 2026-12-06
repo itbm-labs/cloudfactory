@@ -28,17 +28,30 @@ final class MailTotals
     public static function check(Customer $customer, int $quotaBytes, ?Mailbox $except = null): void
     {
         foreach (self::resellers($customer) as $reseller) {
-            [$scope, $whose] = $reseller->id === $customer->id ? ['in total, for you and your customers', ''] : ['in total', ' of your provider'];
             $plan = $reseller->plan;
             $others = Mailbox::whereIn('customer_id', $reseller->treeIds())->when($except, fn ($q) => $q->where('id', '!=', $except->id));
             if (! $except && $others->count() >= $plan->mailboxes) {
-                throw ValidationException::withMessages(['localPart' => "The {$plan->name} plan{$whose} allows {$plan->mailboxes} ".($plan->mailboxes === 1 ? 'mailbox' : 'mailboxes')." {$scope}."]);
+                throw ValidationException::withMessages(['localPart' => self::refusal($customer, $reseller, "allows {$plan->mailboxes} ".($plan->mailboxes === 1 ? 'mailbox' : 'mailboxes'), 'mailboxes')]);
             }
             $free = $plan->mail_storage_bytes - (int) $others->sum('quota_bytes');
             if ($quotaBytes > $free) {
-                throw ValidationException::withMessages(['quotaBytes' => "The {$plan->name} plan{$whose} allows ".Mail::size($plan->mail_storage_bytes)." of mail storage {$scope}. ".Mail::size(max(0, $free)).' is free.']);
+                throw ValidationException::withMessages(['quotaBytes' => self::refusal($customer, $reseller, 'allows '.Mail::size($plan->mail_storage_bytes).' of mail storage', 'mail storage', ' '.Mail::size(max(0, $free)).' is free.')]);
             }
         }
+    }
+
+    /**
+     * The message of a refusal of check(). Only the direct reseller is the provider of the
+     * customer: the message does not show the plan or the free space of a reseller above it
+     * (white label).
+     */
+    private static function refusal(Customer $customer, Customer $reseller, string $allows, string $more, string $free = ''): string
+    {
+        return match ($reseller->id) {
+            $customer->id => "The {$reseller->plan->name} plan {$allows} in total, for you and your customers.{$free}",
+            $customer->reseller_id => "The {$reseller->plan->name} plan of your provider {$allows} in total.{$free}",
+            default => "Your provider has no space for more {$more}.",
+        };
     }
 
     /**

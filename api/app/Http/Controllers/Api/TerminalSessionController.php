@@ -89,7 +89,7 @@ class TerminalSessionController extends Controller
                 TerminalSession::OPEN_MAX.' terminals of this website are open now. Close one first.');
             $session = $website->terminalSessions()->create([
                 'customer_id' => $website->customer_id,
-                'user_id' => $request->user()?->id,
+                'user_id' => Audit::actorId($request),
                 'actor' => Audit::actor($request),
                 'ip' => $request->ip(),
                 'state' => TerminalSession::OPENING,

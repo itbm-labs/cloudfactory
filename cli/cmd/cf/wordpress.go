@@ -101,6 +101,7 @@ func (a *app) wordpress(ctx context.Context, sub string, args []string) error {
 		user := fs.String("admin-user", "", "the user name of the first administrator. Do not use admin")
 		email := fs.String("admin-email", "", "the email address of the first administrator")
 		locale := fs.String("locale", "en_GB", "the language of WordPress, for example en_GB or de_DE")
+		plugins := fs.String("plugins", "", "the plugins from WordPress.org to install and activate, with commas between them, for example woocommerce")
 		if err := fs.Parse(args[1:]); err != nil {
 			return err
 		}
@@ -109,6 +110,9 @@ func (a *app) wordpress(ctx context.Context, sub string, args []string) error {
 		}
 		var out map[string]json.RawMessage
 		body := map[string]any{"title": *title, "adminUser": *user, "adminEmail": *email, "locale": *locale}
+		if *plugins != "" {
+			body["plugins"] = strings.Split(*plugins, ",")
+		}
 		if err := a.api.Do(ctx, http.MethodPost, base, nil, body, &out); err != nil {
 			return err
 		}

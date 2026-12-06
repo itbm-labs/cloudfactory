@@ -35,7 +35,7 @@ class SetupAndAccountTest extends TestCase
             $this->assertSame('open', $item['state']);
             $this->assertNotSame('', $item['effect']);
         }
-        $this->assertSame('No object storage is set.', $items['backups']['detail']);
+        $this->assertSame('No backup storage is set.', $items['backups']['detail']);
         $this->assertStringContainsString($admin->email, $items['totp']['detail']);
         $this->assertSame('Turn on two-step sign-in', $items['totp']['action']['label']);
         $this->assertStringContainsString('web-1', $items['disk-limits']['detail']);

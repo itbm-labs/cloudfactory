@@ -183,6 +183,21 @@ describe("a new WordPress website", () => {
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByLabelText("Administrator password").textContent).toBe("Secret-once-1234");
     expect(api.changes.at(-1)?.body).toMatchObject({ name: "blog.acme.example.com", application: "WordPress", wordpress: { title: "Acme blog", adminUser: "olu", adminEmail: "olu@acme.example.com", locale: "de_DE" } });
+    expect(api.changes.at(-1)?.body).not.toHaveProperty("wordpress.plugins");
+  });
+
+  it("installs the WooCommerce plugin for a shop", async () => {
+    const api = await signedIn("owner");
+    render(<MemoryRouter initialEntries={["/websites/new"]}><App /></MemoryRouter>);
+    fireEvent.change(await screen.findByLabelText("Primary domain"), { target: { value: "shop.acme.example.com" } });
+    fireEvent.change(screen.getByLabelText("Application"), { target: { value: "WooCommerce" } });
+    expect(screen.getByText(/installs the latest WordPress with the WooCommerce plugin/)).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Site title"), { target: { value: "Acme shop" } });
+    fireEvent.change(screen.getByLabelText("Administrator user name"), { target: { value: "olu" } });
+    fireEvent.change(screen.getByLabelText("Administrator email"), { target: { value: "olu@acme.example.com" } });
+    api.on("POST /websites", () => [422, { message: "x", errors: { name: ["The name has already been taken."] } }]);
+    fireEvent.click(screen.getByRole("button", { name: "Create website" }));
+    await waitFor(() => expect(api.changes.at(-1)?.body).toMatchObject({ application: "WooCommerce", wordpress: { title: "Acme shop", plugins: ["woocommerce"] } }));
   });
 
   it("shows the API errors next to the WordPress fields, and sends no WordPress for a different application", async () => {

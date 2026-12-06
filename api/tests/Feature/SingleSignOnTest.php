@@ -83,7 +83,7 @@ class SingleSignOnTest extends TestCase
 
     private function sessionOf(User $user): string
     {
-        return $user->createToken(AuthController::SESSION, ['*'], now()->addHours(12))->plainTextToken;
+        return AuthController::sessionToken($user, now()->addHours(12))->plainTextToken;
     }
 
     private function oidcProvider(array $attributes = []): IdentityProvider

@@ -14,8 +14,12 @@ trait Concerns
     protected function visibleWebsites(Request $request): Builder
     {
         $ids = $request->user()->visibleCustomerIds();
+        // Team roles: a member with a list of websites sees only those websites.
+        $websites = $request->user()->visibleWebsiteIds();
 
-        return Website::query()->when($ids !== null, fn (Builder $q) => $q->whereIn('customer_id', $ids));
+        return Website::query()
+            ->when($ids !== null, fn (Builder $q) => $q->whereIn('customer_id', $ids))
+            ->when($websites !== null, fn (Builder $q) => $q->whereIn('id', $websites));
     }
 
     /**

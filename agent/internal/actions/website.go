@@ -39,7 +39,7 @@ func CheckWebsite(w *agentv1.Website) error {
 		errs = append(errs, validate.Extension(e))
 	}
 	for k, v := range w.GetPhpIni() {
-		errs = append(errs, validate.IniKey(k), validate.IniValue(v))
+		errs = append(errs, validate.PHPIni(k, v))
 	}
 	if len(w.GetEnvironment()) > validate.MaxEnvironmentVariables {
 		errs = append(errs, fmt.Errorf("a website can have %d environment variables", validate.MaxEnvironmentVariables))
@@ -79,7 +79,7 @@ func CheckWebsite(w *agentv1.Website) error {
 			}
 		}
 	}
-	errs = append(errs, checkLimits(w.GetLimits()), checkSecurity(w.GetSecurity()))
+	errs = append(errs, checkLimits(w.GetLimits()), checkSecurity(w.GetSecurity()), checkEdge(w.GetEdge()), checkContainerImage(w))
 	_, err := instanceKey(w.GetDatabaseInstance())
 	return errors.Join(append(errs, err)...)
 }
@@ -141,6 +141,9 @@ func (d *Deps) shared(w *agentv1.Website) bool {
 // image goes in the shared store once for all websites. A new website with an image that the
 // server has already starts with no pull (NFR-03).
 func (d *Deps) pullImage(ctx context.Context, w *agentv1.Website) error {
+	if w.GetContainerImage() != nil {
+		return d.pullContainerImage(ctx, w)
+	}
 	if d.shared(w) {
 		return d.Images.Ensure(ctx, imageRef(w))
 	}
@@ -314,7 +317,7 @@ func envFile(env map[string]string) string {
 // unit: the php.ini of a PHP runtime and the environment file.
 func (d *Deps) writeSiteFiles(ctx context.Context, w *agentv1.Website, suffix string) error {
 	if isPHP(w) {
-		if err := d.writeIni(ctx, w.GetUnixUser(), suffix, quadlet.PHPIni(w.GetPhpVersion(), w.GetExtensions(), w.GetPhpIni())); err != nil {
+		if err := d.writeIni(ctx, w.GetUnixUser(), suffix, quadlet.PHPIni(w.GetPhpVersion(), w.GetExtensions(), w.GetPhpIni(), w.GetLimits().GetMemoryBytes())); err != nil {
 			return err
 		}
 	}
@@ -367,6 +370,7 @@ func (d *Deps) site(w *agentv1.Website, port int) caddy.Site {
 			s.Hosts = append(s.Hosts, dom.GetName())
 		}
 	}
+	applyEdge(&s, w.GetEdge())
 	return s
 }
 
@@ -524,7 +528,7 @@ func (d *Deps) CreateWebsite(req *agentv1.WebsiteRequest) (jobs.Job, error) {
 			return jobs.Job{}, err
 		}
 	}
-	if err := checkCopies(req); err != nil {
+	if err := errors.Join(checkCopies(req), checkDefaultPage(req.GetDefaultPage())); err != nil {
 		return jobs.Job{}, err
 	}
 	if err := d.checkOwner(w.GetId(), w.GetUnixUser()); err != nil {
@@ -551,7 +555,7 @@ func (d *Deps) CreateWebsite(req *agentv1.WebsiteRequest) (jobs.Job, error) {
 				return err
 			}
 			if req.GetCopyFrom() == "" {
-				d.writeDefaultPage(ctx, w)
+				d.writeDefaultPage(ctx, w, req.GetDefaultPage())
 				return nil
 			}
 			// A staging copy (FR-205) starts with the files of the source website. CF-05: the
@@ -634,15 +638,16 @@ header('Content-Type: text/html; charset=utf-8');
 `
 
 // writeDefaultPage puts the default page in the document root of a new PHP website, when the
-// directory is empty. The website user writes the file: root does not write in a directory
+// directory is empty: the page from the panel (defaultPageFile), or the built-in page. The
+// website user writes the file: root does not write in a directory
 // that a tenant controls (CF-05). A website can operate with no page, so an error is only in
 // the log.
-func (d *Deps) writeDefaultPage(ctx context.Context, w *agentv1.Website) {
+func (d *Deps) writeDefaultPage(ctx context.Context, w *agentv1.Website, page string) {
 	if !isPHP(w) || (w.GetDocumentRoot() != "" && w.GetDocumentRoot() != "public") {
 		return
 	}
 	dir := filepath.Join(d.Host.AppDir(w.GetUnixUser()), "public")
-	if _, err := d.Run.RunInput(ctx, defaultPage, "runuser", "-u", w.GetUnixUser(), "--", "sh", "-c",
+	if _, err := d.Run.RunInput(ctx, defaultPageFile(page), "runuser", "-u", w.GetUnixUser(), "--", "sh", "-c",
 		`[ -n "$(ls -A "$1" 2>/dev/null)" ] || cat >"$1/index.php"`, "sh", dir); err != nil {
 		slog.Warn("no default page for the new website", "website", w.GetId(), "err", err)
 	}
@@ -1083,6 +1088,9 @@ func (d *Deps) SetWebsitePower(req *agentv1.SetWebsitePowerRequest) (jobs.Job, e
 	if action != "start" && action != "stop" && action != "restart" {
 		return jobs.Job{}, fmt.Errorf("the power action %q is not valid", action)
 	}
+	if err := checkEdge(req.GetEdge()); err != nil {
+		return jobs.Job{}, err
+	}
 	var site *Site
 	return jobs.Job{ID: req.GetJobId(), Key: req.GetWebsiteId(), Steps: []jobs.Step{
 		{Name: "Change container state", Do: func(ctx context.Context) error {
@@ -1092,6 +1100,11 @@ func (d *Deps) SetWebsitePower(req *agentv1.SetWebsitePowerRequest) (jobs.Job, e
 			}
 			if site == nil {
 				return errors.New("the agent does not know this website")
+			}
+			// The panel sends the current pages: a stop for a suspension gets the page of a
+			// suspension (edge.go).
+			if req.GetEdge() != nil {
+				site.Website = withEdge(site.Website, req.GetEdge())
 			}
 			return d.power(ctx, site, action)
 		}},

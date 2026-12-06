@@ -1,0 +1,23 @@
+# The settings of the master of SeaweedFS in a storage instance (docs/storage.md). SeaweedFS
+# reads this file from /etc/seaweedfs. The arguments of the unit give the other settings
+# (agent/internal/quadlet/storage.go).
+
+[master.volume_growth]
+# Each bucket is a collection of SeaweedFS with its own volumes. A storage instance keeps one
+# copy of the data, so the master makes one new volume when a collection needs one, not 7. A
+# small disk then has space for more buckets.
+copy_1 = 1
+
+[master.maintenance]
+# The master runs these commands of "weed shell" periodically. They remove the metadata logs
+# of the filer that are older than 7 days, the empty volumes, and the multipart uploads that
+# did not end in 24 hours. The logs use the disk of the customer. A storage instance has one
+# volume server, so the commands that move or copy volumes are not here.
+scripts = """
+  lock
+  fs.log.purge -daysAgo=7
+  volume.deleteEmpty -quietFor=24h -apply
+  s3.clean.uploads -timeAgo=24h
+  unlock
+"""
+sleep_minutes = 17

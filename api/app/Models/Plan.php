@@ -25,6 +25,9 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  *   allows() and limit(): they give the default value of a feature that the plan does not set.
  * - "reseller_id" is the reseller that made the plan. Only the customers below that reseller
  *   can have the plan (App\Plans\PlanAccess). Null: a plan of the provider.
+ * - "server_group_id" is the server group of the new websites of the plan (App\Services\Placement).
+ *   A plan of a reseller has none: it uses the group of the plan of the reseller
+ *   (placementGroupId()).
  */
 #[Fillable([
     'database_limits',
@@ -39,6 +42,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'networks',
     'php_extensions',
     'reseller_id',
+    'server_group_id',
     'websites',
 ])]
 class Plan extends Model
@@ -121,6 +125,29 @@ class Plan extends Model
     public function reseller(): BelongsTo
     {
         return $this->belongsTo(Customer::class, 'reseller_id');
+    }
+
+    /** The server group of the new websites of the plan, or null for each server that is not reserved. */
+    public function serverGroup(): BelongsTo
+    {
+        return $this->belongsTo(ServerGroup::class);
+    }
+
+    /**
+     * The server group that gets the new websites of the plan, or null. A plan of a reseller
+     * uses the group of the plan of the reseller, and so on up to a plan of the provider: a
+     * reseller cannot put websites on servers that its own plan does not give it.
+     */
+    public function placementGroupId(): ?string
+    {
+        $plan = $this;
+        $seen = [];
+        while ($plan !== null && $plan->reseller_id !== null && ! isset($seen[$plan->id])) {
+            $seen[$plan->id] = true;
+            $plan = Customer::find($plan->reseller_id)?->plan;
+        }
+
+        return $plan?->reseller_id === null ? $plan?->server_group_id : null;
     }
 
     /** The database servers that have this plan. */

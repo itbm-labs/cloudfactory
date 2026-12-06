@@ -64,7 +64,7 @@ func (f *fakeVacation) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		result = map[string]any{"updated": map[string]any{"singleton": nil}}
 	case "SieveScript/get":
-		result = map[string]any{"list": []any{map[string]any{"name": "vacation", "isActive": f.response["isEnabled"]}, map[string]any{"name": "filters", "isActive": f.response["isEnabled"] != true}}}
+		result = map[string]any{"list": []any{map[string]any{"name": "vacation", "isActive": f.response["isEnabled"]}, map[string]any{"name": "rules", "isActive": f.response["isEnabled"] != true}}}
 	default:
 		result = map[string]any{"type": "unknownMethod"}
 		method = "error"
@@ -88,10 +88,10 @@ func TestTheAutoresponderOfAMailbox(t *testing.T) {
 	both(d, func(d *Deps) { d.MailURL = srv.URL })
 
 	got, err := d.GetAutoresponder(ctx, address)
-	if err != nil || got.GetEnabled() || got.GetText() != "Away" || got.GetFilterScript() != "filters" {
+	if err != nil || got.GetEnabled() || got.GetText() != "Away" || got.GetFilterScript() != "rules" || !got.GetFilterScriptRestarts() {
 		t.Fatalf("get %v, err %v", got, err)
 	}
-	want := &agentv1.Autoresponder{Enabled: true, Subject: "Out of office", Text: "I am away.\n\nAnn", StartsAt: "2026-12-20T08:00:00Z", EndsAt: "2027-01-04T23:59:59Z"}
+	want := &agentv1.Autoresponder{Enabled: true, Subject: "Out of office", Text: "I am away.\n\nAnn", StartsAt: "2026-12-20T08:00:00Z", EndsAt: "2027-01-04T23:59:59Z", FilterScript: "rules", FilterScriptRestarts: true}
 	set := &agentv1.SetAutoresponderRequest{Domain: "acme.example.com", LocalPart: "info", Autoresponder: want}
 	if got, err = d.SetAutoresponder(ctx, set); err != nil || got.String() != want.String() {
 		t.Fatalf("set %v, err %v", got, err)

@@ -19,6 +19,7 @@ use App\Services\Branding;
 use App\Services\DatabaseServers;
 use App\Services\Dns\Zones;
 use App\Services\DomainPolicy;
+use App\Services\EdgePages;
 use App\Services\JobDispatcher;
 use App\Services\Notifications\Notifier;
 use App\Services\PanelCertificate;
@@ -228,6 +229,7 @@ class CustomerController extends Controller
             $website->update(['status' => WebsiteStatus::Starting, 'stopped_by_suspension' => false]);
             $jobs->dispatch($website->server, AgentAction::SetWebsitePower, ['websiteId' => $website->id, 'unixUser' => $website->unix_user, 'power' => 'start'], "Start {$website->name} (suspension ended)", $website);
         }
+        EdgePages::suspensionChanged($jobs, $website);
         // The result of the job records the new SFTP state of the website (JobOutcome). The
         // keys stay in the panel, so that the owner does not add them again.
         $sftp = ['websiteId' => $website->id, 'unixUser' => $website->unix_user, 'authorizedKeys' => $website->sftp_keys ?? []];
@@ -254,7 +256,7 @@ class CustomerController extends Controller
     private function checkBrand(array $brand, Customer $reseller, User $user): array
     {
         $before = $reseller->branding ?? [];
-        $brand = array_intersect_key($brand, array_flip(['name', 'colour', 'logo', 'supportEmail', 'panelDomain', 'nameServers', 'mailHost']));
+        $brand = array_intersect_key($brand, array_flip(['name', 'colour', 'logo', 'supportEmail', 'theme', 'locale', 'panelDomain', 'nameServers', 'mailHost']));
         foreach (['panelDomain', 'mailHost'] as $field) {
             if (isset($brand[$field])) {
                 $brand[$field] = strtolower($brand[$field]);
@@ -312,6 +314,7 @@ class CustomerController extends Controller
         if (($before['nameServers'] ?? null) !== ($after['nameServers'] ?? null)) {
             app(Zones::class)->resellerNameServersChanged($reseller);
         }
+        EdgePages::brandChanged($reseller, $before, $after, $this->jobs);
     }
 
     /**

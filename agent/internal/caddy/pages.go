@@ -1,0 +1,76 @@
+package caddy
+
+// The pages that the edge proxy gives in place of a website (docs/edge.md): the page of a
+// stopped website and the page of the maintenance mode. The panel makes the pages with the
+// brand of the customer, and the agent puts them in the route of the website. With no page from
+// the panel, the edge proxy gives a built-in page.
+
+// Maintenance is the maintenance mode of a website. The edge proxy gives the maintenance page
+// with the status 503 to each visitor that is not in Allow.
+type Maintenance struct {
+	// Allow are IP addresses and ranges in CIDR form. A request from one of them goes to the
+	// website as usual, also through its protection.
+	Allow []string
+	// Page is HTML. "" is MaintenancePage.
+	Page string
+}
+
+// MaintenanceRetryAfter is the value of the Retry-After header of the maintenance page, in
+// seconds. A search engine then tries again later, and does not remove the pages of the website.
+const MaintenanceRetryAfter = "600"
+
+// MaintenancePage is the built-in maintenance page.
+const MaintenancePage = `<!doctype html>
+<html lang="en-GB">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Maintenance</title>
+<body style="font-family: system-ui, sans-serif; max-width: 40rem; margin: 4rem auto; padding: 0 1rem">
+<h1>This website is in maintenance</h1>
+<p>We are making changes to this website. Please come back soon.</p>
+</body>
+</html>
+`
+
+// pageResponse is a static answer with an HTML page that no cache keeps.
+func pageResponse(status int, page string, headers map[string]any) map[string]any {
+	h := map[string]any{
+		"Content-Type":  []string{"text/html; charset=utf-8"},
+		"Cache-Control": []string{"no-store"},
+	}
+	for k, v := range headers {
+		h[k] = v
+	}
+	return map[string]any{"handler": "static_response", "status_code": status, "headers": h, "body": page}
+}
+
+// stoppedResponse is the answer for each request to a stopped website: the page from the panel,
+// or StoppedPage.
+func stoppedResponse(page string) map[string]any {
+	if page == "" {
+		page = StoppedPage
+	}
+	return pageResponse(503, page, nil)
+}
+
+// maintenanceHandler puts the maintenance mode in front of the handler of a website. It comes
+// first in the route, before the protection: a visitor gets the page with no more work, and a
+// request from an allowed address goes through the protection as usual.
+func maintenanceHandler(m *Maintenance, next map[string]any) map[string]any {
+	page := m.Page
+	if page == "" {
+		page = MaintenancePage
+	}
+	closed := pageResponse(503, page, map[string]any{"Retry-After": []string{MaintenanceRetryAfter}})
+	var routes []any
+	if len(m.Allow) > 0 {
+		routes = append(routes, map[string]any{
+			"match":    []any{map[string]any{"remote_ip": map[string]any{"ranges": m.Allow}}},
+			"handle":   []any{next},
+			"terminal": true,
+		})
+	}
+	routes = append(routes, map[string]any{"handle": []any{closed}})
+	return map[string]any{"handler": "subroute", "routes": routes}
+}

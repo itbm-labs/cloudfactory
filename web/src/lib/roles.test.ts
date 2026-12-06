@@ -29,3 +29,36 @@ describe("canOpen", () => {
     expect(open("/%73ervers")).toEqual(["administrator"]);
   });
 });
+
+describe("canOpen with the scopes of the session", () => {
+  it("opens a page only with the read or the write scope of its area", () => {
+    expect(canOpen("administrator", "/servers", ["servers:read"])).toBe(true);
+    expect(canOpen("administrator", "/servers/abc", ["servers:write"])).toBe(true);
+    expect(canOpen("administrator", "/servers", ["websites:read"])).toBe(false);
+    expect(canOpen("owner", "/email", ["websites:read", "websites:write"])).toBe(false);
+    expect(canOpen("owner", "/websites/abc/files", ["websites:read"])).toBe(true);
+  });
+
+  it("opens a page with no area for each user of the console", () => {
+    expect(canOpen("administrator", "/overview", [])).toBe(true);
+    expect(canOpen("owner", "/settings", [])).toBe(true);
+    expect(canOpen("owner", "/jobs", [])).toBe(true);
+  });
+
+  it("keeps the rule of the console before the scopes", () => {
+    expect(canOpen("owner", "/servers", ["servers:read"])).toBe(false);
+  });
+});
+
+describe("a member with a list of websites", () => {
+  it("opens only the pages of websites", () => {
+    expect(canOpen("owner", "/websites", undefined, true)).toBe(true);
+    expect(canOpen("owner", "/websites/abc/files", undefined, true)).toBe(true);
+    expect(canOpen("owner", "/settings/tokens", undefined, true)).toBe(true);
+    expect(canOpen("owner", "/websites/new", undefined, true)).toBe(false);
+    expect(canOpen("owner", "/dns", undefined, true)).toBe(false);
+    expect(canOpen("owner", "/account", undefined, true)).toBe(false);
+    expect(canOpen("owner", "/team", undefined, true)).toBe(false);
+    expect(canOpen("owner", "/certificates", undefined, true)).toBe(false);
+  });
+});

@@ -33,7 +33,8 @@ A plugin cannot do these things:
   change its own access.
 - Read the password of the backup repository or the private key of a mailbox, make a join
   token for a server, make a tunnel, or change the tunnel key of a server. The panel refuses
-  these requests from the token of a plugin, with all scopes.
+  these requests from the token of a plugin, with all scopes, and from the token of a page or
+  an action.
 - Get an event or a before hook when it does not have the scope to read that data. See
   [Events](#events) and [Before hooks](#before-hooks).
 
@@ -393,7 +394,8 @@ The page token:
 
 - belongs to the user who opened the page, so the rights of that user apply. An owner sees
   only the websites of the owner.
-- has the scopes of the plugin.
+- has only the scopes of the plugin that the team role of the user also has. For example, a
+  Viewer gets only the read scopes. The answer of the panel gives the scopes of the token.
 - expires after 15 minutes. The web panel sends a new one each 12 minutes.
 - cannot make a different token or a second page token.
 
@@ -416,7 +418,8 @@ When a user selects an action, the panel:
 1. Asks the question of `confirm`, or "Run ... on ...?".
 2. Makes sure that the user can see the target. An owner cannot run an action on the website
    of a different customer.
-3. Makes a token of the user for 15 minutes, with the scopes of the plugin.
+3. Makes a token of the user for 15 minutes, with only the scopes of the plugin that the team
+   role of the user also has. The field `scopes` of the request gives these scopes.
 4. Sends `POST` to the path of the action, with the signed headers of a webhook
    (`Cloudfactory-Event: plugin.action`):
 

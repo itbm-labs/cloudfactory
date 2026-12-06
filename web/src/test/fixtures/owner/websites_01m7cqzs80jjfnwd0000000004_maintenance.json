@@ -1,0 +1,15 @@
+{
+    "request": "GET /websites/01m7cqzs80jjfnwd0000000004/maintenance",
+    "status": 200,
+    "body": {
+        "maintenance": {
+            "enabled": true,
+            "allow": [
+                "192.0.2.10"
+            ],
+            "message": "We are adding the new spring collection.\n\nThe shop opens again at 14:00.",
+            "since": "2026-11-14T09:20:00Z"
+        },
+        "yourAddress": "127.0.0.1"
+    }
+}

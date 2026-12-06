@@ -4,6 +4,7 @@ namespace App\Providers;
 
 use App\Demo\DemoAcme;
 use App\Demo\DemoAgentClient;
+use App\Demo\DemoContainerRegistry;
 use App\Demo\DemoDomainPolicy;
 use App\Demo\DemoLookup;
 use App\Demo\DemoMailDns;
@@ -19,6 +20,7 @@ use App\Services\Notifications\DemoMailTransport;
 use App\Services\Notifications\MailTransport;
 use App\Services\Notifications\SmtpMailTransport;
 use App\Services\Plugins\Outbound;
+use App\Services\Registry\ContainerRegistry;
 use App\Services\Uptime\Probe;
 use Database\Seeders\DemoSeeder;
 use Illuminate\Console\Scheduling\Schedule;
@@ -48,6 +50,8 @@ class DemoServiceProvider extends ServiceProvider
         $this->app->bind(Lookup::class, fn () => self::enabled() ? new DemoLookup : new Lookup);
         // The demonstration mode gets the certificates with DNS validation from a demonstration CA.
         $this->app->bind(Acme::class, fn () => self::enabled() ? new DemoAcme : Acme::fromConfig());
+        // The demonstration mode asks no registry for the digest of a container image of a customer.
+        $this->app->bind(ContainerRegistry::class, fn ($app) => self::enabled() ? new DemoContainerRegistry : new ContainerRegistry($app->make(Outbound::class)));
         // A zone at an external DNS provider gives its claim token, as the real provider does.
         $this->app->bind(DomainPolicy::class, fn () => self::enabled() ? new DemoDomainPolicy : new DomainPolicy);
         // The demonstration mode sends no email. It writes each email to the log.

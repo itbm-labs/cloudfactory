@@ -131,6 +131,8 @@ return [
     'scopes' => [
         'websites:read', 'websites:write',
         'databases:read', 'databases:write',
+        // The storage instances of the customers, and later their buckets and keys.
+        'storage:read', 'storage:write',
         'backups:read', 'backups:write',
         'mail:read', 'mail:write',
         'dns:read', 'dns:write',
@@ -153,5 +155,11 @@ return [
         // An export has the environment variables of all websites of the account. A plugin
         // cannot have this scope.
         'exports:read', 'exports:write',
+        // The settings of the panel that apply to all customers: plans, the default brand, the
+        // backup policy, the secondary DNS servers and the single sign-on providers. Only a
+        // manager of the provider has it (App\Enums\TeamRole).
+        'platform:read', 'platform:write',
+        // The members of the team of the own account of the user, and their roles.
+        'team:read', 'team:write',
     ],
 ];

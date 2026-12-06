@@ -1,0 +1,20 @@
+syntax = "proto3";
+
+// The container images of the customers (docs/container-images.md).
+package cloudfactory.agent.v1;
+
+option go_package = "github.com/itbm/cloudfactory/agent/gen/cloudfactory/agent/v1;agentv1";
+
+// An image that a customer gives from a registry. The image of the website has a digest, and
+// the agent pulls it only by that digest. The agent pulls it into the storage of the Unix user
+// of the website, never into the shared image store, with a signature policy that accepts an
+// image with no signature. The container runs as the other custom images: in the gVisor
+// sandbox, as the Unix user of the website, with the limits of the website.
+message ContainerImage {
+  // The sign-in to a private registry, or empty for a public image. The panel adds the current
+  // values each time that it sends a job with the website, as for the environment variables.
+  // The agent writes them to a file for the pull, and removes the file after the pull. It
+  // does not keep them.
+  string username = 1;
+  string password = 2;
+}

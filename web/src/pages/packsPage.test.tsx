@@ -54,7 +54,8 @@ describe("the runtime of a pack", () => {
     expect((screen.getByLabelText("Install command") as HTMLInputElement).value).toBe("go build -o server .");
     expect(screen.getByText("Application directory")).toBeTruthy();
     expect(screen.queryByText("package.json")).toBeNull();
-    expect(screen.queryByText("Extensions and php.ini")).toBeNull();
+    expect(screen.queryByText("PHP extensions")).toBeNull();
+    expect(screen.queryByText("php.ini")).toBeNull();
   });
 
   it("shows a tile for the runtime on the Apps page, and the own images only in the table", async () => {

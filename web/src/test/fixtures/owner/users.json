@@ -4,10 +4,22 @@
     "body": {
         "data": [
             {
+                "id": 14,
+                "name": "Dev Freelancer",
+                "email": "dev@freelance.example",
+                "role": "owner",
+                "teamRole": "collaborator",
+                "customerId": "01m7cqzs80h56kh10000000004",
+                "totpEnabled": false,
+                "mustChangePassword": false,
+                "createdAt": "2026-11-09T10:00:00+00:00"
+            },
+            {
                 "id": 5,
                 "name": "Morgan Finance",
                 "email": "finance@acme.example.com",
                 "role": "owner",
+                "teamRole": "viewer",
                 "customerId": "01m7cqzs80h56kh10000000004",
                 "totpEnabled": false,
                 "mustChangePassword": false,
@@ -18,6 +30,7 @@
                 "name": "Olu Owner",
                 "email": "owner@example.com",
                 "role": "owner",
+                "teamRole": "manager",
                 "customerId": "01m7cqzs80h56kh10000000004",
                 "totpEnabled": false,
                 "mustChangePassword": false,

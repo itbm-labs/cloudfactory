@@ -21,7 +21,8 @@ class ImageController extends Controller
 {
     public function index(): JsonResponse
     {
-        return response()->json(['data' => Image::with('pack')->withCount('websites')->orderBy('name')->get()->map(fn (Image $i) => self::present($i))]);
+        // The container images of the customers are on their own page (ContainerImageController).
+        return response()->json(['data' => Image::with('pack')->whereNull('customer_id')->withCount('websites')->orderBy('name')->get()->map(fn (Image $i) => self::present($i))]);
     }
 
     /**
@@ -30,7 +31,7 @@ class ImageController extends Controller
      */
     public function runtimes(Request $request): JsonResponse
     {
-        $images = Image::with('pack')->where('family', '!=', 'edge')
+        $images = Image::with('pack')->where('family', '!=', 'edge')->whereNull('customer_id')
             ->when(! $request->user()->isAdministrator(), fn ($q) => $q->where('custom', false))
             ->orderBy('name')->get();
 
@@ -65,7 +66,7 @@ class ImageController extends Controller
 
     public function update(Request $request, string $id): JsonResponse
     {
-        $image = Image::with('pack')->findOrFail($id);
+        $image = Image::with('pack')->whereNull('customer_id')->findOrFail($id);
         $data = $request->validate(['policy' => ['sometimes', Rule::enum(UpdatePolicy::class)], ...($image->custom ? self::runRules() : [])]);
         $image->update(self::fields($data));
         Audit::record($request, 'Changed image', $image->name.(isset($data['policy']) ? ": {$data['policy']}" : ''));
@@ -76,7 +77,7 @@ class ImageController extends Controller
     /** FR-1110: check the registry for a new version of this image now. */
     public function check(Request $request, string $id, RolloutEngine $rollouts): JsonResponse
     {
-        $image = Image::findOrFail($id);
+        $image = Image::whereNull('customer_id')->findOrFail($id);
         $checker = new ImageUpdateChecker(new RegistryClient, CosignVerifier::fromConfig(), $rollouts);
         $checker->check($image);
         Audit::record($request, 'Checked image for updates', $image->name);

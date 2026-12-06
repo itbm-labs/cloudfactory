@@ -659,11 +659,12 @@ class DatabaseServerTest extends TestCase
 
         $jobId = $this->postJson("/api/v1/websites/{$this->website->id}/snapshots/{$snapshot->id}/restore", ['scope' => 'database', 'item' => "mariadb:{$name}"])->assertAccepted()->json('job.id');
         $this->assertSame($serverId, AgentJob::findOrFail($jobId)->payload['databaseServer']);
-        // A full restore has no database.
+        // G18: a full restore also restores the database, in its database server.
         // A website has one backup or restore at a time, so the jobs from before are complete.
         AgentJob::whereIn('state', ['queued', 'running'])->update(['state' => 'succeeded']);
         $jobId = $this->postJson("/api/v1/websites/{$this->website->id}/snapshots/{$snapshot->id}/restore", ['scope' => 'website'])->assertAccepted()->json('job.id');
         $this->assertArrayNotHasKey('databaseServer', AgentJob::findOrFail($jobId)->payload);
+        $this->assertSame([['engine' => 'mariadb', 'name' => $name, 'dumpSha256' => str_repeat('a', 64), 'databaseServer' => $serverId]], AgentJob::findOrFail($jobId)->payload['databases']);
 
         // The agent restores into the database server that has the database now.
         $this->website->databases()->delete();

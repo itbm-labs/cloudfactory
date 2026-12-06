@@ -20,5 +20,7 @@ export default defineConfig({
     // Each test file runs in its own VM context in a shared process. A new process for each
     // file made the tests 2.5 times slower. The files still do not share modules or a DOM.
     pool: "vmForks",
+    // The tests do not load CSS. lib/theme.test.ts reads the colours of the themes in app.css.
+    css: { include: [/\/styles\/app\.css/] },
   },
 });

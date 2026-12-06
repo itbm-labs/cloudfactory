@@ -63,9 +63,10 @@ class DemoFixtures extends Command
         config(['cloudfactory.agent.latest_version' => DemoSeeder::AGENT]);
         // The demo agent gives the files and the logs of the sample websites, and the cache of
         // its files is in memory. The sample data has encrypted values: a computer with no
-        // key gets a key for this command only.
-        $before = ['cache.default' => config('cache.default'), 'app.key' => config('app.key')];
-        config(['cache.default' => 'array', 'app.key' => config('app.key') ?: 'base64:'.base64_encode(random_bytes(32))]);
+        // key gets a key for this command only. An error answer has no trace, because the
+        // trace has the paths of the computer.
+        $before = ['cache.default' => config('cache.default'), 'app.key' => config('app.key'), 'app.debug' => config('app.debug')];
+        config(['cache.default' => 'array', 'app.key' => config('app.key') ?: 'base64:'.base64_encode(random_bytes(32)), 'app.debug' => false]);
         app()->instance(AgentClient::class, new DemoAgentClient);
         StableValues::start();
         try {

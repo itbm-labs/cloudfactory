@@ -8,6 +8,7 @@ use App\Models\AccountExportPart;
 use App\Models\Customer;
 use App\Services\Audit;
 use App\Services\Exports\AccountExports;
+use App\Services\SupportSession;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -37,12 +38,17 @@ class AccountExportController extends Controller
             ->when($request->query('customerId'), fn (Builder $q, string $id) => $q->where('customer_id', $id))
             ->with(['customer', 'user', 'parts'])->latest()->orderByDesc('id')->limit(100)->get();
 
-        return response()->json(['data' => $exports->map(fn (AccountExport $e) => self::present($e))->values()]);
+        // Audit finding S9: a customer does not see the name of the staff member who made an export.
+        $hidden = Audit::hiddenActors($exports, $request->user()->visibleCustomerIds());
+
+        return response()->json(['data' => $exports->map(fn (AccountExport $e) => self::present($e, $hidden[$e->id] ?? null))->values()]);
     }
 
     public function show(Request $request, string $id): JsonResponse
     {
-        return response()->json(self::present($this->find($request, $id)));
+        $export = $this->find($request, $id);
+
+        return response()->json(self::present($export, Audit::hiddenActors(collect([$export]), $request->user()->visibleCustomerIds())[$export->id] ?? null));
     }
 
     public function store(Request $request): JsonResponse
@@ -60,10 +66,12 @@ class AccountExportController extends Controller
         }
         abort_unless($user->canSeeCustomer($customerId), 404, 'Not found.');
         $customer = Customer::findOrFail($customerId);
-        $export = $this->exports->start($customer, $user, (bool) ($data['files'] ?? true), (bool) ($data['databases'] ?? true));
+        // In a support session, the staff member makes the export (Audit::actorId).
+        $export = $this->exports->start($customer, SupportSession::staff($request) ?? $user, (bool) ($data['files'] ?? true), (bool) ($data['databases'] ?? true));
         Audit::record($request, 'Started account export', $customer->name, $customer->id);
+        $export->load(['customer', 'user', 'parts']);
 
-        return response()->json(self::present($export->load(['customer', 'user', 'parts'])), 202);
+        return response()->json(self::present($export, Audit::hiddenActors(collect([$export]), $user->visibleCustomerIds())[$export->id] ?? null), 202);
     }
 
     /**
@@ -138,8 +146,11 @@ class AccountExportController extends Controller
         return response()->json(null, 204);
     }
 
-    /** @return array<string, mixed> */
-    public static function present(AccountExport $e): array
+    /**
+     * @param  string|null  $hiddenActor  the text in place of the name of the person who made the export (Audit::hiddenActors)
+     * @return array<string, mixed>
+     */
+    public static function present(AccountExport $e, ?string $hiddenActor = null): array
     {
         $parts = $e->parts;
 
@@ -158,7 +169,7 @@ class AccountExportController extends Controller
             // The items that are not in the archive, for example the messages of the mailboxes.
             'warnings' => array_values($e->description['warnings'] ?? []),
             'error' => $e->error,
-            'createdBy' => $e->user?->name,
+            'createdBy' => $hiddenActor ?? $e->user?->name,
             'createdAt' => $e->created_at?->toIso8601String(),
             'finishedAt' => $e->finished_at?->toIso8601String(),
             'expiresAt' => $e->expires_at?->toIso8601String(),

@@ -13,12 +13,13 @@ import (
 
 // autoresponder is the autoresponder of a mailbox, as the panel API gives it.
 type autoresponder struct {
-	Enabled      bool    `json:"enabled"`
-	Subject      *string `json:"subject"`
-	Text         string  `json:"text"`
-	StartsAt     *string `json:"startsAt"`
-	EndsAt       *string `json:"endsAt"`
-	FilterScript *string `json:"filterScript,omitempty"`
+	Enabled              bool    `json:"enabled"`
+	Subject              *string `json:"subject"`
+	Text                 string  `json:"text"`
+	StartsAt             *string `json:"startsAt"`
+	EndsAt               *string `json:"endsAt"`
+	FilterScript         *string `json:"filterScript,omitempty"`
+	FilterScriptRestarts bool    `json:"filterScriptRestarts,omitempty"`
 }
 
 // mailAutoresponder shows or changes the autoresponder of a mailbox. The mail server keeps it,
@@ -91,7 +92,7 @@ func (a *app) mailAutoresponder(ctx context.Context, args []string) error {
 	}
 	if changed {
 		body := cur
-		body.FilterScript = nil
+		body.FilterScript, body.FilterScriptRestarts = nil, false
 		var out struct {
 			Autoresponder autoresponder `json:"autoresponder"`
 		}
@@ -115,7 +116,11 @@ func (a *app) mailAutoresponder(ctx context.Context, args []string) error {
 	}
 	fmt.Fprintf(a.out, "Autoresponder: %s\nSubject:       %s\nFirst day:     %s\nLast day:      %s\n", state, show(cur.Subject, `"Auto:" and the subject of the message`), show(cur.StartsAt, "none"), show(cur.EndsAt, "none"))
 	if cur.FilterScript != nil {
-		fmt.Fprintf(a.out, "The mailbox has the filter rules %q. They stop while the autoresponder is on, and they do not start again after.\n", *cur.FilterScript)
+		again := "After the autoresponder, turn them on again in the mail program that made them."
+		if cur.FilterScriptRestarts {
+			again = "They start again when you turn off the autoresponder with the panel or cf."
+		}
+		fmt.Fprintf(a.out, "The filter rules %q of the mailbox stop while the autoresponder is on. %s\n", *cur.FilterScript, again)
 	}
 	fmt.Fprintf(a.out, "\n%s\n", cur.Text)
 	return nil

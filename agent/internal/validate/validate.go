@@ -60,8 +60,12 @@ func PanelDomain(s string) error {
 // and the agent and the edge proxy have their own ports.
 func SftpPort(port int) error {
 	switch port {
-	case 22, 80, 443, 3306, 5432, 6379, 7443, 8080, 8443, 19080, 19081, 19432, 19443, 19514:
+	case 22, 80, 443, 3306, 5432, 6379, 7443, 8080, 8443, 19080, 19081, 19432, 19443, 19514, 19515:
 		return fmt.Errorf("the SFTP port %d is in use by a different service", port)
+	}
+	// The ports of the storage instances (quadlet.StorageFirstPort).
+	if port >= 18000 && port <= 18999 {
+		return fmt.Errorf("the SFTP port %d is in the range of the storage ports (18000 to 18999)", port)
 	}
 	// The ports of the website containers (actions.NewState).
 	if port >= 20000 && port <= 29999 {
@@ -164,6 +168,15 @@ func PanelURL(s string) error {
 func Port(p int32) error {
 	if p < 0 || p > 65535 {
 		return fmt.Errorf("the port %d is not valid", p)
+	}
+	return nil
+}
+
+// MailLogStatus checks the state of an entry of the delivery log: one of the set
+// "mailLogStatuses" of schema/input-rules.json.
+func MailLogStatus(s string) error {
+	if !slices.Contains(mailLogStatuses, s) {
+		return fmt.Errorf("validate: %q is not a state of the delivery log", s)
 	}
 	return nil
 }

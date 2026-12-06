@@ -11,6 +11,7 @@ use App\Jobs\SendJobToAgent;
 use App\Models\AgentJob;
 use App\Models\Database;
 use App\Models\Image;
+use App\Models\MailDomain;
 use App\Models\Server;
 use App\Models\User;
 use App\Models\Website;
@@ -127,6 +128,24 @@ class DemoTest extends TestCase
         $failed = $this->postJson('/api/v1/mail/mailboxes', ['domainId' => $domain, 'localPart' => 'fail', 'quotaBytes' => 1024 ** 3])->assertStatus(202);
         $this->assertSame(JobState::Failed, $this->runJob($failed->json('job.id'))->state);
         $this->getJson('/api/v1/mail/mailboxes?domainId='.$domain)->assertJsonPath('data.0.status', 'failed')->assertJsonPath('data.1.status', 'active');
+    }
+
+    public function test_the_demo_agent_has_a_delivery_log_with_only_the_entries_of_the_domain(): void
+    {
+        $this->seed(DemoSeeder::class);
+        $this->signInAs('owner@example.com');
+        $base = '/api/v1/mail/domains/'.MailDomain::where('name', 'acme.example.com')->value('id').'/logs';
+
+        $logs = $this->getJson("{$base}?limit=50")->assertOk()->assertJsonCount(50, 'entries')->assertJsonPath('partial', false)
+            ->assertJsonStructure(['entries' => [['at', 'status', 'event', 'queueId', 'sender', 'recipients', 'account', 'remote', 'code', 'detail', 'size']], 'next', 'readBackTo'])->json();
+        $older = $this->getJson("{$base}?limit=50&cursor={$logs['next']}")->assertOk()->json('entries');
+        $this->assertLessThanOrEqual($logs['entries'][49]['at'], $older[0]['at']);
+        $acme = fn (?string $address) => str_ends_with((string) $address, '@acme.example.com');
+        foreach ([...$logs['entries'], ...$older] as $e) {
+            $this->assertTrue($acme($e['sender']) || $acme($e['account']) || array_filter($e['recipients'], $acme) === $e['recipients'], 'An entry of a different customer: '.json_encode($e));
+        }
+        $this->assertSame(['bounced'], array_values(array_unique($this->getJson("{$base}?status=bounced")->assertOk()->json('entries.*.status'))));
+        $this->getJson("{$base}?address=info@acme.example.com&q=queued")->assertOk()->assertJsonPath('entries.0.detail', fn (string $d) => str_contains(strtolower($d), 'queued'));
     }
 
     public function test_the_demo_agent_completes_a_new_website_with_no_server(): void

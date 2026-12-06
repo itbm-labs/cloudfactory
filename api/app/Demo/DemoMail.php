@@ -22,7 +22,7 @@ class DemoMail
             'startsAt' => '2026-12-19T00:00:00Z',
             'endsAt' => '2027-01-04T23:59:59Z',
         ],
-        'finance@acme.example.com' => ['filterScript' => 'filters'],
+        'finance@acme.example.com' => ['filterScript' => 'roundcube', 'filterScriptRestarts' => true],
     ];
 
     /**
@@ -60,9 +60,10 @@ class DemoMail
             'text' => (string) ($a['text'] ?? ''),
             'startsAt' => (string) ($a['startsAt'] ?? ''),
             'endsAt' => (string) ($a['endsAt'] ?? ''),
-            // As on a real mail server, the autoresponder stops the filter rules of the
-            // mailbox, and they do not start again when the autoresponder is off.
-            'filterScript' => ! $enabled && ! ($current['enabled'] ?? false) ? ($current['filterScript'] ?? '') : '',
+            // As on a real mail server, the filter rules of a mail program stop while the
+            // autoresponder is on, and start again when it is off.
+            'filterScript' => $current['filterScript'] ?? '',
+            'filterScriptRestarts' => $current['filterScriptRestarts'] ?? false,
         ];
         Cache::forever($key, $next);
 

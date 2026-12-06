@@ -1,0 +1,13 @@
+{
+    "request": "GET /websites/01m7cqzs80jjfnwd0000000006/maintenance",
+    "status": 200,
+    "body": {
+        "maintenance": {
+            "enabled": false,
+            "allow": [],
+            "message": null,
+            "since": null
+        },
+        "yourAddress": "127.0.0.1"
+    }
+}

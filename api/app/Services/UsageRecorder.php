@@ -392,7 +392,8 @@ class UsageRecorder
         try {
             $customer = $alert->customer;
             if ($customer) {
-                app($notifier)->usageAlert($customer, self::describe($alert), "usage:{$alert->id}:{$alert->level}");
+                $website = $alert->subject_type === UsageAlert::WEBSITE ? Website::find($alert->subject_id) : null;
+                app($notifier)->usageAlert($customer, self::describe($alert), "usage:{$alert->id}:{$alert->level}", $website);
             }
         } catch (Throwable $e) {
             // A failed email does not stop the report of the agent.

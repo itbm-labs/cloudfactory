@@ -9,28 +9,39 @@
 # (docs/architecture.md#protection-of-a-website):
 # - coraza-caddy: the firewall, Coraza with the OWASP Core Rule Set (Apache-2.0).
 # - caddy-ratelimit: the sign-in limit (Apache-2.0).
+#
+# Two modules are for the page cache of the websites (docs/edge.md#page-cache):
+# - cache-handler: the cache, Souin (Apache-2.0).
+# - storages/otter: the memory store of the cache (Apache-2.0).
 FROM --platform=$BUILDPLATFORM docker.io/library/golang:1.27.4-alpine AS caddy
 ARG TARGETOS TARGETARCH
 ARG CADDY_VERSION=v2.11.7
 ARG X_NET_VERSION=v0.61.0
 ARG CORAZA_CADDY_VERSION=v2.6.2
 ARG CADDY_RATELIMIT_VERSION=v0.1.0
+ARG CACHE_HANDLER_VERSION=v0.17.0
+ARG OTTER_STORAGE_VERSION=v0.0.23
 WORKDIR /src
 RUN printf '%s\n' 'package main' \
       'import (' \
       '	caddycmd "github.com/caddyserver/caddy/v2/cmd"' \
       '	_ "github.com/caddyserver/caddy/v2/modules/standard"' \
+      '	_ "github.com/caddyserver/cache-handler"' \
       '	_ "github.com/corazawaf/coraza-caddy/v2"' \
+      '	_ "github.com/darkweak/storages/otter/caddy"' \
       '	_ "github.com/mholt/caddy-ratelimit"' \
       ')' \
       'func main() { caddycmd.Main() }' > main.go \
  && go mod init cloudfactory/caddy \
  && go get "github.com/caddyserver/caddy/v2@${CADDY_VERSION}" "golang.org/x/net@${X_NET_VERSION}" \
       "github.com/corazawaf/coraza-caddy/v2@${CORAZA_CADDY_VERSION}" "github.com/mholt/caddy-ratelimit@${CADDY_RATELIMIT_VERSION}" \
+      "github.com/caddyserver/cache-handler@${CACHE_HANDLER_VERSION}" "github.com/darkweak/storages/otter/caddy@${OTTER_STORAGE_VERSION}" \
  && go mod tidy \
  && CGO_ENABLED=0 GOOS="${TARGETOS:-linux}" GOARCH="${TARGETARCH:-amd64}" go build -trimpath -ldflags "-s -w" -o /usr/bin/caddy . \
- && go version -m /usr/bin/caddy | grep -E "^/usr/bin/caddy|caddy/v2|x/net|coraza|ratelimit" \
+ && go version -m /usr/bin/caddy | grep -E "^/usr/bin/caddy|caddy/v2|x/net|coraza|ratelimit|cache-handler|otter" \
+ && go version -m /usr/bin/caddy | grep -q "github.com/caddyserver/cache-handler" \
  && go version -m /usr/bin/caddy | grep -q "github.com/corazawaf/coraza-caddy/v2" \
+ && go version -m /usr/bin/caddy | grep -q "github.com/darkweak/storages/otter/caddy" \
  && go version -m /usr/bin/caddy | grep -q "github.com/mholt/caddy-ratelimit"
 
 FROM docker.io/library/caddy:2.11-alpine

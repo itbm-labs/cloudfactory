@@ -95,8 +95,8 @@ function AutoresponderForm({ mailbox, current, save, onSaved }: { mailbox: Mailb
       {enabled && current.filterScript && (
         <div className="alert alert-warning" role="note" style={{ marginTop: 12 }}>
           <p>
-            This mailbox has its own filter rules (“{current.filterScript}”). The mail server uses one set of rules for each mailbox, so the filter rules stop while the autoresponder is on.
-            After you turn off the autoresponder, turn on the filter rules again in the webmail.
+            The filter rules “{current.filterScript}” of this mailbox stop while the autoresponder is on, because the mail server uses one set of rules for each mailbox. Usually these are the rules of a mail program.{" "}
+            {current.filterScriptRestarts ? "They start again when you turn off the autoresponder here." : "After the autoresponder, turn them on again in the mail program that made them."}
           </p>
         </div>
       )}

@@ -10,7 +10,7 @@ func marshalWebsite(w *agentv1.Website) ([]byte, error) {
 	if w == nil {
 		return []byte("{}"), nil
 	}
-	return protojson.Marshal(w)
+	return protojson.Marshal(withoutRegistryLogin(w))
 }
 
 func unmarshalWebsite(b []byte, w *agentv1.Website) error {

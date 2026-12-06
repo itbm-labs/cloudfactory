@@ -27,6 +27,8 @@ use Illuminate\Validation\ValidationException;
  *   customers then have these names in their NS and SOA records.
  * - A reseller can also set a mail host name, for example mail.agency.example. The email
  *   hosting of the panel shows it to the customers of the reseller.
+ * - A brand gives the default theme and language of the web panel. Each user can choose its
+ *   own (InterfacePreferences).
  */
 class Branding
 {
@@ -52,7 +54,7 @@ class Branding
      * The default brand of the administrator, with the built-in values for each field that the
      * administrator did not set.
      *
-     * @return array{name: string, colour: string, logo: ?string, supportEmail: ?string}
+     * @return array{name: string, colour: string, logo: ?string, supportEmail: ?string, theme: string, locale: ?string}
      */
     public static function defaults(): array
     {
@@ -63,6 +65,9 @@ class Branding
             'colour' => $saved['colour'] ?? self::COLOUR,
             'logo' => $saved['logo'] ?? null,
             'supportEmail' => $saved['supportEmail'] ?? null,
+            'theme' => $saved['theme'] ?? InterfacePreferences::DEFAULT_THEME,
+            // Null: the language of the browser.
+            'locale' => $saved['locale'] ?? null,
         ];
     }
 
@@ -113,6 +118,8 @@ class Branding
             'colour' => $own['colour'] ?? self::COLOUR,
             'logo' => $own['logo'] ?? null,
             'supportEmail' => $own['supportEmail'] ?? $reseller->email,
+            'theme' => $own['theme'] ?? InterfacePreferences::DEFAULT_THEME,
+            'locale' => $own['locale'] ?? null,
             'source' => 'reseller',
             'builtIn' => false,
             'panelDomain' => $own['panelDomain'] ?? PanelCertificate::domain(),
@@ -133,14 +140,14 @@ class Branding
      * that reseller. Else it is the default brand. It has only the fields that a person who
      * has not signed in can see.
      *
-     * @return array{name: string, colour: string, logo: ?string, supportEmail: ?string, builtIn: bool}
+     * @return array{name: string, colour: string, logo: ?string, supportEmail: ?string, theme: string, locale: ?string, builtIn: bool}
      */
     public static function forHost(string $host): array
     {
         $reseller = self::resellerForHost($host);
         $brand = $reseller ? self::forCustomer($reseller) : self::forCustomer(null);
 
-        return array_intersect_key($brand, array_flip(['name', 'colour', 'logo', 'supportEmail', 'builtIn']));
+        return array_intersect_key($brand, array_flip(['name', 'colour', 'logo', 'supportEmail', 'theme', 'locale', 'builtIn']));
     }
 
     /** The reseller that has this panel domain, or null for the panel. */
@@ -221,6 +228,7 @@ class Branding
             // A data URL, for example data:image/png;base64,iVBORw0...
             $prefix.'logo' => ['sometimes', 'nullable', 'string', 'max:'.(self::LOGO_BYTES * 4 / 3 + 100)],
             $prefix.'supportEmail' => ['sometimes', 'nullable', 'email', 'max:200'],
+            ...InterfacePreferences::rules($prefix),
         ];
     }
 

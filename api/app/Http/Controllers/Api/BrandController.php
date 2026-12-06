@@ -5,6 +5,8 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Services\Audit;
 use App\Services\Branding;
+use App\Services\EdgePages;
+use App\Services\JobDispatcher;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -38,6 +40,7 @@ class BrandController extends Controller
             $data['logo'] = Branding::logo($data['logo'], 'logo');
         }
         Branding::saveDefaults($data);
+        EdgePages::reapply(null, app(JobDispatcher::class));
         Audit::record($request, 'Changed the default brand', Branding::defaults()['name']);
 
         return response()->json(Branding::defaults());

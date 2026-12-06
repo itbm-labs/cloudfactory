@@ -1,0 +1,763 @@
+{
+    "request": "GET /mail/domains/01m7cqzs80bccfqj0000000002/logs?limit=50",
+    "status": 200,
+    "body": {
+        "entries": [
+            {
+                "at": "2026-11-14T09:56:17.978172Z",
+                "status": "delivered",
+                "event": "message-ingest.ham",
+                "queueId": "340671041920118343",
+                "sender": "tom.hughes@outlook.example.com",
+                "recipients": [
+                    "hello@cornerbakery.example.org"
+                ],
+                "account": null,
+                "remote": null,
+                "code": null,
+                "detail": "Message ingested",
+                "size": 3802898
+            },
+            {
+                "at": "2026-11-14T09:56:17.355172Z",
+                "status": "accepted",
+                "event": "queue.message-queued",
+                "queueId": "340671041920118343",
+                "sender": "tom.hughes@outlook.example.com",
+                "recipients": [
+                    "hello@cornerbakery.example.org"
+                ],
+                "account": null,
+                "remote": "2001:db8:5::25",
+                "code": null,
+                "detail": "Queued message for delivery",
+                "size": 3802898
+            },
+            {
+                "at": "2026-11-14T09:55:10.479600Z",
+                "status": "delivered",
+                "event": "message-ingest.ham",
+                "queueId": "349918568247431095",
+                "sender": "orders@outlook.example.com",
+                "recipients": [
+                    "orders@cornerbakery.example.org"
+                ],
+                "account": null,
+                "remote": null,
+                "code": null,
+                "detail": "Message ingested",
+                "size": 44900
+            },
+            {
+                "at": "2026-11-14T09:55:10.167600Z",
+                "status": "accepted",
+                "event": "queue.message-queued",
+                "queueId": "349918568247431095",
+                "sender": "orders@outlook.example.com",
+                "recipients": [
+                    "orders@cornerbakery.example.org"
+                ],
+                "account": null,
+                "remote": "198.51.100.14",
+                "code": null,
+                "detail": "Queued message for delivery",
+                "size": 44900
+            },
+            {
+                "at": "2026-11-14T09:45:57.038278Z",
+                "status": "delivered",
+                "event": "delivery.delivered",
+                "queueId": "344510302914708894",
+                "sender": "orders@cornerbakery.example.org",
+                "recipients": [
+                    "morgan@mailbox.example.net"
+                ],
+                "account": null,
+                "remote": "smtp.relay.example.net",
+                "code": 250,
+                "detail": "250 2.0.0 Ok: queued as 6FFC3",
+                "size": 8132
+            },
+            {
+                "at": "2026-11-14T09:45:54.746278Z",
+                "status": "accepted",
+                "event": "queue.authenticated-message-queued",
+                "queueId": "344510302914708894",
+                "sender": "orders@cornerbakery.example.org",
+                "recipients": [
+                    "morgan@mailbox.example.net"
+                ],
+                "account": "orders@cornerbakery.example.org",
+                "remote": "2001:db8:4e::7a",
+                "code": null,
+                "detail": "Queued message submission for delivery",
+                "size": 8132
+            },
+            {
+                "at": "2026-11-14T09:38:48.750572Z",
+                "status": "delivered",
+                "event": "message-ingest.ham",
+                "queueId": "347294239913874059",
+                "sender": "hello@cornerbakery.example.org",
+                "recipients": [
+                    "orders@cornerbakery.example.org"
+                ],
+                "account": null,
+                "remote": null,
+                "code": null,
+                "detail": "Message ingested",
+                "size": 8896
+            },
+            {
+                "at": "2026-11-14T09:38:48.367572Z",
+                "status": "accepted",
+                "event": "queue.authenticated-message-queued",
+                "queueId": "347294239913874059",
+                "sender": "hello@cornerbakery.example.org",
+                "recipients": [
+                    "orders@cornerbakery.example.org"
+                ],
+                "account": "hello@cornerbakery.example.org",
+                "remote": "192.0.2.44",
+                "code": null,
+                "detail": "Queued message submission for delivery",
+                "size": 8896
+            },
+            {
+                "at": "2026-11-14T09:34:52.479399Z",
+                "status": "delivered",
+                "event": "message-ingest.ham",
+                "queueId": "348561391380429790",
+                "sender": "orders@cornerbakery.example.org",
+                "recipients": [
+                    "hello@cornerbakery.example.org"
+                ],
+                "account": null,
+                "remote": null,
+                "code": null,
+                "detail": "Message ingested",
+                "size": 1629148
+            },
+            {
+                "at": "2026-11-14T09:34:52.293399Z",
+                "status": "accepted",
+                "event": "queue.authenticated-message-queued",
+                "queueId": "348561391380429790",
+                "sender": "orders@cornerbakery.example.org",
+                "recipients": [
+                    "hello@cornerbakery.example.org"
+                ],
+                "account": "orders@cornerbakery.example.org",
+                "remote": "192.0.2.44",
+                "code": null,
+                "detail": "Queued message submission for delivery",
+                "size": 1629148
+            },
+            {
+                "at": "2026-11-14T09:26:28.186291Z",
+                "status": "delivered",
+                "event": "message-ingest.ham",
+                "queueId": "347407986546155873",
+                "sender": "tom.hughes@outlook.example.com",
+                "recipients": [
+                    "orders@cornerbakery.example.org"
+                ],
+                "account": null,
+                "remote": null,
+                "code": null,
+                "detail": "Message ingested",
+                "size": 58967
+            },
+            {
+                "at": "2026-11-14T09:26:27.314291Z",
+                "status": "accepted",
+                "event": "queue.message-queued",
+                "queueId": "347407986546155873",
+                "sender": "tom.hughes@outlook.example.com",
+                "recipients": [
+                    "orders@cornerbakery.example.org"
+                ],
+                "account": null,
+                "remote": "192.0.2.77",
+                "code": null,
+                "detail": "Queued message for delivery",
+                "size": 58967
+            },
+            {
+                "at": "2026-11-14T09:25:59.489029Z",
+                "status": "delivered",
+                "event": "delivery.delivered",
+                "queueId": "342006646380491814",
+                "sender": "hello@cornerbakery.example.org",
+                "recipients": [
+                    "morgan@gmail.example.com"
+                ],
+                "account": null,
+                "remote": "smtp.relay.example.net",
+                "code": 250,
+                "detail": "250 2.0.0 Ok: queued as 29D27",
+                "size": 6067
+            },
+            {
+                "at": "2026-11-14T09:21:00.932540Z",
+                "status": "delivered",
+                "event": "message-ingest.ham",
+                "queueId": "346882959566823690",
+                "sender": "sales@acme.example.com",
+                "recipients": [
+                    "hello@cornerbakery.example.org"
+                ],
+                "account": null,
+                "remote": null,
+                "code": null,
+                "detail": "Message ingested",
+                "size": 48169
+            },
+            {
+                "at": "2026-11-14T09:21:00.573540Z",
+                "status": "accepted",
+                "event": "queue.authenticated-message-queued",
+                "queueId": "346882959566823690",
+                "sender": "sales@acme.example.com",
+                "recipients": [
+                    "hello@cornerbakery.example.org"
+                ],
+                "account": null,
+                "remote": null,
+                "code": null,
+                "detail": "Queued message submission for delivery",
+                "size": 48169
+            },
+            {
+                "at": "2026-11-14T09:11:35.550029Z",
+                "status": "deferred",
+                "event": "delivery.dsn-temp-fail",
+                "queueId": "342006646380491814",
+                "sender": "hello@cornerbakery.example.org",
+                "recipients": [
+                    "morgan@gmail.example.com"
+                ],
+                "account": null,
+                "remote": "smtp.relay.example.net",
+                "code": 451,
+                "detail": "451 4.7.1 Try again later",
+                "size": 6067
+            },
+            {
+                "at": "2026-11-14T09:11:32.996029Z",
+                "status": "accepted",
+                "event": "queue.authenticated-message-queued",
+                "queueId": "342006646380491814",
+                "sender": "hello@cornerbakery.example.org",
+                "recipients": [
+                    "morgan@gmail.example.com"
+                ],
+                "account": "hello@cornerbakery.example.org",
+                "remote": "192.0.2.44",
+                "code": null,
+                "detail": "Queued message submission for delivery",
+                "size": 6067
+            },
+            {
+                "at": "2026-11-14T09:04:00.073935Z",
+                "status": "delivered",
+                "event": "delivery.delivered",
+                "queueId": "342683899470439032",
+                "sender": "orders@cornerbakery.example.org",
+                "recipients": [
+                    "morgan@gmail.example.com",
+                    "accounts@partner.example.net"
+                ],
+                "account": null,
+                "remote": "smtp.relay.example.net",
+                "code": 250,
+                "detail": "250 2.0.0 Ok: queued as 42C6C",
+                "size": 28012
+            },
+            {
+                "at": "2026-11-14T09:03:58.182935Z",
+                "status": "accepted",
+                "event": "queue.authenticated-message-queued",
+                "queueId": "342683899470439032",
+                "sender": "orders@cornerbakery.example.org",
+                "recipients": [
+                    "morgan@gmail.example.com",
+                    "accounts@partner.example.net"
+                ],
+                "account": "orders@cornerbakery.example.org",
+                "remote": "192.0.2.44",
+                "code": null,
+                "detail": "Queued message submission for delivery",
+                "size": 28012
+            },
+            {
+                "at": "2026-11-14T08:58:10.546592Z",
+                "status": "delivered",
+                "event": "message-ingest.ham",
+                "queueId": "340554636023756872",
+                "sender": "orders@cornerbakery.example.org",
+                "recipients": [
+                    "hello@cornerbakery.example.org"
+                ],
+                "account": null,
+                "remote": null,
+                "code": null,
+                "detail": "Message ingested",
+                "size": 33761
+            },
+            {
+                "at": "2026-11-14T08:58:10.200592Z",
+                "status": "accepted",
+                "event": "queue.authenticated-message-queued",
+                "queueId": "340554636023756872",
+                "sender": "orders@cornerbakery.example.org",
+                "recipients": [
+                    "hello@cornerbakery.example.org"
+                ],
+                "account": "orders@cornerbakery.example.org",
+                "remote": "2001:db8:4e::7a",
+                "code": null,
+                "detail": "Queued message submission for delivery",
+                "size": 33761
+            },
+            {
+                "at": "2026-11-14T08:54:09.534555Z",
+                "status": "delivered",
+                "event": "message-ingest.ham",
+                "queueId": "347373895477414366",
+                "sender": "hello@cornerbakery.example.org",
+                "recipients": [
+                    "orders@cornerbakery.example.org"
+                ],
+                "account": null,
+                "remote": null,
+                "code": null,
+                "detail": "Message ingested",
+                "size": 24011
+            },
+            {
+                "at": "2026-11-14T08:54:09.161555Z",
+                "status": "accepted",
+                "event": "queue.authenticated-message-queued",
+                "queueId": "347373895477414366",
+                "sender": "hello@cornerbakery.example.org",
+                "recipients": [
+                    "orders@cornerbakery.example.org"
+                ],
+                "account": "hello@cornerbakery.example.org",
+                "remote": "2001:db8:4e::7a",
+                "code": null,
+                "detail": "Queued message submission for delivery",
+                "size": 24011
+            },
+            {
+                "at": "2026-11-14T08:38:12.374648Z",
+                "status": "delivered",
+                "event": "message-ingest.ham",
+                "queueId": "341985566408009610",
+                "sender": "priya.shah@newsletter.example.com",
+                "recipients": [
+                    "hello@cornerbakery.example.org"
+                ],
+                "account": null,
+                "remote": null,
+                "code": null,
+                "detail": "Message ingested",
+                "size": 29191
+            },
+            {
+                "at": "2026-11-14T08:38:11.512648Z",
+                "status": "accepted",
+                "event": "queue.message-queued",
+                "queueId": "341985566408009610",
+                "sender": "priya.shah@newsletter.example.com",
+                "recipients": [
+                    "hello@cornerbakery.example.org"
+                ],
+                "account": null,
+                "remote": "198.51.100.14",
+                "code": null,
+                "detail": "Queued message for delivery",
+                "size": 29191
+            },
+            {
+                "at": "2026-11-14T08:38:02.385306Z",
+                "status": "delivered",
+                "event": "message-ingest.ham",
+                "queueId": "340935122261700959",
+                "sender": "tom.hughes@gmail.example.com",
+                "recipients": [
+                    "hello@cornerbakery.example.org"
+                ],
+                "account": null,
+                "remote": null,
+                "code": null,
+                "detail": "Message ingested",
+                "size": 23496
+            },
+            {
+                "at": "2026-11-14T08:38:01.887306Z",
+                "status": "accepted",
+                "event": "queue.message-queued",
+                "queueId": "340935122261700959",
+                "sender": "tom.hughes@gmail.example.com",
+                "recipients": [
+                    "hello@cornerbakery.example.org"
+                ],
+                "account": null,
+                "remote": "203.0.113.25",
+                "code": null,
+                "detail": "Queued message for delivery",
+                "size": 23496
+            },
+            {
+                "at": "2026-11-14T08:18:50.956814Z",
+                "status": "delivered",
+                "event": "message-ingest.ham",
+                "queueId": "341653050691934658",
+                "sender": "priya.shah@outlook.example.com",
+                "recipients": [
+                    "hello@cornerbakery.example.org"
+                ],
+                "account": null,
+                "remote": null,
+                "code": null,
+                "detail": "Message ingested",
+                "size": 2015
+            },
+            {
+                "at": "2026-11-14T08:18:50.821814Z",
+                "status": "accepted",
+                "event": "queue.message-queued",
+                "queueId": "341653050691934658",
+                "sender": "priya.shah@outlook.example.com",
+                "recipients": [
+                    "hello@cornerbakery.example.org"
+                ],
+                "account": null,
+                "remote": "203.0.113.25",
+                "code": null,
+                "detail": "Queued message for delivery",
+                "size": 2015
+            },
+            {
+                "at": "2026-11-14T08:17:14.592439Z",
+                "status": "delivered",
+                "event": "delivery.delivered",
+                "queueId": "342865166485882687",
+                "sender": "hello@cornerbakery.example.org",
+                "recipients": [
+                    "noreply@mailbox.example.net"
+                ],
+                "account": null,
+                "remote": "smtp.relay.example.net",
+                "code": 250,
+                "detail": "250 2.0.0 Ok: queued as FE8E3",
+                "size": 55084
+            },
+            {
+                "at": "2026-11-14T08:17:12.320439Z",
+                "status": "accepted",
+                "event": "queue.authenticated-message-queued",
+                "queueId": "342865166485882687",
+                "sender": "hello@cornerbakery.example.org",
+                "recipients": [
+                    "noreply@mailbox.example.net"
+                ],
+                "account": "hello@cornerbakery.example.org",
+                "remote": "192.0.2.44",
+                "code": null,
+                "detail": "Queued message submission for delivery",
+                "size": 55084
+            },
+            {
+                "at": "2026-11-14T08:07:14.362905Z",
+                "status": "delivered",
+                "event": "message-ingest.ham",
+                "queueId": "340673261322863017",
+                "sender": "priya.shah@outlook.example.com",
+                "recipients": [
+                    "orders@cornerbakery.example.org"
+                ],
+                "account": null,
+                "remote": null,
+                "code": null,
+                "detail": "Message ingested",
+                "size": 19226
+            },
+            {
+                "at": "2026-11-14T08:07:14.186905Z",
+                "status": "accepted",
+                "event": "queue.message-queued",
+                "queueId": "340673261322863017",
+                "sender": "priya.shah@outlook.example.com",
+                "recipients": [
+                    "orders@cornerbakery.example.org"
+                ],
+                "account": null,
+                "remote": "198.51.100.14",
+                "code": null,
+                "detail": "Queued message for delivery",
+                "size": 19226
+            },
+            {
+                "at": "2026-11-14T08:05:11.342358Z",
+                "status": "delivered",
+                "event": "message-ingest.ham",
+                "queueId": "346975362233267236",
+                "sender": "morgan@outlook.example.com",
+                "recipients": [
+                    "orders@cornerbakery.example.org"
+                ],
+                "account": null,
+                "remote": null,
+                "code": null,
+                "detail": "Message ingested",
+                "size": 34120
+            },
+            {
+                "at": "2026-11-14T08:05:10.967358Z",
+                "status": "accepted",
+                "event": "queue.message-queued",
+                "queueId": "346975362233267236",
+                "sender": "morgan@outlook.example.com",
+                "recipients": [
+                    "orders@cornerbakery.example.org"
+                ],
+                "account": null,
+                "remote": "192.0.2.77",
+                "code": null,
+                "detail": "Queued message for delivery",
+                "size": 34120
+            },
+            {
+                "at": "2026-11-14T07:59:23.335999Z",
+                "status": "delivered",
+                "event": "message-ingest.ham",
+                "queueId": "346236086066791312",
+                "sender": "orders@cornerbakery.example.org",
+                "recipients": [
+                    "ada.adams@northwind.example.com"
+                ],
+                "account": null,
+                "remote": null,
+                "code": null,
+                "detail": "Message ingested",
+                "size": 15650
+            },
+            {
+                "at": "2026-11-14T07:59:23.111999Z",
+                "status": "accepted",
+                "event": "queue.authenticated-message-queued",
+                "queueId": "346236086066791312",
+                "sender": "orders@cornerbakery.example.org",
+                "recipients": [
+                    "ada.adams@northwind.example.com"
+                ],
+                "account": "orders@cornerbakery.example.org",
+                "remote": "203.0.113.7",
+                "code": null,
+                "detail": "Queued message submission for delivery",
+                "size": 15650
+            },
+            {
+                "at": "2026-11-14T07:55:50.396644Z",
+                "status": "delivered",
+                "event": "delivery.delivered",
+                "queueId": "345137139433934626",
+                "sender": "hello@cornerbakery.example.org",
+                "recipients": [
+                    "noreply@outlook.example.com"
+                ],
+                "account": null,
+                "remote": "smtp.relay.example.net",
+                "code": 250,
+                "detail": "250 2.0.0 Ok: queued as 37BC8",
+                "size": 42614
+            },
+            {
+                "at": "2026-11-14T07:55:48.240644Z",
+                "status": "accepted",
+                "event": "queue.authenticated-message-queued",
+                "queueId": "345137139433934626",
+                "sender": "hello@cornerbakery.example.org",
+                "recipients": [
+                    "noreply@outlook.example.com"
+                ],
+                "account": "hello@cornerbakery.example.org",
+                "remote": "192.0.2.44",
+                "code": null,
+                "detail": "Queued message submission for delivery",
+                "size": 42614
+            },
+            {
+                "at": "2026-11-14T07:45:32.594166Z",
+                "status": "delivered",
+                "event": "message-ingest.ham",
+                "queueId": "348774978269127061",
+                "sender": "priya.shah@partner.example.net",
+                "recipients": [
+                    "orders@cornerbakery.example.org"
+                ],
+                "account": null,
+                "remote": null,
+                "code": null,
+                "detail": "Message ingested",
+                "size": 38772
+            },
+            {
+                "at": "2026-11-14T07:45:31.742166Z",
+                "status": "accepted",
+                "event": "queue.message-queued",
+                "queueId": "348774978269127061",
+                "sender": "priya.shah@partner.example.net",
+                "recipients": [
+                    "orders@cornerbakery.example.org"
+                ],
+                "account": null,
+                "remote": "2001:db8:5::25",
+                "code": null,
+                "detail": "Queued message for delivery",
+                "size": 38772
+            },
+            {
+                "at": "2026-11-14T07:26:01.830361Z",
+                "status": "delivered",
+                "event": "delivery.delivered",
+                "queueId": "349232023331678072",
+                "sender": "hello@cornerbakery.example.org",
+                "recipients": [
+                    "morgan@gmail.example.com"
+                ],
+                "account": null,
+                "remote": "smtp.relay.example.net",
+                "code": 250,
+                "detail": "250 2.0.0 Ok: queued as 97B55",
+                "size": 30241
+            },
+            {
+                "at": "2026-11-14T07:26:00.814361Z",
+                "status": "accepted",
+                "event": "queue.authenticated-message-queued",
+                "queueId": "349232023331678072",
+                "sender": "hello@cornerbakery.example.org",
+                "recipients": [
+                    "morgan@gmail.example.com"
+                ],
+                "account": "hello@cornerbakery.example.org",
+                "remote": "203.0.113.7",
+                "code": null,
+                "detail": "Queued message submission for delivery",
+                "size": 30241
+            },
+            {
+                "at": "2026-11-14T07:13:06.268499Z",
+                "status": "delivered",
+                "event": "message-ingest.ham",
+                "queueId": "346233832169739113",
+                "sender": "orders@cornerbakery.example.org",
+                "recipients": [
+                    "hello@cornerbakery.example.org"
+                ],
+                "account": null,
+                "remote": null,
+                "code": null,
+                "detail": "Message ingested",
+                "size": 45414
+            },
+            {
+                "at": "2026-11-14T07:13:05.915499Z",
+                "status": "accepted",
+                "event": "queue.authenticated-message-queued",
+                "queueId": "346233832169739113",
+                "sender": "orders@cornerbakery.example.org",
+                "recipients": [
+                    "hello@cornerbakery.example.org"
+                ],
+                "account": "orders@cornerbakery.example.org",
+                "remote": "203.0.113.7",
+                "code": null,
+                "detail": "Queued message submission for delivery",
+                "size": 45414
+            },
+            {
+                "at": "2026-11-14T06:33:52.554144Z",
+                "status": "delivered",
+                "event": "delivery.delivered",
+                "queueId": "346021767714990868",
+                "sender": "hello@cornerbakery.example.org",
+                "recipients": [
+                    "accounts@gmail.example.com"
+                ],
+                "account": null,
+                "remote": "smtp.relay.example.net",
+                "code": 250,
+                "detail": "250 2.0.0 Ok: queued as 8F02B",
+                "size": 18462
+            },
+            {
+                "at": "2026-11-14T06:27:54.655144Z",
+                "status": "deferred",
+                "event": "delivery.dsn-temp-fail",
+                "queueId": "346021767714990868",
+                "sender": "hello@cornerbakery.example.org",
+                "recipients": [
+                    "accounts@gmail.example.com"
+                ],
+                "account": null,
+                "remote": "smtp.relay.example.net",
+                "code": 451,
+                "detail": "451 4.7.1 Try again later",
+                "size": 18462
+            },
+            {
+                "at": "2026-11-14T06:27:53.175144Z",
+                "status": "accepted",
+                "event": "queue.authenticated-message-queued",
+                "queueId": "346021767714990868",
+                "sender": "hello@cornerbakery.example.org",
+                "recipients": [
+                    "accounts@gmail.example.com"
+                ],
+                "account": "hello@cornerbakery.example.org",
+                "remote": "203.0.113.7",
+                "code": null,
+                "detail": "Queued message submission for delivery",
+                "size": 18462
+            },
+            {
+                "at": "2026-11-14T06:17:26.714188Z",
+                "status": "delivered",
+                "event": "message-ingest.ham",
+                "queueId": "340965035420333044",
+                "sender": "noreply@gmail.example.com",
+                "recipients": [
+                    "hello@cornerbakery.example.org"
+                ],
+                "account": null,
+                "remote": null,
+                "code": null,
+                "detail": "Message ingested",
+                "size": 11250
+            },
+            {
+                "at": "2026-11-14T06:17:26.565188Z",
+                "status": "accepted",
+                "event": "queue.message-queued",
+                "queueId": "340965035420333044",
+                "sender": "noreply@gmail.example.com",
+                "recipients": [
+                    "hello@cornerbakery.example.org"
+                ],
+                "account": null,
+                "remote": "203.0.113.25",
+                "code": null,
+                "detail": "Queued message for delivery",
+                "size": 11250
+            }
+        ],
+        "next": "eyIwMW03Y3F6czgwN3JueGZxMDAwMDAwMDAwNCI6ImV5SmtaVzF2SWpvMU1IMCJ9",
+        "readBackTo": "2026-11-14T06:17:26.565188Z",
+        "partial": false
+    }
+}

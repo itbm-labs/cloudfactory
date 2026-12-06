@@ -1,0 +1,66 @@
+{
+    "request": "GET /team",
+    "status": 200,
+    "body": {
+        "data": [
+            {
+                "id": 1,
+                "name": "Alex Admin",
+                "email": "admin@example.com",
+                "role": "administrator",
+                "teamRole": "manager",
+                "customerId": null,
+                "totpEnabled": false,
+                "mustChangePassword": false,
+                "createdAt": "2026-11-14T10:00:00+00:00",
+                "websiteIds": null
+            },
+            {
+                "id": 13,
+                "name": "Jo Support",
+                "email": "helpdesk@example.com",
+                "role": "administrator",
+                "teamRole": "support",
+                "customerId": null,
+                "totpEnabled": false,
+                "mustChangePassword": false,
+                "createdAt": "2026-11-02T10:00:00+00:00",
+                "websiteIds": null
+            },
+            {
+                "id": 2,
+                "name": "Priya Operations",
+                "email": "operations@example.com",
+                "role": "administrator",
+                "teamRole": "operator",
+                "customerId": null,
+                "totpEnabled": false,
+                "mustChangePassword": false,
+                "createdAt": "2026-11-14T10:00:00+00:00",
+                "websiteIds": null
+            }
+        ],
+        "roles": [
+            {
+                "value": "manager",
+                "label": "Manager",
+                "description": "Sees and changes all. Adds and removes team members."
+            },
+            {
+                "value": "support",
+                "label": "Support",
+                "description": "Helps the customers: changes their websites, email, DNS, databases, backups and users. Does not change the settings of the panel, the servers or the team."
+            },
+            {
+                "value": "operator",
+                "label": "Operator",
+                "description": "Changes the servers, the storage and the images. Reads the customers and their websites."
+            },
+            {
+                "value": "viewer",
+                "label": "Viewer",
+                "description": "Reads all. Changes nothing."
+            }
+        ]
+    }
+}

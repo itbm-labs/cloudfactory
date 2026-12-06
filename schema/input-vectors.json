@@ -9,6 +9,52 @@
       "valid": ["", "I am away until Monday.", "Hello,\n\nI am away.\r\n\tAnn\n", "Café ünïcode \"; discard; \"", {"repeat": [["a", 2000]]}],
       "invalid": ["Away\u0000", "Away\u001b[31m", "Away\u007f", "Away\u000c", {"repeat": [["a", 2001]]}, {"repeat": [["é", 1001]]}]
     },
+    "backupTarget": {
+      "valid": [
+        "s3:s3.amazonaws.com/bucket/path",
+        "s3:https://s3.example.com/bucket",
+        "b2:bucket:path",
+        "azure:container:/path",
+        "gs:bucket:/",
+        "rest:https://backup.example.com:8000/",
+        "rest:https://backup.example.com:8000/cloudfactory",
+        "rest:http://10.0.0.5:8000/repo/sub",
+        "rest:https://[2001:db8::1]:8000/repo",
+        "sftp:u123456@u123456.your-storagebox.de:/home/backups",
+        "sftp:backup@192.0.2.10:backups/cloudfactory",
+        "sftp:storage.example.com:/srv/restic",
+        "sftp://u123456@u123456.your-storagebox.de:23//home/backups",
+        "sftp://backup@[2001:db8::1]:2222/repo",
+        "sftp:u1@backup.example.com:/home/backups/",
+        {"repeat": ["s3:", ["a", 997]]}
+      ],
+      "invalid": [
+        "",
+        "local:/srv/backups",
+        "/srv/backups",
+        "rclone:remote:path",
+        "s3:",
+        "s3:bucket path",
+        "s3:s3.amazonaws.com/bucket/../other",
+        "rest:https://user:password@backup.example.com/",
+        "rest:ftp://backup.example.com/",
+        "rest:https://backup.example.com/../x",
+        "rest:https://backup.example.com:99999/",
+        "rest:https://-backup.example.com/",
+        "sftp:-oProxyCommand=id:/x",
+        "sftp:user@-oProxyCommand=id:/x",
+        "sftp:-l@host:/x",
+        "sftp:user name@host:/x",
+        "sftp:user@host",
+        "sftp:user@host:",
+        "sftp:user@host:/srv/../etc",
+        "sftp:user@host:/srv/restic\n",
+        "sftp://user:password@host/repo",
+        "sftp://user@host:99999//repo",
+        "sftp://user@-host//repo",
+        {"repeat": ["s3:", ["a", 998]]}
+      ]
+    },
     "commandArgument": {
       "valid": [
         "node",
@@ -561,6 +607,14 @@
         }
       ]
     },
+    "edgePageMessage": {
+      "valid": ["We are making changes.", "Line one\nLine two\r\n\nCafé ünïcode <b>not HTML</b>", {"repeat": [["a", 1000]]}],
+      "invalid": ["", "Tab\tnot permitted", "Escape\u001b[31m", "Null\u0000", "Delete\u007f", {"repeat": [["a", 1001]]}, {"repeat": [["é", 501]]}]
+    },
+    "edgePageTitle": {
+      "valid": ["Back soon", "Wartungsarbeiten – zurück um 14:00", "<script> stays text", {"repeat": [["a", 120]]}],
+      "invalid": ["", "Two\nlines", "Tab\tin title", "Null\u0000", {"repeat": [["a", 121]]}]
+    },
     "envName": {
       "valid": [
         "DATABASE_URL",
@@ -931,63 +985,13 @@
         }
       ]
     },
-    "iniKey": {
-      "valid": [
-        "memory_limit",
-        "opcache.memory_consumption",
-        "date.timezone",
-        "upload_max_filesize",
-        "post_max_size",
-        "max_execution_time",
-        "max_input_vars",
-        "display_errors"
-      ],
-      "invalid": [
-        "",
-        "disable functions",
-        "Memory_limit",
-        "a=b",
-        "opcache.jit2",
-        {
-          "repeat": [
-            [
-              "a",
-              65
-            ]
-          ]
-        }
-      ]
+    "iniNumber": {
+      "valid": ["0", "1", "60", "3600", "1000000", "9999999"],
+      "invalid": ["", "-1", "00", "060", "0100", "0999", "1.5", "1e3", "60s", " 60", "10000000", "60\n"]
     },
-    "iniValue": {
-      "valid": [
-        "",
-        "256M",
-        "Europe/London",
-        "On",
-        "E_ALL & ~E_NOTICE",
-        {
-          "repeat": [
-            [
-              "a",
-              200
-            ]
-          ]
-        }
-      ],
-      "invalid": [
-        "1\nextension=evil.so",
-        "a\rb",
-        "a\"b",
-        "a\u0000b",
-        {
-          "repeat": [
-            [
-              "a",
-              201
-            ]
-          ]
-        }
-      ]
+    "iniSize": {
+      "valid": ["1", "256M", "64m", "4096K", "16G", "999999G", "268435456", "1099511627776"],
+      "invalid": ["", "0", "-1", "256MB", "1T", "1.5G", "0256M", "0100", "1000000G", "10000000000000", "1099511627776M", "256M\n", "256 M"]
     },
     "ipv4": {
       "valid": [
@@ -1184,6 +1188,14 @@
       "valid": ["8.2", "8.3", "7.4", "10.0", "8.10"],
       "invalid": ["", "8", "8.2.1", "8.x", ".2", "8.", "8.2-fpm", "123.1", "8.2\n"]
     },
+    "registryPassword": {
+      "valid": ["ghp_abc123", "p@ss word!", "ä-token", {"repeat": [["a", 4096]]}],
+      "invalid": ["", "a\nb", "a\tb", "a\u0000b", "a\u007fb", {"repeat": [["a", 4097]]}]
+    },
+    "registryUser": {
+      "valid": ["octocat", "robot$acme+ci", "user@example.com", "AWS", {"repeat": [["a", 255]]}],
+      "invalid": ["", "a b", "a:b", "a\n", "a\tb", {"repeat": [["a", 256]]}]
+    },
     "restorePath": {
       "valid": [
         "/",
@@ -1359,6 +1371,50 @@
         }
       ]
     },
+    "sshKnownHosts": {
+      "valid": [
+        "backup.example.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGhvc3Qga2V5IGZvciB0ZXN0cyBvbmx5IQ",
+        "[u123456.your-storagebox.de]:23 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGhvc3Qga2V5IGZvciB0ZXN0cyBvbmx5IQ\n[u123456.your-storagebox.de]:23 ssh-rsa AAAAB3NzaC1yc2E=\n",
+        "|1|c2FsdA==|aGFzaA== ecdsa-sha2-nistp256 AAAA",
+        "@cert-authority *.example.com ssh-ed25519 AAAA host CA",
+        {"repeat": ["h ssh-rsa ", ["A", 8182]]}
+      ],
+      "invalid": [
+        "",
+        "\n",
+        "backup.example.com",
+        "backup.example.com ssh-ed25519",
+        "# backup.example.com:22 SSH-2.0-OpenSSH_9.6\nbackup.example.com ssh-ed25519 AAAA",
+        "a.example.com ssh-ed25519 AAAA\n\nb.example.com ssh-ed25519 AAAA",
+        "backup.example.com ssh-ed25519 AAAA\r\n",
+        "backup.example.com ssh-ed25519 AAAA\u0000",
+        "backup.example.com ssh-ed25519 AAAA caf\u00e9",
+        {"repeat": ["h ssh-rsa ", ["A", 8183]]}
+      ]
+    },
+    "sshPrivateKey": {
+      "valid": [
+        {"repeat": ["-----BEGIN OPENSSH PRIVATE ", "KEY-----\nb3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQAAAAAAAAABAAAAMwAAAAtzc2gtZW\nQyNTUxOQAAACBob3N0IGtleSBmb3IgdGVzdHMgb25seSE=\n-----END OPENSSH PRIVATE ", "KEY-----\n"]},
+        {"repeat": ["-----BEGIN OPENSSH PRIVATE ", "KEY-----\nb3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQ==\n-----END OPENSSH PRIVATE ", "KEY-----"]},
+        {"repeat": ["-----BEGIN RSA PRIVATE ", "KEY-----\nMIIEowIBAAKCAQEAt2Vz\n-----END RSA PRIVATE ", "KEY-----\n"]},
+        {"repeat": ["-----BEGIN PRIVATE ", "KEY-----\nMC4CAQAwBQYDK2VwBCIEIA==\n-----END PRIVATE ", "KEY-----\n"]},
+        {"repeat": ["-----BEGIN OPENSSH PRIVATE ", "KEY-----\n", ["AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\n", 114], "-----END OPENSSH PRIVATE ", "KEY-----\n"]}
+      ],
+      "invalid": [
+        "",
+        "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGhvc3Qga2V5IGZvciB0ZXN0cyBvbmx5IQ",
+        {"repeat": ["-----BEGIN RSA PRIVATE ", "KEY-----\nProc-Type: 4,ENCRYPTED\nDEK-Info: AES-128-CBC,0123456789ABCDEF\n\nMIIEowIBAAKCAQEAt2Vz\n-----END RSA PRIVATE ", "KEY-----\n"]},
+        {"repeat": ["-----BEGIN OPENSSH PRIVATE ", "KEY-----\r\nb3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQ==\r\n-----END OPENSSH PRIVATE ", "KEY-----\r\n"]},
+        {"repeat": ["-----BEGIN OPENSSH PRIVATE ", "KEY-----\nb3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQ==\n"]},
+        {"repeat": ["-----BEGIN DSA PRIVATE ", "KEY-----\nMIIBuwIBAAKBgQ==\n-----END DSA PRIVATE ", "KEY-----\n"]},
+        {"repeat": ["-----BEGIN OPENSSH PRIVATE ", "KEY-----\nb3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQ==\n-----END OPENSSH PRIVATE ", "KEY-----\n\n"]},
+        {"repeat": ["-----BEGIN OPENSSH PRIVATE ", "KEY-----\n", ["AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\n", 115], "-----END OPENSSH PRIVATE ", "KEY-----\n"]}
+      ]
+    },
+    "timeZone": {
+      "valid": ["UTC", "Europe/London", "America/Argentina/Buenos_Aires", "Asia/Kolkata", "America/Port-au-Prince"],
+      "invalid": ["", "/Europe", "Europe/", "Europe//London", "../etc/passwd", "Europe/London\n", "Europe London", "A/B/C/D", "Europe/London;x"]
+    },
     "tsigName": {
       "valid": ["cf-transfer.example.net", "transfer.example.com", "key1", "a-b.c-d", {"repeat": [["a", 63]]}],
       "invalid": ["", "Key", "key.", ".key", "-key", "a..b", "key name", "key\nx", "key_1", "transfer.example.com.\nacl:", {"repeat": [["a", 64]]}]
@@ -1433,5 +1489,32 @@
       "valid": ["", "plugin", "--format=json", "option update blogname 'My shop'", "--user_pass=s3cret"],
       "invalid": ["a\nb", "a\u0000b", "\u001b[31m", {"repeat": [["a", 1001]]}]
     }
+  },
+  "phpIni": {
+    "comment": "Examples for the settings of the table phpIni of schema/input-rules.json. The examples are for a website with a memory limit of 1 GiB (memoryBytes). Each example in \"valid\" is valid for the panel and for the agent. Each example in \"invalid\" is not valid for the panel or for the agent. Each example in \"overMemory\" agrees with the range of the setting, but is more than the memory limit of the website: the panel refuses it, and the agent writes the memory limit in its place.",
+    "memoryBytes": 1073741824,
+    "settings": {
+      "allow_url_fopen": {"valid": ["On", "Off", "on", "off", "1", "0"], "invalid": ["", "yes", "true", "2", "On\n"]},
+      "date.timezone": {"valid": ["Europe/London", "UTC", "America/New_York"], "invalid": ["", "Europe/London\n", "../etc", "Europe London"]},
+      "display_errors": {"valid": ["Off", "On"], "invalid": ["yes", "stderr", ""]},
+      "error_reporting": {"valid": ["E_ALL", "E_ALL & ~E_DEPRECATED", "E_ERROR | E_WARNING | E_PARSE"], "invalid": ["", "32767", "E_ALL & ~E_DEPRECATED & ~E_STRICT", "E_ALL;extension=x", "e_all"]},
+      "max_execution_time": {"valid": ["1", "60", "3600"], "invalid": ["0", "-1", "3601", "1.5", "60s", ""]},
+      "max_file_uploads": {"valid": ["1", "20", "1000"], "invalid": ["0", "1001", ""]},
+      "max_input_time": {"valid": ["1", "60", "3600"], "invalid": ["-1", "0", "0999", "3601"]},
+      "max_input_vars": {"valid": ["100", "1000", "100000"], "invalid": ["1", "99", "0100", "100001"]},
+      "memory_limit": {"valid": ["16M", "256M", "1G", "1024M", "16384K", "16777216", "268435456"], "invalid": ["-1", "0", "15M", "16777215", "1T", "abc", "256MB", ""], "overMemory": ["2G", "1025M", "8G", "1073741825"]},
+      "opcache.max_accelerated_files": {"valid": ["200", "10000", "1000000"], "invalid": ["199", "1000001", "10k"]},
+      "opcache.memory_consumption": {"valid": ["8", "128", "1024"], "invalid": ["0", "7", "128M", "1048577"], "overMemory": ["1025", "4096"]},
+      "opcache.revalidate_freq": {"valid": ["0", "2", "3600"], "invalid": ["-1", "3601", "2s"]},
+      "opcache.validate_timestamps": {"valid": ["On", "0"], "invalid": ["maybe", ""]},
+      "output_buffering": {"valid": ["0", "4096", "1048576"], "invalid": ["On", "-1", "1048577"]},
+      "post_max_size": {"valid": ["1", "1048576", "64M", "16G"], "invalid": ["0", "17G", "16385M", "17179869185", "1T"]},
+      "realpath_cache_size": {"valid": ["4K", "4096K", "64M"], "invalid": ["4095", "1K", "65M"]},
+      "session.gc_maxlifetime": {"valid": ["60", "1440", "2592000"], "invalid": ["59", "2592001", ""]},
+      "short_open_tag": {"valid": ["Off", "On"], "invalid": ["<?", ""]},
+      "upload_max_filesize": {"valid": ["1", "2M", "16G"], "invalid": ["0", "17G", "-1"]},
+      "zlib.output_compression": {"valid": ["Off", "On"], "invalid": ["4096", ""]}
+    },
+    "unknown": ["", "disable_functions", "open_basedir", "extension", "zend_extension", "auto_prepend_file", "Memory_limit", "memory_limit ", "sendmail_path"]
   }
 }

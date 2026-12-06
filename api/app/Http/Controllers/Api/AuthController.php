@@ -4,17 +4,21 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Http\Middleware\EnsureActive;
+use App\Models\AccessToken;
 use App\Models\AuditEntry;
 use App\Models\IdentityProvider;
 use App\Models\User;
 use App\Services\Audit;
 use App\Services\Branding;
+use App\Services\InterfacePreferences;
 use App\Services\LoginThrottle;
 use App\Services\Notifications\Devices;
 use App\Services\Notifications\Notifier;
 use App\Services\Notifications\Senders;
 use App\Services\Passkeys;
+use App\Services\SecurityPolicy;
 use App\Services\Sso\SingleSignOn;
+use App\Services\SupportSession;
 use App\Services\Totp;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -26,6 +30,7 @@ use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules\Password;
 use Illuminate\Validation\ValidationException;
+use Laravel\Sanctum\NewAccessToken;
 
 /** FR-103 and FR-104: sign in, and API tokens with scopes and an expiry date. */
 class AuthController extends Controller
@@ -106,14 +111,32 @@ class AuthController extends Controller
      */
     public static function startSession(Request $request, User $user, string $action): JsonResponse
     {
-        $token = $user->createToken(self::SESSION, ['*'], now()->addHours(12));
         $request->setUserResolver(fn () => $user);
+        // Session controls: an administrator signs in only from the networks of the policy.
+        if (! SecurityPolicy::allowsAddress($user, $request->ip())) {
+            Audit::record($request, 'Refused administrator sign-in from a network that is not allowed', "{$user->email} from {$request->ip()}");
+            abort(403, self::NETWORK_REFUSED);
+        }
+        $token = self::sessionToken($user);
+        $token->accessToken->forceFill(['ip' => $request->ip(), 'device' => mb_substr(Devices::label((string) $request->userAgent()), 0, 100)])->save();
         Audit::record($request, $action, $user->email);
         if (Devices::seen($user, $request)) {
             app(Notifier::class)->newDevice($user, Devices::label((string) $request->userAgent()), (string) $request->ip());
         }
 
         return response()->json(['token' => $token->plainTextToken, 'expiresAt' => $token->accessToken->expires_at?->toIso8601String()]);
+    }
+
+    /**
+     * A new sign-in session of the user, with the scopes of its team role. It expires after
+     * 12 hours.
+     */
+    public static function sessionToken(User $user, ?\DateTimeInterface $expires = null): NewAccessToken
+    {
+        $token = $user->createToken(self::SESSION, $user->sessionScopes(), $expires ?? now()->addHours(12));
+        $token->accessToken->forceFill(['kind' => AccessToken::SESSION])->save();
+
+        return $token;
     }
 
     /**
@@ -139,6 +162,9 @@ class AuthController extends Controller
     /** The name of the token of a sign-in. */
     public const SESSION = 'Web session';
 
+    /** The answer to an administrator outside the networks of the security policy. */
+    public const NETWORK_REFUSED = 'Administrators cannot use the panel from this network. Use an allowed network, or ask a different administrator to change the administrator networks.';
+
     /** Counts a failed sign-in, and records the lock in the audit log when the attempt starts one. */
     private static function failed(string $email, string $ip): void
     {
@@ -154,6 +180,9 @@ class AuthController extends Controller
     public function logout(Request $request): JsonResponse
     {
         $token = $request->user()->currentAccessToken();
+        if (SupportSession::staff($request)) {
+            Audit::record($request, 'Ended support session', $request->user()->email);
+        }
         if ($token && method_exists($token, 'delete')) {
             $token->delete();
         }
@@ -179,6 +208,7 @@ class AuthController extends Controller
         $user->forceFill(['password' => $data['password'], 'must_change_password' => false, 'temporary_password_at' => null])->save();
         $current = $user->currentAccessToken();
         $user->tokens()->when($current?->id, fn ($q, $id) => $q->where('id', '!=', $id))->delete();
+        SupportSession::endStartedBy($user);
         Audit::record($request, 'Changed password', $user->email);
 
         return response()->json(null, 204);
@@ -254,27 +284,30 @@ class AuthController extends Controller
      */
     public static function sessionUser(Request $request): User
     {
+        abort_if(SupportSession::staff($request) !== null, 403, 'A support session cannot change how the user signs in.');
         abort_unless(self::isSession($request), 403, 'Sign in to the panel to change your sign-in settings. An API token cannot change them.');
 
         return $request->user();
     }
 
-    /** True when the request has the token of a sign-in, and not an API token. */
     /**
      * Adversarial review, finding A7-01: the user of a plugin is an administrator, and the
      * scopes of its token are its only limit. Some requests give a secret or make a path to a
-     * server, and a scope to read does not show that. No plugin can make these requests.
+     * server, and a scope to read does not show that. No plugin can make these requests, also
+     * not with the token of a page or an action that it gets for a user (AccessToken::PLUGIN).
      */
     public static function refusePlugin(Request $request): void
     {
-        abort_if($request->user()?->plugin_id !== null, 403, 'A plugin cannot make this request.');
+        $token = $request->user()?->currentAccessToken();
+        abort_if($request->user()?->plugin_id !== null || ($token instanceof AccessToken && $token->getAttribute('kind') === AccessToken::PLUGIN), 403, 'A plugin cannot make this request.');
     }
 
+    /** True when the request has the token of a sign-in, and not an API token. */
     public static function isSession(Request $request): bool
     {
         $token = $request->user()?->currentAccessToken();
 
-        return $token && method_exists($token, 'can') && $token->can('*') && $token->getAttribute('name') === self::SESSION;
+        return $token instanceof AccessToken && $token->getAttribute('kind') === AccessToken::SESSION;
     }
 
     /**
@@ -368,6 +401,14 @@ class AuthController extends Controller
             'name' => $user->name,
             'email' => $user->email,
             'role' => $user->role->value,
+            // The role of the user in the team of its account, and the scopes of this token.
+            // The web panel shows only the pages of these scopes.
+            'teamRole' => $user->team_role->value,
+            'scopes' => self::scopes($user->currentAccessToken()),
+            // The member sees only the websites of its list (EnsureWebsiteList).
+            'limitedWebsites' => (bool) $user->limited_websites,
+            // Sign in as a customer: the staff member of a support session, for a banner.
+            'supportSession' => SupportSession::present($request),
             'customerId' => $user->customer_id,
             'totpEnabled' => $user->totp_secret !== null,
             // The user has a temporary password. The API refuses all other work until the user
@@ -381,11 +422,19 @@ class AuthController extends Controller
             'securityNotices' => self::isSession($request) || $user->tokenCan('audit:read') ? self::securityNotices($user) : [],
             // White label: the brand that this user sees.
             'brand' => Branding::forUser($user),
+            // The theme and the language that the user chose. Null: the default of the brand.
+            'interface' => InterfacePreferences::of($user),
         ]);
     }
 
     /** The audit actions that change who can sign in as an administrator. */
-    public const ADMINISTRATOR_CHANGES = ['Created administrator', 'Reset password of administrator', 'Reset password and removed TOTP of administrator', 'Deleted administrator'];
+    public const ADMINISTRATOR_CHANGES = [
+        'Changed role of administrator',
+        'Created administrator',
+        'Deleted administrator',
+        'Reset password and removed TOTP of administrator',
+        'Reset password of administrator',
+    ];
 
     /**
      * Audit finding F09: each administrator sees the changes that a different person made to
@@ -404,7 +453,10 @@ class AuthController extends Controller
         return AuditEntry::whereIn('action', self::ADMINISTRATOR_CHANGES)
             ->where('created_at', '>=', now()->subDays(7))
             ->where(fn ($q) => $q->whereNull('user_id')->orWhere('user_id', '!=', $user->id))
-            ->whereNot(fn ($q) => $q->where('action', 'Created administrator')->where('target', $user->email))
+            // The target is the email, and for a new administrator also the team role:
+            // "jo@example.com (Support)".
+            ->whereNot(fn ($q) => $q->where('action', 'Created administrator')->where(fn ($q) => $q->where('target', $user->email)
+                ->orWhereRaw('substr(target, 1, ?) = ?', [mb_strlen($user->email) + 2, "{$user->email} ("])))
             ->latest('id')->limit(10)->get()
             // Only a sign-in session makes these changes, so the notice gives the name only.
             ->map(fn (AuditEntry $e) => ['action' => $e->action, 'target' => $e->target, 'actor' => str_replace(' (token '.self::SESSION.')', '', $e->actor), 'at' => $e->created_at?->toIso8601String()])
@@ -413,7 +465,8 @@ class AuthController extends Controller
 
     public function tokens(Request $request): JsonResponse
     {
-        return response()->json(['data' => $request->user()->tokens()->latest()->get()->map(fn ($t) => [
+        // The sign-in sessions are in GET /v1/me/sessions (SessionController).
+        return response()->json(['data' => $request->user()->tokens()->where('kind', AccessToken::API)->latest()->get()->map(fn ($t) => [
             'id' => $t->id,
             'name' => $t->name,
             'scopes' => $t->abilities,
@@ -451,7 +504,7 @@ class AuthController extends Controller
             throw ValidationException::withMessages(['name' => 'This name is reserved. Give a different name.']);
         }
         $expires = now()->addDays($data['expiresInDays']);
-        if ($current?->name !== self::SESSION && $current?->expires_at && $expires->gt($current->expires_at)) {
+        if (! self::isSession($request) && $current?->expires_at && $expires->gt($current->expires_at)) {
             $expires = $current->expires_at;
         }
         $token = $user->createToken($data['name'], $data['scopes'], $expires);
@@ -465,8 +518,22 @@ class AuthController extends Controller
         ], 201);
     }
 
+    /**
+     * The scopes of a token, in the order of the configuration. A token with "*" has all.
+     *
+     * @return list<string>
+     */
+    private static function scopes(mixed $token): array
+    {
+        if (! $token || ! method_exists($token, 'can')) {
+            return [];
+        }
+
+        return array_values(array_filter(config('cloudfactory.scopes'), fn (string $scope) => self::tokenHas($token, $scope)));
+    }
+
     /** A write scope also gives the read scope of the same area (EnsureScope). */
-    private static function tokenHas(mixed $token, string $scope): bool
+    public static function tokenHas(mixed $token, string $scope): bool
     {
         if (! $token || ! method_exists($token, 'can')) {
             return false;

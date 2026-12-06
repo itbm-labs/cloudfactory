@@ -1,0 +1,7 @@
+{
+    "request": "GET /edge-pages",
+    "status": 403,
+    "body": {
+        "message": "Only an administrator or a reseller can change the website pages."
+    }
+}

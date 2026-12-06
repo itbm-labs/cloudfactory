@@ -1,11 +1,14 @@
 import { useState } from "react";
 import { useAction, useStore } from "../../api/hooks";
 import { imageOf, supportEnds } from "../../api/selectors";
-import { changeRuntime, installDependencies, revertRuntime, setCommand, setDocumentRoot, setEnvironment, setInstallCommand, setPhpSettings, setWorkerMode } from "../../api/store";
+import { setPhpExtensions } from "../../api/php";
+import { changeRuntime, installDependencies, revertRuntime, setCommand, setDocumentRoot, setEnvironment, setInstallCommand, setWorkerMode } from "../../api/store";
 import type { Website } from "../../api/types";
 import { Card, Field, FormError, Toggle } from "../../components/ui";
 import { longDate } from "../../lib/format";
 import { jobActive } from "../../lib/labels";
+import { OwnImageCard } from "./OwnImageCard";
+import { PhpIniCard } from "./PhpIniCard";
 
 export function RuntimeTab({ website }: { website: Website }) {
   const state = useStore();
@@ -21,7 +24,6 @@ export function RuntimeTab({ website }: { website: Website }) {
   const [imageId, setImageId] = useState(website.runtime.imageId);
   const plan = state.plans.find((p) => p.id === website.planId);
   const [extensions, setExtensions] = useState(website.runtime.extensions);
-  const [ini, setIni] = useState(Object.entries(website.runtime.phpIni).map(([k, v]) => `${k} = ${v}`).join("\n"));
   const change = useAction(changeRuntime);
   const revert = useAction(revertRuntime);
   const worker = useAction(setWorkerMode);
@@ -32,14 +34,7 @@ export function RuntimeTab({ website }: { website: Website }) {
   const runInstall = useAction(installDependencies);
   const [root, setRoot] = useState(website.runtime.documentRoot ?? "public");
   const docRoot = useAction(setDocumentRoot);
-  const settings = useAction(async () => {
-    const parsed: Record<string, string> = {};
-    for (const line of ini.split("\n").map((l) => l.trim()).filter((l) => l && !l.startsWith(";"))) {
-      const [k, ...rest] = line.split("=");
-      parsed[k.trim()] = rest.join("=").trim();
-    }
-    return setPhpSettings(website.id, extensions, parsed);
-  });
+  const settings = useAction(setPhpExtensions);
   const prev = website.runtime.previous && state.images.find((i) => i.id === website.runtime.previous!.imageId);
   const busy = state.jobs.some((j) => j.websiteId === website.id && jobActive(j) && (j.title.startsWith("Change runtime") || j.title.startsWith("Install dependencies")));
   const end = supportEnds(state, website);
@@ -47,6 +42,7 @@ export function RuntimeTab({ website }: { website: Website }) {
   return (
     <div className="grid-2">
       <div className="stack">
+        {website.runtime.kind === "oci" && !current ? <OwnImageCard website={website} /> : (
         <Card title={isPhp ? "PHP version" : isApp ? `${language} version` : "Image"}>
           <form className="card-body" onSubmit={(e) => { e.preventDefault(); void change.run(website.id, imageId); }}>
             <FormError error={change.error ?? revert.error} />
@@ -73,6 +69,7 @@ export function RuntimeTab({ website }: { website: Website }) {
             </div>
           </form>
         </Card>
+        )}
         {(website.kind === "worker" || isApp) && (
           <Card title="Start command">
             <form className="card-body" noValidate onSubmit={(e) => { e.preventDefault(); void start.run(website.id, command); }}>
@@ -125,8 +122,8 @@ export function RuntimeTab({ website }: { website: Website }) {
       <div className="stack">
       {website.runtime.kind !== "static" && <EnvironmentCard website={website} busy={busy} />}
       {isPhp && (
-        <Card title="Extensions and php.ini">
-          <form className="card-body" onSubmit={(e) => { e.preventDefault(); void settings.run(); }}>
+        <Card title="PHP extensions">
+          <form className="card-body" onSubmit={(e) => { e.preventDefault(); void settings.run(website.id, extensions); }}>
             <FormError error={settings.error} />
             <fieldset className="checkbox-list">
               <legend>Extensions in the {plan?.name ?? "website"} plan</legend>
@@ -137,15 +134,11 @@ export function RuntimeTab({ website }: { website: Website }) {
                 </label>
               ))}
             </fieldset>
-            <div style={{ marginTop: 14 }}>
-              <Field label="php.ini values" hint="One setting on each line, for example memory_limit = 256M." error={settings.error ? Object.values(settings.error.fields)[0] : undefined}>
-                {(p) => <textarea {...p} className="textarea" value={ini} onChange={(e) => setIni(e.target.value)} rows={6} spellCheck={false} />}
-              </Field>
-            </div>
-            <button type="submit" className="btn btn-primary" style={{ marginTop: 14 }}>Save PHP settings</button>
+            <button type="submit" className="btn btn-primary" style={{ marginTop: 14 }} disabled={settings.busy}>Save extensions</button>
           </form>
         </Card>
       )}
+      {isPhp && <PhpIniCard website={website} />}
       </div>
     </div>
   );

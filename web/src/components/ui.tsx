@@ -4,6 +4,7 @@ import { Link } from "react-router-dom";
 import { useStore } from "../api/hooks";
 import type { ApiError } from "../api/store";
 import type { Job, Tone } from "../api/types";
+import { ENGLISH } from "../i18n";
 import { shortAgo } from "../lib/format";
 import { jobFailure, resolvedFailures } from "../lib/jobFailure";
 
@@ -146,7 +147,8 @@ export function Field({ label, hint, error, children, id }: { label: string; hin
       <label htmlFor={fieldId}>{label}</label>
       {children({ id: fieldId, "aria-describedby": describedBy, "aria-invalid": error ? true : undefined })}
       {hint && <p className="hint" id={hintId}>{hint}</p>}
-      {error && <p className="error" id={errorId}>{error}</p>}
+      {/* The API sends its messages in English (docs/translations.md). */}
+      {error && <p className="error" id={errorId} lang={ENGLISH}>{error}</p>}
     </div>
   );
 }
@@ -162,7 +164,7 @@ export function FormError({ error, shown }: { error: ApiError | null; shown?: st
   if (shown && keys.length > 0 && keys.every((k) => shown.includes(k))) return null;
   return (
     <div className="alert alert-danger" role="alert">
-      <p>{error.message}</p>
+      <p lang={ENGLISH}>{error.message}</p>
     </div>
   );
 }

@@ -3,12 +3,14 @@
 namespace App\Models;
 
 use App\Enums\Role;
+use App\Enums\TeamRole;
 use Database\Factories\UserFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
@@ -21,6 +23,7 @@ use Laravel\Sanctum\HasApiTokens;
     'password',
     'plugin_id',
     'role',
+    'team_role',
 ])]
 #[Hidden(['password', 'remember_token', 'totp_secret', 'totp_last_step'])]
 class User extends Authenticatable
@@ -28,12 +31,17 @@ class User extends Authenticatable
     /** @use HasFactory<UserFactory> */
     use HasApiTokens, HasFactory, Notifiable;
 
+    /** A new user is a manager of its account, unless the request gives a different team role. */
+    protected $attributes = ['team_role' => 'manager'];
+
     protected function casts(): array
     {
         return [
             'email_verified_at' => 'datetime',
             'password' => 'hashed',
             'role' => Role::class,
+            'team_role' => TeamRole::class,
+            'limited_websites' => 'boolean',
             'totp_secret' => 'encrypted',
             'must_change_password' => 'boolean',
             'temporary_password_at' => 'datetime',
@@ -83,6 +91,55 @@ class User extends Authenticatable
     public function isAdministrator(): bool
     {
         return $this->role === Role::Administrator;
+    }
+
+    /**
+     * The scopes of a sign-in session of this user: the scopes of its team role.
+     *
+     * @return list<string>
+     */
+    public function sessionScopes(): array
+    {
+        $scopes = $this->team_role->scopes($this->role);
+        if (! $this->limited_websites) {
+            return $scopes;
+        }
+
+        // A member with a list of websites works only on those websites (EnsureWebsiteList).
+        return array_values(array_filter($scopes, fn (string $scope) => in_array(strstr($scope, ':', true), self::WEBSITE_LIST_AREAS, true)));
+    }
+
+    /** The scope areas of a member with a list of websites. */
+    public const WEBSITE_LIST_AREAS = ['backups', 'databases', 'tokens', 'websites'];
+
+    /** The websites of a member with a list of websites (limited_websites). */
+    public function websites(): BelongsToMany
+    {
+        return $this->belongsToMany(Website::class, 'user_websites');
+    }
+
+    /**
+     * The IDs of the websites that this user can see, when the user has a list of websites.
+     * Null means all websites of the customers that the user can see.
+     *
+     * @return list<string>|null
+     */
+    public function visibleWebsiteIds(): ?array
+    {
+        if (! $this->limited_websites) {
+            return null;
+        }
+
+        return $this->websites()->where('websites.customer_id', $this->customer_id)->pluck('websites.id')->all();
+    }
+
+    /**
+     * True when the user can see the website. A user with a list of websites sees no event of
+     * the account that is not about one of its websites.
+     */
+    public function seesWebsite(?Website $website): bool
+    {
+        return ! $this->limited_websites || ($website !== null && in_array($website->id, $this->visibleWebsiteIds() ?? [], true));
     }
 
     /**

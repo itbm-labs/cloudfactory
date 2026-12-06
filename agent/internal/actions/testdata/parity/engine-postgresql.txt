@@ -232,7 +232,7 @@ $ runuser -u db-01jbq3z5k8n6t4w2x9y7r5p3d2 -- env XDG_RUNTIME_DIR=/run/user/1000
 == Restore with a wrong hash
 steps: Download snapshot | Restore | Health check
 long: true
-error: the dump does not agree with the hash from the backup
+error: the dump of the database acme_x7k2_shop does not agree with the hash from the backup
 $ restic --repo s3:b/c --password-file  --json --retry-lock 30m snapshots 1a2b3c4d
 $ restic --repo s3:b/c --password-file  --json --retry-lock 30m restore 1a2b3c4d --target $DIR/data/restore/01JBQ3Z5K8N6T4W2X9Y7R5P3M2 --include $DIR/data/dumps/acme_x7k2/postgresql-acme_x7k2_shop.dump
 

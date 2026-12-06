@@ -2,12 +2,16 @@ package main
 
 import (
 	"context"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -195,5 +199,44 @@ func TestExternalCommand(t *testing.T) {
 	}
 	if err := a.dispatch(context.Background(), []string{"nothing-here", "x"}); err == nil || !strings.Contains(err.Error(), "unknown command") {
 		t.Errorf("error: %v", err)
+	}
+}
+
+// Each command of "cf" is in the built-in list. Otherwise a program "cf-NAME" on the PATH runs
+// in place of the command and gets the token of the saved sign-in.
+func TestEachCommandIsBuiltIn(t *testing.T) {
+	file, err := parser.ParseFile(token.NewFileSet(), "app.go", nil, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, decl := range file.Decls {
+		fn, ok := decl.(*ast.FuncDecl)
+		if !ok || fn.Name.Name != "dispatch" {
+			continue
+		}
+		// The switch statements of the body of dispatch select the command.
+		for _, stmt := range fn.Body.List {
+			sw, ok := stmt.(*ast.SwitchStmt)
+			if !ok {
+				continue
+			}
+			for _, c := range sw.Body.List {
+				for _, e := range c.(*ast.CaseClause).List {
+					if lit, ok := e.(*ast.BasicLit); ok && lit.Kind == token.STRING {
+						name, _ := strconv.Unquote(lit.Value)
+						names = append(names, name)
+					}
+				}
+			}
+		}
+	}
+	if len(names) < 40 {
+		t.Fatalf("found only %d commands in dispatch: %v", len(names), names)
+	}
+	for _, name := range names {
+		if !builtin[name] {
+			t.Errorf("the command %q is not in the built-in commands of plugins.go", name)
+		}
 	}
 }

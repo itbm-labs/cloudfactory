@@ -317,6 +317,31 @@ The product specification, section 6.4, gives the requirements.
   request for a database or a database user that has no database server, and a database
   server of a different customer.
 
+## Storage
+
+> Not tested on a real server.
+
+- Each customer has its own storage instance on a storage server: one SeaweedFS process in
+  its own gVisor sandbox, with its own Unix user and its own limits for the CPU, the memory
+  and the disk space. A fault of SeaweedFS that gives access to the data of a different
+  identity, for example CVE-2026-54917 or CVE-2026-58372, thus gives access only to the data
+  of the same customer. Refer to [storage.md](storage.md#why-one-process-for-each-customer).
+- The disk limit of a storage instance is a user quota of its Unix user, or a disk image on
+  a file system with no user quotas. The bucket quota of SeaweedFS is soft, so Cloudfactory
+  does not use it as the limit.
+- The container publishes only the S3 API, on a port from 18000 to 18999 of the private
+  service address. Only root and the edge proxy can connect to it. The master, the volume
+  server and the filer listen only on `127.0.0.1` in the container. The IAM API, the
+  embedded IAM API on the S3 port, WebDAV, SFTP, the Iceberg endpoint and the Lance endpoint
+  are off.
+- A new storage instance has no S3 key. SeaweedFS refuses each request with no key of the
+  identity file, also a request with no signature. Root owns the identity file, and only the
+  group of the Unix user of the storage instance can read it.
+- The Unix user of a storage instance has a UID from 10000 to 19999. The firewall refuses each
+  new connection of these users, so SeaweedFS cannot open a connection to the internet, to a
+  private network or to a service of the server.
+- The container has no capabilities, `NoNewPrivileges` and a read-only root file system.
+
 ## Email
 
 - One mail server (Stalwart) on a server has the mail of all customers of that server. The
@@ -351,6 +376,15 @@ The product specification, section 6.4, gives the requirements.
   job. The API never shows it again.
 - The mail server refuses mail for a domain that it does not have (no open relay). A mail
   program must sign in to send mail.
+- The delivery log of a mail server has the mail of all its customers. The panel always sends
+  the domains of the user to the agent, and the agent gives only the entries of those
+  domains. An entry from a mailbox of a different customer has only the recipients in the
+  domains, with no mailbox and no address of the client. The sender does not see the
+  destinations of an alias or a forwarder of a different customer. The search of a domain
+  starts when the panel added the domain, so a new owner of a domain name does not see the
+  mail of the earlier owner. Only an administrator searches a full mail server. The root helper reads the journal only for the user `cf-mail` and the unit
+  `cf-mail.service`, and takes only numbers from the worker. The agent removes the control
+  characters from the texts of the senders and of the other mail servers.
 - A private key that the panel makes is protected with the password of the mailbox, and the
   panel keeps it encrypted with the key of the application. Only the customer of the mailbox,
   its reseller and an administrator can download it, and each download is an audit event.
@@ -563,6 +597,24 @@ not trust it:
 - The root helper reads the firewall log of the edge proxy only as a regular file of the user
   `cf-edge`, with no symbolic links. The worker gives only the ID of a website that the agent
   knows, and gets only the events of that website.
+- The page cache never keeps a page for a request with a sign-in, cart or comment cookie of
+  WordPress or WooCommerce, a request with `Authorization`, or an answer with `Set-Cookie`.
+  Thus the cache does not give the page of one visitor to a different visitor. The firewall
+  and the other protection examine each request before the cache. Refer to
+  [edge.md](edge.md#page-cache).
+- The purge path of a website goes to the agent on `169.254.77.1:19515`. The edge route sets
+  the ID of the website, and replaces the ID that the request gives. The agent purges only
+  with the token of that website: an HMAC-SHA256 of the ID with a secret of the agent in
+  `<dataDir>/edgehooks/key` (mode `0600`). Thus a website can purge only its own pages. The
+  agent purges at most one time each second for each website.
+- A website for panel users only lets a request through only with a valid access cookie. The
+  agent checks the cookie for each request, with the key of the website. The panel gives a
+  ticket only to a user who can see the website, and records each ticket in the audit log. A
+  ticket lasts 60 seconds, the agent accepts 2 minutes at most, and it works one time only.
+  The cookie lasts 12 hours, and it is `Secure`, `HttpOnly`, `SameSite=Lax` and for the host
+  only (`__Host-`). The agent sends the browser only to a path on the same host after the
+  sign-in. The panel keeps the key encrypted and never gives it in the API. A new key signs out
+  all users. Refer to [edge.md](edge.md#panel-users-only).
 
 ## Malware scan
 
@@ -658,6 +710,10 @@ These rules apply to the three lists:
 - Root owns the directories that lead to the data directory of a database server. In the
   data directory, which the Unix user of the database server owns, the root helper writes
   only the user file of Valkey, with `openat2` and no symbolic links.
+- The root helper makes the Unix user, the files and the unit of a storage instance
+  (`s3-<id>`) from the ID, the customer, the port and the limits of the storage instance. The
+  worker cannot give a path, the text of the unit or the identity file. Refer to
+  [Storage](#storage).
 - The root helper examines the signature and the version of a new agent release again. It
   installs a release only when the signed manifest has the line `rootHelper=1`. Thus the
   worker cannot install a release that has no root helper.
@@ -940,7 +996,8 @@ directory with mode 0700:
   for it (`allowedPlanIds`) and the plans that it made. A plan of a reseller must fit in the
   plan of the reseller, and only the customers below that reseller can have it. The websites,
   database servers, mailboxes, mail storage, DNS zones and named networks of all customers
-  below a reseller also count against the plan of the reseller.
+  below a reseller also count against the plan of the reseller. To make, change or delete its
+  own plans, a reseller needs the scopes `customers:write` and `platform:write`.
 - Only an administrator or the direct reseller of a customer can change the plan or the
   suspension of the customer. A reseller further up suspends the reseller between them. Thus a
   reseller below cannot lift a suspension that a reseller above set.
@@ -959,6 +1016,10 @@ directory with mode 0700:
   network address.
 - Only an administrator selects a custom image, for a new website and for a runtime change. The
   owner can go back to the previous image.
+- A container image of a customer is only for the websites of that customer, also for an
+  administrator. The plan switch `container_images` permits it. The panel connects only to a
+  public address of the registry of the customer, and it follows no redirect. Refer to
+  [container-images.md](container-images.md#security).
 - Only a reseller can set a brand. The panel domain of the brand cannot be a reserved domain. A
   reseller must prove that it controls the panel domain, with a verified domain of its own or a
   DNS TXT record. The brand reserves only that exact name, not the names below it.
@@ -969,6 +1030,176 @@ directory with mode 0700:
   memory limit above the memory of the website.
 - The panel writes an audit event for each change.
 
+### Team roles
+
+Each user has a team role in its account. The kind of the account (administrator, reseller or
+owner) gives the console. The team role gives the scopes of the sign-in session in that
+console (`api/app/Enums/TeamRole.php`):
+
+- **Manager**: all scopes. Each user that the panel made before team roles is a manager.
+- **Support** (administrator and reseller accounts): the customers, their users, websites,
+  databases, mail, DNS and backups. It can read the audit log, the servers, the storage and the
+  images. It cannot change the settings of the panel, the staff, the plugins or the packs.
+- **Operator** (administrator accounts): the servers, the storage and the images. It can read
+  the websites, the databases, the backups, the customers, the packs and the audit log.
+- **Collaborator** (owner accounts): the websites, the databases and the backups. It can read
+  DNS, mail and the storage.
+- **Viewer**: all read scopes, except the account exports.
+
+Each role can also make and remove its own API tokens. A new token cannot have scopes that the
+token of the request does not have, so a role cannot make a token with more access.
+
+Obey these rules:
+
+- Only a token of the kind `session` is a sign-in session. An API token with all scopes is not
+  a sign-in session. It cannot change the password, TOTP or the passkeys. With the scope
+  `tokens:write`, it can make API tokens with its own scopes only, and it can delete each API
+  token of the user.
+- The token of a page or an action of a plugin has only the scopes of the plugin that the
+  session of the user also has. A plugin does not give a member more access than its team
+  role.
+- The settings that apply to all customers need the scope `platform`: the plans, the default
+  brand, the backup policy, the secondary DNS servers and the single sign-on providers.
+- A request that shows a secret needs the write scope, also when the request is a `GET`: the
+  password of the backup repository (`platform:write`), the TSIG key of a secondary DNS server
+  (`platform:write`) and the TSIG key of the zone transfers (`dns:write`).
+- The members of an own account need the scope `team`. A plugin cannot get the scope `team`.
+- `GET /v1/me` gives the team role and the scopes of the token. The web panel shows only the
+  pages of these scopes. The API checks the scopes on each request.
+
+#### Team members
+
+A manager changes the team of its own account on the **Team** page, with `cf team` or with
+`/v1/team` (`api/app/Http/Controllers/Api/TeamController.php`). For an administrator, the team
+is the administrators of the panel. For a reseller or a website owner, the team is the users of
+the same customer. The new member gets a temporary password. The panel sends no email.
+
+Obey these rules:
+
+- A user cannot give a role with a scope that its token does not have. A user also cannot
+  change a member whose role has such a scope.
+- A user cannot change its own role and cannot remove its own user.
+- Each account keeps at least one manager. The API refuses a change that removes the last
+  manager with the status 409.
+- A new role deletes the sessions and the API tokens of the member, because they have the
+  scopes of the old role.
+- A change to the administrators needs a sign-in session, the password and, when TOTP is on,
+  a code (audit finding F09). The other administrators see the change in the notices of the
+  panel.
+- On the **Users** tab of the customers page, only a manager can make, reset or delete an
+  administrator. Support staff change only the users of the customers.
+
+#### Members with a list of websites
+
+A manager of a website owner can give a collaborator or a viewer a list of websites, for
+example a freelancer who works on one website. The column `users.limited_websites` turns the
+list on. The table `user_websites` keeps the websites. When a website is deleted, it leaves the
+list. An empty list gives no website.
+
+Such a member:
+
+- Gets only the scopes of the websites, the databases, the backups and the tokens.
+- Uses only the routes of its own user (`me`, `auth`, `tokens`) and the routes of its websites
+  (`websites/{id}/...`). The API gives 404 for a different website.
+- Reads only these lists: the websites, the jobs, the uptime checks, the uptime incidents and
+  the usage alerts of its websites, the runtime images, the database engines and the database
+  servers.
+- Cannot add websites. The API also refuses a staging copy and a preview of a website in the
+  list, because they are new websites. The member cannot turn on the previews or change their
+  settings. When a manager turns on the previews of a website, a pull request in the repository
+  still makes a preview.
+- Gets 403 for all other routes, also for the routes that a later change adds
+  (`api/app/Http/Middleware/EnsureWebsiteList.php`). The rule applies to the API tokens of the
+  member too.
+- Gets only the emails about its websites (`Notifier::usersOf`).
+
+A change between all websites and a list deletes the sessions and the API tokens of the member,
+because the scopes change. A change of the websites in the list applies at the next request.
+
+### Session controls
+
+Each user sees its sign-in sessions in **Settings > Sessions** (`GET /v1/me/sessions`). Each
+session shows the device and the client address of the sign-in. The user can sign out one
+session, or all sessions except the current session. A sign-out of all other sessions also
+ends the support sessions that the user started. A manager can sign out all sessions of a team
+member on the **Team** page. Each of these sign-outs also deletes the tokens of the plugin pages
+and actions of the user. An open plugin page gets a new token at the next renewal (each 12
+minutes), or when the user opens the page again. The API tokens stay. `GET /v1/tokens` lists only the API tokens.
+
+An administrator sets the session controls of the panel in **Settings > Session controls**
+(`/v1/security-policy`, scope `platform`):
+
+- **Administrator networks**: IP addresses and networks in CIDR form. When the list is not
+  empty, an administrator can sign in and use the panel only from these networks. The rule
+  applies to each request, with a session or an API token. It does not apply to the users of
+  plugins, resellers or website owners. It also does not apply to the 15-minute token of a
+  page or an action of a plugin: the administrator made it from an allowed network, and the
+  plugin server uses it from its own address. These tokens cannot make the requests that no
+  plugin can make (`AuthController::refusePlugin`).
+- **Blocked domain names**: nobody can add these names, or their sub-domains, as a website
+  domain, a DNS zone or a mail domain (`DomainPolicy::isBlocked`). The rule applies to
+  administrators too. A zone above a blocked name stays possible. The domains and the
+  certificates that customers have now stay.
+
+Obey these rules:
+
+- The list of networks must contain the address of the request, so that the administrator
+  cannot lock out the panel.
+- A change to the networks needs a sign-in session, the password and, when TOTP is on, a code.
+- When no administrator can sign in, run this command on the panel server as root. It adds the
+  address to the list:
+
+  ```sh
+  cf-agent panel unlock admin@example.com --address 203.0.113.9
+  ```
+
+- The panel records a refused sign-in in the audit log.
+
+The **Team** page and the **Users** tab show which users use TOTP.
+
+### Support sessions
+
+A member of the support staff can sign in as a user of a customer, and see the panel as that
+user sees it. This is a support session (`POST /v1/users/{id}/support-session`). To start one,
+open **Customers > Users**, open the menu of the user, and select **Sign in as this user**.
+
+- An administrator signs in as a user of a customer or of a reseller. A reseller signs in as a
+  user of its own customers.
+- Nobody signs in as an administrator, or as a user of the own account.
+- The staff member needs a sign-in session with the scope `users:write`. An API token cannot
+  start a support session.
+- The staff member gives a reason, the password and, when TOTP is on, a code.
+- The panel refuses a user of a suspended customer, and a user with a temporary password.
+
+A support session has these limits:
+
+- It ends after 60 minutes. The staff member cannot make it longer.
+- It has the scopes of the user that the session of the staff member also has. It never has
+  `tokens:write`, so it cannot make API tokens or sign out the sessions of the user.
+- It cannot change the password, TOTP, passkeys or single sign-on accounts of the user.
+- It cannot change the theme or the language of the user.
+- The rules for the staff member apply to each request: the administrator networks, and the
+  suspension of a reseller.
+- A new team role, a sign-out of the staff member everywhere, a sign-out of its other
+  sessions, a new password and a password reset of the staff member end its support sessions.
+  A support session also stops when the team role of the staff member no longer has the scope
+  `users:write`.
+- The command logs of WordPress and the account exports show "Administrator" or "Your
+  provider" to the customer, as the audit log does.
+
+The panel tells the customer:
+
+- The user gets the email "Support session" (`signin.support`) with the reason. The user cannot
+  turn off this email.
+- The user sees the support session in **Settings > Sessions**, with no device and no address,
+  and can end it.
+- The audit log of the customer records the start, each change and the end of the session. The
+  customer sees "Administrator" or "Your provider" as the person who made the change. The audit
+  log of the provider shows the name of the staff member.
+
+The panel shows a banner during a support session. Select **Back to your account** to end the
+session and go back to your own session.
+
 ## Signed software
 
 - The release pipeline signs each image with cosign. It also attaches an SBOM and scans each
@@ -977,6 +1208,10 @@ directory with mode 0700:
   refuses all other images, except from a registry that the administrator gave with
   `--allow-unsigned`. The file `/etc/containers/policy.json` sets this rule. The rule does not
   check the tag of an image (refer to [Known limits](#known-limits)).
+- A container image of a customer has no signature. The agent pulls it by its digest, as the
+  website user, with the policy `/etc/cloudfactory/container-images-policy.json`, which root
+  owns. The image never goes into the shared image store. Refer to
+  [container-images.md](container-images.md#security).
 - The release pipeline signs the agent binary, the CLI and the installation script. Each
   release has a `.sig` file and a `.sha256` file for each file.
 - The agent and the CLI build with the Go release in the `toolchain` line of `go.mod`. CI runs
@@ -1045,8 +1280,8 @@ agent or to the root helper.
   permits frames from `https:` only.
 - **Actions.** An action is a button of a plugin on a website, a server or a customer. Only a
   sign-in session runs an action, and only on a target that the user can see. The plugin gets
-  a token of that user for 15 minutes, with the scopes of the plugin, so the rights of the user
-  still apply. The token of an action cannot make a token or run an action. The web panel shows
+  a token of that user for 15 minutes, with only the scopes of the plugin that the team role of
+  the user also has, so the rights of the user still apply. The token of an action cannot make a token or run an action. The web panel shows
   a link from the answer only when the link is on the address of the plugin.
 - **Before hooks.** A before hook lets a plugin refuse a change. It cannot change the request.
   The panel waits 5 seconds or less for each plugin. The panel does not ask a plugin about its
@@ -1368,9 +1603,9 @@ The table also limits the outgoing connections:
   customer: the UID of the website, the address of its customer and the port of the database
   server. The agent writes the elements, and nftables loads them from
   `/etc/cloudfactory/firewall/database-access.nft`.
-- Each database server has its own Unix user, with a UID from 10000 to 19999. The table
-  refuses each new connection of these users. A database server answers its clients, and
-  opens no connection itself. Thus a person who controls a database server cannot connect
+- Each database server and each storage instance has its own Unix user, with a UID from 10000
+  to 19999. The table refuses each new connection of these users. A database server or a
+  storage instance answers its clients, and opens no connection itself. Thus a person who controls a database server cannot connect
   from it to the internet, to a private network or to a service of the server.
 - The chain `websites` gets each new connection of a user with a UID from 20000 to 59999,
   thus each connection that a website opens. It permits the database ports on the address of
@@ -1440,8 +1675,9 @@ These items stay open in release 0.1:
   and it does not examine their permissions. An administrator makes each key at the storage
   provider and sets it on the **Backups** page. Until each server has its own key, a person
   who has root access to a server with the shared key can delete the backup data of all
-  servers, but cannot read it. A restore from the repository of an earlier version sends
-  the shared key to the server of the website. Do these steps at the storage provider:
+  servers, but cannot read it. An SFTP server and a restic REST server cannot limit a key to
+  the path of one server, so each key of such a target has access to the backups of all
+  servers. Do these steps at the storage provider:
   - Use a bucket that has only the Cloudfactory backups.
   - Give each server its own key, with access to its own path only.
   - Turn on versioning or an object lock for the bucket, with a retention time that is longer

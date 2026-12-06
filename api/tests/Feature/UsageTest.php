@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Enums\Role;
+use App\Enums\TeamRole;
 use App\Events\UsageAlertRaised;
 use App\Events\UsageAlertResolved;
 use App\Models\MailServer;
@@ -154,6 +155,23 @@ class UsageTest extends TestCase
         // Critical: one more email.
         $this->report(['diskBytes' => (int) (9.6 * self::GB)]);
         $this->assertSame(2, NotificationDelivery::where(['event' => 'usage.alert', 'recipient' => $owner->email])->count());
+    }
+
+    public function test_a_member_with_a_list_of_websites_gets_the_alerts_of_its_websites(): void
+    {
+        MailServer::create(['host' => 'smtp.example.com', 'port' => 587, 'encryption' => 'starttls', 'from_address' => 'panel@example.com']);
+        $member = fn (array $websites) => tap($this->user(Role::Owner, $this->site->customer), function ($user) use ($websites) {
+            $user->forceFill(['team_role' => TeamRole::Collaborator, 'limited_websites' => true])->save();
+            $user->websites()->sync($websites);
+        });
+        $in = $member([$this->site->id]);
+        $out = $member([]);
+
+        $this->report(['diskBytes' => (int) (8.5 * self::GB)]);
+        $this->report(['diskBytes' => (int) (8.6 * self::GB)]);
+        $recipients = NotificationDelivery::where('event', 'usage.alert')->pluck('recipient')->all();
+        $this->assertContains($in->email, $recipients);
+        $this->assertNotContains($out->email, $recipients);
     }
 
     public function test_cpu_and_memory_alerts_use_the_average_of_30_minutes(): void

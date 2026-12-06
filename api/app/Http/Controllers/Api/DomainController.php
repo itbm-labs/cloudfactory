@@ -162,6 +162,9 @@ class DomainController extends Controller
     {
         // Adversarial review, finding A2-01: the panel gives a name that ends with ".invalid" to
         // a website that lost its domain. A user cannot use such a name.
+        if ($policy->isBlocked($name)) {
+            throw ValidationException::withMessages([$field => 'This name is blocked. Ask your provider.']);
+        }
         if ($policy->isReserved($name) || str_ends_with($name, '.invalid')) {
             throw ValidationException::withMessages([$field => 'This domain is reserved for the panel or a server.']);
         }

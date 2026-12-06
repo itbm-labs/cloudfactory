@@ -19,6 +19,7 @@ use App\Validation\Input;
 use App\Validation\InputRules;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
@@ -39,7 +40,7 @@ class WordPressController extends Controller
 
         return response()->json([
             'wordpress' => $site ? WordPress::resource($site) : null,
-            'commands' => $website->wordpressCommands()->with('user')->limit(20)->get()->map(fn (WordPressCommand $c) => WordPress::commandResource($c))->all(),
+            'commands' => $this->presentCommands($request, $website->wordpressCommands()->with('user')->limit(20)->get()),
             'busy' => $this->busyJob($website)?->id,
         ]);
     }
@@ -59,11 +60,11 @@ class WordPressController extends Controller
             throw ValidationException::withMessages(['wordpress' => 'This website has WordPress.']);
         }
         $this->refuseBusy($website);
-        [$site, $password] = DB::transaction(function () use ($website, $data) {
+        [$site, $password] = DB::transaction(function () use ($website, $data, $request) {
             // A transfer of the website can give it a different customer and database servers.
             WebsiteTransfer::lockCustomerOf($website, 'wordpress');
 
-            return WordPress::prepare($website, $data);
+            return WordPress::prepare($website, $data, $request->user());
         });
         $job = WordPress::install($site);
         Audit::record($request, 'Installed WordPress', $website->name, $website->customer_id);
@@ -193,10 +194,10 @@ class WordPressController extends Controller
         abort_if($website->status !== WebsiteStatus::Running, 409, 'The website does not run. Start it before you run a WP-CLI command.');
         WordPress::checkWebsite($website);
         $args = array_map(fn ($a) => is_scalar($a) ? (string) $a : "\0", array_values($data['args']));
-        $command = WordPress::run($website, $args, $request->user()?->id);
+        $command = WordPress::run($website, $args, Audit::actorId($request));
         Audit::record($request, 'Ran WP-CLI command', "{$website->name}: {$command->command}", $website->customer_id);
 
-        return response()->json(['command' => WordPress::commandResource($command), 'job' => new JobResource(AgentJob::findOrFail($command->agent_job_id))], 202);
+        return response()->json(['command' => $this->presentCommands($request, collect([$command->load('user')]))[0], 'job' => new JobResource(AgentJob::findOrFail($command->agent_job_id))], 202);
     }
 
     /** The WP-CLI commands of the website, the newest first. */
@@ -204,7 +205,21 @@ class WordPressController extends Controller
     {
         $website = $this->findWebsite($request, $websiteId);
 
-        return response()->json(['data' => $website->wordpressCommands()->with('user')->limit(100)->get()->map(fn (WordPressCommand $c) => WordPress::commandResource($c))->all()]);
+        return response()->json(['data' => $this->presentCommands($request, $website->wordpressCommands()->with('user')->limit(100)->get())]);
+    }
+
+    /**
+     * Audit finding S9: the commands with the name of the person who ran each one. A customer
+     * sees "Administrator" or "Your provider" in place of the name of a staff member.
+     *
+     * @param  Collection<int, WordPressCommand>  $commands
+     * @return list<array<string, mixed>>
+     */
+    private function presentCommands(Request $request, Collection $commands): array
+    {
+        $hidden = Audit::hiddenActors($commands, $request->user()->visibleCustomerIds());
+
+        return $commands->map(fn (WordPressCommand $c) => (isset($hidden[$c->id]) ? ['user' => $hidden[$c->id]] : []) + WordPress::commandResource($c))->values()->all();
     }
 
     /** A website that a user can change. */

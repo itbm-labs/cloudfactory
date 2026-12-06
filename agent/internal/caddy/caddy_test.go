@@ -36,6 +36,7 @@ type fakeCaddy struct {
 
 // configPaths are the paths of fakeCaddy.config.
 var configPaths = map[string]bool{
+	"/config/apps/cache": true,
 	"/config/apps/http/servers/edge/tls_connection_policies": true,
 	"/config/apps/http/servers/edge/automatic_https":         true,
 	"/config/apps/tls/certificates/load_pem":                 true,

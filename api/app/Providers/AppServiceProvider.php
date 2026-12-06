@@ -2,6 +2,7 @@
 
 namespace App\Providers;
 
+use App\Models\AccessToken;
 use App\Services\Certificates\DnsProviders;
 use App\Services\Certificates\PanelDns;
 use App\Services\Mesh;
@@ -11,6 +12,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
+use Laravel\Sanctum\Sanctum;
 
 class AppServiceProvider extends ServiceProvider
 {
@@ -29,6 +31,8 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        // Each token has a kind: a sign-in session or an API token.
+        Sanctum::usePersonalAccessTokenModel(AccessToken::class);
         // Audit finding S5: each new domain starts a certificate order, and each check starts
         // DNS queries and a TLS connection on the server. The limits are for each customer, so
         // that one customer cannot use up the certificate orders of a server. An administrator

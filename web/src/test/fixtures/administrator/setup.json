@@ -7,12 +7,12 @@
         "items": [
             {
                 "id": "backups",
-                "title": "Set the object storage for backups",
+                "title": "Set the backup storage",
                 "state": "done",
-                "effect": "Without object storage, the panel makes no backups. A scheduled backup and a manual backup fail, and you cannot restore a website.",
+                "effect": "Without backup storage, the panel makes no backups. A scheduled backup and a manual backup fail, and you cannot restore a website.",
                 "detail": "Backups go to s3:s3.eu-central.example/cloudfactory-backups.",
                 "action": {
-                    "label": "Set the object storage",
+                    "label": "Set the backup storage",
                     "target": "/backups"
                 }
             },
@@ -21,7 +21,7 @@
                 "title": "Turn on two-step sign-in for each administrator",
                 "state": "open",
                 "effect": "Without two-step sign-in, a person who learns the password of an administrator controls the panel and all its servers.",
-                "detail": "These administrators do not use two-step sign-in: Alex Admin (admin@example.com), Priya Operations (operations@example.com).",
+                "detail": "These administrators do not use two-step sign-in: Alex Admin (admin@example.com), Jo Support (helpdesk@example.com), Priya Operations (operations@example.com).",
                 "action": {
                     "label": "Turn on two-step sign-in",
                     "target": "/settings"

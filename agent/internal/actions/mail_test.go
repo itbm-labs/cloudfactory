@@ -63,7 +63,7 @@ func TestTheRootHelperPreparesTheMailServer(t *testing.T) {
 	}
 	dir, _ := root.Host.UnitDir(host.MailUser)
 	unit, _ := os.ReadFile(filepath.Join(dir, mailUnit))
-	for _, want := range []string{"Image=" + mailImage, "PublishPort=2025:2025", "PublishPort=" + quadlet.ServiceAddress + ":19025:8080", "ReadOnly=true", "DropCapability=all", "EnvironmentFile=" + root.mailEnvFile()} {
+	for _, want := range []string{"Image=" + mailImage, "PublishPort=2025:2025", "PublishPort=" + quadlet.ServiceAddress + ":19025:8080", "ReadOnly=true", "DropCapability=all", "EnvironmentFile=" + root.mailEnvFile(), "LogDriver=journald"} {
 		if !strings.Contains(string(unit), want) {
 			t.Errorf("the unit does not have %q:\n%s", want, unit)
 		}

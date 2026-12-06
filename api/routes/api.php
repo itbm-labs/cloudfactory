@@ -42,6 +42,7 @@ use App\Http\Controllers\Api\NetworkController;
 use App\Http\Controllers\Api\NotificationController;
 use App\Http\Controllers\Api\NotificationTemplateController;
 use App\Http\Controllers\Api\PackController;
+use App\Http\Controllers\Api\PanelBackupController;
 use App\Http\Controllers\Api\PanelCertificateController;
 use App\Http\Controllers\Api\PasskeyController;
 use App\Http\Controllers\Api\PasswordResetController;
@@ -297,13 +298,13 @@ Route::prefix('v1')->group(function () {
             // Zone transfers to the secondary DNS servers of the owner of a zone.
             Route::put('dns-zones/{id}/transfers', [DnsZoneController::class, 'transfers'])->middleware('throttle:dns-changes');
             Route::delete('dns-zones/{id}/transfers', [DnsZoneController::class, 'destroyTransfers'])->middleware('throttle:dns-changes');
-            Route::get('dns-zones/{id}/transfers/secret', [DnsZoneController::class, 'transfersSecret'])->middleware('throttle:10,1,get-dns-transfers-secret');
+            Route::get('dns-zones/{id}/transfers/secret', [DnsZoneController::class, 'transfersSecret'])->middleware(['throttle:10,1,get-dns-transfers-secret', 'scope:dns:write']);
             // The secondary DNS servers of the panel, which copy all zones.
-            Route::get('dns-secondaries', [DnsSecondaryController::class, 'index'])->middleware('admin');
-            Route::post('dns-secondaries', [DnsSecondaryController::class, 'store'])->middleware(['admin', 'throttle:dns-changes']);
-            Route::patch('dns-secondaries/{id}', [DnsSecondaryController::class, 'update'])->middleware(['admin', 'throttle:dns-changes']);
-            Route::delete('dns-secondaries/{id}', [DnsSecondaryController::class, 'destroy'])->middleware(['admin', 'throttle:dns-changes']);
-            Route::get('dns-secondaries/{id}/secret', [DnsSecondaryController::class, 'secret'])->middleware(['admin', 'throttle:10,1,get-dns-secondary-secret']);
+            Route::get('dns-secondaries', [DnsSecondaryController::class, 'index'])->middleware(['admin', 'scope:platform']);
+            Route::post('dns-secondaries', [DnsSecondaryController::class, 'store'])->middleware(['admin', 'throttle:dns-changes', 'scope:platform']);
+            Route::patch('dns-secondaries/{id}', [DnsSecondaryController::class, 'update'])->middleware(['admin', 'throttle:dns-changes', 'scope:platform']);
+            Route::delete('dns-secondaries/{id}', [DnsSecondaryController::class, 'destroy'])->middleware(['admin', 'throttle:dns-changes', 'scope:platform']);
+            Route::get('dns-secondaries/{id}/secret', [DnsSecondaryController::class, 'secret'])->middleware(['admin', 'throttle:10,1,get-dns-secondary-secret', 'scope:platform:write']);
             Route::get('dns-accounts', [DnsAccountController::class, 'index']);
             Route::post('dns-accounts', [DnsAccountController::class, 'store'])->middleware('throttle:dns-changes');
             Route::patch('dns-accounts/{id}', [DnsAccountController::class, 'update'])->middleware('throttle:dns-changes');
@@ -348,11 +349,14 @@ Route::prefix('v1')->group(function () {
             Route::post('mail/mailboxes/{id}/backups', [MailBackupController::class, 'store'])->middleware('throttle:20,1,post-mailbox-backups');
             Route::post('mail/mailboxes/{id}/backups/{snapshotId}/restore', [MailBackupController::class, 'restore'])->middleware('throttle:20,1,post-mailbox-restore');
             Route::get('backup-policy', [BackupController::class, 'showPolicy']);
-            Route::put('backup-policy', [BackupController::class, 'updatePolicy'])->middleware('admin');
-            Route::get('backup-policy/repository-password', [BackupController::class, 'showRepositoryPassword'])->middleware(['admin', 'throttle:10,1,get-repository-password']);
+            Route::put('backup-policy', [BackupController::class, 'updatePolicy'])->middleware(['admin', 'scope:platform']);
+            Route::get('backup-policy/repository-password', [BackupController::class, 'showRepositoryPassword'])->middleware(['admin', 'throttle:10,1,get-repository-password', 'scope:platform:write']);
             // Second audit, finding F08: the key of one server for the object storage.
-            Route::put('backup-policy/servers/{serverId}/credentials', [BackupController::class, 'updateServerCredentials'])->middleware('admin');
-            Route::delete('backup-policy/servers/{serverId}/credentials', [BackupController::class, 'destroyServerCredentials'])->middleware('admin');
+            Route::put('backup-policy/servers/{serverId}/credentials', [BackupController::class, 'updateServerCredentials'])->middleware(['admin', 'scope:platform']);
+            Route::delete('backup-policy/servers/{serverId}/credentials', [BackupController::class, 'destroyServerCredentials'])->middleware(['admin', 'scope:platform']);
+            // G05: the encrypted backups of the panel.
+            Route::get('panel-backups', [PanelBackupController::class, 'index'])->middleware(['admin', 'scope:platform']);
+            Route::post('panel-backups', [PanelBackupController::class, 'store'])->middleware(['admin', 'throttle:10,1,post-panel-backups', 'scope:platform']);
         });
 
         Route::middleware(['admin', 'scope:servers'])->group(function () {
@@ -427,12 +431,12 @@ Route::prefix('v1')->group(function () {
             Route::patch('customers/{id}', [CustomerController::class, 'update'])->middleware('throttle:customer-changes');
             Route::get('plan-features', [PlanController::class, 'features']);
             Route::get('plans', [PlanController::class, 'index']);
-            Route::post('plans', [PlanController::class, 'store'])->middleware('throttle:plan-changes');
+            Route::post('plans', [PlanController::class, 'store'])->middleware(['throttle:plan-changes', 'scope:platform']);
             // White label: the default brand of the panel.
-            Route::get('brand/default', [BrandController::class, 'showDefault'])->middleware('admin');
-            Route::put('brand/default', [BrandController::class, 'updateDefault'])->middleware('admin');
-            Route::patch('plans/{id}', [PlanController::class, 'update'])->middleware('throttle:plan-changes');
-            Route::delete('plans/{id}', [PlanController::class, 'destroy'])->middleware('throttle:plan-changes');
+            Route::get('brand/default', [BrandController::class, 'showDefault'])->middleware(['admin', 'scope:platform']);
+            Route::put('brand/default', [BrandController::class, 'updateDefault'])->middleware(['admin', 'scope:platform']);
+            Route::patch('plans/{id}', [PlanController::class, 'update'])->middleware(['throttle:plan-changes', 'scope:platform']);
+            Route::delete('plans/{id}', [PlanController::class, 'destroy'])->middleware(['throttle:plan-changes', 'scope:platform']);
         });
 
         // Audit finding B5: the users who can sign in.
@@ -444,10 +448,10 @@ Route::prefix('v1')->group(function () {
         });
         // Single sign-on: the identity providers of the panel (IdentityProviderController).
         Route::middleware(['admin', 'scope:users'])->group(function () {
-            Route::get('identity-providers', [IdentityProviderController::class, 'index']);
-            Route::post('identity-providers', [IdentityProviderController::class, 'store'])->middleware('throttle:10,1,post-identity-providers');
-            Route::put('identity-providers/{id}', [IdentityProviderController::class, 'update'])->middleware('throttle:10,1,put-identity-providers-x');
-            Route::delete('identity-providers/{id}', [IdentityProviderController::class, 'destroy']);
+            Route::get('identity-providers', [IdentityProviderController::class, 'index'])->middleware('scope:platform');
+            Route::post('identity-providers', [IdentityProviderController::class, 'store'])->middleware(['throttle:10,1,post-identity-providers', 'scope:platform']);
+            Route::put('identity-providers/{id}', [IdentityProviderController::class, 'update'])->middleware(['throttle:10,1,put-identity-providers-x', 'scope:platform']);
+            Route::delete('identity-providers/{id}', [IdentityProviderController::class, 'destroy'])->middleware('scope:platform');
         });
 
         Route::get('audit', [AuditController::class, 'index'])->middleware('scope:audit');
@@ -495,9 +499,13 @@ Route::prefix('v1')->group(function () {
         Route::post('plugin-actions/{id}/{actionId}', [PluginController::class, 'runAction'])->middleware('throttle:30,1,post-plugin-actions-x-x');
         // Email notifications: the events that each user receives, the emails that the panel
         // sent, and for administrators and resellers the SMTP server and the templates.
-        Route::middleware('scope:notifications')->group(function () {
+        // Each user chooses its own emails: the scope notifications, or the scope tokens of the
+        // own account that each team role has (TeamRole::PERSONAL).
+        Route::middleware('scope:notifications,tokens')->group(function () {
             Route::get('me/notification-preferences', [NotificationController::class, 'preferences']);
             Route::put('me/notification-preferences', [NotificationController::class, 'updatePreferences']);
+        });
+        Route::middleware('scope:notifications')->group(function () {
             Route::get('notifications', [NotificationController::class, 'index']);
             Route::get('notifications/{id}', [NotificationController::class, 'show']);
             Route::post('notifications/{id}/retry', [NotificationController::class, 'retry'])->middleware('throttle:30,1,post-notifications-x-retry');

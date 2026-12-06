@@ -8,7 +8,8 @@
             "text": "",
             "startsAt": null,
             "endsAt": null,
-            "filterScript": null
+            "filterScript": null,
+            "filterScriptRestarts": false
         }
     }
 }

@@ -115,6 +115,14 @@ for case in "|reject ['ghcr.io/itbm']" "docker.io|reject ['docker.io', 'ghcr.io/
 	if [ "$got" = "${case#*|}" ]; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); printf 'FAIL: policy %s: %s\n' "${case%%|*}" "$got"; fi
 done
 
+# The policy of the images of the customers accepts only images from a registry, and the agent
+# uses the same file.
+# shellcheck disable=SC2016 # The pattern is text of the script, not a variable of this test.
+sed -n '/^cat >"$CF_ETC\/container-images-policy.json"/,/^POLICY$/p' "$HERE/install.sh" | sed '1d;$d' >"$WORK/container-policy.json"
+got=$(python3 -c 'import json,sys; p=json.load(open(sys.argv[1])); print(p["default"][0]["type"], list(p["transports"]), p["transports"]["docker"][""][0]["type"])' "$WORK/container-policy.json" 2>&1)
+if [ "$got" = "reject ['docker'] insecureAcceptAnything" ]; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); printf 'FAIL: the policy of the images of the customers: %s\n' "$got"; fi
+if grep -q 'DefaultContainerImagePolicy = "/etc/cloudfactory/container-images-policy.json"' "$HERE/../agent/internal/actions/containerimages.go"; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); echo 'FAIL: the agent uses a different policy for the images of the customers'; fi
+
 # The shared image store: only root writes it, and only the website users can read it.
 if grep -q '^install -d -o root -g cf-sites -m 0750 /var/lib/cloudfactory-images$' "$HERE/install.sh" && grep -q 'fuse-overlayfs' "$HERE/install.sh"; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); echo 'FAIL: the shared image store'; fi
 if grep -q 'DefaultRoot = "/var/lib/cloudfactory-images"' "$HERE/../agent/internal/images/images.go"; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); echo 'FAIL: the agent uses a different image store'; fi
@@ -122,7 +130,7 @@ if grep -q 'DefaultRoot = "/var/lib/cloudfactory-images"' "$HERE/../agent/intern
 # Spec section 10: SFTP for the websites is the container cf-sftp on its own port. The script
 # does not change the SSH service of the host, and the agent finds the firewall rule by its comment.
 expect "a different SFTP port" 0 "All checks passed." "$(fake debian 13)" $panel --sftp-port 2222
-for bad in 22 7443 8443 19432 19443 19514 25000 65536 abc 0; do
+for bad in 22 7443 8443 18500 19432 19443 19514 19515 25000 65536 abc 0; do
 	expect "SFTP port $bad stops" 1 "--sftp-port $bad" "$(fake debian 13)" $panel --sftp-port "$bad"
 done
 # Audit B2: "cf-agent join" accepts http only for a loopback address. The agent on the panel
