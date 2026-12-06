@@ -309,6 +309,7 @@ func TestARestoreOfThePanelPutsBackTheFilesAndTheDatabase(t *testing.T) {
 			}
 			return write(stage)
 		}},
+		{Prefix: "runuser -u cf-panel -- env XDG_RUNTIME_DIR=/run/user/20001 podman exec -i cf-panel-db pg_restore ", Output: "SQL-backup"},
 		// The fake cp copies panel.env, so that the restore can keep the agent version.
 		{Prefix: "cp -a --no-target-directory -- " + filepath.Join(stage, PanelEnvFile(d.DataDir)), Do: func() error {
 			b, err := os.ReadFile(filepath.Join(stage, PanelEnvFile(d.DataDir)))
@@ -352,7 +353,8 @@ func TestARestoreOfThePanelPutsBackTheFilesAndTheDatabase(t *testing.T) {
 			"chown --no-dereference cf-panel:cf-panel " + PanelEnvFile(d.DataDir),
 			panelUnits + "start cf-panel-db.service",
 			db + "pg_isready --quiet --host=127.0.0.1 --username=cloudfactory --dbname=cloudfactory",
-			db + "pg_restore --clean --if-exists --no-owner --no-privileges --exit-on-error --single-transaction --username=cloudfactory --dbname=cloudfactory",
+			db + "pg_restore --no-owner --no-privileges --file=-",
+			db + "psql --username=cloudfactory --dbname=cloudfactory --no-psqlrc --single-transaction --set=ON_ERROR_STOP=1 --quiet",
 			panelUnits + "start cf-panel-api.service",
 			panelUnits + "start cf-panel-queue.service",
 			panelUnits + "start cf-panel-scheduler.service",
@@ -364,8 +366,18 @@ func TestARestoreOfThePanelPutsBackTheFilesAndTheDatabase(t *testing.T) {
 	if !slices.Equal(f.Calls, want) {
 		t.Errorf("calls:\n%s\nwant:\n%s", strings.Join(f.Calls, "\n"), strings.Join(want, "\n"))
 	}
-	if i := slices.Index(f.Calls, want[len(want)-7]); i < 0 || f.Inputs[i] != "PGDMP-backup" {
+	if i := slices.Index(f.Calls, want[len(want)-8]); i < 0 || f.Inputs[i] != "PGDMP-backup" {
 		t.Errorf("pg_restore does not get the dump of the backup")
+	}
+	// The tables of a newer release are not in the backup: psql removes all tables first, and
+	// runs the SQL of the backup in the same transaction. An update of the panel in the
+	// backup stops (G20).
+	if i := slices.Index(f.Calls, want[len(want)-7]); i < 0 || f.Inputs[i] != panelEmptySchema+"SQL-backup"+panelStopUpdateSQL {
+		t.Errorf("psql does not put back the backup into an empty schema")
+	}
+	// The SQL of pg_restore sets an empty search_path, so the table name needs its schema.
+	if !strings.Contains(panelStopUpdateSQL, "UPDATE public.settings ") {
+		t.Errorf("the SQL that stops an update does not name the schema of its table")
 	}
 	if b, _ := os.ReadFile(PanelEnvFile(d.DataDir)); string(b) != "APP_URL=https://panel.example.com\nAPP_KEY=base64:backup\nCF_AGENT_LATEST=0.4.0\n" {
 		t.Errorf("panel.env = %q; want the APP_KEY of the backup and the agent version of the server", b)

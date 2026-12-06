@@ -57,3 +57,14 @@ func TestSaveKeepsTheModeOfTheFile(t *testing.T) {
 		t.Errorf("mode = %v, %v", fi.Mode().Perm(), err)
 	}
 }
+
+// The country database of the visitor statistics: the download, off, or a local file.
+func TestTheGeoIPSetting(t *testing.T) {
+	for value, ok := range map[string]bool{"": true, "download": true, "off": true, "/usr/share/GeoIP/GeoLite2-Country.mmdb": true, "GeoLite2-Country.mmdb": false, "on": false} {
+		c := settings()
+		c.GeoIP = value
+		if err := c.Check(); (err == nil) != ok {
+			t.Errorf("%q: %v", value, err)
+		}
+	}
+}

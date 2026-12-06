@@ -32,7 +32,8 @@
                     "pdo_pgsql",
                     "redis",
                     "imagick",
-                    "soap"
+                    "soap",
+                    "ioncube"
                 ],
                 "databaseServers": 20,
                 "databaseLimits": {
@@ -43,15 +44,26 @@
                 "dnsZones": 50,
                 "networks": 10,
                 "serverGroupId": null,
+                "wordpressDefaults": {
+                    "plugins": [],
+                    "theme": null
+                },
                 "features": {
+                    "apps": 5,
+                    "backupsPerDay": 4,
                     "container_images": true,
                     "dns": true,
                     "email": true,
                     "git_deploys": true,
+                    "log_forwarders": 3,
                     "page_cache": true,
+                    "php_workers": 10,
                     "self_restore": true,
                     "staging": true,
+                    "storage_buckets": 20,
+                    "storage_bytes": 107374182400,
                     "terminal": true,
+                    "visitor_stats": true,
                     "wordpress": true
                 }
             },
@@ -84,7 +96,8 @@
                     "pdo_pgsql",
                     "redis",
                     "imagick",
-                    "soap"
+                    "soap",
+                    "ioncube"
                 ],
                 "databaseServers": 6,
                 "databaseLimits": {
@@ -95,15 +108,29 @@
                 "dnsZones": 10,
                 "networks": 3,
                 "serverGroupId": null,
+                "wordpressDefaults": {
+                    "plugins": [
+                        "wordfence",
+                        "redis-cache"
+                    ],
+                    "theme": "astra"
+                },
                 "features": {
+                    "apps": 5,
+                    "backupsPerDay": 2,
                     "container_images": true,
                     "dns": true,
                     "email": true,
                     "git_deploys": true,
+                    "log_forwarders": 3,
                     "page_cache": true,
+                    "php_workers": 10,
                     "self_restore": true,
                     "staging": true,
+                    "storage_buckets": 5,
+                    "storage_bytes": 26843545600,
                     "terminal": true,
+                    "visitor_stats": true,
                     "wordpress": true
                 }
             },
@@ -141,15 +168,26 @@
                 "dnsZones": 2,
                 "networks": 0,
                 "serverGroupId": null,
+                "wordpressDefaults": {
+                    "plugins": [],
+                    "theme": null
+                },
                 "features": {
+                    "apps": 0,
+                    "backupsPerDay": 1,
                     "container_images": false,
                     "dns": true,
                     "email": true,
                     "git_deploys": true,
+                    "log_forwarders": 3,
                     "page_cache": true,
+                    "php_workers": 10,
                     "self_restore": true,
                     "staging": true,
+                    "storage_buckets": 0,
+                    "storage_bytes": 10737418240,
                     "terminal": true,
+                    "visitor_stats": true,
                     "wordpress": true
                 }
             },
@@ -188,15 +226,26 @@
                 "dnsZones": 5,
                 "networks": 1,
                 "serverGroupId": null,
+                "wordpressDefaults": {
+                    "plugins": [],
+                    "theme": null
+                },
                 "features": {
+                    "apps": 0,
+                    "backupsPerDay": 1,
                     "container_images": false,
                     "dns": true,
                     "email": true,
                     "git_deploys": true,
+                    "log_forwarders": 3,
                     "page_cache": true,
+                    "php_workers": 10,
                     "self_restore": true,
                     "staging": true,
+                    "storage_buckets": 0,
+                    "storage_bytes": 10737418240,
                     "terminal": true,
+                    "visitor_stats": true,
                     "wordpress": true
                 }
             },
@@ -236,15 +285,26 @@
                 "dnsZones": 2,
                 "networks": 0,
                 "serverGroupId": null,
+                "wordpressDefaults": {
+                    "plugins": [],
+                    "theme": null
+                },
                 "features": {
+                    "apps": 5,
+                    "backupsPerDay": 1,
                     "container_images": false,
                     "dns": true,
                     "email": true,
                     "git_deploys": true,
+                    "log_forwarders": 3,
                     "page_cache": true,
+                    "php_workers": 10,
                     "self_restore": true,
                     "staging": true,
+                    "storage_buckets": 0,
+                    "storage_bytes": 10737418240,
                     "terminal": true,
+                    "visitor_stats": true,
                     "wordpress": true
                 }
             }

@@ -173,6 +173,11 @@ func (a *app) changeZone(ctx context.Context, method, path string, body any) err
 		json.Unmarshal(raw, &zone)
 		a.printZone(zone)
 	}
+	if raw, ok := out["template"]; ok && string(raw) != "null" {
+		var r dnsTemplateResult
+		json.Unmarshal(raw, &r)
+		a.printTemplateResult(r)
+	}
 	var jobs []client.Job
 	json.Unmarshal(out["jobs"], &jobs)
 	if len(jobs) == 0 {
@@ -189,6 +194,25 @@ func (a *app) changeZone(ctx context.Context, method, path string, body any) err
 		errs = append(errs, a.wait(ctx, job.ID))
 	}
 	return errors.Join(errs...)
+}
+
+// proxyFlags adds the flags --proxied and --no-proxied: the proxy of the DNS provider of the
+// zone, for example Cloudflare. The function that it gives puts the choice in the body of the
+// request. With no flag, the body has no "proxied": the panel keeps the setting of the record.
+func proxyFlags(fs *flag.FlagSet) func(body map[string]any) error {
+	on := fs.Bool("proxied", false, "send the web traffic of the name through the proxy of the DNS provider, for example Cloudflare (A, AAAA and CNAME records)")
+	off := fs.Bool("no-proxied", false, "do not send the traffic through the proxy of the DNS provider")
+	return func(body map[string]any) error {
+		switch {
+		case *on && *off:
+			return errors.New("give --proxied or --no-proxied, not both")
+		case *on:
+			body["proxied"] = true
+		case *off:
+			body["proxied"] = false
+		}
+		return nil
+	}
 }
 
 // dns manages DNS hosting: the zones of a customer and their records. The customer makes a
@@ -241,12 +265,16 @@ func (a *app) dns(ctx context.Context, sub string, args []string) error {
 		customer := fs.String("customer", "", "the customer ID. With none, it is your customer.")
 		account := fs.String("account", "", "a DNS account at an external DNS provider. With none, the zone uses the name servers of the panel.")
 		noImport := fs.Bool("no-import", false, "do not copy the records that the provider has for the domain now")
+		noTemplate := fs.Bool("no-template", false, "do not add the records of the DNS template")
 		if err := fs.Parse(args[1:]); err != nil {
 			return err
 		}
 		body := map[string]any{"name": strings.ToLower(strings.TrimSuffix(args[0], "."))}
 		if *customer != "" {
 			body["customerId"] = *customer
+		}
+		if *noTemplate {
+			body["applyTemplate"] = false
 		}
 		if *account != "" {
 			acc, _, err := a.findDnsAccount(ctx, *account)
@@ -261,6 +289,8 @@ func (a *app) dns(ctx context.Context, sub string, args []string) error {
 		return a.dnsAccountsCommand(ctx, args)
 	case "secondaries":
 		return a.dnsSecondariesCommand(ctx, args)
+	case "template":
+		return a.dnsTemplateCommand(ctx, args)
 	}
 	if err := need(args, 1, "a DNS zone"); err != nil {
 		return err
@@ -305,7 +335,15 @@ func (a *app) dns(ctx context.Context, sub string, args []string) error {
 				r["from"] = "you"
 			}
 		}
-		a.table(rows, []string{"name", "type", "value", "priority", "ttl", "from", "id"})
+		columns := []string{"name", "type", "value", "priority", "ttl", "from", "id"}
+		// A zone at a DNS provider with a proxy, for example Cloudflare, also shows the proxy.
+		for _, r := range rows {
+			if r["proxied"] != nil {
+				columns = []string{"name", "type", "value", "priority", "ttl", "proxied", "from", "id"}
+				break
+			}
+		}
+		a.table(rows, columns)
 		return nil
 	case "add":
 		if len(rest) < 3 {
@@ -313,7 +351,8 @@ func (a *app) dns(ctx context.Context, sub string, args []string) error {
 		}
 		fs := flag.NewFlagSet("add", flag.ContinueOnError)
 		ttl := fs.Int("ttl", 0, "the TTL in seconds. The default is 3600.")
-		priority := fs.Int("priority", -1, "the priority of an MX or SRV record. The default is 10.")
+		priority := fs.Int("priority", -1, "the priority of an MX, SRV, HTTPS or SVCB record")
+		proxied := proxyFlags(fs)
 		if err := fs.Parse(rest[3:]); err != nil {
 			return err
 		}
@@ -324,6 +363,9 @@ func (a *app) dns(ctx context.Context, sub string, args []string) error {
 		if *priority >= 0 {
 			body["priority"] = *priority
 		}
+		if err := proxied(body); err != nil {
+			return err
+		}
 		return a.changeZone(ctx, http.MethodPost, path+"/records", body)
 	case "set":
 		if err := need(rest, 1, "the ID of a record: cf dns records "+cell(zone["name"])); err != nil {
@@ -333,7 +375,8 @@ func (a *app) dns(ctx context.Context, sub string, args []string) error {
 		name := fs.String("name", "", "a new name")
 		value := fs.String("value", "", "a new value")
 		ttl := fs.Int("ttl", 0, "the TTL in seconds")
-		priority := fs.Int("priority", -1, "the priority of an MX or SRV record")
+		priority := fs.Int("priority", -1, "the priority of an MX, SRV, HTTPS or SVCB record")
+		proxied := proxyFlags(fs)
 		if err := fs.Parse(rest[1:]); err != nil {
 			return err
 		}
@@ -350,8 +393,11 @@ func (a *app) dns(ctx context.Context, sub string, args []string) error {
 		if *priority >= 0 {
 			body["priority"] = *priority
 		}
+		if err := proxied(body); err != nil {
+			return err
+		}
 		if len(body) == 0 {
-			return errors.New("give --name, --value, --ttl or --priority")
+			return errors.New("give --name, --value, --ttl, --priority, --proxied or --no-proxied")
 		}
 		return a.changeZone(ctx, http.MethodPatch, path+"/records/"+url.PathEscape(rest[0]), body)
 	case "remove", "rm":

@@ -118,3 +118,78 @@ func TestAPageRouteHasNoMaintenanceMode(t *testing.T) {
 		t.Errorf("page route: %s", got)
 	}
 }
+
+// A website that used the bandwidth of its plan in the month gets the bandwidth page with the
+// status 503 and no cache. The route keeps the domains of the website, so that the edge proxy
+// keeps their certificates, and it sends no request to the container, through the protection
+// or the maintenance mode.
+func TestABandwidthBlockGivesTheBandwidthPage(t *testing.T) {
+	s := securedSite()
+	s.Maintenance = &Maintenance{Allow: []string{"192.0.2.10/32"}}
+	s.BandwidthBlocked = true
+	route := SiteRoute(s, "169.254.77.1")
+	b, _ := json.Marshal(route)
+	got := string(b)
+	for _, want := range []string{`"@id":"cf-` + securedID + `"`, `"host":["shop.example"]`, `"status_code":503`, `"Cache-Control":["no-store"]`, `text/html; charset=utf-8`} {
+		if !strings.Contains(got, want) {
+			t.Errorf("the route has no %s:\n%s", want, got)
+		}
+	}
+	for _, unwanted := range []string{"reverse_proxy", `"handler":"waf"`, "remote_ip", "Retry-After"} {
+		if strings.Contains(got, unwanted) {
+			t.Errorf("the route of a blocked website has %s:\n%s", unwanted, got)
+		}
+	}
+	page, _ := json.Marshal(route["handle"].([]any)[1])
+	if want, _ := json.Marshal(pageResponse(503, BandwidthPage, nil)); string(page) != string(want) {
+		t.Errorf("handler = %s, want %s", page, want)
+	}
+	// The access log has the requests of the website.
+	if first, _ := json.Marshal(route["handle"].([]any)[0]); !strings.Contains(string(first), `"cf_website"`) {
+		t.Errorf("first handler = %s", first)
+	}
+}
+
+// The bandwidth page tells the visitor why the website is not available, and what its owner
+// can do. Search engines do not keep it.
+func TestTheBandwidthPage(t *testing.T) {
+	for _, want := range []string{`<html lang="en-GB">`, `<meta name="robots" content="noindex">`, "This website is not available", "used the traffic of its hosting plan for this month", "sign in to your hosting panel or contact your hosting provider"} {
+		if !strings.Contains(BandwidthPage, want) {
+			t.Errorf("the bandwidth page has no %q", want)
+		}
+	}
+}
+
+// A website with a bandwidth block gives the page from the panel, with the brand of the
+// customer. With no page from the panel, it gives the built-in page. A website with no block
+// ignores the page.
+func TestABandwidthBlockGivesThePageOfThePanel(t *testing.T) {
+	const branded = `<!doctype html><title>This website is not available</title><h1>Acme Hosting</h1>`
+	got := routeJSON(t, Site{WebsiteID: "w1", Port: 20001, Hosts: []string{"acme.example"}, BandwidthBlocked: true, BandwidthPage: branded})
+	for _, want := range []string{`"status_code":503`, `"Cache-Control":["no-store"]`, `Acme Hosting`} {
+		if !strings.Contains(got, want) {
+			t.Errorf("the route has no %s:\n%s", want, got)
+		}
+	}
+	if strings.Contains(got, "hosting plan for this month") || strings.Contains(got, "reverse_proxy") {
+		t.Errorf("the route has the built-in page or the container:\n%s", got)
+	}
+	if got := routeJSON(t, Site{WebsiteID: "w1", Port: 20001, Hosts: []string{"acme.example"}, BandwidthBlocked: true}); !strings.Contains(got, "hosting plan for this month") {
+		t.Errorf("no built-in page:\n%s", got)
+	}
+	if got := routeJSON(t, Site{WebsiteID: "w1", Port: 20001, Hosts: []string{"acme.example"}, BandwidthPage: branded}); strings.Contains(got, "Acme Hosting") || !strings.Contains(got, "reverse_proxy") {
+		t.Errorf("route of a website with no block:\n%s", got)
+	}
+}
+
+// A stopped website gets its stopped page, also with a bandwidth block.
+func TestAStoppedWebsiteWithABandwidthBlockGivesTheStoppedPage(t *testing.T) {
+	got := routeJSON(t, Site{WebsiteID: "w1", Port: 20001, Hosts: []string{"acme.example"}, Stopped: true, StoppedPage: brandedStopped, BandwidthBlocked: true})
+	if !strings.Contains(got, "Acme Hosting") || strings.Contains(got, "hosting plan for this month") {
+		t.Errorf("route of a stopped website with a bandwidth block:\n%s", got)
+	}
+	// With no block, the website gets its route to the container again.
+	if got := routeJSON(t, Site{WebsiteID: "w1", Port: 20001, Hosts: []string{"acme.example"}}); strings.Contains(got, "hosting plan for this month") || !strings.Contains(got, "reverse_proxy") {
+		t.Errorf("route with no block:\n%s", got)
+	}
+}

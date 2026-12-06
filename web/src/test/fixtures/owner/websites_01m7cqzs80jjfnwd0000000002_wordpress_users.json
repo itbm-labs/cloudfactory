@@ -1,0 +1,18 @@
+{
+    "request": "GET /websites/01m7cqzs80jjfnwd0000000002/wordpress/users",
+    "status": 200,
+    "body": {
+        "data": [
+            {
+                "id": 1,
+                "login": "acme-admin",
+                "email": "admin@shop.acme.example.com",
+                "displayName": "Acme Admin",
+                "roles": [
+                    "administrator"
+                ]
+            }
+        ],
+        "checkedAt": "2026-11-14T07:00:00+00:00"
+    }
+}

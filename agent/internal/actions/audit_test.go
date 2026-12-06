@@ -336,7 +336,7 @@ func TestStagingCopyCopiesTheDatabases(t *testing.T) {
 	// The dump goes from one client to the other, not through the memory of the agent.
 	client := podmanOf(mariaServerKey) + "exec"
 	if !f.Called(client+" cf-mariadb-"+mariaServerKey+" mariadb-dump --user=root --single-transaction --routines --events acme_x7k2_shop") ||
-		!strings.Contains(strings.Join(f.Calls, "\n"), "mariadb --sandbox --user=cfdefiner_") {
+		!strings.Contains(strings.Join(f.Calls, "\n"), "mariadb --sandbox --local-infile=0 --user=cfdefiner_") {
 		t.Errorf("no copy of the source: %v", f.Calls)
 	}
 	// A copy needs the database server of each database and of each user.
@@ -519,15 +519,18 @@ func TestTheReportHasWebsiteUseAndCertificates(t *testing.T) {
 	if l := r.Services[len(r.Services)-1]; l.Name != "database-disk-limits" || l.State != "stopped" || !l.Optional || l.Detail == "" {
 		t.Errorf("services = %+v", r.Services)
 	}
-	if q := r.Services[len(r.Services)-2]; q.Name != "disk-quotas" || q.State != "stopped" || !q.Optional || q.Detail == "" {
+	if q := r.Services[len(r.Services)-2]; q.Name != "disk-io-limits" || q.State != "stopped" || !q.Optional || q.Detail == "" {
+		t.Errorf("services = %+v", r.Services)
+	}
+	if q := r.Services[len(r.Services)-3]; q.Name != "disk-quotas" || q.State != "stopped" || !q.Optional || q.Detail == "" {
 		t.Errorf("services = %+v", r.Services)
 	}
 	// The firewall is the table in the kernel, not the nftables service.
-	if f := r.Services[len(r.Services)-4]; f != (panel.Service{Name: "firewall", State: "running"}) {
+	if f := r.Services[len(r.Services)-5]; f != (panel.Service{Name: "firewall", State: "running"}) {
 		t.Errorf("services = %+v", r.Services)
 	}
 	// The agent has a worker with fewer rights. As one root process, it tells the panel.
-	if h := r.Services[len(r.Services)-3]; h != (panel.Service{Name: "agent-root-helper", State: "running", Optional: true}) {
+	if h := r.Services[len(r.Services)-4]; h != (panel.Service{Name: "agent-root-helper", State: "running", Optional: true}) {
 		t.Errorf("services = %+v", r.Services)
 	}
 	d.OneProcess = true
@@ -633,7 +636,7 @@ func TestRestoreEmptiesTheDatabaseFirst(t *testing.T) {
 		customerServers(t, d, engine)
 		dump := filepath.Join(t.TempDir(), "dump.sql")
 		os.WriteFile(dump, []byte("CREATE TABLE t (id int);\n"), 0o600)
-		err := d.restoreDump(context.Background(), testServer(engine), "acme_x7k2_shop", func(ctx context.Context, client []string) error {
+		err := d.restoreDump(context.Background(), testServer(engine), "acme_x7k2_shop", nil, func(ctx context.Context, client []string) error {
 			r, _ := os.Open(dump)
 			defer r.Close()
 			return d.Run.Stream(ctx, r, nil, client[0], client[1:]...)
@@ -659,7 +662,7 @@ func TestARestoreThatCannotStartKeepsTheDatabase(t *testing.T) {
 		srv := testServer(engine)
 		f.Rules = []execx.Rule{{Prefix: podmanOf(srv.ID) + "exec -i --env-file ", Input: "SELECT 1;", Err: errors.New("exit status 125: permission denied")}}
 		loaded := false
-		err := d.restoreDump(context.Background(), srv, "acme_x7k2_shop", func(context.Context, []string) error {
+		err := d.restoreDump(context.Background(), srv, "acme_x7k2_shop", nil, func(context.Context, []string) error {
 			loaded = true
 			return nil
 		})

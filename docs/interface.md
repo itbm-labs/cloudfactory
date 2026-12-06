@@ -28,6 +28,8 @@ next to the default of the brand. To use the default of the brand again, select 
   colours of the light theme. The block `[data-theme="dark"]` has the colours of the dark theme.
   A test fails when a rule of `app.css` has a colour that is not a token. The two blocks also
   apply to an element with the attribute `data-theme`, for example the preview of a brand.
+- The border of a field (`--field-border`) has a contrast of 3:1 or more on each surface, in
+  the two themes. A test checks this contrast.
 - `web/src/lib/theme.ts` sets the attribute `data-theme` of the page to `light` or `dark`. For
   **System**, it follows the setting of the device, also when the setting changes.
 - The browser keeps a copy of the theme of the last user. `web/public/theme.js` reads the copy

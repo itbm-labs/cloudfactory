@@ -5,6 +5,9 @@ use Illuminate\Support\Facades\Schedule;
 // FR-1110: check the registry of each image for a new signed version.
 Schedule::command('cloudfactory:check-images')->hourly()->withoutOverlapping();
 
+// G20: check the registry for a new signed release of the panel.
+Schedule::command('cloudfactory:check-release')->daily()->withoutOverlapping();
+
 // FR-901 and FR-902: the command starts the nightly backups once, at the time of the policy.
 Schedule::command('cloudfactory:backups')->everyMinute()->withoutOverlapping();
 
@@ -41,6 +44,9 @@ Schedule::command('cloudfactory:check-certificates')->dailyAt('08:00')->withoutO
 
 // Account exports: the panel removes an archive when it expires (7 days by default).
 Schedule::command('cloudfactory:expire-exports')->hourly()->withoutOverlapping();
+
+// Database dumps: the panel removes the file of a dump when it expires (7 days by default).
+Schedule::command('cloudfactory:expire-database-dumps')->hourly()->withoutOverlapping();
 
 // Uptime checks: the checks that are due go to the queue. The queue requests the addresses.
 Schedule::command('cloudfactory:uptime')->everyMinute()->withoutOverlapping();

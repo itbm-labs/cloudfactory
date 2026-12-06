@@ -2,6 +2,7 @@
 
 namespace App\Console\Commands;
 
+use App\Jobs\SendChannelNotification;
 use App\Models\User;
 use App\Providers\DemoServiceProvider;
 use Illuminate\Console\Attributes\Description;
@@ -39,7 +40,8 @@ class DemoServe extends Command
             // Four workers: the sample plugin is on the demo API, and the API calls it during a
             // request (an action or a before hook). With one worker, the request would wait for itself.
             new Process([...$artisan, 'serve', '--no-reload', '--host='.$this->option('host'), '--port='.$this->option('port')], base_path(), ['PHP_CLI_SERVER_WORKERS' => '4'], null, null),
-            new Process([...$artisan, 'queue:work', '--sleep=1', '--tries=1'], base_path(), null, null, null),
+            // The messages to the chat and webhook channels have their own queue (SendChannelNotification).
+            new Process([...$artisan, 'queue:work', '--queue=default,'.SendChannelNotification::QUEUE, '--sleep=1', '--tries=1'], base_path(), null, null, null),
         ];
         foreach ($processes as $process) {
             $process->start(fn (string $type, string $output) => $this->output->write($output));

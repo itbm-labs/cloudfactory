@@ -2,7 +2,8 @@ import { useState, type ChangeEvent } from "react";
 import { Link } from "react-router-dom";
 import { useAction, useLoad } from "../api/hooks";
 import { installPack, loadPacks, previewPack, removePack, setPackDeveloperMode, syncPacks, updatePack, type PackPreview } from "../api/store";
-import type { Confirmation, Pack, PackServer, PackSigner } from "../api/types";
+import type { Confirmation, Pack, PackApp, PackServer, PackSigner } from "../api/types";
+import { AppEnvironment, appDatabaseText, appHasDatabase, appLimitsText, appRuntimeText, AppSteps } from "../components/AppPack";
 import { ConfirmIdentityFields, NO_CONFIRMATION } from "../components/ConfirmIdentity";
 import { Topbar } from "../components/Layout";
 import { TrustedKeys } from "../components/TrustedKeys";
@@ -90,6 +91,7 @@ function PackCard({ pack: p, onChange }: { pack: Pack; onChange: () => void }) {
   const [removing, setRemoving] = useState(false);
   const remove = useAction(async () => { await removePack(p.id); onChange(); });
   const db = p.database;
+  const app = p.app;
   const used = db ? db.databaseServers : p.images.reduce((n, i) => n + i.websites, 0);
   const waiting = p.images.filter((i) => i.availableDigest);
   const php = isPhpPack(p.runtime);
@@ -109,7 +111,13 @@ function PackCard({ pack: p, onChange }: { pack: Pack; onChange: () => void }) {
             <tbody>
               <tr><th scope="row">Publisher</th><td>{p.publisher}</td></tr>
               <tr><th scope="row">Signature</th><td><SignedBy signer={p.signedBy} /></td></tr>
-              {db ? (
+              {app ? (
+                <>
+                  <tr><th scope="row">App</th><td>{p.name} {app.version}<span className="cell-sub">{app.contract}, installed in a new website</span></td></tr>
+                  <tr><th scope="row">Runtime</th><td>{appRuntimeText(app)}{appLimitsText(app) && <span className="cell-sub">At least {appLimitsText(app)}</span>}</td></tr>
+                  <tr><th scope="row">Database</th><td>{appDatabaseText(app)}</td></tr>
+                </>
+              ) : db ? (
                 <>
                   <tr><th scope="row">Database engine</th><td><code>{p.slug}</code><span className="cell-sub">{db.contract}, port {db.port}, data in <code>{db.dataDir}</code></span></td></tr>
                   <tr><th scope="row">Host ports</th><td>{db.firstPort} to {db.lastPort}<span className="cell-sub">Each customer can have {db.lastPort - db.firstPort + 1} database servers of {p.name} on each server. The websites connect by the network name and port {db.port}.</span></td></tr>
@@ -122,7 +130,7 @@ function PackCard({ pack: p, onChange }: { pack: Pack; onChange: () => void }) {
                   <tr><th scope="row">Commands</th><td>Start: <code>{p.runtime.defaultCommand}</code>{p.runtime.defaultInstall && <><br />Install: <code>{p.runtime.defaultInstall}</code></>}<span className="cell-sub">Each website can change them.</span></td></tr>
                 </>
               )}
-              {db ? (
+              {app ? null : db ? (
                 <tr><th scope="row">In use</th><td>{used === 0 ? "No database servers" : used === 1 ? "1 database server" : `${used} database servers`}</td></tr>
               ) : (
                 <tr><th scope="row">Websites</th><td>{used === 0 ? "None" : used}</td></tr>
@@ -148,7 +156,8 @@ function PackCard({ pack: p, onChange }: { pack: Pack; onChange: () => void }) {
           </div>
         </div>
       </div>
-      <TableWrap>
+      {app && <AppSteps app={app} />}
+      {!app && <TableWrap>
         <table>
           <thead><tr><th scope="col">Version</th><th scope="col">Image</th><th scope="col">Digest</th><th scope="col">End of support</th><th scope="col">{db ? "Database servers" : "Websites"}</th></tr></thead>
           <tbody>
@@ -163,7 +172,7 @@ function PackCard({ pack: p, onChange }: { pack: Pack; onChange: () => void }) {
             ))}
           </tbody>
         </table>
-      </TableWrap>
+      </TableWrap>}
       {waiting.length > 0 && (
         <div className="card-body">
           <p className="muted small" style={{ margin: 0 }}>Websites use {waiting.map((i) => i.name).join(", ")}, so the new image waits. Start the rollout on <Link to="/updates">Images and updates</Link>.</p>
@@ -175,6 +184,8 @@ function PackCard({ pack: p, onChange }: { pack: Pack; onChange: () => void }) {
             ? db
               ? <p style={{ marginTop: 0 }}>{databaseServers(used)} of {p.name} {used === 1 ? "uses" : "use"} this pack. Remove these database servers before you remove the pack.</p>
               : <p style={{ marginTop: 0 }}>{used === 1 ? "1 website uses" : `${used} websites use`} {php ? "a version of PHP of this pack" : "this runtime"}. Change the runtime of these websites, or remove them, before you remove the pack.</p>
+            : app
+            ? <p style={{ marginTop: 0 }}>The app {p.name} leaves the panel. Customers cannot install it again. The websites that have the app keep it. Each web server removes the pack.</p>
             : <p style={{ marginTop: 0 }}>{db ? <>The database engine {p.name}</> : php ? <>{phpList(p.images.map((i) => i.version))} for {phpFamilyName(p.runtime.family)}</> : <>The runtime {p.name}</>} and its images leave the panel. Each web server removes the pack and the rules of its images from the image policy.</p>}
         </Modal>
       )}
@@ -205,6 +216,7 @@ function InstallDialog({ pack, onClose, onInstalled }: { pack?: Pack; onClose: (
   const removed = before.filter((v) => !versions.includes(v));
   const php = !!m && isPhpPack(m.runtime);
   const db = m?.kind === "database" ? m.database : null;
+  const app = m?.kind === "app" ? m.app : null;
 
   return (
     <Modal wide title={pack ? `Install a new version of ${pack.name}` : "Install pack"} onClose={onClose} footer={
@@ -247,7 +259,10 @@ function InstallDialog({ pack, onClose, onInstalled }: { pack?: Pack; onClose: (
           </div>
           {m.description && <p>{m.description}</p>}
           {preview.installed && !pack && <div className="alert alert-warning" role="status"><p>Version {preview.installed.version} of this pack is installed. To change it, use <strong>Install a new version</strong> on its card.</p></div>}
-          {pack && preview.installed && <p>This replaces version {preview.installed.version}.{added.length > 0 && <> New versions: {added.join(", ")}.</>}{removed.length > 0 && <> Removed versions: {removed.join(", ")}.</>}</p>}
+          {pack && preview.installed && (app
+            ? <p>This replaces version {preview.installed.version}. The new version is for the next installs. The websites that have the app keep it.</p>
+            : <p>This replaces version {preview.installed.version}.{added.length > 0 && <> New versions: {added.join(", ")}.</>}{removed.length > 0 && <> Removed versions: {removed.join(", ")}.</>}</p>)}
+          {app ? <AppReview name={m.name} app={app} /> : <>
           <h4>{db ? "Database engine" : "Runtime"}</h4>
           {db
             ? <p>Customers can make database servers of {m.name}, with the version {list(versions)}. A database server keeps its version. The engine listens on port {db.port} in its container, and keeps its data in <code>{db.dataDir}</code>. The websites connect by the network name of the database server. A database server of a pack cannot move to a different server, and has no Adminer and no access from anywhere.</p>
@@ -265,18 +280,44 @@ function InstallDialog({ pack, onClose, onInstalled }: { pack?: Pack; onClose: (
               </tbody>
             </table>
           </TableWrap>
+          </>}
           <h4>What the pack can do</h4>
-          <ul className="muted">
+          {app ? (
+            <ul className="muted">
+              <li>The agent downloads only these files, and refuses a file when its SHA-256 hash is different. The signature of the manifest covers each hash.</li>
+              <li>The agent runs the commands of the pack only to install the app, in a container of the new website, as the Unix user of the website. They never run on the server itself.</li>
+              <li>A website of the app runs in gVisor with a read-only root file system, no capabilities and the limits of its plan, as all websites do.</li>
+            </ul>
+          ) : <ul className="muted">
             <li>Each server pulls only these digests, and only with a signature of the key that signed the manifest.</li>
             {db
               ? <li>A database server of the pack runs in gVisor with a read-only root file system, no capabilities and the limits of its plan, as all database servers do.</li>
               : <li>A website of the pack runs in gVisor with a read-only root file system, no capabilities and the limits of its plan, as all websites do.</li>}
             <li>{db ? "The manifest gives only data. The agent runs only the program /cf/manage of the image, in the container of the database server, to make databases and users, and for backups." : "The pack gives only data. It cannot run a command on a server or change the settings of a container."}</li>
-          </ul>
-          <ConfirmIdentityFields value={confirmation} onChange={setConfirmation} error={install.error} reason={db ? "A pack adds a database engine to each web server." : php ? "A pack adds images to each web server." : "A pack adds a runtime to each web server."} />
+          </ul>}
+          <ConfirmIdentityFields value={confirmation} onChange={setConfirmation} error={install.error} reason={app ? "A pack adds an app to each web server." : db ? "A pack adds a database engine to each web server." : php ? "A pack adds images to each web server." : "A pack adds a runtime to each web server."} />
         </form>
       )}
     </Modal>
+  );
+}
+
+/** What an app pack adds, before the install. */
+function AppReview({ name, app }: { name: string; app: PackApp }) {
+  const limits = appLimitsText(app);
+  return (
+    <>
+      <h4>App</h4>
+      <p>Customers can install {name} {app.version} in a new website, with {appRuntimeText(app)}. Database: {appDatabaseText(app)}.{limits && <> The plan of the website needs at least {limits}.</>}</p>
+      <p>The panel makes the website{appHasDatabase(app) && " and its database"}, and shows a maintenance page until the install ends. Then the agent of the server downloads the files and runs the commands of the pack:</p>
+      <AppSteps app={app} />
+      <p className="muted small">After the start and after the setup, the agent checks <code>{app.health}</code>{app.healthContains && <> for the text <code>{app.healthContains}</code></>}, for up to {app.startTimeout} seconds.</p>
+      {(Object.keys(app.environment).length > 0 || app.databases.some((d) => Object.keys(d.environment).length > 0)) && <>
+        <h4>Environment variables</h4>
+        <p className="muted small">The website keeps these variables. The panel replaces each placeholder, for example <code>{"{url}"}</code>, when it makes the website.</p>
+        <AppEnvironment app={app} />
+      </>}
+    </>
   );
 }
 

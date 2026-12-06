@@ -138,7 +138,7 @@ export function AlertsPage() {
           </Card>
           {role === "administrator" && <ThresholdsCard />}
           <p className="muted small">
-            The panel does not stop a website because of an alert. A full mailbox refuses new mail. When the panel can send email, the users who keep the usage email on also get an email when an alert opens or becomes critical.
+            The panel does not stop a website because of an alert. At the bandwidth limit, visitors see a page that says that the website is not available, until the next month starts. A full mailbox refuses new mail. When the panel can send email, the users who keep the usage email on also get an email when an alert opens or becomes critical.
           </p>
         </div>
       </main>

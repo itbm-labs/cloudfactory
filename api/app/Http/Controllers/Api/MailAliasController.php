@@ -13,6 +13,7 @@ use App\Plans\PlanFeatures;
 use App\Services\Audit;
 use App\Services\JobDispatcher;
 use App\Services\Mail;
+use App\Services\MailPolicy;
 use App\Validation\Input;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
@@ -100,7 +101,12 @@ class MailAliasController extends Controller
         Mail::refuseRemoved($alias, 'mailAliasId', $alias->kind);
         Mail::refuseOpenChange($alias, 'mailAliasId', $alias->kind);
         $previous = $alias->status;
-        $alias->update(['status' => MailDomain::REMOVING]);
+        // A change of the catch-all address also locks the customer. Thus the alias that the
+        // check sees cannot become the catch-all address before it has the status "removing".
+        Mail::locked($alias->customer, function () use ($alias) {
+            MailPolicy::refuseCatchAll($alias->domain->refresh(), [$alias->local_part], 'mailAliasId');
+            $alias->update(['status' => MailDomain::REMOVING]);
+        });
         $job = $this->jobs->dispatch($alias->domain->server, AgentAction::DeleteMailAlias, self::payload($alias) + ['previousStatus' => $previous], "Remove {$alias->kind} {$alias->address()}", customerId: $alias->customer_id);
         Audit::record($request, "Removed {$alias->kind}", $alias->address(), $alias->customer_id);
 

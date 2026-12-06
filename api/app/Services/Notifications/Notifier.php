@@ -21,6 +21,7 @@ use App\Models\UptimeIncident;
 use App\Models\User;
 use App\Models\Website;
 use App\Services\Certificates\Certificates;
+use App\Services\Notifications\Channels\Fanout;
 use App\Services\SupportSession;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Collection;
@@ -47,6 +48,8 @@ class Notifier
      */
     public function send(NotificationEvent $event, iterable $users, array $values, ?string $dedupeKey = null): int
     {
+        // The chat and webhook channels get the event also when a user turned off the email.
+        app(Fanout::class)->send($event, $users, $values, $dedupeKey);
         $count = 0;
         $seen = [];
         foreach ($users as $user) {
@@ -216,6 +219,21 @@ class Notifier
     public function usageAlert(Customer $customer, array $values, string $key, ?Website $website = null): int
     {
         return $this->send(NotificationEvent::UsageAlert, self::usersOf($customer, website: $website), ['account' => $customer->name] + $values, $key);
+    }
+
+    /**
+     * The panel blocked the web traffic of a website at its bandwidth limit, or the block ended
+     * (App\Services\BandwidthBlocks). The users of the customer, of its reseller and the
+     * administrators get the email.
+     *
+     * @param  array<string, scalar|null>  $values  a block: month, used, limit, until. An end: reason.
+     */
+    public function bandwidthBlock(Website $website, bool $blocked, array $values, string $key): int
+    {
+        return $this->send($blocked ? NotificationEvent::BandwidthBlocked : NotificationEvent::BandwidthUnblocked, self::usersOf($website->customer, website: $website)->concat(self::administrators()), [
+            'website' => $website->name,
+            'websiteId' => $website->id,
+        ] + $values, $key);
     }
 
     /**

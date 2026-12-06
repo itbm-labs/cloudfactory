@@ -14,7 +14,8 @@
                 "attempts": 1,
                 "sentBy": "reseller",
                 "createdAt": "2026-11-14T09:36:00+00:00",
-                "sentAt": "2026-11-14T09:36:04+00:00"
+                "sentAt": "2026-11-14T09:36:04+00:00",
+                "channel": null
             },
             {
                 "id": "01m7cqzs80a7a82a0000000004",
@@ -27,7 +28,8 @@
                 "attempts": 1,
                 "sentBy": "panel",
                 "createdAt": "2026-11-14T09:36:00+00:00",
-                "sentAt": "2026-11-14T09:36:04+00:00"
+                "sentAt": "2026-11-14T09:36:04+00:00",
+                "channel": null
             },
             {
                 "id": "01m7cqzs80a7a82a0000000008",
@@ -40,7 +42,8 @@
                 "attempts": 1,
                 "sentBy": "reseller",
                 "createdAt": "2026-11-14T09:28:00+00:00",
-                "sentAt": "2026-11-14T09:28:04+00:00"
+                "sentAt": "2026-11-14T09:28:04+00:00",
+                "channel": null
             },
             {
                 "id": "01m7cqzs80a7a82a0000000007",
@@ -53,7 +56,8 @@
                 "attempts": 1,
                 "sentBy": "panel",
                 "createdAt": "2026-11-14T09:28:00+00:00",
-                "sentAt": "2026-11-14T09:28:04+00:00"
+                "sentAt": "2026-11-14T09:28:04+00:00",
+                "channel": null
             }
         ],
         "meta": {

@@ -2,7 +2,8 @@
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
 import { test } from "node:test";
-import { handle, plan, ProviderError, toDigitalOcean } from "../digitalocean.mjs";
+import { readFileSync } from "node:fs";
+import { handle, plan, ProviderError, toDigitalOcean, TYPES } from "../digitalocean.mjs";
 import { server } from "../server.mjs";
 
 /** A fake of the parts of the DigitalOcean API v2 that the plugin uses. */
@@ -154,6 +155,11 @@ test("remove removes the domain, and a domain that is not there is not an error"
   assert.deepEqual(await call(api, "remove", { name: "example.com" }), {});
   assert.equal(api.domains.size, 0);
   assert.deepEqual(await call(api, "remove", { name: "example.com" }), {});
+});
+
+test("the types of the provider in plugin.json are the types that the plugin manages", () => {
+  const manifest = JSON.parse(readFileSync(new URL("../plugin.json", import.meta.url)));
+  assert.deepEqual(manifest.dnsProviders[0].types, TYPES);
 });
 
 test("a CAA, SRV and MX record get the fields of DigitalOcean", () => {

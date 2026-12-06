@@ -2,8 +2,6 @@
 
 namespace App\Http\Controllers\Api;
 
-use App\Enums\AgentAction;
-use App\Enums\JobState;
 use App\Enums\WebsiteStatus;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\JobResource;
@@ -11,10 +9,11 @@ use App\Models\AgentJob;
 use App\Models\Website;
 use App\Models\WordPressCommand;
 use App\Models\WordPressSite;
-use App\Plans\PlanFeatures;
+use App\Plans\WordPressDefaults;
 use App\Services\Audit;
 use App\Services\WebsiteTransfer;
 use App\Services\WordPress;
+use App\Services\WordPressTools;
 use App\Validation\Input;
 use App\Validation\InputRules;
 use Illuminate\Http\JsonResponse;
@@ -30,9 +29,12 @@ use Illuminate\Validation\ValidationException;
  */
 class WordPressController extends Controller
 {
-    use Concerns;
+    use WordPressAccess;
 
-    /** The WordPress site of a website, or null, and the last WP-CLI commands. */
+    /**
+     * The WordPress site of a website, or null, and the last WP-CLI commands. With the plugins
+     * and the theme that the plan of the website gives to a new install.
+     */
     public function show(Request $request, string $websiteId): JsonResponse
     {
         $website = $this->findWebsite($request, $websiteId);
@@ -42,6 +44,7 @@ class WordPressController extends Controller
             'wordpress' => $site ? WordPress::resource($site) : null,
             'commands' => $this->presentCommands($request, $website->wordpressCommands()->with('user')->limit(20)->get()),
             'busy' => $this->busyJob($website)?->id,
+            'planDefaults' => WordPressDefaults::of($website->plan),
         ]);
     }
 
@@ -76,27 +79,42 @@ class WordPressController extends Controller
         ], 202);
     }
 
-    /** The settings of the automatic updates. */
+    /**
+     * The settings of the automatic updates, and the debug mode of WordPress. A change of the
+     * debug mode is a job: the agent changes WP_DEBUG in wp-config.php.
+     */
     public function update(Request $request, string $websiteId): JsonResponse
     {
         $website = $this->changeable($request, $websiteId);
         $site = $website->wordpress()->firstOrFail();
         $data = $request->validate([
-            'autoUpdates' => ['required', 'array'],
+            'autoUpdates' => ['required_without:debug', 'array'],
             'autoUpdates.core' => ['sometimes', Rule::in(WordPressSite::CORE_POLICIES)],
             'autoUpdates.plugins' => ['sometimes', 'boolean'],
             'autoUpdates.themes' => ['sometimes', 'boolean'],
+            'debug' => ['sometimes', 'boolean'],
         ]);
-        $auto = $data['autoUpdates'];
-        $site->update(array_filter([
-            'auto_update_core' => $auto['core'] ?? null,
-            'auto_update_plugins' => $auto['plugins'] ?? null,
-            'auto_update_themes' => $auto['themes'] ?? null,
-        ], fn ($v) => $v !== null));
-        $s = $site->fresh();
-        Audit::record($request, 'Changed WordPress updates', "{$website->name}: WordPress {$s->auto_update_core}, plugins ".($s->auto_update_plugins ? 'on' : 'off').', themes '.($s->auto_update_themes ? 'on' : 'off'), $website->customer_id);
+        if (array_key_exists('debug', $data)) {
+            $this->ready($website);
+            $this->refuseBusy($website);
+        }
+        if (isset($data['autoUpdates'])) {
+            $auto = $data['autoUpdates'];
+            $site->update(array_filter([
+                'auto_update_core' => $auto['core'] ?? null,
+                'auto_update_plugins' => $auto['plugins'] ?? null,
+                'auto_update_themes' => $auto['themes'] ?? null,
+            ], fn ($v) => $v !== null));
+            $s = $site->fresh();
+            Audit::record($request, 'Changed WordPress updates', "{$website->name}: WordPress {$s->auto_update_core}, plugins ".($s->auto_update_plugins ? 'on' : 'off').', themes '.($s->auto_update_themes ? 'on' : 'off'), $website->customer_id);
+        }
+        $job = null;
+        if (array_key_exists('debug', $data)) {
+            $job = WordPressTools::setDebug($site, (bool) $data['debug'], Audit::actorId($request));
+            Audit::record($request, 'Changed WordPress debug mode', "{$website->name}: ".($data['debug'] ? 'on' : 'off'), $website->customer_id);
+        }
 
-        return response()->json(['wordpress' => WordPress::resource($s)]);
+        return response()->json(['wordpress' => WordPress::resource($site->fresh()), 'job' => $job ? new JobResource($job) : null], $job ? 202 : 200);
     }
 
     /**
@@ -194,7 +212,12 @@ class WordPressController extends Controller
         abort_if($website->status !== WebsiteStatus::Running, 409, 'The website does not run. Start it before you run a WP-CLI command.');
         WordPress::checkWebsite($website);
         $args = array_map(fn ($a) => is_scalar($a) ? (string) $a : "\0", array_values($data['args']));
-        $command = WordPress::run($website, $args, Audit::actorId($request));
+        $command = DB::transaction(function () use ($request, $website, $args) {
+            // A transfer of the website can give it a different customer (WebsiteTransfer).
+            WebsiteTransfer::refuseNewCustomer($website);
+
+            return WordPress::run($website, $args, Audit::actorId($request));
+        });
         Audit::record($request, 'Ran WP-CLI command', "{$website->name}: {$command->command}", $website->customer_id);
 
         return response()->json(['command' => $this->presentCommands($request, collect([$command->load('user')]))[0], 'job' => new JobResource(AgentJob::findOrFail($command->agent_job_id))], 202);
@@ -220,40 +243,6 @@ class WordPressController extends Controller
         $hidden = Audit::hiddenActors($commands, $request->user()->visibleCustomerIds());
 
         return $commands->map(fn (WordPressCommand $c) => (isset($hidden[$c->id]) ? ['user' => $hidden[$c->id]] : []) + WordPress::commandResource($c))->values()->all();
-    }
-
-    /** A website that a user can change. */
-    private function changeable(Request $request, string $websiteId): Website
-    {
-        $website = $this->findWebsite($request, $websiteId);
-        WebsiteController::refuseFailed($website);
-        PlanFeatures::requireFor($website, 'wordpress');
-        abort_if($website->customer?->isSuspended() ?? false, 409, 'This customer is suspended. Lift the suspension before you change WordPress.');
-
-        return $website;
-    }
-
-    private function ready(Website $website): WordPressSite
-    {
-        $site = $website->wordpress()->firstOrFail();
-        abort_if($site->status !== WordPressSite::READY, 409, 'WordPress is not ready on this website. Check WordPress first.');
-        abort_if($website->status !== WebsiteStatus::Running, 409, 'The website does not run. Start it first.');
-
-        return $site;
-    }
-
-    /** The open WordPress job of the website, if it has one. */
-    private function busyJob(Website $website): ?AgentJob
-    {
-        return AgentJob::where('website_id', $website->id)
-            ->whereIn('action', array_map(fn (AgentAction $a) => $a->value, [AgentAction::InstallWordPress, AgentAction::CheckWordPress, AgentAction::UpdateWordPress, AgentAction::RestoreWordPress, AgentAction::StageWordPress]))
-            ->whereIn('state', [JobState::Queued->value, JobState::Running->value])->latest()->first();
-    }
-
-    /** One WordPress job at a time: an update and a roll back of the same site do not mix. */
-    private function refuseBusy(Website $website): void
-    {
-        abort_if($this->busyJob($website) !== null, 409, 'WordPress has a job on this website now. Wait until it is complete.');
     }
 
     /**

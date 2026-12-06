@@ -15,6 +15,7 @@ use App\Models\Snapshot;
 use App\Models\Website;
 use App\Plans\PlanFeatures;
 use App\Services\Audit;
+use App\Services\Backups\BackupSchedule;
 use App\Services\Backups\SftpCredentials;
 use App\Services\DatabaseServers;
 use App\Services\JobDispatcher;
@@ -95,17 +96,20 @@ class BackupController extends Controller
      * different server. The agent of each such server makes a backup of these databases
      * only, in the repository of its server.
      */
-    public static function start(JobDispatcher $jobs, Website $website, string $kind, string $title): AgentJob
+    public static function start(JobDispatcher $jobs, Website $website, string $kind, string $title, array $extra = []): AgentJob
     {
-        $job = $jobs->dispatch($website->server, AgentAction::Backup, self::backupPayload($website, $kind), $title, $website);
+        $payload = self::backupPayload($website, $kind) + $extra;
+        $job = $jobs->dispatch($website->server, AgentAction::Backup, $payload, $title, $website);
         $remote = $website->backupDatabases()->with('databaseServer.server')->orderBy('name')->get()
             ->filter(fn ($d) => $d->databaseServer && $d->databaseServer->server_id !== $website->server_id)
             ->groupBy(fn ($d) => $d->databaseServer->server_id);
         foreach ($remote as $databases) {
             $server = $databases[0]->databaseServer->server;
             $jobs->dispatch($server, AgentAction::Backup, [
-                ...self::backupPayload($website, $kind),
+                // The excluded paths are paths of the files of the website.
+                ...array_diff_key($payload, ['excludes' => true]),
                 'databases' => $databases->map(fn ($d) => ['engine' => $d->engine, 'name' => $d->name, 'databaseServer' => $d->database_server_id])->values()->all(),
+                'users' => self::backupUsers($website, $server->id),
                 'target' => self::repository($server),
                 'databasesOnly' => true,
                 // The agent of a different server has no record of the website.
@@ -128,17 +132,29 @@ class BackupController extends Controller
     }
 
     /**
+     * G15: the database users of a website in the database servers on a server. The agent of
+     * that server gives the password hash of each user with the backup (JobOutcome), so that
+     * a restore of a deleted website can make each user again with the same password.
+     *
+     * @return list<array{engine: string, name: string, databaseServer: string}>
+     */
+    public static function backupUsers(Website $website, string $serverId): array
+    {
+        return $website->databaseUsers()->whereHas('databaseServer', fn ($q) => $q->where('server_id', $serverId))->orderBy('name')->get()
+            ->map(fn ($u) => ['engine' => $u->engine, 'name' => $u->name, 'databaseServer' => $u->database_server_id])->values()->all();
+    }
+
+    /**
      * The payload of a backup. A scheduled backup also applies the retention policy (FR-902).
      *
      * Audit finding R8: the agent applies the policy only to the scheduled backups. For the
      * manual backups of a website, it keeps the newest ones.
+     *
+     * G18: the backup leaves out the excluded paths of the website (BackupSchedule).
      */
     public static function backupPayload(Website $website, string $kind): array
     {
-        $policy = self::policy();
-        $retention = $kind === 'scheduled'
-            ? ['daily' => (int) $policy['daily'], 'weekly' => (int) $policy['weekly'], 'monthly' => (int) $policy['monthly']]
-            : ['last' => self::manualBackups()];
+        $retention = $kind === 'scheduled' ? BackupSchedule::retention($website) : ['last' => self::manualBackups()];
 
         return [
             'websiteId' => $website->id,
@@ -148,8 +164,10 @@ class BackupController extends Controller
             // website makes the backup, so the backup has only the databases in the database
             // servers on that server.
             'databases' => self::localDatabases($website)->map(fn ($d) => ['engine' => $d->engine, 'name' => $d->name, 'databaseServer' => $d->database_server_id])->all(),
+            'users' => self::backupUsers($website, $website->server_id),
             'target' => self::repository($website->server),
             'retention' => $retention,
+            'excludes' => BackupSchedule::excludes($website),
         ];
     }
 
@@ -300,7 +318,8 @@ class BackupController extends Controller
             'scope' => $data['scope'],
             'item' => $data['item'] ?? null,
             'dumpSha256' => $dumpHash,
-            ...($databaseServer ? ['databaseServer' => $databaseServer, 'customer' => $website->customer_id] : []),
+            // The PostgreSQL extensions that the dump does not have (DatabaseExtensions::ofDumps).
+            ...($databaseServer ? ['databaseServer' => $databaseServer, 'customer' => $website->customer_id, 'extensions' => $snapshot->dump_extensions[$data['item']] ?? []] : []),
             ...($databases ? ['databases' => $databases, 'customer' => $website->customer_id] : []),
             'deleteExtra' => $removeNewFiles,
             'target' => self::repository($server),
@@ -340,7 +359,9 @@ class BackupController extends Controller
 
                 continue;
             }
-            $restore[] = ['engine' => $database->engine, 'name' => $database->name, 'dumpSha256' => $hash, 'databaseServer' => $database->database_server_id];
+            $restore[] = ['engine' => $database->engine, 'name' => $database->name, 'dumpSha256' => $hash, 'databaseServer' => $database->database_server_id]
+                // The PostgreSQL extensions that the dump does not have (DatabaseExtensions::ofDumps).
+                + (($extensions = $snapshot->dump_extensions[$item] ?? []) ? ['extensions' => $extensions] : []);
         }
 
         return ['restore' => $restore, 'skipped' => $skipped];
@@ -352,7 +373,7 @@ class BackupController extends Controller
         // Audit finding S9: a customer sees when the backups run and how long they stay. The
         // address of the object storage and the names of its credentials are for administrators.
         if (! $request->user()->isAdministrator()) {
-            return response()->json(array_intersect_key(self::presentPolicy(), array_flip(['daily', 'weekly', 'monthly', 'time', 'manual'])));
+            return response()->json(array_intersect_key(self::presentPolicy(), array_flip(['daily', 'weekly', 'monthly', 'hourly', 'time', 'manual'])));
         }
 
         return response()->json(self::presentPolicy());
@@ -485,6 +506,9 @@ class BackupController extends Controller
             'daily' => ['required', 'integer', 'between:0,365'],
             'weekly' => ['required', 'integer', 'between:0,520'],
             'monthly' => ['required', 'integer', 'between:0,240'],
+            // G18: the hours in which the panel keeps each scheduled backup of a website with
+            // more than one backup each day. An earlier backup follows the daily policy.
+            'hourly' => ['sometimes', 'integer', 'between:0,168'],
             'time' => ['required', 'date_format:H:i'],
             // The restic repository format, for example "s3:s3.amazonaws.com/bucket/path" or
             // "sftp:user@host:/path".
@@ -501,6 +525,7 @@ class BackupController extends Controller
             Setting::put('backup_credentials', Crypt::encryptString(json_encode((object) $credentials)));
         }
         unset($data['credentials']);
+        $data['hourly'] ??= (int) self::policy()['hourly'];
         Setting::put('backup_policy', $data);
         Audit::record($request, 'Changed backup policy', "{$data['daily']} daily, {$data['weekly']} weekly, {$data['monthly']} monthly");
 
@@ -526,9 +551,10 @@ class BackupController extends Controller
         'SFTP_PRIVATE_KEY', 'SFTP_KNOWN_HOSTS',
     ];
 
+    /** The policy, with the default value of each field that the administrator did not set. */
     public static function policy(): array
     {
-        return Setting::get('backup_policy', config('cloudfactory.backups'));
+        return [...config('cloudfactory.backups'), ...Setting::get('backup_policy', [])];
     }
 
     /** @return array<string, string> */

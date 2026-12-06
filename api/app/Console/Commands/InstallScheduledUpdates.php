@@ -7,6 +7,7 @@ use App\Enums\JobState;
 use App\Models\AgentJob;
 use App\Models\Server;
 use App\Services\JobDispatcher;
+use App\Services\PanelUpdates;
 use Illuminate\Console\Attributes\Description;
 use Illuminate\Console\Attributes\Signature;
 use Illuminate\Console\Command;
@@ -31,6 +32,11 @@ class InstallScheduledUpdates extends Command
                 $pending = $pending->filter(fn ($u) => $u['security'] ?? false);
             }
             if ($pending->isEmpty() || ! self::inWindow($server->maintenance_window, $now) || $server->last_update_at?->gt($now->copy()->subHours(20))) {
+                continue;
+            }
+            // G20: the update of the panel restarts the agent and the panel of the panel
+            // server. The host updates wait for the next run.
+            if ($server->local && PanelUpdates::active()) {
                 continue;
             }
             $busy = AgentJob::where('server_id', $server->id)->where('action', AgentAction::InstallHostUpdates->value)

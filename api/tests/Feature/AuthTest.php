@@ -79,6 +79,26 @@ class AuthTest extends TestCase
         $this->getJson('/api/v1/websites')->assertOk();
     }
 
+    /**
+     * cf mcp offers the tools of the scopes in GET /v1/me. For an API token, they are the
+     * scopes that EnsureScope enforces: the read scope of each write scope, and all scopes for "*".
+     */
+    public function test_me_gives_the_scopes_that_the_api_enforces_for_a_token(): void
+    {
+        $user = $this->user(Role::Owner, $this->customer());
+        $narrow = $user->createToken('AI assistant', ['dns:read', 'websites:write'], now()->addDay())->plainTextToken;
+
+        $this->withToken($narrow)->getJson('/api/v1/me')->assertOk()
+            ->assertJsonPath('scopes', ['websites:read', 'websites:write', 'dns:read']);
+        $this->withToken($narrow)->getJson('/api/v1/websites')->assertOk();
+        $this->withToken($narrow)->getJson('/api/v1/dns-zones')->assertOk();
+        $this->withToken($narrow)->getJson('/api/v1/notifications')->assertForbidden();
+
+        $this->app['auth']->forgetGuards();
+        $all = $user->createToken('Script', ['*'], now()->addDay())->plainTextToken;
+        $this->withToken($all)->getJson('/api/v1/me')->assertOk()->assertJsonPath('scopes', config('cloudfactory.scopes'));
+    }
+
     public function test_an_expired_token_does_not_work(): void
     {
         $user = $this->user();

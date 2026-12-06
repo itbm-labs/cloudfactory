@@ -32,22 +32,33 @@ func hookProxy(websiteID string, rewrite map[string]any, set map[string][]string
 //
 //  1. The sign-in path goes to the agent, which sets the cookie and sends the browser to the
 //     path of the ticket.
-//  2. Each other request goes to the agent first, with the method GET and no body. An answer
-//     2xx lets the request continue to the website. Each other answer of the agent goes to the
-//     browser: a redirect to the panel, or 401.
+//  2. Each other request goes to the agent first (accessCheck). An answer 2xx lets the request
+//     continue to the website. Each other answer of the agent goes to the browser: a redirect
+//     to the panel, or 401.
 func accessHandler(websiteID string, next map[string]any) map[string]any {
+	return map[string]any{"handler": "subroute", "routes": []any{
+		accessSignIn(websiteID),
+		map[string]any{"handle": []any{accessCheck(websiteID), next}},
+	}}
+}
+
+// accessSignIn is the route of the sign-in path to the agent.
+func accessSignIn(websiteID string) map[string]any {
+	return map[string]any{
+		"match":    []any{map[string]any{"path": []string{AccessSignInPath}}},
+		"handle":   []any{hookProxy(websiteID, map[string]any{"method": "GET", "uri": "/sign-in?{http.request.uri.query}"}, nil)},
+		"terminal": true,
+	}
+}
+
+// accessCheck sends a request to the agent first, with the method GET and no body. An answer
+// 2xx continues to the next handler.
+func accessCheck(websiteID string) map[string]any {
 	check := hookProxy(websiteID, map[string]any{"method": "GET", "uri": "/verify"}, map[string][]string{
 		"X-Forwarded-Method": {"{http.request.method}"},
 		"X-Forwarded-Uri":    {"{http.request.uri}"},
 	})
-	// A matching route with no handler continues to the next handler of the route: the website.
+	// A matching route with no handler continues to the next handler: the website.
 	check["handle_response"] = []any{map[string]any{"match": map[string]any{"status_code": []int{2}}, "routes": []any{}}}
-	return map[string]any{"handler": "subroute", "routes": []any{
-		map[string]any{
-			"match":    []any{map[string]any{"path": []string{AccessSignInPath}}},
-			"handle":   []any{hookProxy(websiteID, map[string]any{"method": "GET", "uri": "/sign-in?{http.request.uri.query}"}, nil)},
-			"terminal": true,
-		},
-		map[string]any{"handle": []any{check, next}},
-	}}
+	return check
 }

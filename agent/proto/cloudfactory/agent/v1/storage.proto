@@ -49,3 +49,53 @@ message DeleteStorageInstanceRequest {
   // The ID of the storage instance.
   string storage_instance = 2;
 }
+
+// SetStorageBucket makes a bucket in a storage instance, and gives its route to the edge proxy.
+// A storage instance that the agent does not have yet starts first.
+message SetStorageBucketRequest {
+  string job_id = 1;
+  StorageInstance storage_instance = 2;
+  // The name of the bucket. The names are unique on the server.
+  string bucket = 3;
+}
+
+// DeleteStorageBucket writes the keys of a storage instance with no grants for a bucket, then
+// removes the bucket and its objects, and its route in the edge proxy.
+message DeleteStorageBucketRequest {
+  string job_id = 1;
+  StorageInstance storage_instance = 2;
+  string bucket = 3;
+  StorageKeys storage_keys = 4;
+}
+
+// SetStorageKeys writes all keys of a storage instance to its identity file, and tells
+// SeaweedFS to read the file again.
+message SetStorageKeysRequest {
+  string job_id = 1;
+  StorageInstance storage_instance = 2;
+  StorageKeys storage_keys = 3;
+}
+
+// StorageKeys are all keys of a storage instance.
+message StorageKeys {
+  // The keys version of the panel. Each change of a key or of a bucket makes it larger. The
+  // agent does not write keys with a version that is not newer than the keys on the server.
+  int64 version = 1;
+  repeated StorageKey keys = 2;
+}
+
+// StorageKey is one S3 key of a storage instance.
+message StorageKey {
+  // The ID of the key in the panel. It is the name of the identity in the identity file.
+  string id = 1;
+  string access_key = 2;
+  string secret_key = 3;
+  repeated StorageGrant grants = 4;
+}
+
+// StorageGrant gives a key access to one bucket.
+message StorageGrant {
+  string bucket = 1;
+  // "read": read and list the objects. "write": also write, delete and tag the objects.
+  string access = 2;
+}

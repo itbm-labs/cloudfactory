@@ -3,6 +3,7 @@
 namespace App\Services\Plugins;
 
 use App\Enums\Role;
+use App\Services\Dns\Records;
 use App\Validation\Input;
 use App\Validation\InputRules;
 use Illuminate\Support\Facades\Validator;
@@ -140,8 +141,12 @@ class Manifest
             'dnsProviders.*.name' => ['required', 'string', 'max:40'],
             'dnsProviders.*.path' => ['required', 'string', 'regex:'.self::PATH, 'not_regex:#\.\.#'],
             'dnsProviders.*.dnssec' => ['sometimes', 'boolean'],
+            'dnsProviders.*.proxy' => ['sometimes', 'boolean'],
             'dnsProviders.*.types' => ['sometimes', 'array', 'min:1'],
             'dnsProviders.*.types.*' => ['string', Rule::in(InputRules::DNS_RECORD_TYPES)],
+            'dnsProviders.*.maxPriority' => ['sometimes', 'array:'.implode(',', Records::WITH_PRIORITY)],
+            'dnsProviders.*.maxPriority.*' => ['integer', 'between:0,65535'],
+            'dnsProviders.*.maxValueLength' => ['sometimes', 'integer', 'between:1,8192'],
             'dnsProviders.*.credentials' => ['sometimes', 'array', 'max:10'],
             'dnsProviders.*.credentials.*.id' => ['required', 'string', 'regex:'.self::CREDENTIAL],
             'dnsProviders.*.credentials.*.label' => ['required', 'string', 'max:60'],
@@ -172,6 +177,7 @@ class Manifest
             'dnsProviders.*.path.regex' => 'Give a path that starts with "/", for example /dns/cloudflare.',
             'dnsProviders.*.path.not_regex' => 'A path cannot have "..".',
             'dnsProviders.*.types.*.in' => 'The record type ":input" is not known. Use some of: '.implode(', ', InputRules::DNS_RECORD_TYPES).'.',
+            'dnsProviders.*.maxPriority.array' => 'Give the largest priority for some of these types: '.implode(', ', Records::WITH_PRIORITY).'.',
             'dnsProviders.*.credentials.*.id.regex' => 'The ID of a credential has letters and digits, and starts with a letter, for example apiToken.',
         ]);
         $v->validate();
@@ -216,8 +222,13 @@ class Manifest
             ], array_values($data['commands'] ?? [])),
             'dnsProviders' => array_map(fn (array $p) => [
                 'id' => $p['id'], 'name' => $p['name'], 'path' => $p['path'], 'dnssec' => (bool) ($p['dnssec'] ?? false),
+                // A proxy for A, AAAA and CNAME records, for example of Cloudflare (App\Services\Dns\Proxy).
+                'proxy' => (bool) ($p['proxy'] ?? false),
                 // The order of the panel, so that the list does not change with the order of the manifest.
                 'types' => array_values(array_intersect(InputRules::DNS_RECORD_TYPES, $p['types'] ?? InputRules::DNS_RECORD_TYPES)),
+                // The limits of the provider, only when the manifest gives them (Records::providerLimit).
+                ...(isset($p['maxPriority']) ? ['maxPriority' => array_map('intval', $p['maxPriority'])] : []),
+                ...(isset($p['maxValueLength']) ? ['maxValueLength' => (int) $p['maxValueLength']] : []),
                 'credentials' => array_map(fn (array $c) => [
                     'id' => $c['id'], 'label' => $c['label'], 'secret' => (bool) ($c['secret'] ?? false),
                     'optional' => (bool) ($c['optional'] ?? false), 'hint' => $c['hint'] ?? '',

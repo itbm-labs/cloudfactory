@@ -28,6 +28,8 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * - "server_group_id" is the server group of the new websites of the plan (App\Services\Placement).
  *   A plan of a reseller has none: it uses the group of the plan of the reseller
  *   (placementGroupId()).
+ * - "wordpress_defaults" are the plugins and the theme of each new WordPress site of the plan
+ *   (App\Plans\WordPressDefaults).
  */
 #[Fillable([
     'database_limits',
@@ -44,6 +46,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'reseller_id',
     'server_group_id',
     'websites',
+    'wordpress_defaults',
 ])]
 class Plan extends Model
 {
@@ -69,6 +72,7 @@ class Plan extends Model
             'mail_storage_bytes' => 'integer',
             'networks' => 'integer',
             'php_extensions' => 'array',
+            'wordpress_defaults' => 'array',
         ];
     }
 
@@ -102,7 +106,7 @@ class Plan extends Model
         return (bool) $this->feature($key);
     }
 
-    /** The value of a limit of the plan, for example limit('storageBuckets'). */
+    /** The value of a limit of the plan, for example limit('storage_buckets'). */
     public function limit(string $key): int
     {
         return (int) $this->feature($key);

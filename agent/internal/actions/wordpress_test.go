@@ -144,7 +144,11 @@ func TestInstallWordPressInstallsThePluginsAndKeepsTheirErrors(t *testing.T) {
 
 func TestInstallWordPressRefusesPluginsThatAreNotSlugs(t *testing.T) {
 	d, _ := withWordPress(t)
-	for _, plugins := range [][]string{{"--all"}, {"../x"}, {"a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k"}} {
+	many := make([]string, 21)
+	for i := range many {
+		many[i] = "plugin-" + string(rune('a'+i))
+	}
+	for _, plugins := range [][]string{{"--all"}, {"../x"}, many} {
 		req := installRequest()
 		req.Plugins = plugins
 		if _, err := d.InstallWordPress(req); err == nil {

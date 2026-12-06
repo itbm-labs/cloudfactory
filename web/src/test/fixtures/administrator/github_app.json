@@ -1,0 +1,34 @@
+{
+    "request": "GET /github/app",
+    "status": 200,
+    "body": {
+        "app": {
+            "appId": 1234567,
+            "slug": "cloudfactory-demo",
+            "name": "Cloudfactory Demo",
+            "owner": "cloudfactory-demo",
+            "ownerType": "Organization",
+            "htmlUrl": "https://github.com/apps/cloudfactory-demo",
+            "settingsUrl": "https://github.com/organizations/cloudfactory-demo/settings/apps/cloudfactory-demo",
+            "installUrl": "https://github.com/apps/cloudfactory-demo/installations/new",
+            "clientId": "Iv23liDEMO0000000000",
+            "permissions": {
+                "contents": "read",
+                "deployments": "write",
+                "metadata": "read",
+                "pull_requests": "write",
+                "statuses": "write"
+            },
+            "events": [
+                "pull_request",
+                "push"
+            ],
+            "installations": 1,
+            "websites": 0,
+            "createdAt": "2026-11-14T10:00:00+00:00"
+        },
+        "webhookUrl": "https://panel.cloudfactory.io/api/v1/hooks/github",
+        "redirectUrl": "https://panel.cloudfactory.io/settings/github",
+        "callbackUrl": "https://panel.cloudfactory.io/github/connected"
+    }
+}

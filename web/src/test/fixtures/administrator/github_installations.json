@@ -1,0 +1,25 @@
+{
+    "request": "GET /github/installations",
+    "status": 200,
+    "body": {
+        "app": {
+            "name": "Cloudfactory Demo",
+            "slug": "cloudfactory-demo"
+        },
+        "data": [
+            {
+                "id": "01m7cqzs80tqfh6k0000000001",
+                "customerId": "01m7cqzs80h56kh10000000004",
+                "customerName": "Acme Ltd",
+                "installationId": 55500001,
+                "account": "acme-example",
+                "accountType": "Organization",
+                "repositorySelection": "selected",
+                "state": "active",
+                "settingsUrl": "https://github.com/organizations/acme-example/settings/installations/55500001",
+                "websites": 0,
+                "createdAt": "2026-11-14T10:00:00+00:00"
+            }
+        ]
+    }
+}

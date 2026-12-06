@@ -1,0 +1,14 @@
+{
+    "request": "GET /websites/01m7cqzs80jjfnwd000000000h/static-copy",
+    "status": 200,
+    "body": {
+        "staticCopy": {
+            "serving": false,
+            "publishedAt": null,
+            "files": null,
+            "destinationUrl": "https://birchflorist.example.org/"
+        },
+        "wordpress": false,
+        "panelOnly": false
+    }
+}

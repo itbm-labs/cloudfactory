@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"flag"
 	"fmt"
@@ -10,6 +12,7 @@ import (
 	"net/url"
 	"os"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -98,22 +101,31 @@ func (a *app) exports(ctx context.Context, sub string, args []string) error {
 
 // waitExport shows the progress of an export until it is ready or failed.
 func (a *app) waitExport(ctx context.Context, id string) error {
+	e, err := a.awaitExport(ctx, id)
+	if err != nil {
+		return err
+	}
+	if a.json {
+		return a.printJSON(e)
+	}
+	fmt.Fprintf(a.out, "The export %s is ready (%s). Run: cf exports download %s\n", id, exportSize(e), id)
+	return nil
+}
+
+// awaitExport shows the progress of an export, and gives the export when it is ready.
+func (a *app) awaitExport(ctx context.Context, id string) (map[string]any, error) {
 	last := ""
 	for {
 		var e map[string]any
 		if err := a.api.Do(ctx, http.MethodGet, "/exports/"+url.PathEscape(id), nil, nil, &e); err != nil {
-			return err
+			return nil, err
 		}
 		parts, _ := e["parts"].(map[string]any)
 		switch e["state"] {
 		case "ready":
-			if a.json {
-				return a.printJSON(e)
-			}
-			fmt.Fprintf(a.out, "The export %s is ready (%s). Run: cf exports download %s\n", id, exportSize(e), id)
-			return nil
+			return e, nil
 		case "failed":
-			return fmt.Errorf("the export failed: %s", cell(e["error"]))
+			return nil, fmt.Errorf("the export failed: %s", cell(e["error"]))
 		}
 		if line := fmt.Sprintf("%s of %s parts complete, %s received", cell(parts["complete"]), cell(parts["total"]), size(number(e["receivedBytes"]))); line != last && !a.json {
 			fmt.Fprintln(a.out, line)
@@ -121,7 +133,7 @@ func (a *app) waitExport(ctx context.Context, id string) error {
 		}
 		select {
 		case <-ctx.Done():
-			return ctx.Err()
+			return nil, ctx.Err()
 		case <-time.After(max(a.poll, time.Millisecond)):
 		}
 	}
@@ -146,22 +158,36 @@ func (a *app) printExport(e map[string]any) error {
 	return nil
 }
 
-// downloadExport downloads the archive to a file. The panel gives a short link with a
-// signature, and the download uses no token. The download writes to FILE.partial first. When
-// that file exists, the download continues at its end.
+// downloadExport downloads the archive to a file (downloadLink).
 func (a *app) downloadExport(ctx context.Context, path, output string) error {
+	return a.downloadLink(ctx, http.MethodPost, path+"/download-link", output, false, "Run the command again to continue")
+}
+
+// downloadLink downloads a file to output. The route linkPath gives a short link with a
+// signature, and the download uses no token. The download writes to FILE.partial first. When
+// that file exists, the download continues at its end. With fresh, the download removes that
+// file first, because it has the data of a different file. again tells the user how to
+// continue a download that stopped. When the panel gives the SHA-256 hash of the file, the
+// download compares it with the hash of the file.
+func (a *app) downloadLink(ctx context.Context, method, linkPath, output string, fresh bool, again string) error {
 	var link struct {
 		URL       string `json:"url"`
 		FileName  string `json:"fileName"`
 		SizeBytes int64  `json:"sizeBytes"`
+		SHA256    string `json:"sha256"`
 	}
-	if err := a.api.Do(ctx, http.MethodPost, path+"/download-link", nil, nil, &link); err != nil {
+	if err := a.api.Do(ctx, method, linkPath, nil, nil, &link); err != nil {
 		return err
 	}
 	if output == "" {
 		output = link.FileName
 	}
 	partial := output + ".partial"
+	if fresh {
+		if err := os.Remove(partial); err != nil && !os.IsNotExist(err) {
+			return err
+		}
+	}
 	f, err := os.OpenFile(partial, os.O_CREATE|os.O_WRONLY, 0o600)
 	if err != nil {
 		return err
@@ -205,19 +231,47 @@ func (a *app) downloadExport(ctx context.Context, path, output string) error {
 	}
 	n, err := io.Copy(f, resp.Body)
 	if err != nil {
-		return fmt.Errorf("the download stopped after %s: %w. Run the command again to continue", size(float64(start+n)), err)
+		return fmt.Errorf("the download stopped after %s: %w. %s", size(float64(start+n)), err, again)
 	}
 	if err := f.Close(); err != nil {
 		return err
 	}
 	if start+n != link.SizeBytes {
-		return errors.New("the archive does not have the size that the panel gave. Run the command again")
+		return errors.New("the file does not have the size that the panel gave. " + again)
+	}
+	if link.SHA256 != "" {
+		sum, err := fileSHA256(partial)
+		if err != nil {
+			return err
+		}
+		if !strings.EqualFold(sum, link.SHA256) {
+			// The data is damaged, or it is of two different files. A new download starts
+			// at the first byte.
+			if err := os.Remove(partial); err != nil {
+				return err
+			}
+			return errors.New("the file does not have the SHA-256 hash that the panel gave. Run the command again")
+		}
 	}
 	if err := os.Rename(partial, output); err != nil {
 		return err
 	}
 	fmt.Fprintf(a.out, "Saved %s (%s).\n", output, size(float64(link.SizeBytes)))
 	return nil
+}
+
+// fileSHA256 gives the SHA-256 hash of a file, in hexadecimal.
+func fileSHA256(path string) (string, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
 func exportSize(e map[string]any) string {

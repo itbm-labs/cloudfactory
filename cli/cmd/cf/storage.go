@@ -18,6 +18,11 @@ import (
 // changes and removes storage instances, and sets up a storage server.
 func (a *app) storage(ctx context.Context, sub string, args []string) error {
 	switch sub {
+	// The buckets and the keys of the storage instances (storagebuckets.go).
+	case "buckets", "bucket":
+		return a.storageBuckets(ctx, args)
+	case "keys", "key":
+		return a.storageKeys(ctx, args)
 	case "list", "ls":
 		fs := flag.NewFlagSet("list", flag.ContinueOnError)
 		customer := fs.String("customer", "", "show the storage instances of this customer ID")

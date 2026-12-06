@@ -1,10 +1,12 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { useAction, useStore } from "../api/hooks";
+import { listApps } from "../api/apps";
+import { useAction, useLoad, useStore } from "../api/hooks";
 import { addImage } from "../api/store";
 import type { UpdatePolicy } from "../api/types";
 import { Topbar } from "../components/Layout";
 import { Card, Field, FormError, Modal, PageHeader, Status, TableWrap } from "../components/ui";
+import { AppPlanLine, AppTile } from "../features/AppInstall";
 import { jobActive, PHP_FAMILIES, phpFamilyName, POLICY_LABEL } from "../lib/labels";
 
 // The API of this release has no Git deploys or build containers.
@@ -30,11 +32,17 @@ export function AppsPage() {
   const [form, setForm] = useState({ name: "", reference: "", tag: "latest", policy: "manual" as UpdatePolicy, containerPort: "", command: "" });
   const add = useAction(addImage);
   const pending = state.jobs.filter((j) => jobActive(j) && j.title.startsWith("Add image"));
+  // The apps of the app packs, with the plan limit of the customer of the context. An
+  // administrator in the platform context has no plan.
+  const context = state.session.contextId;
+  const catalogue = useLoad(() => listApps(isAdmin && context !== "platform" ? context : undefined), [isAdmin, context]);
   return (
     <>
       <Topbar />
       <main id="main" className="content">
         <PageHeader title="Apps" description={isAdmin ? "Start points for common applications, and the OCI images that administrators added." : "Start points for common applications, and the OCI images that your provider added."} actions={isAdmin && <button type="button" className="btn btn-primary" onClick={() => setOpen(true)}>Add your own image</button>} />
+        <FormError error={catalogue.error} />
+        {catalogue.data && <AppPlanLine catalogue={catalogue.data} />}
         <div className="grid-3">
           {/* Show only the apps that have an image on this panel. */}
           {CATALOGUE.filter((a) => state.images.some((i) => i.family === a.family)).map((a) => (
@@ -45,6 +53,7 @@ export function AppsPage() {
               <Link className="btn" to="/websites/new">New {a.name} website</Link>
             </section>
           ))}
+          {catalogue.data?.apps.map((a) => <AppTile key={a.slug} app={a} />)}
           {packs.map((p) => {
             const versions = state.images.filter((i) => i.pack?.id === p.id).map((i) => i.phpVersion ?? i.version ?? i.running)
               .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
@@ -69,7 +78,7 @@ export function AppsPage() {
           })}
         </div>
         {isAdmin && (
-          <p className="muted small mt">To add a runtime, for example Go, or an older version of PHP, install a signed pack on the <Link to="/packs">Packs</Link> page.</p>
+          <p className="muted small mt">To add an app, for example Joomla, a runtime, for example Go, or an older version of PHP, install a signed pack on the <Link to="/packs">Packs</Link> page.</p>
         )}
         <Card title="Own images" className="mt">
           <TableWrap>

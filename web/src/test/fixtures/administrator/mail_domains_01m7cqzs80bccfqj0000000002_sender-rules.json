@@ -1,0 +1,7 @@
+{
+    "request": "GET /mail/domains/01m7cqzs80bccfqj0000000002/sender-rules",
+    "status": 200,
+    "body": {
+        "data": []
+    }
+}

@@ -10,6 +10,7 @@ use App\Models\DatabaseServer;
 use App\Models\DnsZone;
 use App\Models\Server;
 use App\Models\Website;
+use App\Plans\Features\PhpWorkers;
 
 /** Spec section 6.3, step 4: put a job in the queue for the agent on the correct server. */
 class JobDispatcher
@@ -110,6 +111,7 @@ class JobDispatcher
                 'workerMode' => $website->worker_mode,
                 'extensions' => $website->extensions,
                 'phpIni' => (object) $website->php_ini,
+                'phpWorkers' => PhpWorkers::of($website),
                 'limits' => $website->limits,
                 // Batch 1, finding 11: the directory in /app that the web server serves. For a
                 // Node.js or Python website, the application directory.

@@ -5,6 +5,8 @@ namespace Tests\Feature;
 use App\Enums\AgentAction;
 use App\Enums\JobState;
 use App\Enums\Role;
+use App\Enums\TeamRole;
+use App\Enums\WebsiteStatus;
 use App\Models\AgentJob;
 use App\Models\AuditEntry;
 use App\Models\Customer;
@@ -27,15 +29,20 @@ use App\Models\Snapshot;
 use App\Models\UsageAlert;
 use App\Models\Website;
 use App\Models\WordPressSite;
+use App\Services\EdgePages;
 use App\Services\JobDispatcher;
 use App\Services\JobOutcome;
 use App\Services\Plugins\Outbound;
+use App\Services\WebsiteAccess;
+use App\Services\WebsiteEdge;
 use App\Services\WebsiteTransfer;
+use App\Services\WordPress;
 use Illuminate\Http\Client\Request as HttpRequest;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Testing\TestResponse;
 use Illuminate\Validation\ValidationException;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
 /**
@@ -200,8 +207,12 @@ class WebsiteTransferTest extends TestCase
         $other = $this->website($this->stranger, $this->web, $this->website->image, 'other.example');
         $this->postJson("/api/v1/websites/{$other->id}/transfer", ['customerId' => $this->bottom->id])->assertNotFound();
 
-        // Top controls the two customers. It gives only the plans that it can give.
+        // Top controls the two customers. Its own account is not below it.
         $this->actingWith($this->user(Role::Reseller, $this->top));
+        $this->transfer($this->top)->assertForbidden()->assertJsonPath('message', 'A reseller can transfer a website only between the customers below it.');
+        $own = $this->website($this->top, $this->web, $this->website->image, 'top.example');
+        $this->postJson("/api/v1/websites/{$own->id}/transfer", ['customerId' => $this->sibling->id])->assertForbidden();
+        // Top gives only the plans that it can give.
         $this->transfer($this->sibling, ['planId' => $this->stranger->plan_id])->assertJsonValidationErrors(['planId' => 'Select a plan that you can give to your customers.']);
         $response = $this->transfer($this->sibling)->assertAccepted();
         // The website gets the plan of Sibling, with its limits and its PHP extensions.
@@ -341,6 +352,61 @@ class WebsiteTransferTest extends TestCase
         $this->stranger->plan->update(['features' => ['email' => false]]);
         $this->transfer($this->stranger)->assertJsonValidationErrors(['customerId']);
         $this->assertStringStartsWith('The website has mail domains that go with it. The Stranger plan does not include', $this->transfer($this->stranger)->json('errors.customerId.0'));
+    }
+
+    public function test_a_website_with_a_container_image_of_the_old_customer_stays(): void
+    {
+        $this->actingWith($this->user());
+        $image = $this->image(['name' => 'Shop app', 'family' => 'custom', 'custom' => true, 'customer_id' => $this->bottom->id,
+            'reference' => 'registry.example/bottom/shop', 'tag' => '1.0', 'registry_username' => 'bottom', 'registry_password' => 'secret']);
+        $copy = $this->website($this->bottom, $this->web, $this->website->image, 'staging.shop.example', ['staging_of' => $this->website->id, 'image_id' => $image->id]);
+        AgentJob::query()->update(['state' => JobState::Succeeded->value]);
+
+        // The image and its sign-in to the registry stay with Bottom.
+        $this->transfer($this->stranger)->assertJsonValidationErrors(['website' => 'The website staging.shop.example runs the container image Shop app of Bottom. A container image stays with its customer. Change the runtime of the website to an image of the panel first.']);
+        $this->assertSame([$this->bottom->id, $this->bottom->id], [$this->website->fresh()->customer_id, $copy->fresh()->customer_id]);
+    }
+
+    public function test_a_stopped_website_gets_the_page_of_the_new_customer(): void
+    {
+        $this->actingWith($this->user());
+        $this->website->update(['status' => WebsiteStatus::Stopped]);
+        $this->assertStringContainsString('<header>Middle</header>', EdgePages::stoppedPage($this->website->fresh('customer')));
+
+        $response = $this->transfer($this->stranger)->assertAccepted();
+        // SetRuntime does not change the page of a stopped website in the edge proxy.
+        $this->assertSame(['SetDatabaseServer', 'SetRuntime', 'SetSftp', 'SetWebsiteEdge'], array_column($response->json('jobs'), 'action'));
+        $page = WebsiteEdge::forJob(self::job(AgentAction::SetWebsiteEdge))['edge']['stoppedPage'];
+        $this->assertStringNotContainsString('Middle', $page);
+    }
+
+    public function test_a_panel_only_website_gets_a_new_access_key(): void
+    {
+        $this->actingWith($this->user());
+        $this->website->update(['edge' => ['access' => WebsiteAccess::change($this->website, true)]]);
+        $old = WebsiteAccess::forAgent($this->website->fresh())['key'];
+
+        $this->transfer($this->stranger)->assertAccepted();
+        // The cookies of the users of the old customer are not valid with the new key.
+        $website = $this->website->fresh();
+        $this->assertTrue(WebsiteAccess::of($website)['panelOnly']);
+        $this->assertNotSame($old, WebsiteAccess::forAgent($website)['key']);
+    }
+
+    public function test_a_team_member_of_the_old_customer_does_not_get_the_website_again(): void
+    {
+        $member = $this->user(Role::Owner, $this->bottom);
+        $member->forceFill(['team_role' => TeamRole::Collaborator, 'limited_websites' => true])->save();
+        $member->websites()->sync([$this->website->id]);
+        $this->actingWith($this->user());
+
+        // The website goes to Stranger, and then back to Bottom.
+        $this->transfer($this->stranger)->assertAccepted();
+        AgentJob::query()->update(['state' => JobState::Succeeded->value]);
+        $this->transfer($this->bottom)->assertAccepted();
+        $this->assertSame([], $member->websites()->pluck('websites.id')->all());
+        $this->actingWith($member);
+        $this->getJson("/api/v1/websites/{$this->website->id}")->assertNotFound();
     }
 
     public function test_a_token_needs_the_scopes_of_the_areas_that_go_with_the_website(): void
@@ -502,5 +568,46 @@ class WebsiteTransferTest extends TestCase
             }
         }
         $this->assertSame($this->stranger->id, $this->website->fresh()->customer_id);
+    }
+
+    /** @return array<string, array{0: string, 1: array<string, mixed>, 2: string}> */
+    public static function requestsOfTheOldCustomer(): array
+    {
+        return [
+            'a terminal' => ['terminal-sessions', ['cols' => 80, 'rows' => 24], 'website'],
+            'a command' => ['commands', ['command' => 'ls'], 'website'],
+            'a WP-CLI command' => ['wordpress/cli', ['args' => ['plugin', 'list']], 'website'],
+            'a database user' => ['database-users', ['engine' => 'mariadb', 'name' => 'app'], 'name'],
+        ];
+    }
+
+    /**
+     * A request of the old customer reads the website, and a transfer completes before the
+     * request locks the website. The request must not continue with the old customer.
+     *
+     * @param  array<string, mixed>  $body
+     */
+    #[DataProvider('requestsOfTheOldCustomer')]
+    public function test_a_request_that_read_the_website_before_a_transfer_stops(string $path, array $body, string $field): void
+    {
+        // A database server of Bottom that stays with Bottom.
+        $other = DatabaseServer::create(['customer_id' => $this->bottom->id, 'server_id' => $this->web->id, 'plan_id' => $this->bottom->plan_id, 'engine' => 'mariadb',
+            'name' => 'other-db', 'port' => 3307, 'status' => DatabaseServer::RUNNING, 'limits' => ['vcpus' => 1, 'memoryBytes' => 1024 ** 3, 'diskBytes' => 5 * 1024 ** 3]]);
+        $body += $path === 'database-users' ? ['databaseServerId' => $other->id] : [];
+        $this->web->update(['agent_features' => ['transfers', WordPress::FEATURE]]);
+        $this->actingWith($this->user(Role::Owner, $this->bottom));
+        $transferred = false;
+        Website::retrieved(function (Website $read) use (&$transferred) {
+            if (! $transferred && $read->id === $this->website->id) {
+                $transferred = true;
+                app(WebsiteTransfer::class)->run(Website::findOrFail($read->id), $this->stranger, null);
+            }
+        });
+
+        $this->postJson("/api/v1/websites/{$this->website->id}/{$path}", $body)
+            ->assertJsonValidationErrors([$field => 'The website went to a different customer. Reload the page and try again.']);
+        $this->assertTrue($transferred);
+        $this->assertSame($this->stranger->id, $this->website->fresh()->customer_id);
+        $this->assertFalse(AgentJob::where('customer_id', $this->bottom->id)->whereIn('action', [AgentAction::OpenTerminal->value, AgentAction::RunCommand->value, AgentAction::RunWpCli->value, AgentAction::SetDatabaseUser->value])->exists());
     }
 }

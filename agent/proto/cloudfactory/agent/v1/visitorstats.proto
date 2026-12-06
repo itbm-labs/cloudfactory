@@ -1,0 +1,70 @@
+syntax = "proto3";
+
+// Visitor statistics (docs/visitor-statistics.md). The agent counts the requests of each website
+// that has statistics on while it receives the access log of the edge proxy. It keeps one file
+// for each day in UTC, for 400 days. It keeps no IP address and no full user agent.
+package cloudfactory.agent.v1;
+
+option go_package = "github.com/itbm/cloudfactory/agent/gen/cloudfactory/agent/v1;agentv1";
+
+// SetVisitorStatsRequest turns the statistics of a website on or off. Off removes all days of
+// the website.
+message SetVisitorStatsRequest {
+  string job_id = 1;
+  string website_id = 2;
+  bool enabled = 3;
+}
+
+message GetVisitorStatsRequest {
+  string website_id = 1;
+  // The first and the last day of the range, "YYYY-MM-DD" in UTC. The range has at most 400
+  // days.
+  string from = 2;
+  string to = 3;
+}
+
+// VisitorStats are the statistics of a website for a range of days. The lists have the top
+// values of the days added together, at most 100 values, the largest count first.
+message VisitorStats {
+  // True when the website has statistics on in this agent.
+  bool enabled = 1;
+  // Each day in the range that has statistics, the oldest first.
+  repeated VisitorStatsDay days = 2;
+  // The pages by page views, with no query string.
+  repeated VisitorStatsCount pages = 3;
+  // The hosts of the referrers by page views. The website itself is not a referrer.
+  repeated VisitorStatsCount referrers = 4;
+  // The countries by page views: the ISO code, or "unknown".
+  repeated VisitorStatsCount countries = 5;
+  // The families of the browsers by page views.
+  repeated VisitorStatsCount browsers = 6;
+  // The robots by requests.
+  repeated VisitorStatsCount bots = 7;
+  // The requests with each status code, by code.
+  repeated VisitorStatsCount status_codes = 8;
+  // The type of the country database, for example "DBIP-Country-Lite" or "GeoLite2-Country".
+  // Empty when the agent has no country database.
+  string country_database = 9;
+  // The entries that the agent did not count since its start, because it was too slow.
+  int64 dropped = 10;
+}
+
+message VisitorStatsDay {
+  // "YYYY-MM-DD" in UTC.
+  string date = 1;
+  int64 requests = 2;
+  // The requests of persons with GET or HEAD for a page (not a file that a page loads), with a
+  // successful answer or "not modified".
+  int64 page_views = 3;
+  // The estimate of the distinct visitors of the day.
+  int64 visitors = 4;
+  // The size of the answers.
+  int64 bytes = 5;
+  // The requests of robots. They are not page views.
+  int64 bot_requests = 6;
+}
+
+message VisitorStatsCount {
+  string name = 1;
+  int64 count = 2;
+}

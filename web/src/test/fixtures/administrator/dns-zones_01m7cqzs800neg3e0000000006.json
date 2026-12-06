@@ -16,6 +16,21 @@
             "accountId": "01m7cqzs806nsqez0000000002",
             "accountName": "Acme Cloudflare",
             "name": "Cloudflare",
+            "types": [
+                "A",
+                "AAAA",
+                "CNAME",
+                "HTTPS",
+                "SVCB",
+                "MX",
+                "TXT",
+                "SRV",
+                "CAA",
+                "TLSA",
+                "NS",
+                "DS"
+            ],
+            "proxy": true,
             "state": "ok",
             "error": null,
             "active": true,
@@ -31,9 +46,9 @@
                 "skipped": [
                     {
                         "line": 7,
-                        "text": "www 300 HTTPS 1 . alpn=\"h2\"",
+                        "text": "office 300 LOC 51 30 12.748 N 0 7 39.611 W 0.00m",
                         "code": "invalid",
-                        "reason": "Select one of these types: A, AAAA, CNAME, MX, TXT, SRV, CAA, NS."
+                        "reason": "Select one of these types: A, AAAA, CNAME, HTTPS, SVCB, MX, TXT, SRV, CAA, TLSA, NS, DS."
                     }
                 ]
             },
@@ -61,57 +76,63 @@
         "createdAt": "2026-10-24T10:00:00+00:00",
         "records": [
             {
-                "id": "01m7cqzs8007vyeq000000001s",
+                "id": "01m7cqzs8007vyeq000000001v",
                 "name": "@",
                 "type": "A",
                 "value": "198.51.100.40",
                 "ttl": 300,
                 "priority": null,
+                "proxied": true,
                 "managed": null
             },
             {
-                "id": "01m7cqzs8007vyeq000000001v",
+                "id": "01m7cqzs8007vyeq000000001x",
                 "name": "@",
                 "type": "MX",
                 "value": "mx1.mail.example",
                 "ttl": 3600,
                 "priority": 10,
+                "proxied": null,
                 "managed": null
             },
             {
-                "id": "01m7cqzs8007vyeq000000001n",
+                "id": "01m7cqzs8007vyeq000000001q",
                 "name": "@",
                 "type": "NS",
                 "value": "ada.ns.cloudflare.com",
                 "ttl": 3600,
                 "priority": null,
+                "proxied": null,
                 "managed": "ns"
             },
             {
-                "id": "01m7cqzs8007vyeq000000001p",
+                "id": "01m7cqzs8007vyeq000000001r",
                 "name": "@",
                 "type": "NS",
                 "value": "bob.ns.cloudflare.com",
                 "ttl": 3600,
                 "priority": null,
+                "proxied": null,
                 "managed": "ns"
             },
             {
-                "id": "01m7cqzs8007vyeq000000001w",
+                "id": "01m7cqzs8007vyeq000000001y",
                 "name": "@",
                 "type": "TXT",
                 "value": "v=spf1 include:_spf.mail.example -all",
                 "ttl": 3600,
                 "priority": null,
+                "proxied": null,
                 "managed": null
             },
             {
-                "id": "01m7cqzs8007vyeq000000001t",
+                "id": "01m7cqzs8007vyeq000000001w",
                 "name": "www",
                 "type": "CNAME",
                 "value": "acmeshop.example.com",
                 "ttl": 300,
                 "priority": null,
+                "proxied": false,
                 "managed": null
             }
         ]

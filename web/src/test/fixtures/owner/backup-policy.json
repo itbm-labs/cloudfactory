@@ -5,6 +5,7 @@
         "daily": 7,
         "weekly": 4,
         "monthly": 6,
+        "hourly": 24,
         "time": "03:00",
         "manual": 10
     }

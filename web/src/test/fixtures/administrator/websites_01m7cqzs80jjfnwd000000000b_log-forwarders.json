@@ -1,0 +1,8 @@
+{
+    "request": "GET /websites/01m7cqzs80jjfnwd000000000b/log-forwarders",
+    "status": 200,
+    "body": {
+        "data": [],
+        "limit": 3
+    }
+}

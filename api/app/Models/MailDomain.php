@@ -10,6 +10,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 /** A domain that receives and sends email on the mail server of one server. */
 #[Fillable([
+    'catch_all',
     'customer_id',
     'dns_checked_at',
     'name',
@@ -56,5 +57,10 @@ class MailDomain extends Model
     public function aliases(): HasMany
     {
         return $this->hasMany(MailAlias::class);
+    }
+
+    public function senderRules(): HasMany
+    {
+        return $this->hasMany(MailSenderRule::class);
     }
 }

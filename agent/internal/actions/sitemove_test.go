@@ -304,6 +304,33 @@ func TestReceiveWebsiteStartsTheWebsiteWithItsAccess(t *testing.T) {
 	}
 }
 
+func TestReceiveWebsiteKeepsTheBandwidthBlock(t *testing.T) {
+	d, _, edge := deps(t)
+	w := website("ghcr.io/cloudfactory/frankenphp-php8.4:8.4.0-1")
+	job, err := d.ReceiveWebsite(&agentv1.ReceiveWebsiteRequest{JobId: jobID, Website: w, From: "10.207.0.2", Token: moveToken, BandwidthBlocked: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := rootOf(d)
+	if err := os.MkdirAll(filepath.Dir(root.moveMarker("acme_x7k2")), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(root.moveMarker("acme_x7k2"), []byte(moveToken+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := runSteps(t, job, nil); err != nil {
+		t.Fatal(err)
+	}
+	// The first route of the website on this server is the bandwidth page.
+	if s := edge.sites[websiteID]; !s.BandwidthBlocked {
+		t.Errorf("the edge route has no block: %+v", s)
+	}
+	site, err := d.State.Get(websiteID)
+	if err != nil || site == nil || !site.BandwidthBlocked {
+		t.Errorf("the state has no block: %+v %v", site, err)
+	}
+}
+
 func TestReceiveWebsiteRefusesBadValues(t *testing.T) {
 	d, _, _ := deps(t)
 	w := website("ghcr.io/cloudfactory/frankenphp-php8.4:8.4.0-1")

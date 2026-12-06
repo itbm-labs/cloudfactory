@@ -25,7 +25,7 @@ describe("the backup of a website with a database on a different server", () => 
     await open();
     const rows = screen.getAllByRole("row").map((r) => r.textContent ?? "");
     expect(rows.some((r) => r.includes("1 database on the server web-1"))).toBe(true);
-    expect(rows.some((r) => r.endsWith("FilesRestore…"))).toBe(true);
+    expect(rows.some((r) => r.endsWith("FilesDownload…Restore…"))).toBe(true);
   });
 
   it("restores only a database from that snapshot", async () => {

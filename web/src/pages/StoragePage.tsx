@@ -1,17 +1,19 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { useAction, useLoad, useStore } from "../api/hooks";
 import { contextCustomers, inContext } from "../api/selectors";
 import {
-  createStorageInstance, listStorageInstances, removeStorageInstance, retryStorageInstance, setStorageInstanceLimits, STORAGE_LIMITS, storageJobRef,
+  createStorageInstance, listStorageBuckets, listStorageInstances, listStorageKeys, removeStorageInstance, retryStorageInstance, setStorageInstanceLimits, STORAGE_LIMITS, storageJobRef,
   type StorageInstance, type StorageInstanceStatus, type StorageLimits,
 } from "../api/storage";
 import { Topbar } from "../components/Layout";
 import { Card, Empty, Field, FormError, JobError, Modal, PageHeader, RowMenu, Status, TableWrap, type Tone } from "../components/ui";
+import { NewBucketDialog, StorageBucketsCard, storagePlan } from "../features/StorageBucketsCard";
+import { NewKeyDialog, StorageKeysCard } from "../features/StorageKeysCard";
 import { bytes, GB, MB } from "../lib/format";
 import { jobActive } from "../lib/labels";
 
-/** While a storage instance starts or is removed, the page loads the list again after this time. */
+/** While a storage instance, a bucket or a key changes, the page loads the lists again after this time. */
 const RELOAD_MS = 5_000;
 
 export const STORAGE_STATUS: Record<StorageInstanceStatus, { label: string; tone: Tone }> = {
@@ -25,14 +27,17 @@ export const STORAGE_STATUS: Record<StorageInstanceStatus, { label: string; tone
 export const storageLimitsText = (l: StorageLimits) => `${l.vcpus} vCPU · ${bytes(l.memoryBytes)} memory · ${bytes(l.diskBytes)} disk`;
 
 /**
- * The storage instances of the customers. Each customer has one storage instance on a storage
- * server: one SeaweedFS process with its own limits, and an S3 endpoint for its websites.
+ * The S3 storage of the customers: the buckets, the keys and the storage instances. Each
+ * customer has one storage instance on a storage server: one SeaweedFS process with its own
+ * limits, and an S3 endpoint for its websites. The first bucket of a customer makes it.
  */
 export function StoragePage() {
   const state = useStore();
   const admin = state.session.user.role === "administrator";
   const list = useLoad(listStorageInstances, [state.session.contextId]);
-  const [creating, setCreating] = useState(false);
+  const buckets = useLoad(listStorageBuckets, [state.session.contextId]);
+  const keys = useLoad(listStorageKeys, [state.session.contextId]);
+  const [creating, setCreating] = useState<"bucket" | "key" | "instance" | null>(null);
   const [editing, setEditing] = useState<StorageInstance | null>(null);
   const [removing, setRemoving] = useState<StorageInstance | null>(null);
   const retry = useAction(retryStorageInstance);
@@ -43,16 +48,20 @@ export function StoragePage() {
   const showCustomer = customers.length > 1 || instances.some((i) => i.customerId !== customers[0]?.id);
   const storageServers = state.servers.filter((s) => s.roles.includes("storage"));
   const ready = storageServers.filter((s) => s.storage?.status === "running");
-  const busy = instances.some((i) => i.status === "starting" || i.status === "removing");
+  const busy = instances.some((i) => i.status === "starting" || i.status === "removing")
+    || (buckets.data ?? []).some((b) => b.status === "creating" || b.status === "removing")
+    || (keys.data ?? []).some((k) => k.status === "pending" || k.status === "removing");
   const activeJobs = state.jobs.filter((j) => j.ref?.startsWith("storage-instance:") && jobActive(j)).length;
-  const reload = list.reload;
+  const [reloadInstances, reloadBuckets, reloadKeys] = [list.reload, buckets.reload, keys.reload];
+  const reload = useCallback(() => { reloadInstances(); reloadBuckets(); reloadKeys(); }, [reloadInstances, reloadBuckets, reloadKeys]);
   useEffect(() => {
     if (!busy && activeJobs === 0) return;
     const timer = window.setInterval(reload, RELOAD_MS);
     return () => window.clearInterval(timer);
   }, [busy, activeJobs, reload]);
-  // A job that ends changes the status of its storage instance. useLoad loads the list when
-  // the page opens, so the page loads it again only after a change of the number of jobs.
+  // A job that ends changes the status of its storage instance, bucket or key. useLoad loads
+  // the lists when the page opens, so the page loads them again only after a change of the
+  // number of jobs.
   const lastJobs = useRef(activeJobs);
   useEffect(() => {
     if (lastJobs.current === activeJobs) return;
@@ -60,6 +69,14 @@ export function StoragePage() {
     reload();
   }, [activeJobs, reload]);
   const done = () => { reload(); };
+  // The customers that can get a bucket or a key. A plan with 0 buckets has no S3 storage.
+  const active = customers.filter((c) => !c.suspended);
+  const only = customers.length === 1 ? storagePlan(state, customers[0]) : undefined;
+  const noStorage = only?.buckets === 0;
+  const canBucket = active.length > 0 && !noStorage;
+  // With no storage instance, the customers have no buckets and no keys.
+  const none = !list.loading && !list.error && instances.length === 0;
+  const canKey = instances.some((i) => active.some((c) => c.id === i.customerId) && (i.status === "starting" || i.status === "running"));
 
   return (
     <>
@@ -67,8 +84,14 @@ export function StoragePage() {
       <main id="main" className="content content-wide">
         <PageHeader
           title="Storage"
-          description="S3-compatible object storage for websites. Each customer has its own storage instance on a storage server, with its own limits for CPU, memory and disk space. The websites connect to the S3 endpoint of the storage server."
-          actions={admin && <button type="button" className="btn btn-primary" disabled={ready.length === 0} onClick={() => setCreating(true)}>New storage instance</button>}
+          description="S3-compatible object storage for websites. A bucket keeps the files, and a key gives a website access to buckets. Each customer has its own storage instance on a storage server, with its own limits for CPU, memory and disk space. The websites connect to the S3 endpoint of the storage server."
+          actions={(canBucket || canKey || admin) && (
+            <>
+              {canBucket && <button type="button" className="btn btn-primary" onClick={() => setCreating("bucket")}>New bucket</button>}
+              {canKey && <button type="button" className="btn" onClick={() => setCreating("key")}>New key</button>}
+              {admin && <button type="button" className="btn" disabled={ready.length === 0} onClick={() => setCreating("instance")}>New storage instance</button>}
+            </>
+          )}
         />
         <FormError error={list.error ?? retry.error ?? remove.error} />
         {admin && ready.length === 0 && (
@@ -77,11 +100,19 @@ export function StoragePage() {
             {storageServers.length > 0 && <p>Servers with the storage role: {storageServers.map((s, n) => <span key={s.id}>{n > 0 && ", "}<Link to={`/servers/${s.id}`}>{s.name}</Link></span>)}.</p>}
           </div>
         )}
-        {!list.loading && !list.error && instances.length === 0 ? (
-          <Empty title="No storage instances">
+        {!none && (
+          <>
+            <StorageBucketsCard buckets={buckets.data ?? []} loading={buckets.loading} error={buckets.error} onChange={done} />
+            <StorageKeysCard keys={keys.data ?? []} buckets={buckets.data ?? []} loading={keys.loading} error={keys.error} onChange={done} />
+          </>
+        )}
+        {none ? (
+          <Empty title="No S3 storage yet">
             {admin
-              ? <p>Make a storage instance for a customer. With no server, the panel selects the storage server with the smallest total disk limit of its storage instances.</p>
-              : <p>Your account has no storage yet. Ask your hosting provider to set it up.</p>}
+              ? <p>Make a bucket for a customer. The first bucket of a customer also makes its storage instance on a storage server, with {STORAGE_LIMITS.defaults.vcpus} vCPU, {bytes(STORAGE_LIMITS.defaults.memoryBytes)} memory and the free S3 storage of its plan as disk. To set different limits, make the storage instance first.</p>
+              : noStorage && only
+                ? <p>The {only.plan.name} plan of {customers[0].name} does not include S3 storage. Ask your provider for a different plan.</p>
+                : <p>Make a bucket for the files of your websites. The first bucket also sets up the S3 storage of {customers.length > 1 ? "the customer" : "your account"} on a storage server.</p>}
           </Empty>
         ) : (
           <Card title="Storage instances">
@@ -141,7 +172,9 @@ export function StoragePage() {
           </Card>
         )}
       </main>
-      {creating && <CreateDialog instances={list.data ?? []} onClose={(made) => { setCreating(false); if (made) done(); }} />}
+      {creating === "bucket" && <NewBucketDialog buckets={buckets.data ?? []} instances={list.data ?? []} onClose={(made) => { setCreating(null); if (made) done(); }} />}
+      {creating === "key" && <NewKeyDialog buckets={buckets.data ?? []} instances={list.data ?? []} onClose={(made) => { setCreating(null); if (made) done(); }} />}
+      {creating === "instance" && <CreateDialog instances={list.data ?? []} onClose={(made) => { setCreating(null); if (made) done(); }} />}
       {editing && <LimitsDialog instance={editing} onClose={(changed) => { setEditing(null); if (changed) done(); }} />}
       {removing && (
         <Modal

@@ -123,6 +123,21 @@ describe("mappers", () => {
     expect(w.use.memoryBytes).toBe(0);
     expect(w.imageTag).toBe("0.1.0");
     expect(w.domains[0]).toEqual({ name: "acme.example.com", kind: "primary", dnsPointsHere: true, certificate: { state: "valid", expiresAt: undefined, source: "automatic", certificateId: undefined } });
+    // The server did not report the limits that it does not apply.
+    expect(w.limitsNotApplied).toBeUndefined();
+    expect(w.bandwidthBlocked).toBe(false);
+  });
+
+  it("keeps only the known names of the limits that the server does not apply", () => {
+    const api = {
+      id: "w1", name: "acme.example.com", application: "", customerId: "c1", serverId: "s1", planId: "p1", unixUser: "acmeexam_1a2b", status: "running" as const,
+      runtime: { imageId: "i1", family: "frankenphp", image: "ghcr.io/itbm/frankenphp-php8.4:0.1.0", phpVersion: "8.4", workerMode: false, extensions: [], phpIni: {}, previousImageId: null },
+      limits: { vcpus: 1, memoryBytes: 1, diskBytes: 1, diskIoBytesPerSecond: 1, processes: 100 }, usage: null,
+      stagingOf: null, managedByTerraform: false, createdAt: "2026-10-01T00:00:00Z", updatedAt: "2026-10-02T00:00:00Z",
+    };
+    expect(toWebsite({ ...api, limitsNotApplied: ["diskIops", "cpu", "inodes"], bandwidthBlocked: true })).toMatchObject({ limitsNotApplied: ["diskIops", "inodes"], bandwidthBlocked: true });
+    expect(toWebsite({ ...api, limitsNotApplied: [] }).limitsNotApplied).toEqual([]);
+    expect(toWebsite({ ...api, limitsNotApplied: null }).limitsNotApplied).toBeUndefined();
   });
 
   it("maps whether the agent of a server can operate database servers", () => {

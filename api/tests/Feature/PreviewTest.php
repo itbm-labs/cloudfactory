@@ -10,10 +10,13 @@ use App\Models\AgentJob;
 use App\Models\AuditEntry;
 use App\Models\GitSource;
 use App\Models\Preview;
+use App\Models\Project;
+use App\Models\ProjectEnvironment;
 use App\Models\Release;
 use App\Models\Website;
 use App\Services\AgentClient;
 use App\Services\JobOutcome;
+use App\Services\Projects\Variables;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Testing\TestResponse;
 use Tests\TestCase;
@@ -85,6 +88,47 @@ class PreviewTest extends TestCase
         return AgentJob::where(['website_id' => $site->id, 'action' => AgentAction::Deploy])->latest()->orderByDesc('id')->first();
     }
 
+    /**
+     * Puts the website in the environment "production" of a project of its customer
+     * (docs/projects.md). $variables has the shared variables, by "project" or by the name of an
+     * environment.
+     *
+     * @param  list<string>  $names  the environments of the project
+     * @return array<string, ProjectEnvironment> the environments, by name
+     */
+    private function inProject(Website $website, array $names, array $variables = []): array
+    {
+        $project = Project::create(['customer_id' => $website->customer_id, 'name' => 'Shop', 'environment' => $variables['project'] ?? []]);
+        $environments = [];
+        foreach ($names as $name) {
+            $environments[$name] = $project->environments()->create(['name' => $name, 'environment' => $variables[$name] ?? []]);
+        }
+        $website->update(['project_environment_id' => $environments['production']->id]);
+
+        return $environments;
+    }
+
+    /**
+     * Variables with the names PREFIX_0, PREFIX_1 and so on.
+     *
+     * @return array<string, string>
+     */
+    private static function many(string $prefix, int $count): array
+    {
+        $variables = [];
+        for ($i = 0; $i < $count; $i++) {
+            $variables["{$prefix}_{$i}"] = 'x';
+        }
+
+        return $variables;
+    }
+
+    /** The jobs SetRuntime of a website. */
+    private function runtimeJobs(Website $website): int
+    {
+        return AgentJob::where(['website_id' => $website->id, 'action' => AgentAction::SetRuntime])->count();
+    }
+
     public function test_the_settings_need_a_git_source_and_a_domain_that_the_customer_controls(): void
     {
         $website = $this->site();
@@ -118,7 +162,8 @@ class PreviewTest extends TestCase
 
     public function test_a_pull_request_makes_a_preview_that_deploys_its_branch_and_goes_when_it_closes(): void
     {
-        $website = $this->site(['environment' => ['APP_KEY' => 'live-key']]);
+        // The website is blocked at its bandwidth limit, and its server does not apply its files limit.
+        $website = $this->site(['environment' => ['APP_KEY' => 'live-key'], 'bandwidth_blocked' => true, 'limits_not_applied' => ['inodes']]);
         $this->actingWith($this->user(Role::Owner, $website->customer));
         $url = $this->previews($website);
         $this->putJson("/api/v1/websites/{$website->id}/deploy/secrets/NPM_TOKEN", ['value' => 's3cret-value'])->assertOk();
@@ -128,6 +173,8 @@ class PreviewTest extends TestCase
         $site = Website::findOrFail($answer['previewWebsiteId']);
         $this->assertSame(['pr-7.preview.acme.example', 'starting', $website->server_id, $website->image_id, $website->plan_id], [$site->name, $site->status->value, $site->server_id, $site->image_id, $site->plan_id]);
         $this->assertSame('Preview of acme.example, pull request #7', $site->application);
+        // The preview is not blocked, and its server did not report it yet.
+        $this->assertSame([false, null], [$site->bandwidth_blocked, $site->limits_not_applied]);
         // The name is verified at once: the customer controls the domain of the previews.
         $this->assertNotNull($site->domains()->first()->verified_at);
         // The preview does not get the variables and the secrets of the website by default.
@@ -312,6 +359,241 @@ class PreviewTest extends TestCase
         $site = Website::findOrFail($this->hook($url, $this->github('opened'), self::GITHUB)->assertAccepted()->json('previewWebsiteId'));
         $this->assertSame(['APP_KEY' => 'live-key'], $site->variables());
         $this->assertSame(['NPM_TOKEN' => 's3cret-value'], $site->gitSource->secrets);
+    }
+
+    public function test_a_preview_follows_the_setting_and_the_environment_of_its_website(): void
+    {
+        $website = $this->site(['environment' => ['APP_KEY' => 'live-key']]);
+        $environments = $this->inProject($website, ['production', 'staging'], ['project' => ['MAIL_FROM' => 'shop@acme.example'], 'production' => ['DB_PASSWORD' => 'live'], 'staging' => ['APP_ENV' => 'staging']]);
+        ['production' => $production, 'staging' => $staging] = $environments;
+        $this->actingWith($this->user(Role::Owner, $website->customer));
+        $url = $this->previews($website, ['copyEnvironment' => true]);
+        $this->putJson("/api/v1/websites/{$website->id}/deploy/secrets/NPM_TOKEN", ['value' => 's3cret-value'])->assertOk();
+        $this->app['auth']->forgetGuards();
+
+        // The project has no environment "preview", and the setting is on: the preview goes to
+        // the environment of its website.
+        $site = Website::findOrFail($this->hook($url, $this->github('opened'), self::GITHUB)->assertAccepted()->json('previewWebsiteId'));
+        $this->assertSame($production->id, $site->project_environment_id);
+        $this->assertSame(['APP_KEY' => 'live-key', 'DB_PASSWORD' => 'live', 'MAIL_FROM' => 'shop@acme.example'], Variables::forWebsite($site));
+
+        // The setting goes off: the preview leaves the environment at once, and loses the
+        // variables and the secrets of the website.
+        $this->actingWith($this->user(Role::Owner, $website->customer));
+        $this->putJson("/api/v1/websites/{$website->id}/previews", ['enabled' => true, 'copyEnvironment' => false])->assertOk()->assertJsonPath('settings.copyEnvironment', false);
+        $site->refresh();
+        $this->assertSame([null, [], []], [$site->project_environment_id, $site->variables(), $site->gitSource->secrets]);
+        $this->assertSame(['Apply environment variables'], AgentJob::where(['website_id' => $site->id, 'action' => AgentAction::SetRuntime])->pluck('title')->all());
+        // A new live value does not go to the preview.
+        $answer = $this->patchJson("/api/v1/project-environments/{$production->id}/environment", ['variables' => ['DB_PASSWORD' => 'new-live']])->assertAccepted()->json();
+        $this->assertSame([$website->id], array_column($answer['jobs'], 'websiteId'));
+        // The same setting again changes nothing.
+        $this->putJson("/api/v1/websites/{$website->id}/previews", ['enabled' => true, 'copyEnvironment' => false])->assertOk();
+        $this->assertSame(1, $this->runtimeJobs($site));
+
+        // The setting goes on again, and the website goes to a different environment: the
+        // preview follows it, in the same request.
+        $this->putJson("/api/v1/websites/{$website->id}/previews", ['enabled' => true, 'copyEnvironment' => true])->assertOk();
+        $this->assertSame([$production->id, 2], [$site->fresh()->project_environment_id, $this->runtimeJobs($site)]);
+        $this->putJson("/api/v1/websites/{$website->id}/project", ['environmentId' => $staging->id])->assertAccepted()->assertJsonPath('job.websiteId', $website->id);
+        $this->assertSame([$staging->id, 3], [$site->fresh()->project_environment_id, $this->runtimeJobs($site)]);
+        $this->assertSame(['APP_ENV' => 'staging', 'APP_KEY' => 'live-key', 'MAIL_FROM' => 'shop@acme.example'], Variables::forWebsite($site->fresh()));
+
+        // With an environment "preview", the preview goes to it.
+        $preview = $production->project->environments()->create(['name' => ProjectEnvironment::PREVIEW, 'environment' => ['APP_ENV' => 'preview']]);
+        $this->putJson("/api/v1/websites/{$website->id}/project", ['environmentId' => $production->id])->assertAccepted();
+        $this->assertSame([$preview->id, 4], [$site->fresh()->project_environment_id, $this->runtimeJobs($site)]);
+        // A user cannot put a preview in a different environment. With the setting on, a user
+        // cannot change its variables either: the next deploy would set them again.
+        $this->putJson("/api/v1/websites/{$site->id}/project", ['environmentId' => $staging->id])
+            ->assertJsonValidationErrors(['environmentId' => 'This website is the preview of pull request #7. Change the project of acme.example.']);
+        $this->patchJson("/api/v1/websites/{$site->id}/environment", ['variables' => ['DATABASE_URL' => 'sandbox-db']])
+            ->assertJsonValidationErrors(['variables' => 'This website is the preview of pull request #7, and it gets the environment variables of acme.example. Change them there, or turn off this setting of the previews.']);
+        $this->assertSame(['APP_KEY' => 'live-key'], $site->fresh()->variables());
+
+        // The environment of the website goes: the website and its preview leave the project.
+        $answer = $this->deleteJson("/api/v1/project-environments/{$production->id}")->assertAccepted()->json();
+        $this->assertEqualsCanonicalizing([$website->id, $site->id], array_column($answer['jobs'], 'websiteId'));
+        $this->assertSame([null, ['APP_KEY' => 'live-key']], [$site->fresh()->project_environment_id, Variables::forWebsite($site->fresh())]);
+        // The website goes back to the project, and the preview goes to the environment "preview".
+        $this->putJson("/api/v1/websites/{$website->id}/project", ['environmentId' => $staging->id])->assertAccepted();
+        $this->assertSame($preview->id, $site->fresh()->project_environment_id);
+    }
+
+    public function test_with_the_setting_off_a_preview_keeps_the_variables_that_a_user_gives_to_it(): void
+    {
+        $website = $this->site(['environment' => ['APP_KEY' => 'live-key']]);
+        $owner = $this->user(Role::Owner, $website->customer);
+        $this->actingWith($owner);
+        $url = $this->previews($website);
+        $this->app['auth']->forgetGuards();
+        $site = Website::findOrFail($this->hook($url, $this->github('opened'), self::GITHUB)->assertAccepted()->json('previewWebsiteId'));
+        $this->assertSame([], $site->variables());
+
+        // The owner gives the preview a database of its own. A new commit keeps it.
+        $this->actingWith($owner);
+        $this->patchJson("/api/v1/websites/{$site->id}/environment", ['variables' => ['DATABASE_URL' => 'sandbox-db']])->assertAccepted();
+        $this->app['auth']->forgetGuards();
+        $this->finish(AgentJob::where(['website_id' => $site->id, 'action' => AgentAction::CreateWebsite])->firstOrFail(), JobState::Succeeded, ['dnsPointsHere' => true]);
+        $this->finish($this->deployJob($site), JobState::Succeeded, ['commit' => str_repeat('b', 40), 'message' => 'First', 'removed' => []]);
+        $this->hook($url, $this->github('synchronize'), self::GITHUB)->assertAccepted()->assertJsonPath('status', 'started');
+        $this->assertSame(['DATABASE_URL' => 'sandbox-db'], $site->fresh()->variables());
+
+        // The setting goes on: the preview gets the variables of its website. It goes off again:
+        // the preview loses them.
+        $this->actingWith($owner);
+        $this->putJson("/api/v1/websites/{$website->id}/previews", ['enabled' => true, 'copyEnvironment' => true])->assertOk();
+        $this->assertSame(['APP_KEY' => 'live-key'], $site->fresh()->variables());
+        $this->putJson("/api/v1/websites/{$website->id}/previews", ['enabled' => true, 'copyEnvironment' => false])->assertOk();
+        $this->assertSame([], $site->fresh()->variables());
+    }
+
+    public function test_a_preview_never_goes_to_the_environment_of_its_website_in_place_of_preview(): void
+    {
+        // The website has 10 + 0 + 40 = 50 variables in the environment "production".
+        $website = $this->site(['environment' => self::many('OWN', 40)]);
+        ['preview' => $preview] = $this->inProject($website, ['production', 'preview'], ['project' => self::many('PROJECT', 10), 'preview' => self::many('PREVIEW', 5)]);
+        $owner = $this->user(Role::Owner, $website->customer);
+        $this->actingWith($owner);
+        $url = $this->previews($website);
+        $this->app['auth']->forgetGuards();
+
+        // The preview has 10 + 5 variables in the environment "preview".
+        $site = Website::findOrFail($this->hook($url, $this->github('opened'), self::GITHUB)->assertAccepted()->json('previewWebsiteId'));
+        $this->assertSame([$preview->id, 15], [$site->project_environment_id, count(Variables::forWebsite($site))]);
+
+        // With the variables of the website, it would have 55 variables there. The panel refuses
+        // the setting.
+        $tooMany = 'The website pr-7.preview.acme.example would have 55 environment variables with the variables of its project. A website can have 50. Remove some variables first.';
+        $this->actingWith($owner);
+        $this->putJson("/api/v1/websites/{$website->id}/previews", ['enabled' => true, 'copyEnvironment' => true])->assertJsonValidationErrors(['copyEnvironment' => $tooMany]);
+        $this->assertSame([$preview->id, 15, 0], [$site->fresh()->project_environment_id, count(Variables::forWebsite($site->fresh())), $this->runtimeJobs($site)]);
+        $this->getJson("/api/v1/websites/{$website->id}/previews")->assertJsonPath('settings.copyEnvironment', false);
+
+        // With the setting on, the panel makes no preview that does not fit in "preview".
+        GitSource::where('website_id', $website->id)->update(['preview_environment' => true]);
+        $this->app['auth']->forgetGuards();
+        $this->hook($url, $this->github('opened', 8), self::GITHUB)->assertOk()->assertJsonPath('status', 'failed')
+            ->assertJsonPath('message', str_replace('pr-7', 'pr-8', $tooMany));
+        $this->assertFalse(Website::where('name', 'pr-8.preview.acme.example')->exists());
+        $this->assertSame([null, str_replace('pr-7', 'pr-8', $tooMany)], [Preview::where('number', 8)->value('preview_website_id'), Preview::where('number', 8)->value('error')]);
+    }
+
+    public function test_each_deploy_of_a_preview_stays_in_the_limit_of_the_variables(): void
+    {
+        // The website has 10 + 1 + 35 = 46 variables in the environment "production". The
+        // preview has 10 + 5 + 35 = 50 variables in the environment "preview", with a different
+        // DB_PASSWORD.
+        $website = $this->site(['environment' => self::many('OWN', 35)]);
+        ['preview' => $preview] = $this->inProject($website, ['production', 'preview'],
+            ['project' => self::many('PROJECT', 10), 'production' => ['DB_PASSWORD' => 'live'], 'preview' => ['DB_PASSWORD' => 'sandbox'] + self::many('PREVIEW', 4)]);
+        $owner = $this->user(Role::Owner, $website->customer);
+        $this->actingWith($owner);
+        $url = $this->previews($website, ['copyEnvironment' => true]);
+        $this->app['auth']->forgetGuards();
+        $site = Website::findOrFail($this->hook($url, $this->github('opened'), self::GITHUB)->assertAccepted()->json('previewWebsiteId'));
+        $this->assertSame([$preview->id, 50], [$site->project_environment_id, count(Variables::forWebsite($site))]);
+        $this->finish(AgentJob::where(['website_id' => $site->id, 'action' => AgentAction::CreateWebsite])->firstOrFail(), JobState::Succeeded, ['dnsPointsHere' => true]);
+        $first = $this->deployJob($site);
+        $this->finish($first, JobState::Succeeded, ['commit' => str_repeat('b', 40), 'message' => 'Add the export', 'removed' => []]);
+
+        // The website gets one more variable: it has 47. In the environment "preview", the
+        // preview would have 51. The panel keeps the cause and sends no deploy. The preview
+        // stays in "preview", so it does not get the live DB_PASSWORD.
+        $this->actingWith($owner);
+        $this->patchJson("/api/v1/websites/{$website->id}/environment", ['variables' => ['MORE' => 'x']])->assertAccepted();
+        $this->app['auth']->forgetGuards();
+        $this->hook($url, $this->github('synchronize'), self::GITHUB)->assertOk()->assertJsonPath('status', 'failed')
+            ->assertJsonPath('message', 'The website pr-7.preview.acme.example would have 51 environment variables with the variables of its project. A website can have 50. Remove some variables first.');
+        $variables = Variables::forWebsite($site->fresh());
+        $this->assertSame([$preview->id, 50, 'sandbox'], [$site->fresh()->project_environment_id, count($variables), $variables['DB_PASSWORD']]);
+        $this->assertSame($first->id, $this->deployJob($site)->id);
+        $this->assertNotNull(Preview::first()->error);
+
+        // With one variable less, the next push deploys the preview.
+        $this->actingWith($owner);
+        $this->patchJson("/api/v1/websites/{$website->id}/environment", ['variables' => ['MORE' => null]])->assertAccepted();
+        $this->app['auth']->forgetGuards();
+        $this->hook($url, $this->github('synchronize'), self::GITHUB)->assertAccepted()->assertJsonPath('status', 'started');
+        $deploy = $this->deployJob($site);
+        Http::fake([self::AGENT.'Deploy' => Http::response(['jobId' => $deploy->id])]);
+        (new SendJobToAgent($deploy->id))->handle(app(AgentClient::class));
+        Http::assertSent(fn ($r) => count((array) $r['website']['environment']) === 50 && ((array) $r['website']['environment'])['DB_PASSWORD'] === 'sandbox');
+        $this->assertNull(Preview::first()->error);
+    }
+
+    public function test_the_previews_follow_a_new_or_a_lost_environment_preview(): void
+    {
+        $website = $this->site(['environment' => ['APP_KEY' => 'live-key']]);
+        ['production' => $production, 'preview' => $preview] = $this->inProject($website, ['production', 'preview'], ['production' => ['DB_PASSWORD' => 'live'], 'preview' => ['APP_ENV' => 'preview']]);
+        $owner = $this->user(Role::Owner, $website->customer);
+        $this->actingWith($owner);
+        $url = $this->previews($website);
+        $this->app['auth']->forgetGuards();
+        $site = Website::findOrFail($this->hook($url, $this->github('opened'), self::GITHUB)->assertAccepted()->json('previewWebsiteId'));
+        $this->assertSame([$preview->id, ['APP_ENV' => 'preview']], [$site->project_environment_id, Variables::forWebsite($site)]);
+
+        // The environment "preview" gets a different name. With the setting off, the preview is
+        // then in no project, and the new values of that environment do not go to it.
+        $this->actingWith($owner);
+        $this->patchJson("/api/v1/project-environments/{$preview->id}", ['name' => 'qa'])->assertOk()->assertJsonPath('environments.1.name', 'qa');
+        $this->assertSame([null, [], 1], [$site->fresh()->project_environment_id, Variables::forWebsite($site->fresh()), $this->runtimeJobs($site)]);
+        $this->patchJson("/api/v1/project-environments/{$preview->id}/environment", ['variables' => ['QA_SECRET' => 'q']])->assertOk()->assertJsonPath('jobs', []);
+        // A different name changes nothing.
+        $this->patchJson("/api/v1/project-environments/{$production->id}", ['name' => 'live'])->assertOk();
+        $this->patchJson("/api/v1/project-environments/{$production->id}", ['name' => 'production'])->assertOk();
+        $this->assertSame(1, $this->runtimeJobs($site));
+
+        // The name "preview" comes back, and the preview goes to the environment again.
+        $this->patchJson("/api/v1/project-environments/{$preview->id}", ['name' => ProjectEnvironment::PREVIEW])->assertOk();
+        $this->assertSame([$preview->id, ['APP_ENV' => 'preview', 'QA_SECRET' => 'q'], 2], [$site->fresh()->project_environment_id, Variables::forWebsite($site->fresh()), $this->runtimeJobs($site)]);
+
+        // With the setting on and no environment "preview", the preview is in the environment of
+        // its website.
+        $this->putJson("/api/v1/websites/{$website->id}/previews", ['enabled' => true, 'copyEnvironment' => true])->assertOk();
+        $this->deleteJson("/api/v1/project-environments/{$preview->id}")->assertAccepted();
+        $this->assertSame([$production->id, 'live', 4], [$site->fresh()->project_environment_id, Variables::forWebsite($site->fresh())['DB_PASSWORD'], $this->runtimeJobs($site)]);
+        // A new environment "preview" gets the preview at once. A new live value then does not
+        // go to it.
+        $this->postJson("/api/v1/projects/{$production->project_id}/environments", ['name' => ProjectEnvironment::PREVIEW])->assertCreated();
+        $added = ProjectEnvironment::where(['project_id' => $production->project_id, 'name' => ProjectEnvironment::PREVIEW])->value('id');
+        $this->assertSame([$added, ['APP_KEY' => 'live-key'], 5], [$site->fresh()->project_environment_id, Variables::forWebsite($site->fresh()), $this->runtimeJobs($site)]);
+        $answer = $this->patchJson("/api/v1/project-environments/{$production->id}/environment", ['variables' => ['DB_PASSWORD' => 'new-live']])->assertAccepted()->json();
+        $this->assertSame([$website->id], array_column($answer['jobs'], 'websiteId'));
+    }
+
+    public function test_a_preview_that_the_panel_removes_follows_the_setting_with_no_new_container(): void
+    {
+        $website = $this->site(['environment' => ['APP_KEY' => 'live-key']]);
+        ['production' => $production] = $this->inProject($website, ['production'], ['production' => ['DB_PASSWORD' => 'live']]);
+        $owner = $this->user(Role::Owner, $website->customer);
+        $this->actingWith($owner);
+        $url = $this->previews($website, ['copyEnvironment' => true]);
+        $this->putJson("/api/v1/websites/{$website->id}/deploy/secrets/NPM_TOKEN", ['value' => 's3cret-value'])->assertOk();
+        $this->app['auth']->forgetGuards();
+        $seven = Website::findOrFail($this->hook($url, $this->github('opened'), self::GITHUB)->assertAccepted()->json('previewWebsiteId'));
+        $eight = Website::findOrFail($this->hook($url, $this->github('opened', 8), self::GITHUB)->assertAccepted()->json('previewWebsiteId'));
+        $this->hook($url, $this->github('closed', 8), self::GITHUB)->assertAccepted()->assertJsonPath('status', 'removing');
+
+        // The setting goes off while the panel removes the preview of #8. That preview leaves
+        // the environment of the website too, but gets no new container.
+        $this->actingWith($owner);
+        $this->putJson("/api/v1/websites/{$website->id}/previews", ['enabled' => true, 'copyEnvironment' => false])->assertOk();
+        $this->assertSame([[null, [], []], [null, [], []]], array_map(fn (Website $w) => [$w->fresh()->project_environment_id, $w->fresh()->variables(), $w->fresh()->gitSource->secrets], [$seven, $eight]));
+        $this->assertSame([1, 0], [$this->runtimeJobs($seven), $this->runtimeJobs($eight)]);
+
+        // The previews go off with the setting: the panel removes them, with no new container
+        // first. The preview leaves the environment of the website at once.
+        $this->putJson("/api/v1/websites/{$website->id}/previews", ['enabled' => true, 'copyEnvironment' => true])->assertOk();
+        $this->assertSame([$production->id, 2], [$seven->fresh()->project_environment_id, $this->runtimeJobs($seven)]);
+        $this->putJson("/api/v1/websites/{$website->id}/previews", ['enabled' => false, 'copyEnvironment' => false])->assertOk();
+        $this->assertSame([null, [], [], 2], [$seven->fresh()->project_environment_id, $seven->fresh()->variables(), $seven->fresh()->gitSource->secrets, $this->runtimeJobs($seven)]);
+
+        // The removal fails, and the preview stays. A new live value does not go to it.
+        $this->finish(AgentJob::where(['website_id' => $seven->id, 'action' => AgentAction::DeleteWebsite])->firstOrFail(), JobState::Failed, [], 'The agent could not remove the website.');
+        $this->assertTrue(Preview::where('number', 7)->exists());
+        $answer = $this->patchJson("/api/v1/project-environments/{$production->id}/environment", ['variables' => ['DB_PASSWORD' => 'new-live']])->assertAccepted()->json();
+        $this->assertSame([$website->id], array_column($answer['jobs'], 'websiteId'));
     }
 
     public function test_a_user_makes_and_removes_a_preview_and_the_previews_go_with_the_website(): void

@@ -1,0 +1,24 @@
+{
+    "request": "GET /github/installations/01m7cqzs80tqfh6k0000000001/repositories",
+    "status": 200,
+    "body": {
+        "data": [
+            {
+                "id": 810000001,
+                "fullName": "acme-example/api",
+                "private": true,
+                "defaultBranch": "main",
+                "htmlUrl": "https://github.com/acme-example/api"
+            },
+            {
+                "id": 810000002,
+                "fullName": "acme-example/storefront",
+                "private": false,
+                "defaultBranch": "main",
+                "htmlUrl": "https://github.com/acme-example/storefront"
+            }
+        ],
+        "repositorySelection": "selected",
+        "truncated": false
+    }
+}

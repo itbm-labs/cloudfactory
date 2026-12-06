@@ -230,6 +230,15 @@ func TestTheBuilderKeepsTheStateOfEachConnection(t *testing.T) {
 		{e: event("smtp.mail-from", 4000, `from = "carl@c.example"`)},
 		{e: event("smtp.rcpt-to", 4000, `to = "z@acme.example.com"`)},
 		{e: event("smtp.mail-from-unauthorized", 4000, `from = "dan@acme.example.com"`), want: "refused smtp.mail-from-unauthorized dan@acme.example.com →  (192.0.2.7): Text"},
+		// A sender rule refuses one recipient: the answer has its address. A different trusted
+		// script gives no entry.
+		{e: event("smtp.mail-from", 5000, `from = "ann@a.example"`)},
+		{e: event("smtp.rcpt-to", 5000, `to = "x@acme.example.com"`)},
+		{e: event("sieve.action-reject", 5000, `script = "cf-block", details = "550 5.7.1 <Info@acme.example.com> does not accept mail from this sender"`), want: "refused sieve.action-reject ann@a.example → info@acme.example.com (192.0.2.7): 550 5.7.1 <Info@acme.example.com> does not accept mail from this sender"},
+		{e: event("sieve.action-reject", 5000, `script = "other", details = "550 5.7.1 <y@acme.example.com> does not accept mail from this sender"`)},
+		{e: event("sieve.action-reject", 5000, `script = "cf-block", details = "550 No"`)},
+		{e: event("sieve.action-reject", 5000, `details = "550 5.7.1 <y@acme.example.com> does not accept mail from this sender"`)},
+		{e: event("queue.message-queued", 5000, `from = "ann@a.example", to = ["x@acme.example.com"]`), want: "accepted queue.message-queued ann@a.example → x@acme.example.com (192.0.2.7): Text"},
 	}
 	for i, s := range steps {
 		e, ok := b.Add(at, s.e)
@@ -585,6 +594,61 @@ func TestTheBuilderKeepsTheAddressesOfEachMessage(t *testing.T) {
 	}
 	if len(b.queued) > maxQueued {
 		t.Fatalf("queued = %d", len(b.queued))
+	}
+}
+
+func TestTheSenderSeesOnlyTheDomainOfTheCatchAllAddressOfADifferentCustomer(t *testing.T) {
+	// The mailbox ann@x.example sends to nobody@acme.example.com. The mail server changes the
+	// recipient to the catch-all address info@acme.example.com before it logs RCPT TO.
+	lines := []string{
+		`2026-11-29T10:00:00Z INFO Authentication successful (auth.success) listenerId = "submission", remoteIp = 192.0.2.7, remotePort = 1000, accountName = "ann@x.example"`,
+		`2026-11-29T10:00:00Z INFO SMTP MAIL FROM command (smtp.mail-from) listenerId = "submission", remoteIp = 192.0.2.7, remotePort = 1000, from = "ann@x.example"`,
+		`2026-11-29T10:00:00Z INFO SMTP RCPT TO command (smtp.rcpt-to) listenerId = "submission", remoteIp = 192.0.2.7, remotePort = 1000, to = "info@acme.example.com"`,
+		`2026-11-29T10:00:00Z INFO SMTP RCPT TO command (smtp.rcpt-to) listenerId = "submission", remoteIp = 192.0.2.7, remotePort = 1000, to = "bob@x.example"`,
+		`2026-11-29T10:00:00Z INFO Queued message submission for delivery (queue.authenticated-message-queued) listenerId = "submission", remoteIp = 192.0.2.7, remotePort = 1000, queueId = 7, from = "ann@x.example", to = ["info@acme.example.com", "bob@x.example"]`,
+		`2026-11-29T10:00:01Z INFO Message ingested (message-ingest.ham) queueId = 7, queueName = "local", from = "ann@x.example", to = ["info@acme.example.com"]`,
+	}
+	build := func(lines []string) []Entry {
+		var b Builder
+		var got []Entry
+		for _, line := range lines {
+			e, ok := Parse(line)
+			if !ok {
+				t.Fatalf("no event: %s", line)
+			}
+			if entry, ok := b.Add(e.At, e); ok {
+				got = append(got, entry)
+			}
+		}
+		return got
+	}
+	got := build(lines)
+	if len(got) != 2 || got[0].Account != "ann@x.example" || !got[1].known {
+		t.Fatalf("entries = %+v", got)
+	}
+	sender := &Query{Domains: []string{"x.example"}, Forwarded: map[string]bool{"info@acme.example.com": true}, CatchAll: map[string]bool{"info@acme.example.com": true}}
+	owner := &Query{Domains: []string{"acme.example.com"}}
+	for i, want := range [][]string{{"@acme.example.com", "bob@x.example"}, {"@acme.example.com"}} {
+		if e, ok := sender.Visible(got[i]); !ok || !slices.Equal(e.Recipients, want) || e.Account != got[i].Account {
+			t.Errorf("entry %d (%s) for the sender: %+v, %v", i, got[i].Event, e, ok)
+		}
+		if e, ok := owner.Visible(got[i]); !ok || !slices.Equal(e.Recipients, []string{"info@acme.example.com"}) || e.Account != "" {
+			t.Errorf("entry %d (%s) for the owner of the domain: %+v, %v", i, got[i].Event, e, ok)
+		}
+	}
+	// With no start of the message, the sender also sees the domain.
+	got = build(lines[5:])
+	if len(got) != 1 || got[0].known {
+		t.Fatalf("entries with no start = %+v", got)
+	}
+	if e, ok := sender.Visible(got[0]); !ok || !slices.Equal(e.Recipients, []string{"@acme.example.com"}) {
+		t.Errorf("the delivery with no start: %+v, %v", e, ok)
+	}
+	// Two catch-all addresses of one domain give the domain once.
+	sender.CatchAll["sales@acme.example.com"] = true
+	e := Entry{Sender: "ann@x.example", Recipients: []string{"info@acme.example.com", "sales@acme.example.com", "bob@x.example"}, known: true, addressed: []string{"info@acme.example.com", "sales@acme.example.com", "bob@x.example"}}
+	if got, ok := sender.Visible(e); !ok || !slices.Equal(got.Recipients, []string{"@acme.example.com", "bob@x.example"}) {
+		t.Errorf("two catch-all addresses: %+v, %v", got, ok)
 	}
 }
 

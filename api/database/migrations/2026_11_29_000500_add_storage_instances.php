@@ -23,6 +23,10 @@ return new class extends Migration
             // "vcpus", "memoryBytes" and "diskBytes".
             $table->json('limits');
             $table->string('status')->default('starting');
+            // The version of the S3 keys of the storage instance. Each change of a key or of a
+            // bucket makes it larger. The agent does not write keys that are older than the
+            // keys on the server (docs/storage.md#the-keys).
+            $table->unsignedBigInteger('keys_version')->default(0);
             $table->timestamps();
             $table->unique(['customer_id', 'server_id']);
             $table->unique(['server_id', 'port']);

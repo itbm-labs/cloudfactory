@@ -46,9 +46,8 @@ class StorageServerController extends Controller
         if ($open) {
             throw ValidationException::withMessages(['hostname' => 'The panel changes the storage of this server. Wait until it is complete.']);
         }
-        $previous = ['hostname' => $server->storage_hostname, 'status' => $server->storage_status];
         $server->update(['storage_hostname' => $hostname, 'storage_status' => 'starting']);
-        $job = $this->jobs->dispatch($server, AgentAction::SetStorageServer, ['hostname' => $hostname, 'previous' => $previous], "Set up storage on {$server->name}", ref: 'storage-server');
+        $job = $this->jobs->dispatch($server, AgentAction::SetStorageServer, ['hostname' => $hostname], "Set up storage on {$server->name}", ref: 'storage-server');
         Audit::record($request, 'Set up storage', "{$server->name} {$hostname}");
 
         return response()->json(['server' => ServerController::present($server), 'job' => new JobResource($job)], 202);

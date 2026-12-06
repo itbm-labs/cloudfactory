@@ -183,41 +183,46 @@ class PackTest extends TestCase
 
     public function test_the_panel_and_the_agent_accept_the_same_manifests(): void
     {
-        $base = json_decode((string) file_get_contents(base_path('../plugins/packs/golang/pack.json')), true);
-        $file = json_decode((string) file_get_contents(base_path('../schema/pack-vectors.json')), true);
-        $this->assertGreaterThanOrEqual(40, count($file['cases']));
-        foreach ($file['cases'] as $case) {
-            if (isset($case['raw'])) {
-                $raw = $case['raw'];
-            } elseif (! isset($case['set']) && ! isset($case['delete'])) {
+        // The cases keep the JSON types: {} is an empty object and [] is an empty list.
+        $file = json_decode((string) file_get_contents(base_path('../schema/pack-vectors.json')));
+        $this->assertGreaterThanOrEqual(40, count($file->cases));
+        foreach ($file->cases as $case) {
+            if (isset($case->raw)) {
+                $raw = $case->raw;
+            } elseif (! isset($case->set) && ! isset($case->delete)) {
                 $raw = (string) file_get_contents(base_path('../plugins/packs/golang/pack.json'));
             } else {
-                $m = $base;
-                foreach ($case['set'] ?? [] as $path => $value) {
+                $m = json_decode((string) file_get_contents(base_path('../plugins/packs/golang/pack.json')));
+                foreach (get_object_vars($case->set ?? new \stdClass) as $path => $value) {
                     $ref = &$m;
-                    foreach (explode('.', $path) as $key) {
-                        $ref = &$ref[$key];
+                    foreach (explode('.', (string) $path) as $key) {
+                        $ref ??= new \stdClass;
+                        if (is_object($ref)) {
+                            $ref = &$ref->{$key};
+                        } else {
+                            $ref = &$ref[(int) $key];
+                        }
                     }
                     $ref = $value;
                     unset($ref);
                 }
-                foreach ($case['delete'] ?? [] as $path) {
+                // A case deletes only keys of objects.
+                foreach ($case->delete ?? [] as $path) {
                     $keys = explode('.', $path);
                     $last = array_pop($keys);
-                    $ref = &$m;
+                    $ref = $m;
                     foreach ($keys as $key) {
-                        $ref = &$ref[$key];
+                        $ref = is_object($ref) ? $ref->{$key} : $ref[(int) $key];
                     }
-                    unset($ref[$last]);
-                    unset($ref);
+                    unset($ref->{$last});
                 }
                 $raw = json_encode($m, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
             }
             try {
                 PackManifest::parse($raw);
-                $this->assertTrue($case['valid'], "{$case['name']}: the panel accepts the manifest.");
+                $this->assertTrue($case->valid, "{$case->name}: the panel accepts the manifest.");
             } catch (ValidationException $e) {
-                $this->assertFalse($case['valid'], "{$case['name']}: ".json_encode($e->errors()));
+                $this->assertFalse($case->valid, "{$case->name}: ".json_encode($e->errors()));
             }
         }
     }

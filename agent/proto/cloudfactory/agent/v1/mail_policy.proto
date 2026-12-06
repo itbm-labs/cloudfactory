@@ -1,0 +1,31 @@
+syntax = "proto3";
+
+// The catch-all address and the sender rules of a mail domain.
+package cloudfactory.agent.v1;
+
+option go_package = "github.com/itbm/cloudfactory/agent/gen/cloudfactory/agent/v1;agentv1";
+
+// SetMailDomainPolicyRequest has all of the policy of one mail domain, so the job can run
+// again with the same result.
+message SetMailDomainPolicyRequest {
+  string job_id = 1;
+  string domain = 2;
+  // The local part of the address that gets the mail for each address of the domain that does
+  // not exist: a mailbox or an alias of the same domain. Empty: no catch-all address, and the
+  // mail server refuses the mail for an address that does not exist.
+  string catch_all = 3;
+  // All sender rules of the domain and of its mailboxes. The agent removes the other rules of
+  // the domain from the mail server.
+  repeated MailSenderRule sender_rules = 4;
+}
+
+// MailSenderRule tells the mail server what to do with the mail of a sender.
+message MailSenderRule {
+  // The mailbox of the rule. Empty: the rule is for all addresses of the domain.
+  string local_part = 1;
+  // A mail address, or "@" and a domain for all addresses of that domain.
+  string sender = 2;
+  // True: the spam filter does not check the mail of the sender. False: the mail server refuses
+  // the mail of the sender.
+  bool allow = 3;
+}

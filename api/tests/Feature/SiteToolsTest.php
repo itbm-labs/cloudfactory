@@ -324,6 +324,9 @@ class SiteToolsTest extends TestCase
         foreach ([['schedule' => '61 * * * *', 'command' => 'true'], ['schedule' => '* * * *', 'command' => 'true'], ['schedule' => '@daily', 'command' => 'true']] as $bad) {
             $this->postJson("/api/v1/websites/{$website->id}/cron-jobs", $bad)->assertJsonValidationErrors('schedule');
         }
+        // The agent refuses a range that goes down (CronSchedule).
+        $this->postJson("/api/v1/websites/{$website->id}/cron-jobs", ['schedule' => '0 22-2 * * *', 'command' => 'true'])->assertUnprocessable()
+            ->assertJsonPath('errors.schedule.0', 'The part "22-2" of the schedule is not valid. Use values from 0 to 23, and write a range from the small value to the large value.');
         $this->postJson("/api/v1/websites/{$website->id}/cron-jobs", ['schedule' => '* * * * *', 'command' => "true\nrm -rf /"])->assertJsonValidationErrors('command');
 
         // A website can have 20 cron jobs.

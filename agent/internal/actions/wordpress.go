@@ -80,7 +80,11 @@ type wpInventory struct {
 	DatabaseName string   `json:"databaseName,omitempty"`
 	Plugins      []wpItem `json:"plugins"`
 	Themes       []wpItem `json:"themes"`
-	CheckedAt    string   `json:"checkedAt"`
+	// Users are the first users of the site (wpUsers). No value: WP-CLI did not give the list.
+	Users []wpUser `json:"users,omitempty"`
+	// Debug is the value of WP_DEBUG in wp-config.php. No value: the agent could not read it.
+	Debug     *bool  `json:"debug,omitempty"`
+	CheckedAt string `json:"checkedAt"`
 }
 
 func (inv wpInventory) result() map[string]any {
@@ -302,6 +306,10 @@ func (d *Deps) checkWordPress(ctx context.Context, site *Site) (wpInventory, err
 	if out, err = d.wp(ctx, site, "", append([]string{"config", "get", "DB_NAME"}, wpMaintenance...)...); err == nil && validate.DatabaseName(strings.TrimSpace(out)) == nil {
 		inv.DatabaseName = strings.TrimSpace(out)
 	}
+	// The users and the debug mode are for the tools of the site (wordpress_tools.go). A site
+	// where WP-CLI cannot read them is still a WordPress site.
+	inv.Users = d.wpUsers(ctx, site)
+	inv.Debug = d.wpDebug(ctx, site)
 	inv.CheckedAt = time.Now().UTC().Format(time.RFC3339)
 	return inv, nil
 }
@@ -335,8 +343,11 @@ func checkInstall(req *agentv1.InstallWordPressRequest) error {
 	if validate.DatabasePassword(req.GetDatabasePassword()) != nil || validate.DatabasePassword(req.GetAdminPassword()) != nil {
 		errs = append(errs, errors.New("each password must have 16 to 64 letters and digits"))
 	}
-	if len(req.GetPlugins()) > validate.MaxWordpressPlugins {
-		errs = append(errs, fmt.Errorf("an install can have %d plugins", validate.MaxWordpressPlugins))
+	if len(req.GetPlugins()) > validate.MaxWordpressDefaults+validate.MaxWordpressPlugins {
+		errs = append(errs, fmt.Errorf("an install can have %d plugins", validate.MaxWordpressDefaults+validate.MaxWordpressPlugins))
+	}
+	if req.GetTheme() != "" {
+		errs = append(errs, validate.WordpressSlug(req.GetTheme()))
 	}
 	for _, slug := range req.GetPlugins() {
 		errs = append(errs, validate.WordpressSlug(slug))
@@ -383,6 +394,7 @@ func (d *Deps) InstallWordPress(req *agentv1.InstallWordPressRequest) (jobs.Job,
 	}
 	var inv wpInventory
 	var pluginErrors []string
+	themeError := ""
 	steps := []jobs.Step{
 		{Name: "Check the website", Do: func(ctx context.Context) error {
 			site, err := d.wordpressSite(req.GetWebsiteId())
@@ -476,6 +488,9 @@ else echo used; fi`, "sh", d.siteRoot(site), wpDefaultPage, req.GetDatabaseName(
 				return err
 			}
 			pluginErrors = d.wpInstallPlugins(ctx, site, req.GetPlugins())
+			if req.GetTheme() != "" && ctx.Err() == nil {
+				themeError = d.wpInstallTheme(ctx, site, req.GetTheme())
+			}
 			// A job that stops is not a plugin error.
 			return ctx.Err()
 		}},
@@ -492,6 +507,9 @@ else echo used; fi`, "sh", d.siteRoot(site), wpDefaultPage, req.GetDatabaseName(
 		result := map[string]any{"wordpress": inv.result()}
 		if len(pluginErrors) > 0 {
 			result["pluginErrors"] = pluginErrors
+		}
+		if themeError != "" {
+			result["themeError"] = themeError
 		}
 		return result
 	}}, nil
@@ -609,7 +627,7 @@ tar -xzf "$dir/files.tar.gz"`, "sh", dir, d.siteRoot(site)}
 	}
 	// The dump loads as a temporary user with access to this database only (CF-06), through
 	// the filter of the engine (finding G3-02).
-	return d.restoreDump(ctx, s, name, func(ctx context.Context, client []string) error {
+	return d.restoreDump(ctx, s, name, nil, func(ctx context.Context, client []string) error {
 		read := []string{"runuser", "-u", site.UnixUser, "--", "cat", "--", filepath.Join(dir, "database.sql")}
 		return d.pipeFiltered(ctx, read, client, drv.dumpFilter())
 	})
@@ -663,12 +681,8 @@ var wpHealth = &agentv1.HealthCheck{Status: 0, MaxErrorRate: 0.1, Seconds: 30}
 // wpHealthCheck checks that WordPress loads with its plugins and its theme, and that the site
 // answers.
 func (d *Deps) wpHealthCheck(ctx context.Context, site *Site, hc *agentv1.HealthCheck) error {
-	out, err := d.wp(ctx, site, "", "eval", `echo "cf-wordpress-ok";`)
-	if err != nil {
-		return fmt.Errorf("WordPress does not load: %w", err)
-	}
-	if !strings.Contains(out, "cf-wordpress-ok") {
-		return errors.New("WordPress does not load: WP-CLI gave no answer")
+	if err := d.wpLoads(ctx, site); err != nil {
+		return err
 	}
 	if hc == nil {
 		hc = wpHealth
@@ -676,6 +690,22 @@ func (d *Deps) wpHealthCheck(ctx context.Context, site *Site, hc *agentv1.Health
 	// An update has no switch: the error names the update, not the switch of a deploy.
 	if err := d.watch(ctx, site.Port, primaryDomain(site.Website), hc); err != nil {
 		return fmt.Errorf("the health check failed after the update: %s", strings.TrimPrefix(err.Error(), healthFailed+": "))
+	}
+	return nil
+}
+
+// wpLoadCode is the PHP code of the check that WordPress loads.
+const wpLoadCode = `echo "cf-wordpress-ok";`
+
+// wpLoads checks that WordPress loads with its plugins and its theme. The error has the message
+// of PHP, for example the fatal error of a plugin, with no command.
+func (d *Deps) wpLoads(ctx context.Context, site *Site) error {
+	out, err := d.wp(ctx, site, "", "eval", wpLoadCode)
+	if err != nil {
+		return fmt.Errorf("WordPress does not load: %s", strings.TrimPrefix(err.Error(), "wp eval "+wpLoadCode+": "))
+	}
+	if !strings.Contains(out, "cf-wordpress-ok") {
+		return errors.New("WordPress does not load: WP-CLI gave no answer")
 	}
 	return nil
 }

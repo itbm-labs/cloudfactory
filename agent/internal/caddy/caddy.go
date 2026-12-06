@@ -71,6 +71,10 @@ type Site struct {
 	// Stopped is true for a website that is stopped, for example because its customer is
 	// suspended. The edge proxy then answers with StoppedPage, not with an empty 502 answer.
 	Stopped bool
+	// BandwidthBlocked is true for a website that used the bandwidth of its plan in the
+	// month. The edge proxy then answers each request with the bandwidth page, and the
+	// container of the website continues to operate. A stopped website gets its stopped page.
+	BandwidthBlocked bool
 	// Page is the text that the edge proxy gives for each request, with status 200. It is for
 	// a host name that has no website but needs a certificate: the host name of the mail
 	// server. The edge proxy gets the certificate, and the agent gives it to the mail server.
@@ -93,11 +97,17 @@ type Site struct {
 	Maintenance *Maintenance
 	// StoppedPage is the page for each request while the website is stopped. "" is StoppedPage.
 	StoppedPage string
+	// BandwidthPage is the page for each request while the website has a bandwidth block. ""
+	// is BandwidthPage.
+	BandwidthPage string
 	// Cache is the page cache of the website (cache.go). Nil is no page cache.
 	Cache *Cache
 	// PanelOnly is true when only the users of the panel see the website (access.go). The
 	// website then has no page cache.
 	PanelOnly bool
+	// StaticCopy is true when the visitors get the static copy of the website, and the users of
+	// the panel get the website (static.go).
+	StaticCopy bool
 }
 
 // PathRoute sends the requests for some paths to a port. A path that ends with "*" is a prefix.
@@ -304,9 +314,13 @@ func (c *Client) remove(ctx context.Context, id string) error {
 func unknownID(body []byte) bool { return bytes.Contains(body, []byte("unknown object ID")) }
 
 // SiteRoute is the route of the primary domain and the aliases. The route of a stopped website
-// keeps the domains, so that the edge proxy keeps their certificates.
+// and of a website with a bandwidth block keeps the domains, so that the edge proxy keeps their
+// certificates. The edge proxy answers the ACME HTTP challenges before the routes, on its HTTP
+// port, so the routes do not stop a new certificate.
 func SiteRoute(s Site, upstream string) map[string]any {
-	protect := s.Security.active() && !s.Stopped && s.Page == ""
+	// open is true when the requests can go to the container of the website.
+	open := !s.Stopped && !s.BandwidthBlocked && s.Page == ""
+	protect := s.Security.active() && open
 	proxy := func(port int) map[string]any {
 		h := map[string]any{
 			"handler":   "reverse_proxy",
@@ -319,6 +333,22 @@ func SiteRoute(s Site, upstream string) map[string]any {
 		return h
 	}
 	handler := proxy(s.Port)
+	if len(s.Paths) == 0 && s.Path == "" {
+		// The edge proxy alone sets the header of the static copy (static.go) for a website. The
+		// value is empty when the route has not set it, also when the request has the header.
+		// The services of the panel (with paths or a path prefix) have no static copy.
+		headers, _ := handler["headers"].(map[string]any)
+		if headers == nil {
+			headers = map[string]any{}
+			handler["headers"] = headers
+		}
+		request, _ := headers["request"].(map[string]any)
+		if request == nil {
+			request = map[string]any{}
+			headers["request"] = request
+		}
+		request["set"] = map[string]any{StaticHeader: []string{"{http.vars." + staticVar + "}"}}
+	}
 	if len(s.Paths) > 0 {
 		routes := make([]any, 0, len(s.Paths)+2)
 		if s.NoAuthorization != "" {
@@ -352,7 +382,7 @@ func SiteRoute(s Site, upstream string) map[string]any {
 		routes := append(securityRoutes(s.WebsiteID, s.Security), map[string]any{"handle": []any{handler}})
 		handler = map[string]any{"handler": "subroute", "routes": routes}
 	}
-	if s.Maintenance != nil && !s.Stopped && s.Page == "" {
+	if s.Maintenance != nil && open {
 		handler = maintenanceHandler(s.Maintenance, handler)
 	}
 	if cached {
@@ -362,6 +392,12 @@ func SiteRoute(s Site, upstream string) map[string]any {
 	// website, also not the maintenance page.
 	if s.PanelOnly && !s.Stopped && s.Page == "" && s.Path == "" {
 		handler = accessHandler(s.WebsiteID, handler)
+	} else if s.StaticCopy && !s.Stopped && s.Page == "" && s.Path == "" {
+		handler = staticHandler(s.WebsiteID, handler)
+	}
+	// A website with a bandwidth block gets only the bandwidth page.
+	if s.BandwidthBlocked {
+		handler = bandwidthResponse(s.BandwidthPage)
 	}
 	if s.Stopped {
 		handler = stoppedResponse(s.StoppedPage)

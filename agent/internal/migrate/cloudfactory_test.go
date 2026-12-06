@@ -53,7 +53,12 @@ const cfAccountJSON = `{
     {"name": "@", "type": "MX", "ttl": 3600, "value": "mail.example.com", "priority": 10, "managed": null},
     {"name": "@", "type": "NS", "ttl": 3600, "value": "ns1.panel.example", "priority": null, "managed": "ns"},
     {"name": "@", "type": "TXT", "ttl": 300, "value": "v=spf1 \"a\" -all", "priority": null, "managed": null},
+    {"name": "@", "type": "HTTPS", "ttl": 3600, "value": ". alpn=h3,h2", "priority": 1, "managed": null},
+    {"name": "_443._tcp", "type": "TLSA", "ttl": 3600, "value": "3 1 1 2236bc74006fa2d31e9fc6a3c62ae7056dba0722f215f68b243f81e6a733ee66", "priority": null, "managed": null},
+    {"name": "_dns", "type": "SVCB", "ttl": 3600, "value": "dns.example.net alpn=dot", "priority": 2, "managed": null},
     {"name": "_sip._tcp", "type": "SRV", "ttl": 3600, "value": "5 5060 sip.example.com", "priority": 20, "managed": null},
+    {"name": "lab", "type": "DS", "ttl": 3600, "value": "12345 13 2 D0BAF129E411F0ADCAB4CE8D1A821803AF18DFDB101C50269A11F61F67FEBEFF", "priority": null, "managed": null},
+    {"name": "lab", "type": "NS", "ttl": 3600, "value": "ns1.lab.example", "priority": null, "managed": null},
     {"name": "bad", "type": "A", "ttl": 3600, "value": "192.0.2.1\n$INCLUDE /etc/passwd", "priority": null, "managed": null},
     {"name": "docs", "type": "CNAME", "ttl": 3600, "value": "docs.host.example", "priority": null, "managed": null},
     {"name": "shop", "type": "A", "ttl": 3600, "value": "203.0.113.5", "priority": null, "managed": "website"}]}],
@@ -145,9 +150,14 @@ func TestInspectCloudfactoryExport(t *testing.T) {
 	// The zone has the records of the user, with no record that the old panel made.
 	want := "$ORIGIN example.com.\n$TTL 3600\n" +
 		"@ 300 IN TXT \"v=spf1 \\\"a\\\" -all\"\n" +
+		"@ 3600 IN HTTPS 1 . alpn=h3,h2\n" +
 		"@ 3600 IN MX 10 mail.example.com.\n" +
+		"_443._tcp 3600 IN TLSA 3 1 1 2236bc74006fa2d31e9fc6a3c62ae7056dba0722f215f68b243f81e6a733ee66\n" +
+		"_dns 3600 IN SVCB 2 dns.example.net. alpn=dot\n" +
 		"_sip._tcp 3600 IN SRV 20 5 5060 sip.example.com.\n" +
-		"docs 3600 IN CNAME docs.host.example.\n"
+		"docs 3600 IN CNAME docs.host.example.\n" +
+		"lab 3600 IN DS 12345 13 2 D0BAF129E411F0ADCAB4CE8D1A821803AF18DFDB101C50269A11F61F67FEBEFF\n" +
+		"lab 3600 IN NS ns1.lab.example.\n"
 	if len(acc.DNSZones) != 1 || acc.DNSZones[0].Name != "example.com" || acc.DNSZones[0].ZoneFile != want {
 		t.Errorf("zones: %+v\n%s", acc.DNSZones, acc.DNSZones[0].ZoneFile)
 	}

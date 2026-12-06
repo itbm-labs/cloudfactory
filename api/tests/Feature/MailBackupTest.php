@@ -175,7 +175,12 @@ class MailBackupTest extends TestCase
         $this->actingWith($this->user());
         // Sunday 1 November 2026.
         Carbon::setTestNow(Carbon::parse('2026-11-01 02:00:00', 'UTC'));
-        $this->finish($this->deleteJson("/api/v1/mail/mailboxes/{$mailbox->id}")->assertAccepted()->json('job.id'));
+        // G15: the mail server makes a last backup first. The removal follows, also when the
+        // backup fails.
+        $backup = $this->finish($this->deleteJson("/api/v1/mail/mailboxes/{$mailbox->id}")->assertAccepted()->json('job.id'), JobState::Failed);
+        $this->assertSame(AgentAction::BackupMailbox, $backup->action);
+        $this->assertModelExists($mailbox);
+        $this->finish(AgentJob::where('action', AgentAction::DeleteMailbox->value)->sole()->id);
         $this->assertModelMissing($mailbox);
         $this->assertEquals(Carbon::parse('2026-12-01 02:00:00', 'UTC'), $snapshot->fresh()->remove_after);
 

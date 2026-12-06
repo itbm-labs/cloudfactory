@@ -4,6 +4,7 @@
     "body": {
         "source": {
             "repository": "git@github.com:acme-example/api.git",
+            "github": null,
             "branch": "feature/invoice-csv",
             "webDirectory": "public",
             "trigger": "manual",
@@ -19,7 +20,8 @@
             "webhookUrl": "http://localhost/api/v1/hooks/deploy/G6mt5KmRycsDBSMMYLLgnRniZtanaanOr6V5GyXkL5c3djlK",
             "webhookSecret": "CWYWfUWzCKFxVe0G3chkF5xBJWYFyHB4Is7ufXoM",
             "deployQueued": false,
-            "secrets": []
+            "secrets": [],
+            "secretReferences": []
         },
         "releases": [
             {

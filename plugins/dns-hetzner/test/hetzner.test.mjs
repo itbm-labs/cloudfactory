@@ -2,7 +2,8 @@
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
 import { test } from "node:test";
-import { handle, plan, ProviderError, quoteTxt, toHetzner, toPanel, unquoteTxt } from "../hetzner.mjs";
+import { readFileSync } from "node:fs";
+import { handle, plan, ProviderError, quoteTxt, toHetzner, toPanel, TYPES, unquoteTxt } from "../hetzner.mjs";
 import { server } from "../server.mjs";
 
 const NS = ["hydrogen.ns.hetzner.com.", "oxygen.ns.hetzner.com.", "helium.ns.hetzner.de."];
@@ -267,6 +268,54 @@ test("the values of records change between the forms of the panel and of Hetzner
     { name: "www", type: "A", ttl: 300, value: "192.0.2.2", priority: null },
   ], [{ name: "www", type: "A", ttl: null, records: [{ value: "192.0.2.1" }, { value: "192.0.2.2" }] }], 3600);
   assert.deepEqual(p, { creates: [], updates: [{ name: "www", type: "A", records: null, ttl: 300 }], deletes: [] });
+});
+
+test("plan keeps an HTTPS or SVCB record set with a parameter that the panel does not take", () => {
+  const doh = { name: "_dns", type: "SVCB", ttl: 300, records: [{ value: '1 doh.example.net. alpn="h2" dohpath="/dns-query{?dns}"' }] };
+  assert.deepEqual(plan("example.com", [], [doh], 3600), { creates: [], updates: [], deletes: [] });
+  const svcb = { name: "_dns", type: "SVCB", ttl: 300, value: "dns.example.net alpn=dot", priority: 1 };
+  assert.throws(() => plan("example.com", [svcb], [doh], 3600), (e) => e instanceof ProviderError && e.status === 422 && /SVCB record set _dns at Hetzner has a parameter that the panel does not take/.test(e.message));
+});
+
+test("the types of the provider in plugin.json are the types that the plugin manages", () => {
+  const manifest = JSON.parse(readFileSync(new URL("../plugin.json", import.meta.url)));
+  assert.deepEqual(manifest.dnsProviders[0].types, TYPES);
+});
+
+test("DS, TLSA, HTTPS and SVCB records go to Hetzner and come back in the form of the panel", async () => {
+  const api = new FakeHetzner();
+  api.addZone("example.com");
+  const digest = "D0BAF1297BC6A7C6EE1A8F1A9A8D4A1E5B3C2D1E0F9A8B7C6D5E4F3A2B1C0D9E";
+  const tlsa = "2236bc74006fa2d31e9fc6a3c62ae7056dba0722f215f68b243f81e6a733ee66";
+  const panel = [
+    { name: "shop", type: "NS", ttl: 3600, value: "ns1.shop-dns.example", priority: null },
+    { name: "shop", type: "DS", ttl: 3600, value: `12345 13 2 ${digest}`, priority: null },
+    { name: "_443._tcp", type: "TLSA", ttl: 3600, value: `3 1 1 ${tlsa}`, priority: null },
+    { name: "@", type: "HTTPS", ttl: 3600, value: ". alpn=h3,h2 ipv4hint=203.0.113.10 ech=AEj+/w== ipv6hint=2001:db8::10", priority: 1 },
+    { name: "cdn", type: "HTTPS", ttl: 3600, value: "cdn.provider.example", priority: 0 },
+    { name: "_dns", type: "SVCB", ttl: 3600, value: "dns.example.net mandatory=alpn,port alpn=dot port=853", priority: 1 },
+  ];
+  await call(api, "sync", { name: "example.com", records: panel });
+  const sets = api.zones.get("example.com").rrsets;
+  assert.deepEqual(sets.get("shop/DS").records, [{ value: `12345 13 2 ${digest}` }]);
+  assert.deepEqual(sets.get("_443._tcp/TLSA").records, [{ value: `3 1 1 ${tlsa}` }]);
+  assert.deepEqual(sets.get("@/HTTPS").records, [{ value: "1 . alpn=h3,h2 ipv4hint=203.0.113.10 ech=AEj+/w== ipv6hint=2001:db8::10" }]);
+  assert.deepEqual(sets.get("cdn/HTTPS").records, [{ value: "0 cdn.provider.example." }]);
+  assert.deepEqual(sets.get("_dns/SVCB").records, [{ value: "1 dns.example.net. mandatory=alpn,port alpn=dot port=853" }]);
+
+  // Hetzner can give the values in a different form: quotation marks, a different order of the
+  // SvcParams, a relative target and a different case of the hex digits.
+  sets.get("shop/DS").records = [{ value: `12345 13 2 ${digest.toLowerCase()}` }];
+  sets.get("_443._tcp/TLSA").records = [{ value: `3 1 1 ${tlsa.toUpperCase()}` }];
+  sets.get("@/HTTPS").records = [{ value: '1 . ipv6hint=2001:DB8::10 ech="AEj+/w==" alpn="h3,h2" ipv4hint=203.0.113.10' }];
+  sets.get("_dns/SVCB").records = [{ value: '1 Dns.Example.net. port="853" alpn="dot" mandatory="port,alpn"' }];
+  const out = await call(api, "records", { name: "example.com" });
+  assert.deepEqual(out.records, panel);
+  api.requests = [];
+  const again = await call(api, "sync", { name: "example.com", records: panel });
+  assert.deepEqual(again.changes, { added: 0, changed: 0, removed: 0 });
+  assert.deepEqual(api.requests, []);
+  assert.equal(toPanel("example.com", { name: "www", type: "HTTPS", ttl: 300 }, "1 svc").value, "svc.example.com");
 });
 
 test("the server refuses a request with no correct signature, and answers a signed request", async () => {

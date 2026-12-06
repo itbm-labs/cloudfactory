@@ -13,8 +13,12 @@ use Illuminate\Support\Str;
  * The Git repository that a website deploys from. The panel keeps the private SSH key, the
  * webhook token, the webhook secret and the secrets encrypted. It sends the key and the
  * secrets to the agent with each deploy job, and the agent does not keep them.
+ *
+ * A source with a GitHub account (github_installation_id) uses no deploy key and no webhook
+ * of its own: each deploy gets a short-lived token of the GitHub App, and the webhook of the
+ * app sends its events (docs/github-app.md).
  */
-#[Fillable(['website_id', 'repository', 'branch', 'web_directory', 'trigger', 'check_minutes', 'deploy_queued', 'queued_commit', 'checked_at', 'check_error', 'build_commands', 'migration_command', 'public_key', 'private_key', 'webhook_token', 'webhook_token_hash', 'webhook_secret', 'secrets',
+#[Fillable(['website_id', 'repository', 'github_installation_id', 'github_repository_id', 'github_repository', 'branch', 'web_directory', 'trigger', 'check_minutes', 'deploy_queued', 'queued_commit', 'checked_at', 'check_error', 'build_commands', 'migration_command', 'public_key', 'private_key', 'webhook_token', 'webhook_token_hash', 'webhook_secret', 'secrets',
     'previews', 'preview_domain', 'preview_limit', 'preview_environment'])]
 #[Hidden(['private_key', 'webhook_token', 'webhook_token_hash', 'webhook_secret', 'secrets'])]
 class GitSource extends Model
@@ -40,6 +44,7 @@ class GitSource extends Model
         return [
             'build_commands' => 'array',
             'check_minutes' => 'integer',
+            'github_repository_id' => 'integer',
             'deploy_queued' => 'boolean',
             'checked_at' => 'datetime',
             'private_key' => 'encrypted',
@@ -68,6 +73,18 @@ class GitSource extends Model
     public function website(): BelongsTo
     {
         return $this->belongsTo(Website::class);
+    }
+
+    /** The GitHub account of the source, or null. */
+    public function githubInstallation(): BelongsTo
+    {
+        return $this->belongsTo(GitHubInstallation::class, 'github_installation_id');
+    }
+
+    /** True when the source deploys from a repository of a GitHub account with the GitHub App. */
+    public function usesGitHubApp(): bool
+    {
+        return $this->github_installation_id !== null;
     }
 
     /** The document root of the website when it serves a release. */

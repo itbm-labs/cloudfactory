@@ -87,6 +87,128 @@ func TestAFailedStepStopsTheJob(t *testing.T) {
 	}
 }
 
+// G20: AfterFailure runs after the report of the failure, for example to start the previous
+// agent after the rollback of an update of the panel.
+func TestAfterFailureRunsAfterTheReport(t *testing.T) {
+	rec := &recorder{}
+	r := &Runner{Dir: t.TempDir(), Reporter: rec}
+	var reported, after bool
+	r.Submit(Job{ID: id, Key: "w", Steps: []Step{
+		{"Update", func(context.Context) error { return errors.New("no") }},
+	}, After: func() { t.Error("After runs after a failure") }, AfterFailure: func() {
+		after = true
+		rec.mu.Lock()
+		defer rec.mu.Unlock()
+		reported = len(rec.events) > 0 && rec.events[len(rec.events)-1].State == "failed"
+	}})
+	r.Wait()
+	if !after || !reported {
+		t.Errorf("AfterFailure ran %v, after the report %v", after, reported)
+	}
+}
+
+func TestAfterFailureRunsAfterAPanic(t *testing.T) {
+	r := &Runner{Dir: t.TempDir(), Reporter: &recorder{}}
+	after := false
+	r.Submit(Job{ID: id, Key: "w", Steps: []Step{
+		{"Update", func(context.Context) error { panic("bug") }},
+	}, AfterFailure: func() { after = true }})
+	r.Wait()
+	if !after {
+		t.Error("AfterFailure does not run after a panic")
+	}
+	if got := r.Finished(id); got != "failed" {
+		t.Errorf("Finished = %q", got)
+	}
+}
+
+func TestRunningExceptDoesNotCountTheJob(t *testing.T) {
+	r := &Runner{Dir: t.TempDir(), Reporter: &recorder{}}
+	release := make(chan struct{})
+	started := make(chan struct{})
+	r.Submit(Job{ID: id, Key: "w", Steps: []Step{{"Wait", func(context.Context) error { close(started); <-release; return nil }}}})
+	<-started
+	if a, b := r.RunningExcept(id), r.RunningExcept("01JBQ3Z5K8N6T4W2X9Y7R5P3M2"); a != 0 || b != 1 {
+		t.Errorf("RunningExcept = %d and %d, want 0 and 1", a, b)
+	}
+	close(release)
+	r.Wait()
+}
+
+func TestFinishedGivesOnlyAFinalState(t *testing.T) {
+	r := &Runner{Dir: t.TempDir(), Reporter: &recorder{}}
+	if got := r.Finished(id); got != "" {
+		t.Errorf("no record: %q", got)
+	}
+	if err := r.save(Record{ID: id, State: "running"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := r.Finished(id); got != "" {
+		t.Errorf("a job that runs: %q", got)
+	}
+	r.Submit(Job{ID: "01JBQ3Z5K8N6T4W2X9Y7R5P3M2", Key: "w", Steps: []Step{{"Do", func(context.Context) error { return nil }}}})
+	r.Wait()
+	if got := r.Finished("01JBQ3Z5K8N6T4W2X9Y7R5P3M2"); got != "succeeded" {
+		t.Errorf("a job that succeeded: %q", got)
+	}
+	if got := r.Finished("../x"); got != "" {
+		t.Errorf("an ID that is not valid: %q", got)
+	}
+}
+
+// G20: a job that continues after a restart waits for the jobs with the same key.
+func TestAResumedJobWaitsForTheJobsWithTheSameKey(t *testing.T) {
+	r := &Runner{Dir: t.TempDir(), Reporter: &recorder{}}
+	release := make(chan struct{})
+	started := make(chan struct{})
+	var mu sync.Mutex
+	order := []string{}
+	note := func(s string) {
+		mu.Lock()
+		defer mu.Unlock()
+		order = append(order, s)
+	}
+	r.Submit(Job{ID: id, Key: "agent", Steps: []Step{{"first", func(context.Context) error {
+		close(started)
+		<-release
+		note("first")
+		return nil
+	}}}})
+	<-started
+	r.Resume(Job{ID: "01JBQ3Z5K8N6T4W2X9Y7R5P3M2", Key: "agent", Steps: []Step{{"resumed", func(context.Context) error { note("resumed"); return nil }}}})
+	time.Sleep(20 * time.Millisecond)
+	close(release)
+	r.Wait()
+	if strings.Join(order, ",") != "first,resumed" {
+		t.Errorf("order = %v", order)
+	}
+}
+
+func TestAFailedJobCanSendItsResult(t *testing.T) {
+	for _, withResult := range []bool{false, true} {
+		rec := &recorder{}
+		r := &Runner{Dir: t.TempDir(), Reporter: rec}
+		output := ""
+		r.Submit(Job{ID: id, Key: "w", Steps: []Step{
+			{"Change", func(context.Context) error { output = "$ wp plugin activate"; return errors.New("exit status 1") }},
+		}, OnFailure: func(context.Context) { output += "\n$ wp plugin deactivate" },
+			Result:          func() map[string]any { return map[string]any{"output": output} },
+			ResultOnFailure: withResult})
+		r.Wait()
+
+		got := rec.last()
+		if got.State != "failed" {
+			t.Fatalf("event = %+v", got)
+		}
+		if withResult && got.Result["output"] != "$ wp plugin activate\n$ wp plugin deactivate" {
+			t.Errorf("result = %+v", got.Result)
+		}
+		if !withResult && got.Result != nil {
+			t.Errorf("a job with no ResultOnFailure sent %+v", got.Result)
+		}
+	}
+}
+
 func TestBadJobIDIsRefused(t *testing.T) {
 	r := &Runner{Dir: t.TempDir(), Reporter: &recorder{}}
 	if _, err := r.Submit(Job{ID: "../../etc/passwd"}); err == nil {

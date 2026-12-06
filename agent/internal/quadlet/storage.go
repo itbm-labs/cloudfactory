@@ -87,6 +87,8 @@ func StorageVolumeMB(diskBytes int64) int64 {
 //     Lance endpoints and the telemetry of the master are off. The values are in the command, also when they are the defaults of this
 //     version, so that a new version of SeaweedFS with different defaults does not open them.
 //   - With "-s3.config", the S3 API refuses each request that has no key of s3.json.
+//   - An upload to a bucket that does not exist does not make the bucket. The agent makes the
+//     buckets of the panel (docs/storage.md#buckets).
 func StorageArgs(s StorageInstance) []string {
 	return []string{
 		"server",
@@ -102,6 +104,7 @@ func StorageArgs(s StorageInstance) []string {
 		"-s3.ip.bind=0.0.0.0",
 		"-s3.port=" + strconv.Itoa(StorageS3Port),
 		"-s3.config=" + StorageConfigDir + "/s3.json",
+		"-s3.autoCreateBucket=false",
 		"-s3.port.iceberg=0",
 		"-s3.port.lance=0",
 		"-s3.iam=false",

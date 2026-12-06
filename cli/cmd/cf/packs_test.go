@@ -211,3 +211,19 @@ func TestPackRuntimeOfADatabasePack(t *testing.T) {
 		t.Errorf("got %q, want %q", got, want)
 	}
 }
+
+// An app pack (cf-app/1) adds an app. The CLI shows what the agent downloads and runs when a
+// customer installs the app.
+func TestPackRuntimeOfAnAppPack(t *testing.T) {
+	empty := map[string]any{"contract": "", "type": "", "defaultCommand": "", "defaultInstall": "", "family": ""}
+	app := map[string]any{"contract": "cf-app/1", "version": "1.0.0", "runtimes": []any{map[string]any{"runtime": "node", "versions": []any{"24", "22"}}},
+		"databases": []any{map[string]any{"engine": "postgresql", "environment": map[string]any{}}, map[string]any{"engine": "none", "environment": map[string]any{}}},
+		"archives":  []any{map[string]any{"url": "https://example.com/app.tar.gz", "sha256": "ab12", "path": ".", "strip": "1"}},
+		"build":     []any{"npm ci"}, "start": "exec node server.js", "setup": []any{"node setup.js"}, "backup": []any{"node backup.js"}}
+	got := packRuntime(map[string]any{"runtime": empty, "database": nil, "app": app})
+	want := "App:           cf-app/1, version 1.0.0\nRuntime:       node 24, 22\nDatabases:     postgresql, none\n" +
+		"Download:      https://example.com/app.tar.gz  sha256 ab12  to .\nBuild:         npm ci\nSet up:        node setup.js\nBackup:        node backup.js\nStart command: exec node server.js\n"
+	if got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}

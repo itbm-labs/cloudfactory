@@ -25,6 +25,7 @@
                     "family": ""
                 },
                 "database": null,
+                "app": null,
                 "images": [
                     {
                         "id": "01m7cqzs80g1zfka000000000b",
@@ -76,6 +77,125 @@
                 "updatedAt": "2026-11-14T10:00:00+00:00"
             },
             {
+                "id": "01m7cqzs80wzwr170000000004",
+                "slug": "joomla",
+                "name": "Joomla",
+                "version": "1.0.0",
+                "publisher": "Cloudfactory",
+                "description": "Joomla, a content management system, with a MariaDB or PostgreSQL database. The panel installs Joomla and makes the first administrator.",
+                "signed": true,
+                "signedBy": {
+                    "name": "Example Hosting Ltd",
+                    "fingerprint": "662af2d6d5f390279d4407b3880422244a9ec9f6a39bd8c721457e5cc606fecc",
+                    "release": false
+                },
+                "kind": "app",
+                "runtime": {
+                    "contract": "",
+                    "type": "",
+                    "defaultCommand": "",
+                    "defaultInstall": "",
+                    "family": ""
+                },
+                "database": null,
+                "app": {
+                    "contract": "cf-app/1",
+                    "version": "6.2.2",
+                    "runtimes": [
+                        {
+                            "runtime": "frankenphp",
+                            "versions": [
+                                "8.4",
+                                "8.5"
+                            ]
+                        },
+                        {
+                            "runtime": "apache-php-fpm",
+                            "versions": [
+                                "8.4",
+                                "8.5"
+                            ]
+                        }
+                    ],
+                    "databases": [
+                        {
+                            "engine": "mariadb",
+                            "environment": []
+                        },
+                        {
+                            "engine": "postgresql",
+                            "environment": []
+                        }
+                    ],
+                    "fields": [
+                        "title",
+                        "adminUser",
+                        "adminEmail"
+                    ],
+                    "secrets": [],
+                    "minMemory": "256",
+                    "minDisk": "1024",
+                    "documentRoot": "public",
+                    "phpExtensions": [
+                        "gd",
+                        "intl",
+                        "mysqli",
+                        "pdo_pgsql",
+                        "zip"
+                    ],
+                    "archives": [
+                        {
+                            "url": "https://downloads.joomla.org/cms/joomla6/6-2-2/Joomla_6-2-2-Stable-Full_Package.tar.gz",
+                            "sha256": "b8987dfdef77427af23f5133670d847411f922fceefac24154a191905fb32283",
+                            "path": ".",
+                            "strip": "0"
+                        }
+                    ],
+                    "build": [],
+                    "start": null,
+                    "environment": [],
+                    "setup": [
+                        "case \"$CF_DB_ENGINE\" in postgresql) t=pgsql ;; *) t=mysqli ;; esac; php installation/joomla.php install -n --site-name=\"$CF_APP_TITLE\" --admin-user=\"$CF_ADMIN_USER\" --admin-username=\"$CF_ADMIN_USER\" --admin-password=\"$CF_ADMIN_PASSWORD\" --admin-email=\"$CF_ADMIN_EMAIL\" --db-type=\"$t\" --db-host=\"$CF_DB_HOST:$CF_DB_PORT\" --db-user=\"$CF_DB_USER\" --db-pass=\"$CF_DB_PASSWORD\" --db-name=\"$CF_DB_NAME\" --public-folder=public"
+                    ],
+                    "cron": [
+                        {
+                            "schedule": "*/15 * * * *",
+                            "command": "php cli/joomla.php scheduler:run --all || test $? -eq 125"
+                        }
+                    ],
+                    "backup": [],
+                    "restore": [],
+                    "adminPath": "/administrator/",
+                    "health": "/",
+                    "healthContains": "Joomla! - Open Source Content Management",
+                    "startTimeout": "120"
+                },
+                "images": [],
+                "servers": [
+                    {
+                        "id": "01m7cqzs807rnxfq0000000001",
+                        "name": "web-1",
+                        "version": "1.0.0",
+                        "state": "installed"
+                    },
+                    {
+                        "id": "01m7cqzs807rnxfq0000000002",
+                        "name": "web-2",
+                        "version": "1.0.0",
+                        "state": "installed"
+                    },
+                    {
+                        "id": "01m7cqzs807rnxfq0000000003",
+                        "name": "web-3",
+                        "version": null,
+                        "state": "failing"
+                    }
+                ],
+                "installedBy": "Alex Admin",
+                "installedAt": "2026-11-14T10:00:00+00:00",
+                "updatedAt": "2026-11-14T10:00:00+00:00"
+            },
+            {
                 "id": "01m7cqzs80wzwr170000000003",
                 "slug": "mysql",
                 "name": "MySQL",
@@ -104,6 +224,7 @@
                     "lastPort": 20049,
                     "databaseServers": 1
                 },
+                "app": null,
                 "images": [
                     {
                         "id": null,
@@ -176,6 +297,7 @@
                     "family": "apache-php-fpm"
                 },
                 "database": null,
+                "app": null,
                 "images": [
                     {
                         "id": "01m7cqzs80g1zfka000000000d",

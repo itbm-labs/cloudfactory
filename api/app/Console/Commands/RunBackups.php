@@ -13,8 +13,10 @@ use App\Models\MailDomain;
 use App\Models\Server;
 use App\Models\Setting;
 use App\Models\Website;
+use App\Services\Backups\BackupSchedule;
 use App\Services\Backups\PanelBackups;
 use App\Services\JobDispatcher;
+use App\Services\PanelUpdates;
 use Illuminate\Console\Attributes\Description;
 use Illuminate\Console\Attributes\Signature;
 use Illuminate\Console\Command;
@@ -27,6 +29,8 @@ use Illuminate\Support\Carbon;
  * backups of the files of the websites that moved to a different server some time ago, and the
  * data that no snapshot uses.
  * The scheduler runs this command each minute. It starts the backups once each day.
+ *
+ * G18: a plan can have more than one backup of each website each day (BackupSchedule).
  */
 #[Signature('cloudfactory:backups {--now : Start the backups now}')]
 #[Description('Start the scheduled backups of all websites and mailboxes')]
@@ -45,13 +49,26 @@ class RunBackups extends Command
         }
         $now = Carbon::now('UTC');
         $today = $now->toDateString();
-        if (! $this->option('now') && ($now->format('H:i') < $policy['time'] || Setting::get('backups_last_run') === $today)) {
-            return self::SUCCESS;
+        if ($this->option('now') || ($now->format('H:i') >= $policy['time'] && Setting::get('backups_last_run') !== $today)) {
+            Setting::put('backups_last_run', $today);
+            $this->nightly($jobs, $now);
         }
-        Setting::put('backups_last_run', $today);
 
+        // G18: the backups after the first backup of the day, for the plans with more than
+        // one backup each day. It starts after the nightly backups, and skips a website with
+        // a backup in progress.
+        if ($started = BackupSchedule::startDue($jobs, $now)) {
+            $this->line("Started {$started} backups of the hour.");
+        }
+
+        return self::SUCCESS;
+    }
+
+    private function nightly(JobDispatcher $jobs, Carbon $now): void
+    {
         $count = 0;
-        Website::with('server')->whereNull('staging_of')->where('status', '!=', WebsiteStatus::Failed->value)->orderBy('name')
+        // G18: a website with its backups off has only the backups that a user makes.
+        Website::with('server')->whereNull('staging_of')->where('status', '!=', WebsiteStatus::Failed->value)->where('backups_enabled', true)->orderBy('name')
             ->each(function (Website $website) use ($jobs, &$count) {
                 // The files of a website that moves are on the way to its new server.
                 if ($website->status === WebsiteStatus::Moving) {
@@ -89,6 +106,9 @@ class RunBackups extends Command
         // G05: the encrypted backup of the panel, on the panel server.
         if ($reason = PanelBackups::unavailable()) {
             $this->line("No panel backup: {$reason}");
+        } elseif (PanelUpdates::active()) {
+            // G20: the update of the panel makes its own backup, and then stops the panel.
+            $this->line('No panel backup: an update of the panel is in progress.');
         } elseif (! PanelBackups::busy()) {
             PanelBackups::start($jobs, 'scheduled', 'Nightly backup of the panel');
             $this->line('Started the panel backup.');
@@ -114,7 +134,5 @@ class RunBackups extends Command
                 $this->line("Started the weekly prune on {$server->name}.");
             }
         }
-
-        return self::SUCCESS;
     }
 }

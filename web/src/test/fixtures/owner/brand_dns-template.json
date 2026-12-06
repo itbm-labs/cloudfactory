@@ -1,0 +1,7 @@
+{
+    "request": "GET /brand/dns-template",
+    "status": 403,
+    "body": {
+        "message": "Only a reseller has a DNS template of its own. An administrator changes the default DNS template."
+    }
+}

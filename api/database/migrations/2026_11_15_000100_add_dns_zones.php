@@ -73,8 +73,12 @@ return new class extends Migration
             $table->string('type', 10);
             $table->unsignedInteger('ttl');
             $table->text('value');
-            // Only for MX and SRV.
+            // Only for the types of Records::WITH_PRIORITY, for example MX.
             $table->unsignedInteger('priority')->nullable();
+            // The proxy of an external DNS provider (App\Services\Dns\Proxy): true or false for an
+            // A, AAAA or CNAME record of a zone at a provider with a proxy, for example
+            // Cloudflare. Null for a record that cannot use a proxy.
+            $table->boolean('proxied')->nullable();
             // A record that the panel made and keeps: "ns" (the name servers of the zone) or
             // "website" (the address of a website that has the name as a domain).
             $table->string('managed', 20)->nullable();

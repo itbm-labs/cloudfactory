@@ -8,6 +8,7 @@ use App\Models\AgentJob;
 use App\Models\Server;
 use App\Services\JobOutcome;
 use App\Services\Notifications\Notifier;
+use App\Services\PanelUpdates;
 use Illuminate\Console\Attributes\Description;
 use Illuminate\Console\Attributes\Signature;
 use Illuminate\Console\Command;
@@ -19,6 +20,7 @@ use Illuminate\Console\Command;
  * - A job with no event for 10 minutes goes to the agent again. The agent knows the job ID. It
  *   reports the same result again, or runs an interrupted job again.
  * - A job with no result after 3 hours fails, so that a rollout or a reboot can continue.
+ * - An update of the panel fails when the new agent does not report in 10 minutes.
  *
  * The scheduler runs this command each minute.
  */
@@ -44,7 +46,7 @@ class CheckJobsAndServers extends Command
         // Audit finding R11: a job of an offline server waits. The panel sends it when the
         // server reports again (AgentController::report).
         $stale = (clone $open)->where('updated_at', '<', now()->subMinutes(10))
-            ->whereHas('server', fn ($q) => $q->where('state', '!=', 'offline'))
+            ->whereHas('server', fn ($q) => $q->whereNotIn('state', Server::DOWN))
             ->where(fn ($q) => $q->whereNull('resent_at')->orWhere('resent_at', '<', now()->subMinutes(10)))->get();
         foreach ($stale as $job) {
             // SendJobToAgent sends only a queued job. Audit finding R1: a job that completed
@@ -55,6 +57,8 @@ class CheckJobsAndServers extends Command
             SendJobToAgent::dispatch($job->id);
             $this->line("Sent job {$job->id} again.");
         }
+        // G20: an update of the panel fails when the new agent of the panel server does not report.
+        PanelUpdates::checkWaiting();
 
         return self::SUCCESS;
     }

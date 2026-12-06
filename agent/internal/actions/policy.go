@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -203,9 +204,31 @@ func (d *Deps) allowDatabasePodman(user string, command []string) error {
 var (
 	// serviceUnitRE is the name of a service of a user manager.
 	serviceUnitRE = regexp.MustCompile(`^[a-z0-9][A-Za-z0-9@_.-]{0,200}\.service$`)
-	// limitPropertyRE is one limit of a website (quadlet.LimitProperties).
-	limitPropertyRE = regexp.MustCompile(`^(CPUQuota=[0-9]{1,9}%|(MemoryMax|MemorySwapMax|TasksMax)=[0-9]{1,19}|IO(Read|Write)(Bandwidth|IOPS)Max=/dev/[A-Za-z0-9/_.-]{1,100} [0-9]{1,19})$`)
+	// limitPropertyRE is one limit of a website that is not an I/O limit
+	// (quadlet.LimitProperties).
+	limitPropertyRE = regexp.MustCompile(`^(CPUQuota=[0-9]{1,9}%|(MemoryMax|MemorySwapMax|TasksMax)=[0-9]{1,19})$`)
+	// ioPropertyRE is one I/O limit of a website: a device and a number (allowLimit).
+	ioPropertyRE = regexp.MustCompile(`^IO(Read|Write)(Bandwidth|IOPS)Max=(/\S{1,300}) [0-9]{1,19}$`)
+	// deviceRE is a device node of the host.
+	deviceRE = regexp.MustCompile(`^/dev/[A-Za-z0-9/_.-]{1,100}$`)
 )
+
+// allowLimit checks one limit of the service of a website user (quadlet.LimitProperties). An
+// I/O limit names a device node, or the mount point of the disk image of the same website
+// user (ioDevice): systemd finds the block device of a path. It cannot name a different path,
+// for example the directory of a different website.
+func (d *Deps) allowLimit(user, property string) error {
+	if limitPropertyRE.MatchString(property) {
+		return nil
+	}
+	if m := ioPropertyRE.FindStringSubmatch(property); m != nil {
+		device := m[3]
+		if deviceRE.MatchString(device) && path.Clean(device) == device || device == d.Host.SiteRoot(user) {
+			return nil
+		}
+	}
+	return fmt.Errorf("%q is not a limit of a website", property)
+}
 
 // allowUserSystemctl checks a systemctl command for the user manager of a website user, of
 // the user of a database server or of a service user. args are the arguments after
@@ -237,8 +260,8 @@ func (d *Deps) allowUserSystemctl(args []string) error {
 			break
 		}
 		for _, property := range args[3:] {
-			if !limitPropertyRE.MatchString(property) {
-				return fmt.Errorf("%q is not a limit of a website", property)
+			if err := d.allowLimit(user, property); err != nil {
+				return err
 			}
 		}
 		return nil
@@ -409,6 +432,10 @@ func (d *Deps) resticArgs(args, env []string, c *resticCommand) error {
 		if len(args) == 2 && snapshotID.MatchString(args[0]) && args[1] == "/"+mailboxBackupFile {
 			return nil
 		}
+		// The files or a database dump of a website to stdout (the download of a backup).
+		if len(args) == 2 && snapshotID.MatchString(args[0]) && d.allowBackupDump(args[1]) {
+			return nil
+		}
 	case "backup":
 		// The backup of a mailbox from stdin (BackupMailbox). restic reads no file.
 		if len(args) == 7 && slices.Equal(args[:3], []string{"--stdin", "--stdin-filename", mailboxBackupFile}) && args[3] == "--tag" && mailboxTagRE.MatchString(args[4]) && args[5] == "--tag" && (args[6] == "kind=manual" || args[6] == "kind=scheduled") {
@@ -429,11 +456,13 @@ func (d *Deps) resticArgs(args, env []string, c *resticCommand) error {
 			return nil
 		}
 		// The directory of a website and its dump directory. The backup can leave out the
-		// files that are larger than the disk limit of the website (sparse files).
-		if len(args) == 8 && args[6] == "--exclude-larger-than" && sizeArg.MatchString(args[7]) {
-			args = args[:6]
+		// files that are larger than the disk limit of the website (sparse files), and the
+		// excluded paths of the website (allowBackupOptions).
+		if len(args) < 6 || allowBackupOptions(args[0], args[6:]) != nil {
+			break
 		}
-		if len(args) != 6 || args[2] != "--tag" || !resticTagRE.MatchString(args[3]) || args[4] != "--tag" || (args[5] != "kind=manual" && args[5] != "kind=scheduled") {
+		args = args[:6]
+		if args[2] != "--tag" || !resticTagRE.MatchString(args[3]) || args[4] != "--tag" || (args[5] != "kind=manual" && args[5] != "kind=scheduled") {
 			break
 		}
 		user := filepath.Base(filepath.Dir(args[0]))
@@ -478,6 +507,9 @@ func allowRetention(args []string) error {
 		return errors.New("restic forget needs a retention policy")
 	}
 	for i := 0; i < len(args); i += 2 {
+		if args[i] == "--keep-within-hourly" && keepWithinHourlyRE.MatchString(args[i+1]) {
+			continue
+		}
 		if !slices.Contains(keep, args[i]) || !countRE.MatchString(args[i+1]) {
 			return fmt.Errorf("%q is not a retention option", args[i])
 		}

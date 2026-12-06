@@ -1,6 +1,70 @@
 {
   "comment": "Examples for each rule of schema/input-rules.json. The tests of the agent (agent/internal/validate) and of the panel API (api/tests/Unit/InputRulesTest.php) run all of them, so that the two always agree. An example is a string, or {\"repeat\": [...]}: a list of strings and of [string, number] pairs. A pair repeats its string that number of times.",
   "rules": {
+    "appAdminUser": {
+      "valid": ["ann", "Ann.Smith", "site_admin", "0wner", "a-b", {"repeat": [["a", 60]]}],
+      "invalid": ["", "an", "admin", "Admin", "ADMINISTRATOR", "-ann", ".ann", "ann smith", "ann@example.com", "ann\n", {"repeat": [["a", 61]]}]
+    },
+    "appArchiveUrl": {
+      "valid": ["https://example.com/app-1.0.tar.gz", "https://github.com/joomla/joomla-cms/releases/download/6.2.1/Joomla_6.2.1-Stable-Full_Package.tar.gz", "https://download.example.com/files/app.zip?version=1.0&sig=a%2Fb", "https://example.com", "https://registry.npmjs.org/n8n/-/n8n-2.49.8.tgz", "https://xn--bcher-kva.example/app.zip", {"repeat": ["https://example.com/", ["a", 980]]}],
+      "invalid": ["http://example.com/app.tar.gz", "https://user:pass@example.com/app.tar.gz", "https://user@example.com/app.tar.gz", "ftp://example.com/app.tar.gz", "https://example.com/app 1.tar.gz", "https://example.com/app.tar.gz#part", "https://-example.com/app.tar.gz", "https://example.com:443/app.tar.gz", "https://download.example.com:8443/app.zip", "https://10.0.0.5/app.tar.gz", "https://127.0.0.1/app.tar.gz", "https://[::1]/app.tar.gz", "https://localhost/app.tar.gz", "https://Example.com/app.tar.gz", "HTTPS://example.com/app.tar.gz", "https://b\u00fccher.example/app.zip", "https://example.com/a%zz", "https://example.com/a%2", "https://example.com/app\n", "file:///etc/passwd", "", {"repeat": ["https://example.com/", ["a", 981]]}]
+    },
+    "appCronSchedule": {
+      "valid": ["*/5 * * * *", "0 3 * * 1", "*/30 * * * *", "15 */2 * * *", "59 23 31 12 7", "*/10 9-17 * * 1-5"],
+      "invalid": ["* * * * *", "*/1 * * * *", "*/2 * * * *", "*/4 * * * *", "*/7 * * * *", "0,5 * * * *", "0-10 * * * *", "60 * * * *", "*/5 * * *", "*/5 * * * * *", "", "*/5 24 * * *"]
+    },
+    "appDirectory": {
+      "valid": [".", "public", "web/htdocs", "a/b/c/d/e/f/g/h", "_data", "app-1.0", "my.dir"],
+      "invalid": ["", "..", "../etc", "public/..", "/app", "public/", ".hidden", "public/.git", "a/b/c/d/e/f/g/h/i", "pub lic", "a//b", "./public"]
+    },
+    "appDisk": {
+      "valid": ["10", "2048", "9999999"],
+      "invalid": ["", "0", "9", "02048", "10000000", "-1", "2G", " 2048"]
+    },
+    "appEnvName": {
+      "valid": ["APP_URL", "DB_POSTGRESDB_HOST", "N8N_ENCRYPTION_KEY", "database__client", "LDAP_HOST", "GITHUB_REPO", "NODE_ENV", "_x"],
+      "invalid": ["", "1A", "A-B", "PORT", "HOME", "PATH", "CF_APP_URL", "FRANKENPHP_CONFIG", "PHPRC", "PHP_INI_SCAN_DIR", "LD_PRELOAD", "LD_LIBRARY_PATH", "NODE_OPTIONS", "NODE_PATH", "NODE_TLS_REJECT_UNAUTHORIZED", "NODE_EXTRA_CA_CERTS", "PYTHONPATH", "PYTHONSTARTUP", "HTTPS_PROXY", "http_proxy", "ALL_PROXY", "SSL_CERT_FILE", "GIT_SSL_NO_VERIFY", "npm_config_registry", "NPM_CONFIG_REGISTRY", "COMPOSER_AUTH", "x-note", {"repeat": [["A", 65]]}]
+    },
+    "appEnvValue": {
+      "valid": ["", "{url}/", "postgresdb", "{\"level\":\"info\"}", "a b c", {"repeat": [["a", 1024]]}],
+      "invalid": ["a\nb", "a\rb", "a\u0000b", {"repeat": [["a", 1025]]}]
+    },
+    "appHealthText": {
+      "valid": ["ok", "\"installed\":true", "<title>Joomla", {"repeat": [["a", 100]]}],
+      "invalid": ["", "ok\n", "a\tb", "a\u0000", {"repeat": [["a", 101]]}]
+    },
+    "appLocale": {
+      "valid": ["en", "en_GB", "de_DE", "pt_BR", "fil"],
+      "invalid": ["", "EN", "en_gb", "en-GB", "english", "de_DE_formal", "e"]
+    },
+    "appMemory": {
+      "valid": ["10", "256", "512", "1024", "999999"],
+      "invalid": ["", "0", "9", "0512", "1000000", "-512", "512M", "1.5", " 512"]
+    },
+    "appSecretName": {
+      "valid": ["jwt", "internal", "a", {"repeat": [["a", 16]]}],
+      "invalid": ["", "JWT", "jwt1", "jwt_key", "jwt-key", "jwt.key", {"repeat": [["a", 17]]}]
+    },
+    "appStartTimeout": {
+      "valid": ["30", "99", "100", "300", "899", "900"],
+      "invalid": ["", "0", "29", "030", "901", "1000", "-30", "300s", " 300"]
+    },
+    "appStrip": {
+      "valid": ["0", "1", "2", "3"],
+      "invalid": ["", "4", "10", "-1", "01", "1 "]
+    },
+    "appTimezone": {
+      "valid": ["UTC", "Europe/London", "America/Argentina/Buenos_Aires", "America/Port-au-Prince", "Etc/GMT+5", "Asia/Ho_Chi_Minh"],
+      "invalid": ["", "utc", "europe/london", "Europe/", "/London", "Europe//London", "Europe/London/A/B", "Europe/Lon don", "GMT+5", {"repeat": ["Europe/", ["a", 58]]}]
+    },
+    "appTitle": {
+      "valid": ["My site", "Caf\u00e9 \"Bonjour\" & Co.", "1st site", "a-b", {"repeat": [["a", 100]]}],
+      "invalid": ["", "-x", "--help", "My\nsite", "My\tsite", "My\u0000site", "My\u007fsite", {"repeat": [["a", 101]]}]
+    },
+    "appUrlPath": {
+      "valid": ["/", "/status.php", "/administrator/", "/ghost/api/admin/site/", "/healthz/readiness", "/api/entry-page", "/a~b@c:d+e,f=g"],
+      "invalid": ["", "status.php", "//status.php", "/a//b", "/./a", "/a/..", "/a/../b", "/status.php?x=1", "/a b", "/%2e%2e/", "/a\n", {"repeat": ["/", ["a", 200]]}]
+    },
     "autoresponderSubject": {
       "valid": ["", "Out of office", "Abwesenheit: zurück am 3. Dezember", "\"Away\" \\ back soon", {"repeat": [["a", 200]]}],
       "invalid": ["Out of office\n", "Away\r\nBcc: someone@example.com", "Away\tnow", "Away\u0000", {"repeat": [["a", 201]]}]
@@ -295,6 +359,20 @@
         "abcdefghijklmnop\\"
       ]
     },
+    "databasePasswordHash": {
+      "valid": [
+        "*6BB4837EB74329105EE4568DDA7DC67ED2CA2AD9",
+        "SCRAM-SHA-256$4096:c2FsdHNhbHRzYWx0c2FsdA==$dGVzdHRlc3R0ZXN0dGVzdHRlc3R0ZXN0dGVzdHRlc3Q=:dGVzdHRlc3R0ZXN0dGVzdHRlc3R0ZXN0dGVzdHRlc3Q=",
+        "5e884898da28047151d0e56f8dc6292773603d0d6aabbdd62a11ef721d1542d8"
+      ],
+      "invalid": [
+        "",
+        "*6bb4837eb74329105ee4568dda7dc67ed2ca2ad9",
+        "md5c0b41b1bfd2ffd02c2a4a4d3c3b7f0a1",
+        "5E884898DA28047151D0E56F8DC6292773603D0D6AABBDD62A11EF721D1542D8",
+        "x'; DROP USER root; --"
+      ]
+    },
     "digest": {
       "valid": [
         "",
@@ -326,6 +404,33 @@
         "0 issue \"a\"\n",
         "0 issue \"a\nb\"",
         "0  issue \"a\""
+      ]
+    },
+    "dnsDs": {
+      "valid": [
+        "12345 13 2 D0BAF129E411F0ADCAB4CE8D1A821803AF18DFDB101C50269A11F61F67FEBEFF",
+        "0 8 4 CF19F3C4407E0F98FC63FECF80C8D73118519EC85FDABA1CCE4A3B8F398851E0C353C9FC85BA3C38AD96C7C7946E1FF5",
+        "65535 16 2 D0BAF129E411F0ADCAB4CE8D1A821803AF18DFDB101C50269A11F61F67FEBEFF",
+        "2371 15 2 D0BAF129E411F0ADCAB4CE8D1A821803AF18DFDB101C50269A11F61F67FEBEFF",
+        "7 14 4 CF19F3C4407E0F98FC63FECF80C8D73118519EC85FDABA1CCE4A3B8F398851E0C353C9FC85BA3C38AD96C7C7946E1FF5",
+        "40000 10 2 D0BAF129E411F0ADCAB4CE8D1A821803AF18DFDB101C50269A11F61F67FEBEFF"
+      ],
+      "invalid": [
+        "",
+        "12345 13 1 D0BAF129E411F0ADCAB4CE8D1A821803AF18DFDB",
+        "12345 5 2 D0BAF129E411F0ADCAB4CE8D1A821803AF18DFDB101C50269A11F61F67FEBEFF",
+        "12345 7 2 D0BAF129E411F0ADCAB4CE8D1A821803AF18DFDB101C50269A11F61F67FEBEFF",
+        "12345 13 2 d0baf129e411f0adcab4ce8d1a821803af18dfdb101c50269a11f61f67febeff",
+        "12345 13 2 D0BAF129E411F0ADCAB4CE8D1A821803AF18DFDB101C50269A11F61F67FEBEF",
+        "12345 13 2 D0BAF129E411F0ADCAB4CE8D1A821803AF18DFDB101C50269A11F61F67FEBEFF0",
+        "12345 13 4 D0BAF129E411F0ADCAB4CE8D1A821803AF18DFDB101C50269A11F61F67FEBEFF",
+        "12345 13 2 CF19F3C4407E0F98FC63FECF80C8D73118519EC85FDABA1CCE4A3B8F398851E0C353C9FC85BA3C38AD96C7C7946E1FF5",
+        "65536 13 2 D0BAF129E411F0ADCAB4CE8D1A821803AF18DFDB101C50269A11F61F67FEBEFF",
+        "012345 13 2 D0BAF129E411F0ADCAB4CE8D1A821803AF18DFDB101C50269A11F61F67FEBEFF",
+        "12345 13 2 D0BAF129E411F0ADCAB4CE8D1A821803AF18DFDB101C50269A11F61F67FEBEFF\n",
+        "12345  13 2 D0BAF129E411F0ADCAB4CE8D1A821803AF18DFDB101C50269A11F61F67FEBEFF",
+        "12345 13 2 D0BAF129E411F0ADCAB4CE8D1A821803 AF18DFDB101C50269A11F61F67FEBEFF",
+        "12345 13 3 D0BAF129E411F0ADCAB4CE8D1A821803AF18DFDB101C50269A11F61F67FEBEFF"
       ]
     },
     "dnsHost": {
@@ -415,6 +520,123 @@
         "5 5060 sip.example.com\n",
         "-1 1 sip.example.com",
         "5 5060 sip.example.1"
+      ]
+    },
+    "dnsSvcb": {
+      "valid": [
+        ".",
+        "svc.example.net",
+        ". alpn=h3,h2",
+        ". alpn=h2 ipv4hint=192.0.2.1,192.0.2.2 ipv6hint=2001:db8::1,::1",
+        "svc.example.net port=8443 alpn=h2",
+        ". mandatory=alpn,port alpn=h2 port=8443",
+        ". alpn=h2 no-default-alpn",
+        ". alpn=h2 ech=AEX+DQBBpQAgACB/RyeLDb2uRTOXAV2g8/X6YB0tb8H3hMN4vAp6EAtKIwAEAAEAAQASY2xvdWRmbGFyZS1lY2guY29tAAA=",
+        ". alpn=http/1.1,acme-tls/1,h3-29",
+        ". alpn=a",
+        ". alpn=h3,h2,x",
+        "_8443._https.example.com port=0",
+        ". port=65535",
+        "xn--bcher-kva.example ipv4hint=0.0.0.0"
+      ],
+      "invalid": [
+        "",
+        "..",
+        "svc.example.net.",
+        "Svc.example.net",
+        "svc",
+        "svc.example.123",
+        "@ alpn=h2",
+        ". alpn=\"h2\"",
+        ". alpn=h2\\,h3",
+        ". ALPN=h2",
+        ". dohpath=/dns-query",
+        ". key65535=x",
+        ". port=65536",
+        ". port=08443",
+        ". port=",
+        ". alpn=",
+        ". alpn=h2,",
+        ". alpn=,h2",
+        ". alpn=a,bb",
+        ". alpn=h3,x,h2",
+        ". alpn=H2",
+        ". ipv4hint=192.0.2.300",
+        ". ipv4hint=192.0.2.1,",
+        ". ipv6hint=2001:DB8::1",
+        ". ipv6hint=192.0.2.1",
+        ". ech=abc",
+        ". ech=",
+        ". no-default-alpn=",
+        ". mandatory=mandatory",
+        ". mandatory=",
+        ". mandatory=dohpath",
+        ".  alpn=h2",
+        ". alpn=h2 ",
+        ".alpn=h2",
+        ". alpn=h2\n",
+        ". alpn=h2\talpn=h3",
+        {"repeat": [". alpn=", ["a", 255], [",aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", 7]]}
+      ]
+    },
+    "dnsTlsa": {
+      "valid": [
+        "3 1 1 2236bc74006fa2d31e9fc6a3c62ae7056dba0722f215f68b243f81e6a733ee66",
+        "2 0 2 e4189b6a8476bffbd5ba63780836b42f7b608cbe445ad2461a3134283bb530c44e658a854457c9e354ffae2f53219314897aaba10ea7bdeedba425e5d1a6bf89",
+        "3 0 0 3082010a",
+        "0 1 1 2236bc74006fa2d31e9fc6a3c62ae7056dba0722f215f68b243f81e6a733ee66",
+        "1 1 2 e4189b6a8476bffbd5ba63780836b42f7b608cbe445ad2461a3134283bb530c44e658a854457c9e354ffae2f53219314897aaba10ea7bdeedba425e5d1a6bf89",
+        {"repeat": ["3 1 0 ", ["ab", 2048]]}
+      ],
+      "invalid": [
+        "",
+        "4 1 1 2236bc74006fa2d31e9fc6a3c62ae7056dba0722f215f68b243f81e6a733ee66",
+        "3 2 1 2236bc74006fa2d31e9fc6a3c62ae7056dba0722f215f68b243f81e6a733ee66",
+        "3 1 3 2236bc74006fa2d31e9fc6a3c62ae7056dba0722f215f68b243f81e6a733ee66",
+        "3 1 1 2236bc74006fa2d31e9fc6a3c62ae7056dba0722f215f68b243f81e6a733ee6",
+        "3 1 1 2236bc74006fa2d31e9fc6a3c62ae7056dba0722f215f68b243f81e6a733ee660",
+        "3 1 1 2236BC74006FA2D31E9FC6A3C62AE7056DBA0722F215F68B243F81E6A733EE66",
+        "3 1 2 2236bc74006fa2d31e9fc6a3c62ae7056dba0722f215f68b243f81e6a733ee66",
+        "3 1 1 e4189b6a8476bffbd5ba63780836b42f7b608cbe445ad2461a3134283bb530c44e658a854457c9e354ffae2f53219314897aaba10ea7bdeedba425e5d1a6bf89",
+        "3 1 0 abc",
+        "3 1 0 ",
+        "3 1 0",
+        "3 1 1 2236bc74006fa2d31e9fc6a3c62ae7056dba0722f215f68b243f81e6a733ee66\n",
+        "3  1 1 2236bc74006fa2d31e9fc6a3c62ae7056dba0722f215f68b243f81e6a733ee66",
+        "3 1 1 2236bc74006fa2d31e9fc6a3c62ae705 6dba0722f215f68b243f81e6a733ee66",
+        "3 1 0 xy",
+        {"repeat": ["3 1 0 ", ["ab", 2049]]}
+      ]
+    },
+    "dnsTlsaName": {
+      "valid": [
+        "_443._tcp",
+        "_25._tcp.mail",
+        "_853._udp",
+        "_5061._sctp.sip.eu",
+        "_0._tcp",
+        "_65535._tcp",
+        "_443._tcp.xn--bcher-kva",
+        "_443._tcp._x"
+      ],
+      "invalid": [
+        "",
+        "443._tcp",
+        "_443",
+        "_443.tcp",
+        "_443._http",
+        "_443._tcp.",
+        "_65536._tcp",
+        "_0443._tcp",
+        "@",
+        "www",
+        "_443._TCP",
+        "_443._tcp\n",
+        "*._tcp",
+        "_https._tcp",
+        "_443._tcp.*",
+        "_443._tcp..www",
+        "www._443._tcp"
       ]
     },
     "dnsTxt": {
@@ -1043,6 +1265,34 @@
       "valid": ["eyJhIjp7ImYiOiIyMDI2In19", "a-b_C9", { "repeat": [["a", 512]] }],
       "invalid": ["", "a b", "a+b", "a/b", "a=", { "repeat": [["a", 513]] }]
     },
+    "logForwardHeader": {
+      "valid": ["Authorization", "X-Api-Key", "DD-API-KEY", "x_token", { "repeat": [["a", 64]] }],
+      "invalid": ["", "Host", "content-type", "Content-Length", "Transfer-Encoding", "Connection", "proxy-authorization", "X Key", "X-Key:", "X-Key\n", { "repeat": [["a", 65]] }]
+    },
+    "logForwardHttpUrl": {
+      "valid": ["https://api.axiom.co/v1/datasets/web/ingest", "https://in.logs.betterstack.com", "https://in.logs.betterstack.com/", "https://logs.example.com:8443/intake?timestamp-field=at", "https://203.0.113.7/ingest", "https://[2001:db8::1]:443/x"],
+      "invalid": ["", "http://logs.example.com/ingest", "https://user:pass@logs.example.com/ingest", "https://logs.example.com/../ingest", "https://logs.example.com/a b", "https://logs.example.com/#x", "https://localhost/ingest", "https://logs.example.com:0/x", "https://logs.example.com:65536/x", "ftp://logs.example.com", "https://logs.example.com/x\n", { "repeat": ["https://logs.example.com/", ["a", 480]] }]
+    },
+    "logForwardLokiUrl": {
+      "valid": ["https://logs-prod-012.grafana.net/loki/api/v1/push", "https://loki.example.com:3100/loki/api/v1/push", "https://gateway.example.com/tenant-a/loki/api/v1/push"],
+      "invalid": ["", "http://loki.example.com/loki/api/v1/push", "https://loki.example.com/loki/api/v1/query", "https://loki.example.com/", "https://user:pass@loki.example.com/loki/api/v1/push", "https://loki.example.com/loki/api/v1/push?x=1", "https://loki.example.com/../loki/api/v1/push", "https://loki/loki/api/v1/push"]
+    },
+    "logForwardSecret": {
+      "valid": ["glc_eyJvIjoiMTIzNCJ9", "Bearer xaat-1234-abcd", "pass word!", { "repeat": [["a", 4096]] }],
+      "invalid": ["", "line\nbreak", "tab\there", "caf\u00e9", { "repeat": [["a", 4097]] }]
+    },
+    "logForwardSyslogUrl": {
+      "valid": ["syslog+tls://logs.papertrailapp.com:12345", "syslog+tls://logs.example.com:6514", "syslog+tls://203.0.113.7:6514", "syslog+tls://[2001:db8::1]:6514"],
+      "invalid": ["", "syslog://logs.example.com:514", "syslog+tcp://logs.example.com:514", "syslog+tls://logs.example.com", "syslog+tls://logs.example.com:6514/", "syslog+tls://user@logs.example.com:6514", "syslog+tls://logs.example.com:0", "syslog+tls://logs:6514", "https://logs.example.com"]
+    },
+    "logForwardTenant": {
+      "valid": ["tenant-1", "team_a", "a|b", { "repeat": [["a", 150]] }],
+      "invalid": ["", "a b", "a/b", "a\nb", { "repeat": [["a", 151]] }]
+    },
+    "logForwardUser": {
+      "valid": ["123456", "user@example.com", "loki-writer", { "repeat": [["a", 200]] }],
+      "invalid": ["", "a b", "a:b", "a\nb", "caf\u00e9", { "repeat": [["a", 201]] }]
+    },
     "logSearch": {
       "valid": ["/checkout", "500 -bot", "\"PHP Fatal error\" stock", "café", { "repeat": [["a", 200]] }],
       "invalid": ["", "a\nb", "a\tb", "a\u0000b", "a\u007fb", { "repeat": [["a", 201]] }]
@@ -1123,6 +1373,10 @@
         "{SHA512-CRYPT}$6$saltsalt$aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
         "$2y$12$abcdefghijklmnopqrstuuABCDEFGHIJKLMNOPQRSTUVWXYZ01234\n"
       ]
+    },
+    "mailSender": {
+      "valid": ["news@example.com", "@example.com", "first.last+tag@mail.example.co.uk", "@b.example"],
+      "invalid": ["", "@", "news", "news@example", "@example", "News@example.com", "@Example.com", "a..b@example.com", "@a..example.com", "@127.0.0.1", "*@example.com", "@@example.com", "news@example.com\n", "a b@example.com"]
     },
     "packDataDir": {
       "valid": ["/var/lib/mysql", "/data", "/var/lib/postgresql/data", "/srv/db-1", "/opt/engine_2.0/data"],
@@ -1411,6 +1665,18 @@
         {"repeat": ["-----BEGIN OPENSSH PRIVATE ", "KEY-----\n", ["AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\n", 115], "-----END OPENSSH PRIVATE ", "KEY-----\n"]}
       ]
     },
+    "storageAccessKey": {
+      "valid": ["CF0123456789ABCDEFGH", "AKIAIOSFODNN7EXAMPLE"],
+      "invalid": ["", "cf0123456789abcdefgh", "CF0123456789ABCDEFG", "CF0123456789ABCDEFGHI", "CF0123456789ABCDEF/H", "CF0123456789ABCDEFGH\n"]
+    },
+    "storageBucket": {
+      "valid": ["acme-photos", "abc", "a1b", "123", "photos-2026", "status-files", "my-healthz", {"repeat": [["a", 63]]}],
+      "invalid": ["", "ab", "Acme", "acme.photos", "acme_photos", "-acme", "acme-", "acme photos", "acme/photos", "acme*", "xn--acme", "sthree-acme", "acme-s3alias", "acme--ol-s3", "acme--x-s3", "acme--table-s3", "filemeta", "healthz", "readyz", "status", "acme\n", {"repeat": [["a", 64]]}]
+    },
+    "storageSecretKey": {
+      "valid": ["wJalrXUtnFEMIK7MDENGbPxRfiCYEXAMPLEKEY12", {"repeat": [["A", 40]]}],
+      "invalid": ["", {"repeat": [["A", 39]]}, {"repeat": [["A", 41]]}, "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY", "wJalrXUtnFEMIK7MDENGbPxRfiCYEXAMPLEKEY1\n"]
+    },
     "timeZone": {
       "valid": ["UTC", "Europe/London", "America/Argentina/Buenos_Aires", "Asia/Kolkata", "America/Port-au-Prince"],
       "invalid": ["", "/Europe", "Europe/", "Europe//London", "../etc/passwd", "Europe/London\n", "Europe London", "A/B/C/D", "Europe/London;x"]
@@ -1469,9 +1735,17 @@
         }
       ]
     },
+    "websiteName": {
+      "valid": ["shop.acme.example.com", "orders-1c16.internal", "worker", "a"],
+      "invalid": ["", "Shop.example.com", "-shop.example.com", "shop..example.com", "shop.example.com.", "shop example", "shop_example", { "repeat": [["a.", 127]] }]
+    },
     "wordpressLocale": {
       "valid": ["en_GB", "de_DE_formal", "fr_FR", "ja", "pt_PT_ao90", "haw_US"],
       "invalid": ["", "EN_GB", "en-GB", "en_GBR", "e", "english", "en_GB\n"]
+    },
+    "wordpressPackageUrl": {
+      "valid": ["https://example.com/plugin.zip", "https://downloads.example.org:8443/themes/shop-2.1.zip?key=abc&v=2", "https://cdn.example.com/a%20b/plugin.zip"],
+      "invalid": ["", "http://example.com/plugin.zip", "https://user:pw@example.com/plugin.zip", "https://example.com", "https://-x.example/p.zip", "https://example.com/a b.zip", "https://example.com/\"x.zip", "ftp://example.com/p.zip", "/tmp/plugin.zip", "https://example.com/p.zip\n", {"repeat": ["https://example.com/", ["a", 990]]}]
     },
     "wordpressSlug": {
       "valid": ["akismet", "woocommerce", "twentytwentyfive", "hello", "my_plugin.v2", "Plugin-Name"],

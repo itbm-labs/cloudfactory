@@ -4,14 +4,21 @@ namespace App\Services;
 
 use App\Enums\AgentAction;
 use App\Enums\JobState;
+use App\Enums\WebsiteStatus;
+use App\Http\Controllers\Api\BackupController;
 use App\Models\AgentJob;
 use App\Models\Database;
 use App\Models\DatabaseUser;
+use App\Models\Server;
 use App\Models\Website;
 use Illuminate\Support\Collection;
 
 /**
  * Removes a website.
+ *
+ * G15: the agent first makes a last backup of the website, so that a user can restore the
+ * deleted website with its newest data (WebsiteRebuild). A backup that fails does not stop
+ * the removal: the earlier backups stay.
  *
  * The agent of the server of the website removes the website, with its databases and its
  * database users in the database servers on that server (DeleteWebsite).
@@ -26,15 +33,51 @@ class WebsiteRemoval
     /** The payload value that tells JobOutcome to continue with the removal of the website. */
     public const THEN = 'removeWebsite';
 
+    /** The payload value of the last backup before the removal (G15). */
+    public const AFTER_BACKUP = 'thenRemoveWebsite';
+
     public function __construct(private JobDispatcher $jobs) {}
 
-    /** Starts the removal. It gives the first job. */
+    /** Starts the removal. It gives the first job: the last backup, when the website has backups. */
     public function start(Website $website): AgentJob
+    {
+        $open = AgentJob::where(['website_id' => $website->id, 'action' => AgentAction::Backup])->whereIn('state', [JobState::Queued, JobState::Running])->get();
+        if ($last = $open->first(fn (AgentJob $j) => $j->payload[self::AFTER_BACKUP] ?? false)) {
+            return $last;
+        }
+        $backup = BackupController::hasTarget() && $website->backups_enabled !== false && $website->status !== WebsiteStatus::Failed
+            && in_array($website->server->state, Server::WORKING, true) && ! BackupController::movingServerOf($website);
+        if ($backup) {
+            return BackupController::start($this->jobs, $website, 'manual', "Last backup of {$website->name} before the removal", [self::AFTER_BACKUP => true]);
+        }
+
+        return $this->removeDatabasesFirst($website);
+    }
+
+    /**
+     * A backup ended (JobOutcome). After the last backup and the other backups that run, the
+     * removal continues, also when a backup failed.
+     */
+    public static function backupFinished(AgentJob $job): void
+    {
+        if ($job->action !== AgentAction::Backup || ! ($job->payload[self::AFTER_BACKUP] ?? false) || ! ($website = Website::find($job->website_id))) {
+            return;
+        }
+        $open = AgentJob::where(['website_id' => $website->id, 'action' => AgentAction::Backup])->whereIn('state', [JobState::Queued, JobState::Running])->exists();
+        if (! $open) {
+            app(self::class)->removeDatabasesFirst($website);
+        }
+    }
+
+    /** The databases and the users on a different server go first. It gives the first job. */
+    private function removeDatabasesFirst(Website $website): AgentJob
     {
         [$databases, $users] = self::remote($website);
         if ($databases->isEmpty() && $users->isEmpty()) {
             return $this->removeWebsite($website);
         }
+        // G15: the record keeps these databases and users after the panel removes them.
+        WebsiteRebuild::recordDeleted($website, removing: true);
         $first = null;
         foreach ($users as $user) {
             $first ??= $this->jobs->dispatch($user->databaseServer->server, AgentAction::DeleteDatabaseUser, [

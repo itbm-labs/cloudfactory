@@ -2,6 +2,8 @@
 
 namespace App\Services\Exports;
 
+use App\Services\Dns\ZoneFile;
+
 /**
  * The zone file (RFC 1035) of a DNS zone in an account export. Most DNS providers can import
  * it. The lines are the lines that the agent writes for Knot DNS (agent/internal/actions/dns.go,
@@ -37,24 +39,6 @@ class ZoneText
     /** @param array{name: string, type: string, ttl: int, value: string, priority: ?int} $r */
     private static function line(array $r): string
     {
-        $data = match ($r['type']) {
-            'CNAME', 'NS' => $r['value'].'.',
-            'MX', 'SRV' => ((int) $r['priority']).' '.$r['value'].'.',
-            'TXT' => self::quote($r['value']),
-            default => $r['value'],
-        };
-
-        return "{$r['name']} {$r['ttl']} IN {$r['type']} {$data}";
-    }
-
-    /** The text of a TXT record as strings of at most 255 characters (agent: quoteTxt). */
-    private static function quote(string $text): string
-    {
-        $parts = [];
-        foreach (str_split($text, 255) as $part) {
-            $parts[] = '"'.strtr($part, ['\\' => '\\\\', '"' => '\\"']).'"';
-        }
-
-        return implode(' ', $parts ?: ['""']);
+        return "{$r['name']} {$r['ttl']} IN {$r['type']} ".ZoneFile::data($r['type'], $r['value'], $r['priority']);
     }
 }

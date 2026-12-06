@@ -20,6 +20,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"net"
 	"sync"
 
@@ -178,12 +179,14 @@ func RegisterError(code string, err error) {
 	known.errs[code] = err
 }
 
-// codesOf gives the names of the known errors that err is.
+// codesOf gives the names of the known errors that err is. err can have an Error of an
+// earlier request, whose method Is takes the lock too: errors.Is runs after the lock.
 func codesOf(err error) []string {
 	known.Lock()
-	defer known.Unlock()
+	errs := maps.Clone(known.errs)
+	known.Unlock()
 	var codes []string
-	for code, k := range known.errs {
+	for code, k := range errs {
 		if errors.Is(err, k) {
 			codes = append(codes, code)
 		}

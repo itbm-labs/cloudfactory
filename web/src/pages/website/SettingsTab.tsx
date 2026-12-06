@@ -1,12 +1,14 @@
 import { type ReactNode, useState } from "react";
 import { isProviderOf, plansToGive, providerName } from "../../api/customerTree";
 import { useAction, useStore } from "../../api/hooks";
+import { limitNotApplied } from "../../api/selectors";
 import { setLimits, setWebsitePlan } from "../../api/store";
-import type { Customer, Limits, State, Website } from "../../api/types";
+import type { Customer, Limits, State, UnappliedLimit, Website } from "../../api/types";
 import { Card, Field, FormError } from "../../components/ui";
 import { GB, MB } from "../../lib/format";
 import { DISK_LIMIT_NOT_APPLIED } from "../../lib/labels";
 import { MaintenanceCard } from "./MaintenanceCard";
+import { ProjectCard } from "./ProjectCard";
 import { TransferDialog } from "./TransferDialog";
 
 /**
@@ -63,14 +65,14 @@ export function SettingsTab({ website }: { website: Website }) {
     return setLimits(website.id, limits);
   });
   // Audit item U4: the field of a limit that the server does not apply says so.
-  const diskHint = website.diskLimitApplied === false ? <span className="note-warning">{DISK_LIMIT_NOT_APPLIED}</span> : undefined;
+  const hint = (limit: UnappliedLimit) => (limitNotApplied(website, limit) ? <span className="note-warning">{DISK_LIMIT_NOT_APPLIED}</span> : undefined);
   const fields: [keyof typeof form, string, ReactNode?][] = [
     ["vcpus", "CPU (vCPU)"],
     ["memory", "Memory (MB)"],
-    ["disk", "Disk (GB)", diskHint],
-    ["io", "Disk I/O (MB/s)"],
-    ["iops", "Disk operations (IOPS, 0 is no limit)"],
-    ["inodes", "Files (0 is from the disk limit)", diskHint],
+    ["disk", "Disk (GB)", hint("diskBytes")],
+    ["io", "Disk I/O (MB/s)", hint("diskIoBytesPerSecond")],
+    ["iops", "Disk operations (IOPS, 0 is no limit)", hint("diskIops")],
+    ["inodes", "Files (0 is from the disk limit)", hint("inodes")],
     ["processes", "Processes"],
   ];
   return (
@@ -79,7 +81,7 @@ export function SettingsTab({ website }: { website: Website }) {
         <form className="card-body" noValidate onSubmit={(e) => { e.preventDefault(); void save.run(); }}>
           <FormError error={save.error} />
           <p className="muted" style={{ marginBottom: 14 }}>{isAdmin
-            ? "cgroup v2 applies these limits to the container of the website. The plan sets the default values."
+            ? "The kernel limits the CPU, the memory, the processes and the disk speed. A user quota or the disk image limits the disk space and the files. The edge proxy blocks the website after it uses its bandwidth for the month. The plan sets the default values."
             : state.session.user.role === "owner"
               ? "The server applies these limits to the website. They come from the plan. Only your provider can change them."
               : choosePlan
@@ -117,8 +119,11 @@ export function SettingsTab({ website }: { website: Website }) {
         </div>
       </Card>
       <MaintenanceCard website={website} />
-      {/* G33: an administrator, or a reseller, gives the website to a different customer. */}
-      {(isAdmin || state.session.user.role === "reseller") && (
+      {/* A preview follows the project of its website (docs/projects.md). */}
+      {!state.session.user.limitedWebsites && !website.previewOf && <ProjectCard website={website} />}
+      {/* G33: an administrator, or a reseller, gives the website to a different customer. A
+          reseller transfers only the websites of the customers below it. */}
+      {(isAdmin || (state.session.user.role === "reseller" && website.customerId !== state.session.contextId)) && (
         <Card title="Customer">
           <div className="card-body">
             <p>This website is a website of <strong>{customer?.name ?? "a customer"}</strong>.</p>

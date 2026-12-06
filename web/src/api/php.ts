@@ -41,6 +41,10 @@ export const setPhpExtensions = (websiteId: string, extensions: string[]) =>
 export const setPhpIni = (websiteId: string, phpIni: Record<string, string>) =>
   call(() => live.request<{ job: live.ApiJob | null }>("PUT", `/websites/${encodeURIComponent(websiteId)}/runtime`, { phpIni })).then((r) => track(r.job));
 
+/** Changes the number of PHP workers of a website. Null gives it the limit of its plan. */
+export const setPhpWorkers = (websiteId: string, phpWorkers: number | null) =>
+  call(() => live.request<{ job: live.ApiJob | null }>("PUT", `/websites/${encodeURIComponent(websiteId)}/runtime`, { phpWorkers })).then((r) => track(r.job));
+
 /** The text of the editor for the values of a website: one "key = value" line for each value. */
 export const phpIniText = (values: Record<string, string>) =>
   Object.entries(values).map(([k, v]) => `${k} = ${v}`).join("\n");

@@ -62,6 +62,7 @@
                 "value": "203.0.113.10",
                 "ttl": 300,
                 "priority": null,
+                "proxied": null,
                 "managed": "website"
             },
             {
@@ -71,6 +72,7 @@
                 "value": "2001:db8:10::1",
                 "ttl": 300,
                 "priority": null,
+                "proxied": null,
                 "managed": "website"
             },
             {
@@ -80,6 +82,7 @@
                 "value": "ns1.panel.example",
                 "ttl": 3600,
                 "priority": null,
+                "proxied": null,
                 "managed": "ns"
             },
             {
@@ -89,6 +92,7 @@
                 "value": "ns2.panel.example",
                 "ttl": 3600,
                 "priority": null,
+                "proxied": null,
                 "managed": "ns"
             },
             {
@@ -98,6 +102,7 @@
                 "value": "ns3.backup-dns.example",
                 "ttl": 3600,
                 "priority": null,
+                "proxied": null,
                 "managed": "ns"
             }
         ]

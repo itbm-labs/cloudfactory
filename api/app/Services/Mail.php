@@ -201,8 +201,13 @@ class Mail
     }
 
     public const ACTIONS = [
-        AgentAction::SetMailDomain, AgentAction::DeleteMailDomain, AgentAction::SetMailbox,
-        AgentAction::DeleteMailbox, AgentAction::SetMailAlias, AgentAction::DeleteMailAlias,
+        AgentAction::SetMailDomain,
+        AgentAction::SetMailDomainPolicy,
+        AgentAction::DeleteMailDomain,
+        AgentAction::SetMailbox,
+        AgentAction::DeleteMailbox,
+        AgentAction::SetMailAlias,
+        AgentAction::DeleteMailAlias,
     ];
 
     /** @throws ValidationException */

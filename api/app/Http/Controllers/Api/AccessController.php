@@ -11,6 +11,7 @@ use App\Services\Audit;
 use App\Services\JobDispatcher;
 use App\Services\WebsiteAccess;
 use App\Services\WebsiteEdge;
+use App\Services\WebsiteStatic;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -39,6 +40,7 @@ class AccessController extends Controller
         if (WebsiteAccess::of($website)['panelOnly'] === $panelOnly) {
             return response()->json(['access' => WebsiteAccess::forApi($website), 'job' => null]);
         }
+        abort_if($panelOnly && WebsiteStatic::of($website)['serving'], 409, 'The visitors get the static copy of this website. Serve WordPress first.');
         $job = $this->save($website, WebsiteAccess::change($website, $panelOnly), $panelOnly ? 'Allow only panel users' : 'Allow all visitors');
         Audit::record($request, 'Changed website access', $website->name.': '.($panelOnly ? 'panel users only' : 'all visitors'), $website->customer_id);
 
@@ -49,7 +51,7 @@ class AccessController extends Controller
     public function signOut(Request $request, string $websiteId): JsonResponse
     {
         $website = $this->refuseChange($request, $websiteId);
-        abort_unless(WebsiteAccess::on($website), 409, 'All visitors can open this website.');
+        abort_unless(WebsiteAccess::signsIn($website), 409, 'All visitors can open this website.');
         $job = $this->save($website, WebsiteAccess::withNewKey($website), 'Sign out all users of the website');
         Audit::record($request, 'Signed out all users of the panel-only website', $website->name, $website->customer_id);
 
@@ -57,13 +59,13 @@ class AccessController extends Controller
     }
 
     /**
-     * The address that signs the user in to the panel-only website, with a one-time ticket. The web
-     * panel sends the browser there at once.
+     * The address that signs the user in to the panel-only website, or to WordPress behind the
+     * static copy, with a one-time ticket. The web panel sends the browser there at once.
      */
     public function ticket(Request $request, string $websiteId): JsonResponse
     {
         $website = $this->refuseChange($request, $websiteId);
-        abort_unless(WebsiteAccess::on($website), 409, 'All visitors can open this website.');
+        abort_unless(WebsiteAccess::signsIn($website), 409, 'All visitors can open this website.');
         $data = $request->validate(['to' => ['sometimes', 'nullable', 'string', 'max:2048']]);
         Audit::record($request, 'Opened panel-only website', $website->name, $website->customer_id);
 

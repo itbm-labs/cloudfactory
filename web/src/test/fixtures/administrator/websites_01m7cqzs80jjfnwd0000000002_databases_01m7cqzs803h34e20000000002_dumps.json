@@ -1,0 +1,23 @@
+{
+    "request": "GET /websites/01m7cqzs80jjfnwd0000000002/databases/01m7cqzs803h34e20000000002/dumps",
+    "status": 200,
+    "body": {
+        "data": [
+            {
+                "id": "01m7cqzs80qna1y40000000001",
+                "databaseId": "01m7cqzs803h34e20000000002",
+                "direction": "export",
+                "status": "ready",
+                "fileName": "shopacme_9e69_shop-20261113-1420.sql.gz",
+                "sizeBytes": 189,
+                "receivedBytes": 189,
+                "replace": null,
+                "jobId": null,
+                "error": null,
+                "createdBy": "Olu Owner",
+                "createdAt": "2026-11-13T14:20:00+00:00",
+                "expiresAt": "2026-11-20T14:20:00+00:00"
+            }
+        ]
+    }
+}

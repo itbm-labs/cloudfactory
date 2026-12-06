@@ -6,11 +6,11 @@ use App\Services\EdgePages;
 use App\Services\WebsiteAccess;
 
 /**
- * The maintenance mode, the page cache, the panel-only mode and the pages of the brands
- * (docs/edge.md). The storefront of Acme is in maintenance mode, and the office of Acme can see
- * it. The website of Acme has a page cache that does not keep the member pages. Only panel users
- * can open the dashboard of Acme. Northwind Agency has its own texts for the maintenance page
- * and for the first page of a new website.
+ * The maintenance mode, the page cache, the panel-only mode, the static copy and the pages of the
+ * brands (docs/edge.md). The storefront of Acme is in maintenance mode, and the office of Acme can
+ * see it. The visitors of the website of Acme get its static copy from the page cache, which does
+ * not keep the member pages. Only panel users can open the dashboard of Acme. Northwind Agency
+ * has its own texts for the maintenance page and for the first page of a new website.
  */
 class EdgeSeeder extends AreaSeeder
 {
@@ -22,11 +22,12 @@ class EdgeSeeder extends AreaSeeder
             'message' => "We are adding the new spring collection.\n\nThe shop opens again at 14:00.",
             'since' => now()->subMinutes(40)->toIso8601ZuluString(),
         ]]]);
-        $this->website('acme.example.com')->update(['edge' => ['cache' => [
-            'enabled' => true,
-            'ttlSeconds' => 600,
-            'exclude' => ['/members/'],
-        ]]]);
+        $acme = $this->website('acme.example.com');
+        $acme->update(['edge' => [
+            'cache' => ['enabled' => true, 'ttlSeconds' => 600, 'exclude' => ['/members/']],
+            'static' => ['serving' => true, 'publishedAt' => now()->subHours(2)->toIso8601String(), 'files' => 214],
+            'access' => WebsiteAccess::withKey($acme),
+        ]]);
         $dashboard = $this->website('dashboard.acme.example.com');
         $dashboard->update(['edge' => ['access' => WebsiteAccess::change($dashboard, true)]]);
         EdgePages::save($this->customer('ops@northwind.example.com'), [

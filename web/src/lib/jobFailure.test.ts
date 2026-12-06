@@ -51,4 +51,12 @@ describe("the cause of a failed job (audit item U2)", () => {
     expect(resolvedFailures([failed, earlier, other]).size).toBe(0);
     expect(openFailures([later, failed, job({ id: "e", action: "Backup" })]).map((j) => j.id)).toEqual(["e"]);
   });
+
+  it("keeps the failed policy job of a mail domain open after a later job of another domain on the server", () => {
+    const policy = (over: Partial<Job>) => job({ action: "SetMailDomainPolicy", steps: ["Set catch-all address", "Set sender rules"], websiteId: undefined, serverId: "s1", ...over });
+    const failed = policy({ id: "a", title: "Add sender rules of a.example", ref: "mail-domain:a" });
+    const other = policy({ id: "b", title: "Change catch-all address of b.example", ref: "mail-domain:b", state: "succeeded", createdAt: "2026-11-14T09:05:00Z", finishedAt: "2026-11-14T09:06:00Z" });
+    expect(resolvedFailures([other, failed]).size).toBe(0);
+    expect(openFailures([other, failed]).map((j) => j.id)).toEqual(["a"]);
+  });
 });

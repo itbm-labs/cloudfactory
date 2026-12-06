@@ -56,9 +56,13 @@ type Query struct {
 	// From and To are the range of the times. A zero time has no limit.
 	From, To time.Time
 	Limit    int
-	// Forwarded are the destinations of the aliases and the forwarders of the domains that are
-	// not in Domains (Entry.sent).
+	// Forwarded are the destinations of the aliases, the forwarders and the catch-all addresses
+	// of the domains that are not in Domains (Entry.sent).
 	Forwarded map[string]bool
+	// CatchAll are the catch-all addresses of the domains that are not in Domains. At RCPT TO,
+	// the mail server changes an address that does not exist to the catch-all address, and
+	// the log has only the catch-all address. The sender sees "@" and the domain in its place.
+	CatchAll map[string]bool
 }
 
 // Cursor is a place in the journal: the next search gives the lines before it.
@@ -266,7 +270,8 @@ func (q *Query) match(e Entry) (Entry, bool) {
 //   - When the sender or the mailbox is in the domains, the entry has the recipients in the
 //     domains and the recipients that the client sent in RCPT TO. The destinations of an alias
 //     or a forwarder of a different customer are of that customer, so the entry does not have
-//     them.
+//     them. The catch-all address of a different customer is also of that customer, so the
+//     entry has "@" and the domain of that address in its place.
 //   - Else the entry has only the recipients in the domains. The mailbox and the address of
 //     its client are of a different customer, so the entry does not have them.
 //   - With no recipient left, the entry is not visible.
@@ -277,7 +282,14 @@ func (q *Query) Visible(e Entry) (Entry, bool) {
 	own := q.has(e.Sender) || q.has(e.Account)
 	var rcpts []string
 	for _, r := range e.Recipients {
-		if q.has(r) || own && e.sent(r, q.Forwarded) {
+		switch {
+		case q.has(r):
+			rcpts = append(rcpts, r)
+		case own && q.CatchAll[r]:
+			if domain := "@" + r[strings.LastIndexByte(r, '@')+1:]; !slices.Contains(rcpts, domain) {
+				rcpts = append(rcpts, domain)
+			}
+		case own && e.sent(r, q.Forwarded):
 			rcpts = append(rcpts, r)
 		}
 	}

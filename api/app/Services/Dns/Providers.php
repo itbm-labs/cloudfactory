@@ -88,9 +88,10 @@ class Providers
     /**
      * The records that the provider has for a zone now, in the form of ZoneFile::parse, so that
      * Import::apply can add them. The list has no NS records of the zone itself: the provider
-     * keeps them.
+     * keeps them. At a provider with a proxy, an A, AAAA or CNAME record also has its setting
+     * ("proxied"). A record with no setting gets false.
      *
-     * @return list<array{line: int, text: string, name: string, type: string, ttl: int, value: string, priority: ?int, note: ?string}>
+     * @return list<array{line: int, text: string, name: string, type: string, ttl: int, value: string, priority: ?int, proxied: ?bool, note: ?string}>
      *
      * @throws ValidationException
      */
@@ -105,6 +106,7 @@ class Providers
         if (! is_array($list) || ! array_is_list($list)) {
             throw ValidationException::withMessages(['accountId' => "The plugin of {$account->providerName()} gave no list of records."]);
         }
+        $proxy = (bool) ($account->definition()['proxy'] ?? false);
         $records = [];
         foreach (array_slice($list, 0, InputRules::MAX_DNS_RECORDS_PER_ZONE) as $i => $r) {
             if (! is_array($r)) {
@@ -125,7 +127,8 @@ class Providers
             $records[] = [
                 'line' => $i + 1,
                 'text' => mb_substr(trim("{$name} {$ttl} {$type} ".($priority !== null ? "{$priority} " : '').$value), 0, 300),
-                'name' => $name, 'type' => $type, 'ttl' => $ttl, 'value' => $value, 'priority' => $priority, 'note' => null,
+                'name' => $name, 'type' => $type, 'ttl' => $ttl, 'value' => $value, 'priority' => $priority,
+                'proxied' => $proxy && in_array($type, Proxy::TYPES, true) ? ($r['proxied'] ?? false) === true : null, 'note' => null,
             ];
         }
 
@@ -141,15 +144,20 @@ class Providers
      * gives come from the account of the customer. Thus only the token in the public DNS proves
      * that the public DNS uses this zone (Zones::checkDelegation).
      *
+     * At a provider with a proxy, each record has "proxied": true or false for an A, AAAA or
+     * CNAME record, and null for the other records (Proxy).
+     *
      * @return array{error: ?string, state: array<string, mixed>}
      */
     public function sync(DnsZone $zone): array
     {
+        $proxy = Proxy::available($zone);
+        $proxied = fn (string $type, ?bool $value) => $proxy ? ['proxied' => in_array($type, Proxy::TYPES, true) ? (bool) $value : null] : [];
         // The provider keeps the NS records of the zone itself.
         $records = $zone->records()->where(fn ($q) => $q->whereNull('managed')->orWhere('managed', '!=', DnsRecord::NS))
             ->orderBy('name')->orderBy('type')->orderBy('id')->get()
-            ->map(fn (DnsRecord $r) => ['name' => $r->name, 'type' => $r->type, 'ttl' => $r->ttl, 'value' => $r->value, 'priority' => $r->priority])->all();
-        $claim = ['name' => DomainPolicy::CHALLENGE, 'type' => 'TXT', 'ttl' => self::CLAIM_TTL, 'value' => $this->policy->claimToken($zone->customer_id, $zone->name), 'priority' => null];
+            ->map(fn (DnsRecord $r) => ['name' => $r->name, 'type' => $r->type, 'ttl' => $r->ttl, 'value' => $r->value, 'priority' => $r->priority, ...$proxied($r->type, $r->proxied)])->all();
+        $claim = ['name' => DomainPolicy::CHALLENGE, 'type' => 'TXT', 'ttl' => self::CLAIM_TTL, 'value' => $this->policy->claimToken($zone->customer_id, $zone->name), 'priority' => null, ...$proxied('TXT', null)];
         if (! collect($records)->contains(fn (array $r) => $r['name'] === $claim['name'] && $r['type'] === 'TXT' && $r['value'] === $claim['value'])) {
             $records[] = $claim;
         }

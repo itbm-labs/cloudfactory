@@ -16,7 +16,9 @@ import { AutoresponderDialog } from "./Autoresponder";
 import { FilterRulesDialog } from "./FilterRules";
 import { MailboxBackupsDialog } from "./MailboxBackups";
 import { MailLogsCard } from "./MailLogs";
+import { CatchAllDialog, SenderRulesDialog } from "./MailPolicy";
 import { CopyField } from "./website/AccessTab";
+import { DeletedMailboxesCard } from "../features/RecentlyDeleted";
 
 const PURPOSE: Record<string, string> = {
   mx: "Other mail servers send the mail of the domain to this server",
@@ -163,6 +165,7 @@ export function EmailPage() {
           ]}
         />
         {tab === "mailboxes" && <MailboxesCard boxes={boxes} aliases={aliases} domains={domains} domainId={filter} onDomain={setDomainId} search={wanted} />}
+        {tab === "mailboxes" && <DeletedMailboxesCard domainId={filter} />}
         {tab === "forwarders" && <ForwardersCard forwarders={forwarders} domains={domains} domainId={filter} onDomain={setDomainId} />}
         {tab === "domains" && <DomainsCard domains={domains} onShowMailboxes={(id) => { setDomainId(id); setTab("mailboxes"); }} onShowLogs={(id) => { setDomainId(id); setTab("logs"); }} />}
         {tab === "logs" && <MailLogsCard domains={domains} domainId={filter} onDomain={setDomainId} />}
@@ -184,6 +187,8 @@ function DomainsCard({ domains, onShowMailboxes, onShowLogs }: { domains: MailDo
   const customers = contextCustomers(state);
   const [creating, setCreating] = useState(false);
   const [showing, setShowing] = useState<string | null>(null);
+  const [catchAll, setCatchAll] = useState<string | null>(null);
+  const [senderRules, setSenderRules] = useState<string | null>(null);
   const [removing, setRemoving] = useState<MailDomain | null>(null);
   const check = useAction(checkMailDomain);
   const retry = useAction(retryMailDomain);
@@ -191,6 +196,8 @@ function DomainsCard({ domains, onShowMailboxes, onShowLogs }: { domains: MailDo
   const customer = (id: string) => state.customers.find((c) => c.id === id);
   const showCustomer = customers.length > 1 || domains.some((d) => d.customerId !== customers[0]?.id);
   const shown = domains.find((d) => d.id === showing);
+  const catchAllOf = domains.find((d) => d.id === catchAll);
+  const senderRulesOf = domains.find((d) => d.id === senderRules);
   const list = usePaged(domains, (d, q) => d.name.includes(q) || (customer(d.customerId)?.name ?? "").toLowerCase().includes(q));
 
   return (
@@ -220,6 +227,7 @@ function DomainsCard({ domains, onShowMailboxes, onShowLogs }: { domains: MailDo
                 <tr key={d.id}>
                   <td>
                     <strong>{d.name}</strong>
+                    {d.catchAll && <span className="cell-sub">Catch-all: {d.catchAll}@{d.name}</span>}
                     {showCustomer && <span className="cell-sub">{customer(d.customerId)?.name ?? "Removed customer"}</span>}
                   </td>
                   <td><Status tone={status.tone}>{status.label}</Status>{d.status === "failed" && <span className="cell-sub">The server could not add the domain. Try again.</span>}</td>
@@ -234,6 +242,10 @@ function DomainsCard({ domains, onShowMailboxes, onShowLogs }: { domains: MailDo
                       <RowMenu label={`Actions for the mail domain ${d.name}`} actions={[
                         ...(d.status === "failed" ? [{ label: "Try again", onSelect: () => void retry.run(d.id) }] : []),
                         ...(d.records.length > 0 ? [{ label: "Show DNS records", onSelect: () => setShowing(d.id) }, { label: "Check DNS now", onSelect: () => void check.run(d.id) }] : []),
+                        ...(d.status === "active" ? [
+                          { label: "Catch-all address", onSelect: () => setCatchAll(d.id) },
+                          { label: "Sender rules", onSelect: () => setSenderRules(d.id) },
+                        ] : []),
                         { label: "Show the delivery log", onSelect: () => onShowLogs(d.id) },
                         { label: "Remove", danger: true, onSelect: () => setRemoving(d) },
                       ]} />
@@ -250,6 +262,8 @@ function DomainsCard({ domains, onShowMailboxes, onShowLogs }: { domains: MailDo
       <Pager list={list} noun={["domain", "domains"]} />
       {creating && <AddDomainDialog onClose={() => setCreating(false)} />}
       {shown && <RecordsDialog domain={shown} checking={check.busy} onCheck={() => void check.run(shown.id)} onClose={() => setShowing(null)} />}
+      {catchAllOf && <CatchAllDialog domain={catchAllOf} mailboxes={state.mailboxes} aliases={state.mailAliases} onClose={() => setCatchAll(null)} />}
+      {senderRulesOf && <SenderRulesDialog domain={senderRulesOf} onClose={() => setSenderRules(null)} />}
       {removing && (
         removing.mailboxes + removing.aliases > 0 ? (
           <Modal title={`Remove mail domain ${removing.name}?`} onClose={() => setRemoving(null)} footer={<button type="button" className="btn btn-primary" onClick={() => setRemoving(null)}>Close</button>}>
@@ -452,6 +466,7 @@ function MailboxesCard({ boxes, aliases, domains, domainId, onDomain, search = "
   const [encrypting, setEncrypting] = useState<string | null>(null);
   const [answering, setAnswering] = useState<Mailbox | null>(null);
   const [filtering, setFiltering] = useState<{ mailbox: Mailbox; mailHost: string } | null>(null);
+  const [senderRules, setSenderRules] = useState<Mailbox | null>(null);
   const [backingUp, setBackingUp] = useState<Mailbox | null>(null);
   const [removing, setRemoving] = useState<Mailbox | null>(null);
   // "withKey": the password also opens the private key that the panel made.
@@ -476,6 +491,7 @@ function MailboxesCard({ boxes, aliases, domains, domainId, onDomain, search = "
   const toggle = (id: string) => setOpen((s) => { const next = new Set(s); if (!next.delete(id)) next.add(id); return next; });
   const encrypted = boxes.find((m) => m.id === encrypting);
   const reset = boxes.find((m) => m.id === resetting);
+  const senderRulesDomain = senderRules && domains.find((d) => d.id === senderRules.domainId);
 
   return (
     <Card title="Mailboxes">
@@ -511,7 +527,8 @@ function MailboxesCard({ boxes, aliases, domains, domainId, onDomain, search = "
               const status = MAIL_STATUS[m.status];
               const ratio = fullness(m);
               const own = aliases.get(m.address) ?? [];
-              const mailHost = domains.find((d) => d.id === m.domainId)?.mailHost;
+              const domain = domains.find((d) => d.id === m.domainId);
+              const mailHost = domain?.mailHost;
               // A search that found an alias shows the aliases of that mailbox.
               const expanded = open.has(m.id) || (list.q !== "" && own.some((a) => a.address.includes(list.q)));
               return (
@@ -547,6 +564,7 @@ function MailboxesCard({ boxes, aliases, domains, domainId, onDomain, search = "
                           { label: "Backups", onSelect: () => setBackingUp(m) },
                           { label: "Encryption", onSelect: () => setEncrypting(m.id) },
                           ...(mailHost ? [{ label: "Filter rules", onSelect: () => setFiltering({ mailbox: m, mailHost }) }] : []),
+                          ...(domain?.status === "active" ? [{ label: "Sender rules", onSelect: () => setSenderRules(m) }] : []),
                           { label: "Change size", onSelect: () => setEditing(m) },
                           { label: "New password", onSelect: () => (m.privateKey ? setResetting(m.id) : void change.run(m.id, { newPassword: true }).then((r) => { if (r.ok && r.value) setSecret({ address: m.address, password: r.value }); })) },
                         ] : []),
@@ -568,6 +586,7 @@ function MailboxesCard({ boxes, aliases, domains, domainId, onDomain, search = "
       {encrypted && <EncryptionDialog mailbox={encrypted} onClose={() => setEncrypting(null)} />}
       {answering && <AutoresponderDialog mailbox={answering} onClose={() => setAnswering(null)} />}
       {filtering && <FilterRulesDialog mailbox={filtering.mailbox} mailHost={filtering.mailHost} onClose={() => setFiltering(null)} />}
+      {senderRules && senderRulesDomain && <SenderRulesDialog domain={senderRulesDomain} mailbox={senderRules} onClose={() => setSenderRules(null)} />}
       {backingUp && <MailboxBackupsDialog mailbox={backingUp} onClose={() => setBackingUp(null)} />}
       {secret && <PasswordDialog address={secret.address} password={secret.password} mailboxId={secret.withKey ? boxes.find((m) => m.address === secret.address)?.id : undefined} onClose={() => setSecret(null)} />}
       {reset && <NewPasswordDialog mailbox={reset} onClose={() => setResetting(null)} onDone={(password) => { setResetting(null); if (password) setSecret({ address: reset.address, password, withKey: true }); }} />}

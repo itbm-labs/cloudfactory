@@ -534,7 +534,8 @@ them as a start for a different provider.
     "name": "Cloudflare",
     "path": "/dns/cloudflare",
     "dnssec": true,
-    "types": ["A", "AAAA", "CNAME", "MX", "TXT", "SRV", "CAA", "NS"],
+    "proxy": true,
+    "types": ["A", "AAAA", "CNAME", "HTTPS", "SVCB", "MX", "TXT", "SRV", "CAA", "TLSA", "NS", "DS"],
     "credentials": [
       { "id": "apiToken", "label": "API token", "secret": true, "hint": "Give the token the permissions Zone: Read and DNS: Edit." },
       { "id": "accountId", "label": "Account ID", "optional": true }
@@ -549,8 +550,15 @@ them as a start for a different provider.
 | `name` | The name that users see. Up to 40 characters. |
 | `path` | The path that gets the requests of the provider. |
 | `dnssec` | `true` when the plugin can turn DNSSEC on at the provider. The default is `false`. |
-| `types` | The record types that the provider takes. The default is all the types of the panel. The panel refuses a record of a different type in a zone at the provider. |
+| `proxy` | `true` when the provider has a proxy for web traffic, for example Cloudflare. The default is `false`. The panel then keeps a proxy setting for each A, AAAA and CNAME record, and sends it in `proxied`. Refer to [dns.md](dns.md#the-proxy-of-cloudflare). |
+| `types` | The record types that the provider takes. The default is all the types of the panel. The panel refuses a record of a different type in a zone at the provider, and it shows only these types in the form of a record. Give the list always, so that a new type of the panel does not go to a provider that does not take it. |
+| `maxPriority` | Optional. The largest priority that the provider takes for some types with a priority (HTTPS, MX, SRV and SVCB), for example `{ "HTTPS": 32767 }`. The default is 65535. |
+| `maxValueLength` | Optional. The largest number of characters of a value in the form of a zone file (the data after the type), from 1 to 8192. For example, a TXT value has quotation marks, and a backslash before each quotation mark and backslash. The default is the limit of each type in the panel. |
 | `credentials` | Up to 10 fields that a user fills in to add an account. `id` has letters and digits, and starts with a letter. `label` has up to 60 characters. `hint` has up to 200 characters. |
+
+The panel refuses a record above `maxPriority` or `maxValueLength` when the user saves it. It
+also refuses to move a zone with such a record to the provider. Thus one record does not stop
+each sync of the zone.
 
 A field with `"secret": true` is a secret, for example an API token. The panel keeps all the
 credentials encrypted. It never shows a secret again, and it shows the other fields only to
@@ -627,10 +635,29 @@ of an MX, CNAME or NS record is a host name with no dot at the end. `value` of a
 `<weight> <port> <target>`, and `priority` has its priority. `value` of a CAA record is
 `<flags> <tag> "<value>"`. `value` of a TXT record has no quotation marks.
 
-The answer to `records` uses the same form. The panel copies these records to a zone that moves
+- `proxied` is in each record only when the provider has `"proxy": true`. It is `true` or
+  `false` for an A, AAAA or CNAME record, and `null` for the other types. The panel is the
+  source of the setting. Set the proxy at the provider as `proxied` gives. A proxied record
+  keeps its `ttl` in the panel. The provider can use a different TTL for it.
+- `value` of a DS record is `<key tag> <algorithm> <digest type> <digest>`. The digest is in
+  upper case.
+- `value` of a TLSA record is `<usage> <selector> <matching type> <data>`. The data is in lower
+  case.
+- `value` of an HTTPS or SVCB record is `<target> <SvcParams>`, and `priority` has the
+  SvcPriority. The target is `.` or a host name with no dot at the end. The SvcParams have no
+  quotation marks, and they are in the order of their key numbers, for example
+  `. alpn=h3,h2 ipv4hint=203.0.113.10`. With the priority 0, `value` has only the target.
+
+Refer to [dns.md](dns.md#record-types) for the rules of each type.
+
+The answer to `records` uses the same form. Remove the quotation marks of the SvcParams, and
+put them in the order of their key numbers. With `"proxy": true`, give `proxied` for each A,
+AAAA and CNAME record. The panel copies these records to a zone that moves
 to the provider. It does not copy the NS records of the zone itself, a record of a type that the
 panel does not have, or a record that is not valid. The user sees the records that the panel did
-not copy.
+not copy. When `proxied` is `true` for a record that the zone has already, the panel turns on
+the proxy of that record. When it is `true` for a name of a website, the panel turns on the
+proxy of the records of the website.
 
 ### Errors
 

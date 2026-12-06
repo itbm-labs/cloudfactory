@@ -1,0 +1,47 @@
+{
+    "request": "GET /websites/01m7cqzs80jjfnwd0000000002/log-forwarders",
+    "status": 200,
+    "body": {
+        "data": [
+            {
+                "id": "01m7cqzs80fy5ezt0000000001",
+                "kind": "loki",
+                "name": "Grafana Cloud",
+                "url": "https://logs-prod-012.grafana.net/loki/api/v1/push",
+                "sources": [
+                    "access",
+                    "output",
+                    "error"
+                ],
+                "enabled": true,
+                "hasCredentials": true,
+                "createdAt": "2026-11-05T10:00:00+00:00",
+                "state": {
+                    "sent": 18240,
+                    "dropped": 12,
+                    "lastError": null,
+                    "lastSentAt": "2026-11-14T09:59:58Z"
+                }
+            },
+            {
+                "id": "01m7cqzs80fy5ezt0000000002",
+                "kind": "syslog",
+                "name": "Papertrail",
+                "url": "syslog+tls://logs5.papertrailapp.com:21234",
+                "sources": [
+                    "error"
+                ],
+                "enabled": true,
+                "hasCredentials": false,
+                "createdAt": "2026-11-11T10:00:00+00:00",
+                "state": {
+                    "sent": 12140,
+                    "dropped": 24,
+                    "lastError": null,
+                    "lastSentAt": "2026-11-14T09:59:18Z"
+                }
+            }
+        ],
+        "limit": 3
+    }
+}

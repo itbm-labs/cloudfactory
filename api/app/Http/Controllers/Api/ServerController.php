@@ -13,6 +13,7 @@ use App\Models\DatabaseServer;
 use App\Models\JoinToken;
 use App\Models\MailDomain;
 use App\Models\Server;
+use App\Models\ServerRecovery;
 use App\Services\AgentClient;
 use App\Services\Audit;
 use App\Services\Dns\Zones;
@@ -20,6 +21,7 @@ use App\Services\JobDispatcher;
 use App\Services\MailSettings;
 use App\Services\Mesh;
 use App\Services\PanelCertificate;
+use App\Services\PanelUpdates;
 use App\Services\Storage\StorageServers;
 use App\Validation\Input;
 use Illuminate\Http\JsonResponse;
@@ -248,6 +250,7 @@ class ServerController extends Controller
     public function installUpdates(Request $request, string $id): JsonResponse
     {
         $server = Server::findOrFail($id);
+        self::refusePanelUpdate($server);
         $policy = $request->validate(['policy' => ['sometimes', Rule::in(['security', 'all', 'tools'])]])['policy'] ?? null;
         $policy ??= $server->update_policy === 'all' ? 'all' : 'security';
         if ($policy === 'tools') {
@@ -268,6 +271,7 @@ class ServerController extends Controller
     public function reboot(Request $request, string $id): JsonResponse
     {
         $server = Server::findOrFail($id);
+        self::refusePanelUpdate($server);
         $busy = Server::where('id', '!=', $server->id)->where('state', 'rebooting')->get()
             ->first(fn (Server $s) => array_intersect($s->roles, $server->roles));
         if ($busy) {
@@ -284,6 +288,7 @@ class ServerController extends Controller
     public function updateAgent(Request $request, string $id): JsonResponse
     {
         $server = Server::findOrFail($id);
+        self::refusePanelUpdate($server);
         $version = config('cloudfactory.agent.latest_version');
         // CF-16: the agent refuses an older version unless an administrator allows it.
         $allowDowngrade = $request->validate(['allowDowngrade' => ['sometimes', 'boolean']])['allowDowngrade'] ?? false;
@@ -316,6 +321,10 @@ class ServerController extends Controller
         $server = Server::withCount(['websites', 'databaseServers'])->findOrFail($id);
         if ($server->local) {
             throw ValidationException::withMessages(['server' => 'This server has the panel. You cannot remove it.']);
+        }
+        // G04: the recovery reads the backups in the repository of the lost server.
+        if (ServerRecovery::where('server_id', $server->id)->where('state', '!=', ServerRecovery::COMPLETE)->exists()) {
+            throw ValidationException::withMessages(['server' => 'The panel recovers the parts of this server. Wait until the recovery is complete.']);
         }
         if ($server->websites_count > 0) {
             throw ValidationException::withMessages(['server' => "This server has {$server->websites_count} ".($server->websites_count === 1 ? 'website' : 'websites').'. Delete the websites first.']);
@@ -439,6 +448,18 @@ class ServerController extends Controller
             'websites' => $s->websites_count ?? null,
             'lastSeenAt' => $s->last_seen_at?->toIso8601String(),
         ];
+    }
+
+    /**
+     * G20: an update of the panel replaces the agent and the panel on the panel server, one
+     * job after the other. A different update of the agent, an installation of host updates or
+     * a reboot would stop it.
+     */
+    private static function refusePanelUpdate(Server $server): void
+    {
+        if ($server->local && PanelUpdates::active()) {
+            throw ValidationException::withMessages(['server' => 'The panel updates itself. Wait until the update is complete.']);
+        }
     }
 
     /**

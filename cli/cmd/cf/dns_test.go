@@ -134,6 +134,8 @@ func TestDnsChanges(t *testing.T) {
 	}{
 		{[]string{"dns", "create", "Example.com", "--customer", "C1"}, `POST /api/v1/dns-zones {"customerId":"C1","name":"example.com"}`},
 		{[]string{"dns", "set", "example.com", "R3", "--value", "mx2.mail.example", "--priority", "0", "--ttl", "300"}, `PATCH /api/v1/dns-zones/Z1/records/R3 {"priority":0,"ttl":300,"value":"mx2.mail.example"}`},
+		{[]string{"dns", "set", "example.com", "R3", "--proxied"}, `PATCH /api/v1/dns-zones/Z1/records/R3 {"proxied":true}`},
+		{[]string{"dns", "set", "example.com", "R3", "--no-proxied"}, `PATCH /api/v1/dns-zones/Z1/records/R3 {"proxied":false}`},
 		{[]string{"dns", "remove", "example.com", "R3"}, `DELETE /api/v1/dns-zones/Z1/records/R3`},
 		{[]string{"dns", "dnssec", "example.com", "on"}, `PUT /api/v1/dns-zones/Z1/dnssec {"enabled":true}`},
 		{[]string{"dns", "dnssec", "example.com", "off"}, `PUT /api/v1/dns-zones/Z1/dnssec {"enabled":false}`},
@@ -163,7 +165,7 @@ func TestDnsChanges(t *testing.T) {
 			t.Errorf("output:\n%s", out)
 		}
 	}
-	for _, args := range [][]string{{"dns", "dnssec", "example.com", "maybe"}, {"dns", "set", "example.com", "R3"}, {"dns", "add", "example.com", "TXT"}, {"dns", "explode", "example.com"}} {
+	for _, args := range [][]string{{"dns", "dnssec", "example.com", "maybe"}, {"dns", "set", "example.com", "R3"}, {"dns", "set", "example.com", "R3", "--proxied", "--no-proxied"}, {"dns", "add", "example.com", "TXT"}, {"dns", "explode", "example.com"}} {
 		if err := a.dispatch(ctx, args); err == nil {
 			t.Errorf("%v: no error", args)
 		}
@@ -253,6 +255,12 @@ func TestDnsAddShowsTheJobOfEachServer(t *testing.T) {
 	if len(*calls) != 1 || (*calls)[0] != `POST /api/v1/dns-zones/Z1/records {"name":"@","ttl":600,"type":"TXT","value":"v=spf1 -all"}` {
 		t.Errorf("calls: %v", *calls)
 	}
+	// The proxy of the DNS provider, for example Cloudflare.
+	*calls = nil
+	a.dispatch(context.Background(), []string{"dns", "add", "example.com", "A", "www", "192.0.2.1", "--proxied"})
+	if len(*calls) != 1 || (*calls)[0] != `POST /api/v1/dns-zones/Z1/records {"name":"www","proxied":true,"type":"A","value":"192.0.2.1"}` {
+		t.Errorf("calls: %v", *calls)
+	}
 	if !strings.Contains(out.String(), "Record R9: @ TXT v=spf1 -all\n") || !strings.Contains(out.String(), "Add TXT record to example.com: complete.\n") {
 		t.Errorf("output:\n%s", out)
 	}
@@ -325,7 +333,9 @@ func providerPanel(t *testing.T) (*httptest.Server, *[]string) {
 	const zone = `{"id":"Z1","name":"example.com","customerId":"C1","status":"active","serial":1794000000,"recordCount":3,` +
 		`"nameServers":["ada.ns.cloudflare.com","bob.ns.cloudflare.com"],"servers":[],` +
 		`"provider":{"accountId":"A1","accountName":"Main","name":"Cloudflare","state":"failed","error":"Cloudflare does not accept the API token.","active":false,"handover":{"endsAt":null}},` +
-		`"delegation":{"state":"here","nameServers":["ada.ns.cloudflare.com"]},"dnssec":{"enabled":false,"ds":null},"records":[]}`
+		`"delegation":{"state":"here","nameServers":["ada.ns.cloudflare.com"]},"dnssec":{"enabled":false,"ds":null},` +
+		`"records":[{"id":"R1","name":"@","type":"A","value":"203.0.113.10","ttl":300,"priority":null,"proxied":true,"managed":"website"},` +
+		`{"id":"R2","name":"@","type":"TXT","value":"v=spf1 -all","ttl":3600,"priority":null,"proxied":null,"managed":null}]}`
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		body, _ := io.ReadAll(r.Body)
@@ -442,6 +452,16 @@ func TestDnsZoneAtProvider(t *testing.T) {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("no %q in:\n%s", want, out)
 		}
+	}
+
+	// The records show the proxy of Cloudflare.
+	out.Reset()
+	if err := a.dispatch(ctx, []string{"dns", "records", "example.com"}); err != nil {
+		t.Fatal(err)
+	}
+	if lines := strings.Split(strings.TrimSpace(out.String()), "\n"); len(lines) != 3 || row(lines[0]) != "NAME TYPE VALUE PRIORITY TTL PROXIED FROM ID" ||
+		row(lines[1]) != "@ A 203.0.113.10 - 300 yes website R1" || row(lines[2]) != "@ TXT v=spf1 -all - 3600 - you R2" {
+		t.Errorf("output:\n%s", out)
 	}
 
 	for _, tc := range []struct {

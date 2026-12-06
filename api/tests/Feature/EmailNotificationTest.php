@@ -19,6 +19,7 @@ use App\Services\JobOutcome;
 use App\Services\Notifications\DemoMailTransport;
 use App\Services\Notifications\MailTransport;
 use App\Services\Notifications\Notifier;
+use App\Services\Notifications\Templates;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Queue;
 use Tests\TestCase;
@@ -236,6 +237,13 @@ class EmailNotificationTest extends TestCase
         $this->putJson('/api/v1/notification-templates/nothing', ['subject' => 'a', 'body' => 'b'])->assertNotFound();
 
         $this->deleteJson('/api/v1/notification-templates/job.failed')->assertOk()->assertJson(['changed' => false, 'subject' => NotificationEvent::JobFailed->defaultSubject()]);
+    }
+
+    public function test_the_default_templates_use_only_the_values_of_their_event(): void
+    {
+        foreach (NotificationEvent::cases() as $event) {
+            $this->assertSame([], Templates::unknownVariables($event, $event->defaultSubject().$event->defaultBody()), $event->value);
+        }
     }
 
     public function test_a_reseller_changes_only_the_templates_of_its_customers(): void

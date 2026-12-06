@@ -32,6 +32,7 @@ import (
 
 	agentv1 "github.com/itbm/cloudfactory/agent/gen/cloudfactory/agent/v1"
 	"github.com/itbm/cloudfactory/agent/internal/actions"
+	"github.com/itbm/cloudfactory/agent/internal/appunpack"
 	"github.com/itbm/cloudfactory/agent/internal/caddy"
 	"github.com/itbm/cloudfactory/agent/internal/config"
 	"github.com/itbm/cloudfactory/agent/internal/execx"
@@ -89,6 +90,35 @@ func main() {
 	// reads no settings of the agent.
 	if len(os.Args) == 3 && os.Args[1] == "log-search" {
 		if err := sitelogs.Main(os.Args[2], os.Stdin, os.Stdout); err != nil {
+			os.Exit(1)
+		}
+		return
+	}
+	// The new lines of the log of the containers of a website, for the log forwarding. The
+	// worker starts this command as the Unix user of the website (actions.FollowContainerLog),
+	// so it is not in the usage text. It reads no settings of the agent, and it runs until the
+	// worker stops it.
+	if len(os.Args) == 3 && os.Args[1] == sitelogs.FollowCommand {
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		err := sitelogs.Follow(ctx, os.Args[2], 0, os.Stdout)
+		stop()
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
+	// The unpack of an archive of an app pack. The worker starts this command as the Unix user
+	// of a website, in a unit with the limits of the website (actions.InstallApp), so it is not
+	// in the usage text. It reads no settings of the agent, and it reads the archive on the
+	// standard input.
+	if len(os.Args) > 1 && os.Args[1] == appunpack.Command {
+		o, err := appunpack.Args(os.Args[2:])
+		if err == nil {
+			err = appunpack.Main(o, os.Stdin, os.Stdout)
+		}
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}
 		return

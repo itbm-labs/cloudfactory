@@ -32,6 +32,7 @@ import (
 	"github.com/itbm/cloudfactory/agent/internal/hostupdate"
 	"github.com/itbm/cloudfactory/agent/internal/images"
 	"github.com/itbm/cloudfactory/agent/internal/jobs"
+	"github.com/itbm/cloudfactory/agent/internal/logship"
 	"github.com/itbm/cloudfactory/agent/internal/panel"
 	"github.com/itbm/cloudfactory/agent/internal/quadlet"
 	"github.com/itbm/cloudfactory/agent/internal/safefs"
@@ -40,6 +41,7 @@ import (
 	"github.com/itbm/cloudfactory/agent/internal/signature"
 	"github.com/itbm/cloudfactory/agent/internal/sitelogs"
 	"github.com/itbm/cloudfactory/agent/internal/status"
+	"github.com/itbm/cloudfactory/agent/internal/visitorstats"
 )
 
 // Second audit, the privilege boundary: the two processes of the agent service.
@@ -258,6 +260,7 @@ func newDeps(cfg config.Config, run execx.Runner) (*actions.Deps, error) {
 		// The images of the services have the version of the agent. The release signs them.
 		ServiceImage: func(name string) string { return cfg.Registry + "/" + name + ":" + version },
 		EdgeImage:    cfg.Registry + "/edge:" + version,
+		Registry:     cfg.Registry,
 		AgentBinary:  binaryPath,
 		SftpImage:    cfg.Registry + "/sftp:" + version,
 		MailImage:    cfg.Registry + "/mail:" + version,
@@ -345,31 +348,75 @@ func prepareWorker(cfg config.Config, uid, gid int) error {
 			return err
 		}
 	}
-	if err := ownJobs(cfg.DataDir, uid, gid); err != nil {
+	return ownWorkerDirs(cfg.DataDir, uid, gid)
+}
+
+// ownWorkerDirs gives the worker the directories of the data directory that it writes.
+func ownWorkerDirs(dataDir string, uid, gid int) error {
+	if err := ownJobs(dataDir, uid, gid); err != nil {
 		return err
 	}
-	if err := ownLogs(cfg.DataDir, uid, gid); err != nil {
+	if err := ownLogs(dataDir, uid, gid); err != nil {
 		return err
 	}
-	if err := ownWorkerDir(cfg.DataDir, edgeHooksDir, uid, gid); err != nil {
+	if err := ownWorkerDir(dataDir, edgeHooksDir, uid, gid); err != nil {
 		return err
 	}
-	return ownImports(cfg.DataDir, uid, gid)
+	if err := ownWorkerDir(dataDir, logshipDir, uid, gid); err != nil {
+		return err
+	}
+	if err := ownWorkerDir(dataDir, statsDir, uid, gid); err != nil {
+		return err
+	}
+	if err := ownWorkerDir(dataDir, geoipDir, uid, gid); err != nil {
+		return err
+	}
+	if err := ownDumps(dataDir, uid, gid); err != nil {
+		return err
+	}
+	if err := ownImports(dataDir, uid, gid); err != nil {
+		return err
+	}
+	return ownApps(dataDir, uid, gid)
 }
 
 // logsDir is the directory of the access logs of the websites in the data directory. Only the
 // worker can open it (sitelogs.Store).
 const logsDir = "logs"
 
+// logshipDir is the directory of the log forwarders of the websites in the data directory. The
+// files have credentials, so only the worker can open it (logship.Manager).
+const logshipDir = "logship"
+
+// statsDir is the directory of the visitor statistics of the websites in the data directory,
+// and geoipDir is the directory of the country database. Only the worker can open them
+// (visitorstats.Aggregator and visitorstats.Geo).
+const (
+	statsDir = "stats"
+	geoipDir = "geoip"
+)
+
 // ownLogs gives the directory of the access logs to the worker.
 func ownLogs(dataDir string, uid, gid int) error {
 	return ownWorkerDir(dataDir, logsDir, uid, gid)
+}
+
+// ownDumps gives the directory of the dump files of the database imports to the worker
+// (actions.DumpsDir). The worker downloads the files and reads them as streams.
+func ownDumps(dataDir string, uid, gid int) error {
+	return ownWorkerDir(dataDir, "database-dumps", uid, gid)
 }
 
 // ownImports gives the directory of the import archives to the worker (actions.ImportsDir).
 // The worker reads the archives as streams: root never opens them.
 func ownImports(dataDir string, uid, gid int) error {
 	return ownWorkerDir(dataDir, "imports", uid, gid)
+}
+
+// ownApps gives the directory of the installs of apps to the worker (actions.AppsDir): the
+// downloaded archives and the progress of each install.
+func ownApps(dataDir string, uid, gid int) error {
+	return ownWorkerDir(dataDir, actions.AppsDir, uid, gid)
 }
 
 // ownWorkerDir makes the directory name in the data directory for the worker, or gives it to
@@ -591,18 +638,25 @@ func work(ctx context.Context, cfg config.Config, g gate.Gate) error {
 	gv := gvisor.Installer{Root: gvisorRoot, BinDir: gvisorBin}
 	reporter := panel.New(cfg.PanelURL, cfg.AgentToken, &cert, cfg.PanelServerCertificateSHA256, cfg.PanelCASHA256)
 	dialLocal(reporter, deps)
-	// The parts of an account export go to the panel on the connection of the reports.
+	// The parts of an account export and the database exports go to the panel on the
+	// connection of the reports.
+	deps.Dumps = reporter
 	deps.Exports = reporter
 	deps.TerminalPanel = reporter
 	deps.PanelDownload = reporter.Download
+	// G20: the update of the panel checks that the new panel API answers.
+	deps.PanelEvent = func(ctx context.Context, jobID string, step int) error {
+		return reporter.JobEvent(ctx, jobID, panel.Event{State: "running", Step: step})
+	}
 
 	h := deps.Host
-	// FR-202: the disk I/O limit needs the disk of the websites. The disk limit is a user
-	// quota on its file system, or the size of a disk image.
+	// FR-202: the disk I/O limits of a website with a directory need the disk of the websites.
+	// A website with a disk image has them on the loop device of the image. The disk limit is
+	// a user quota on the file system of the websites, or the size of a disk image.
 	if dev, err := h.BlockDevice(ctx, cfg.SitesDir); err == nil {
 		deps.BlockDevice = dev
 	} else {
-		slog.Warn("no disk I/O limits", "err", err)
+		slog.Warn("no disk I/O limits for the websites with a directory", "err", err)
 	}
 	if deps.QuotaMount = h.QuotaMount(ctx, cfg.SitesDir); deps.QuotaMount == "" {
 		if deps.SiteDiskLimits() {
@@ -614,6 +668,11 @@ func work(ctx context.Context, cfg config.Config, g gate.Gate) error {
 		// The websites that were there before the quotas were on get their limits now.
 		slog.Error("set the disk limits of the websites", "err", err)
 	}
+	// The websites with a directory get their disk I/O limits on the disk that the agent found
+	// now, also when the disk is different from the disk at the last start.
+	if err := deps.ApplyIOLimits(ctx); err != nil {
+		slog.Error("set the disk I/O limits of the websites", "err", err)
+	}
 	// The status report tells the panel when the server does not apply the disk limit of a
 	// database server.
 	if deps.DBQuotaMount = deps.DatabaseQuotaMount(ctx); deps.DBQuotaMount == "" {
@@ -622,7 +681,23 @@ func work(ctx context.Context, cfg config.Config, g gate.Gate) error {
 	// The access log of the edge proxy. The receiver listens before the edge proxy starts, so
 	// that Caddy can send the first entries.
 	deps.AccessLogs = &sitelogs.Store{Dir: filepath.Join(cfg.DataDir, logsDir)}
-	receiver := &sitelogs.Receiver{Addr: net.JoinHostPort(quadlet.ServiceAddress, strconv.Itoa(quadlet.EdgeLogPort)), Store: deps.AccessLogs}
+	// The log forwarding of the websites gets each entry of the access log, and the new lines
+	// of the log of the containers (docs/log-forwarding.md).
+	deps.LogShip = &logship.Manager{Dir: filepath.Join(cfg.DataDir, logshipDir), Follow: deps.FollowContainerLog}
+	go deps.LogShip.Run(ctx)
+	// The visitor statistics of the websites count each entry of the access log, and the
+	// country database gives the country of each visitor (docs/visitor-statistics.md). The
+	// agent downloads the database only while a website has statistics on.
+	deps.Geo = &visitorstats.Geo{Dir: filepath.Join(cfg.DataDir, geoipDir), Source: cfg.GeoIP}
+	deps.VisitorStats = &visitorstats.Aggregator{Dir: filepath.Join(cfg.DataDir, statsDir), Country: deps.Geo.Country, OnEnable: deps.Geo.Wake}
+	statsDone := make(chan struct{})
+	go func() {
+		deps.VisitorStats.Run(ctx)
+		close(statsDone)
+	}()
+	go deps.Geo.Run(ctx, func() bool { return deps.VisitorStats.Enabled() > 0 })
+	receiver := &sitelogs.Receiver{Addr: net.JoinHostPort(quadlet.ServiceAddress, strconv.Itoa(quadlet.EdgeLogPort)), Store: deps.AccessLogs,
+		Taps: []func(string, sitelogs.Access){deps.LogShip.Access, deps.VisitorStats.Access}}
 	go receiver.Run(ctx)
 	// The calls of the edge proxy: a purge of the page cache from a website.
 	startEdgeHooks(ctx, cfg, deps)
@@ -667,8 +742,12 @@ func work(ctx context.Context, cfg config.Config, g gate.Gate) error {
 	}()
 	runner := &jobs.Runner{Dir: filepath.Join(cfg.DataDir, "jobs"), Reporter: reporter,
 		Timeout: time.Duration(cfg.JobTimeoutMinutes) * time.Minute, LongTimeout: time.Duration(cfg.LongJobTimeoutMinutes) * time.Minute}
-	deps.OtherJobs = runner.Running
+	deps.OtherJobs = runner.RunningExcept
 	if job, ok := deps.ResumeReboot(); ok {
+		runner.Resume(job)
+	}
+	// G20: an update of the panel that stopped with the agent continues, or goes back.
+	if job, ok := deps.ResumePanelUpdate(runner.Finished); ok {
 		runner.Resume(job)
 	}
 	collector := status.Collector{Run: g, Apt: apt, AgentVersion: version, GVisorVersion: gv.Current, Services: []string{"cf-agent", "ssh", "cf-sftp"}, UserServices: []string{host.EdgeUser + ":cf-edge.service"}, DiskPath: cfg.SitesDir, Net: &status.NetCounter{}, Extra: deps.FillReport}
@@ -690,6 +769,12 @@ func work(ctx context.Context, cfg config.Config, g gate.Gate) error {
 	runner.Wait()
 	// The sessions of the web terminal end when ctx ends. They report their end to the panel.
 	deps.WaitTerminals(10 * time.Second)
+	// The visitor statistics write the current day of each website.
+	cancel()
+	select {
+	case <-statsDone:
+	case <-time.After(10 * time.Second):
+	}
 	return err
 }
 

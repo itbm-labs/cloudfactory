@@ -51,6 +51,7 @@
                 "dnsCheckedAt": "2026-11-14T08:00:00+00:00",
                 "mailboxes": 4,
                 "aliases": 2,
+                "catchAll": "info",
                 "createdAt": "2026-08-14T10:00:00+00:00"
             }
         ]

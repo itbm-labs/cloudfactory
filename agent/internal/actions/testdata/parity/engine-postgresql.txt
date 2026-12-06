@@ -22,7 +22,11 @@ $ runuser -u db-01jbq3z5k8n6t4w2x9y7r5p3d2 -- env XDG_RUNTIME_DIR=/run/user/1000
   | REVOKE CONNECT ON DATABASE postgres, template1 FROM PUBLIC;
   | DO $$DECLARE r name; BEGIN
   |   FOR r IN SELECT rolname FROM pg_roles WHERE rolname LIKE 'cfrestore\_%' AND NOT EXISTS (SELECT FROM pg_stat_activity WHERE usename = rolname) LOOP
-  |     EXECUTE format('DROP ROLE IF EXISTS %I', r);
+  |     EXECUTE format('ALTER ROLE %I NOLOGIN PASSWORD NULL', r);
+  |     BEGIN
+  |       EXECUTE format('DROP ROLE IF EXISTS %I', r);
+  |     EXCEPTION WHEN dependent_objects_still_exist THEN NULL;
+  |     END;
   |   END LOOP;
   | END$$;
 $ runuser -u db-01jbq3z5k8n6t4w2x9y7r5p3d2 -- env XDG_RUNTIME_DIR=/run/user/10002 podman exec -i cf-postgresql-01jbq3z5k8n6t4w2x9y7r5p3d2 psql --username=postgres --set=ON_ERROR_STOP=1 --tuples-only --no-align
@@ -176,11 +180,17 @@ $ runuser -u db-01jbq3z5k8n6t4w2x9y7r5p3d2 -- env XDG_RUNTIME_DIR=/run/user/1000
 == Backup
 steps: Snapshot files | Dump databases | Upload to object storage | Apply retention
 long: true
-$ runuser -u db-01jbq3z5k8n6t4w2x9y7r5p3d2 -- env XDG_RUNTIME_DIR=/run/user/10002 podman exec cf-postgresql-01jbq3z5k8n6t4w2x9y7r5p3d2 pg_dump --username=postgres --format=custom --no-owner --no-privileges acme_x7k2_shop
+$ runuser -u db-01jbq3z5k8n6t4w2x9y7r5p3d2 -- env XDG_RUNTIME_DIR=/run/user/10002 podman exec cf-postgresql-01jbq3z5k8n6t4w2x9y7r5p3d2 pg_dump --username=postgres --format=custom --no-owner --no-privileges --exclude-extension=postgis --exclude-extension=vector acme_x7k2_shop
+$ runuser -u db-01jbq3z5k8n6t4w2x9y7r5p3d2 -- env XDG_RUNTIME_DIR=/run/user/10002 podman exec -i cf-postgresql-01jbq3z5k8n6t4w2x9y7r5p3d2 psql --username=postgres --set=ON_ERROR_STOP=1 --tuples-only --no-align
+  | SET search_path = pg_catalog, pg_temp;
+  | \connect "acme_x7k2_shop"
+  | SET search_path = pg_catalog, pg_temp;
+  | SELECT extname FROM pg_extension WHERE extname IN ('postgis', 'vector') ORDER BY extname;
 $ restic --repo s3:b/c --password-file  --json --retry-lock 30m cat config
 $ /usr/local/bin/cf-agent jail --ro $DIR/sites/acme_x7k2/app --ro $DIR/data/dumps/acme_x7k2 --tmp $DIR/data/restic-tmp -- restic --repo s3:b/c --password-file  --json --retry-lock 30m backup $DIR/sites/acme_x7k2/app $DIR/data/dumps/acme_x7k2 --tag website=01JBQ3Z5K8N6T4W2X9Y7R5P3M1 --tag kind=manual
 $ restic --repo s3:b/c --password-file  --json --retry-lock 30m forget --tag website=01JBQ3Z5K8N6T4W2X9Y7R5P3M1,kind=manual --group-by  --keep-last 3
 result dumps: map[postgresql:acme_x7k2_shop:HEX64]
+result extensions: map[]
 result forgotten: []
 result sizeBytes: 2048
 result snapshotId: 1a2b3c4d
@@ -188,10 +198,16 @@ result snapshotId: 1a2b3c4d
 == Backup of the databases only
 steps: Snapshot files | Dump databases | Upload to object storage | Apply retention
 long: true
-$ runuser -u db-01jbq3z5k8n6t4w2x9y7r5p3d2 -- env XDG_RUNTIME_DIR=/run/user/10002 podman exec cf-postgresql-01jbq3z5k8n6t4w2x9y7r5p3d2 pg_dump --username=postgres --format=custom --no-owner --no-privileges acme_x7k2_shop
+$ runuser -u db-01jbq3z5k8n6t4w2x9y7r5p3d2 -- env XDG_RUNTIME_DIR=/run/user/10002 podman exec cf-postgresql-01jbq3z5k8n6t4w2x9y7r5p3d2 pg_dump --username=postgres --format=custom --no-owner --no-privileges --exclude-extension=postgis --exclude-extension=vector acme_x7k2_shop
+$ runuser -u db-01jbq3z5k8n6t4w2x9y7r5p3d2 -- env XDG_RUNTIME_DIR=/run/user/10002 podman exec -i cf-postgresql-01jbq3z5k8n6t4w2x9y7r5p3d2 psql --username=postgres --set=ON_ERROR_STOP=1 --tuples-only --no-align
+  | SET search_path = pg_catalog, pg_temp;
+  | \connect "acme_x7k2_shop"
+  | SET search_path = pg_catalog, pg_temp;
+  | SELECT extname FROM pg_extension WHERE extname IN ('postgis', 'vector') ORDER BY extname;
 $ restic --repo s3:b/c --password-file  --json --retry-lock 30m cat config
 $ /usr/local/bin/cf-agent jail --ro $DIR/data/dumps/acme_x7k2 --tmp $DIR/data/restic-tmp -- restic --repo s3:b/c --password-file  --json --retry-lock 30m backup $DIR/data/dumps/acme_x7k2 --tag website=01JBQ3Z5K8N6T4W2X9Y7R5P3M1 --tag kind=scheduled-databases
 result dumps: map[postgresql:acme_x7k2_shop:HEX64]
+result extensions: map[]
 result forgotten: []
 result sizeBytes: 2048
 result snapshotId: 1a2b3c4d
@@ -212,6 +228,11 @@ $ runuser -u db-01jbq3z5k8n6t4w2x9y7r5p3d2 -- env XDG_RUNTIME_DIR=/run/user/1000
   | SET search_path = pg_catalog, pg_temp;
   | \connect "acme_x7k2_shop"
   | SET search_path = pg_catalog, pg_temp;
+  | SELECT extname FROM pg_extension WHERE extname IN ('postgis', 'vector') ORDER BY extname;
+$ runuser -u db-01jbq3z5k8n6t4w2x9y7r5p3d2 -- env XDG_RUNTIME_DIR=/run/user/10002 podman exec -i cf-postgresql-01jbq3z5k8n6t4w2x9y7r5p3d2 psql --username=postgres --set=ON_ERROR_STOP=1 --tuples-only --no-align
+  | SET search_path = pg_catalog, pg_temp;
+  | \connect "acme_x7k2_shop"
+  | SET search_path = pg_catalog, pg_temp;
   | DO $$DECLARE s name; BEGIN
   |   FOR s IN SELECT nspname FROM pg_namespace WHERE nspowner = '"acme_x7k2_shop:rw"'::regrole AND nspname <> 'public' LOOP
   |     EXECUTE format('DROP SCHEMA %I CASCADE', s);
@@ -227,6 +248,12 @@ $ runuser -u db-01jbq3z5k8n6t4w2x9y7r5p3d2 -- env XDG_RUNTIME_DIR=/run/user/1000
   | DUMP OF acme_x7k2_shop
 $ runuser -u db-01jbq3z5k8n6t4w2x9y7r5p3d2 -- env XDG_RUNTIME_DIR=/run/user/10002 podman exec -i cf-postgresql-01jbq3z5k8n6t4w2x9y7r5p3d2 psql --username=postgres --set=ON_ERROR_STOP=1 --tuples-only --no-align
   | SET search_path = pg_catalog, pg_temp;
+  | ALTER ROLE "cfrestore_RANDOM" NOLOGIN PASSWORD NULL;
+  | SELECT count(pg_terminate_backend(pid)) FROM pg_stat_activity WHERE usename = 'cfrestore_RANDOM' AND pid <> pg_backend_pid();
+  | \connect "acme_x7k2_shop"
+  | SET search_path = pg_catalog, pg_temp;
+  | REASSIGN OWNED BY "cfrestore_RANDOM" TO "acme_x7k2_shop:rw";
+  | DROP OWNED BY "cfrestore_RANDOM";
   | DROP ROLE IF EXISTS "cfrestore_RANDOM";
 
 == Restore with a wrong hash
@@ -409,6 +436,8 @@ path: $DIR/cf-db/servers/01jbq3z5k8n6t4w2x9y7r5p3d2/postgresql.env
   Label=io.cloudfactory.website=01JBQ3Z5K8N6T4W2X9Y7R5P3M1
   Environment=SERVER_NAME=:8080
   Environment=CF_DOCUMENT_ROOT=/app/public
+  Environment=CF_PHP_WORKERS=10
+  Environment=CF_PHP_THREADS=10
   NoNewPrivileges=true
   DropCapability=all
   ReadOnly=true

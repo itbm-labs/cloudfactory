@@ -51,7 +51,7 @@
             {
                 "value": "collaborator",
                 "label": "Collaborator",
-                "description": "Changes the websites, the databases and the backups. Reads the DNS and the email. Does not see the users or the team."
+                "description": "Changes the websites, the databases and the backups. Reads the DNS, the email and the storage. Does not see the users or the team."
             },
             {
                 "value": "viewer",

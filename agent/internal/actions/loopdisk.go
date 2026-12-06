@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -40,6 +41,9 @@ type loopDisk struct {
 	Dir string
 	// Group is the Unix user whose group owns the top directory of the file system.
 	Group string
+	// Quota is true for a file system with user quotas: the files limit of a website is a user
+	// quota in the disk image of the website (sitedisk.go).
+	Quota bool
 	// Stop stops the processes that use the disk, before the file system becomes smaller. It
 	// gives a function that starts a service again after a failure, or nil when it stopped
 	// no service. A nil Stop means that the caller stopped all that uses the disk.
@@ -92,13 +96,22 @@ func isMountPoint(dir string) bool {
 	return here.Dev != parent.Dev
 }
 
+// mountPoint reports whether dir is the top directory of a file system (isMountPoint).
+func (d *Deps) mountPoint(dir string) bool {
+	if d.IsMountPoint != nil {
+		return d.IsMountPoint(dir)
+	}
+	return isMountPoint(dir)
+}
+
 // makeDisk makes a disk image with an empty file system. The file gets its name when the
 // file system is complete, so an image with that name always has a file system.
-func (d *Deps) makeDisk(ctx context.Context, image, user string, bytes int64) error {
-	gid, err := d.Host.GID(user)
+func (d *Deps) makeDisk(ctx context.Context, k loopDisk, bytes int64) error {
+	gid, err := d.Host.GID(k.Group)
 	if err != nil {
 		return err
 	}
+	image := k.Image
 	tmp := image + ".new"
 	if err := os.Remove(tmp); err != nil && !os.IsNotExist(err) {
 		return err
@@ -112,12 +125,58 @@ func (d *Deps) makeDisk(ctx context.Context, image, user string, bytes int64) er
 	if err != nil {
 		return err
 	}
-	// "-m 0": no blocks only for root. The top directory belongs to root and to the group of
-	// the user, as the directory of a disk with no image does.
-	if _, err := d.Run.Run(ctx, "mkfs.ext4", "-q", "-F", "-m", "0", "-b", fmt.Sprint(diskBlock), "-E", fmt.Sprintf("root_owner=0:%d", gid), tmp); err != nil {
+	if _, err := d.Run.Run(ctx, "mkfs.ext4", mkfsArgs(k, gid, tmp)...); err != nil {
 		return err
 	}
 	return os.Rename(tmp, image)
+}
+
+// mkfsArgs gives the arguments of mkfs.ext4 for the file system of a disk image in the file
+// tmp. "-m 0": no blocks only for root. The top directory belongs to root and to the group
+// gid, as the directory of a disk with no image does. A disk with Quota gets the quota
+// feature of ext4 for the user quotas: the kernel keeps the quota files, and the mount
+// option "usrquota" turns on the limits (mountOptions). It also gets one inode for each 4 KiB
+// ("-i"), the files limit from a disk limit (host.InodeLimit). With no "-i", a file system of
+// 512 MiB or more gets one inode for each 16 KiB, and it is full at a quarter of that files
+// limit. resize2fs keeps the ratio. The inode tables then use about 6% of the image.
+func mkfsArgs(k loopDisk, gid int, tmp string) []string {
+	args := []string{"-q", "-F", "-m", "0", "-b", fmt.Sprint(diskBlock)}
+	extended := fmt.Sprintf("root_owner=0:%d", gid)
+	if k.Quota {
+		args = append(args, "-i", fmt.Sprint(host.InodeBytes), "-O", "quota")
+		extended += ",quotatype=usrquota"
+	}
+	return append(args, "-E", extended, tmp)
+}
+
+// mountOptions gives the mount options of a disk image. "discard" gives the blocks of removed
+// data back to the disk of the server.
+func mountOptions(k loopDisk) string {
+	options := "loop,noatime,nodev,nosuid,discard"
+	if k.Quota {
+		options += ",usrquota"
+	}
+	return options
+}
+
+// imageInodes gives the number of inodes of the file system of a disk image: the largest
+// number of files in the image. 0 means that the agent does not know it. Only the root helper
+// reads the image.
+func (d *Deps) imageInodes(ctx context.Context, image string) int64 {
+	out, err := d.Run.Run(ctx, "tune2fs", "-l", image)
+	if err != nil {
+		return 0
+	}
+	for _, line := range strings.Split(out, "\n") {
+		if count, ok := strings.CutPrefix(line, "Inode count:"); ok {
+			n, err := strconv.ParseInt(strings.TrimSpace(count), 10, 64)
+			if err != nil || n < 0 {
+				return 0
+			}
+			return n
+		}
+	}
+	return 0
 }
 
 // mountImage mounts a disk image, now and at each start of the server.
@@ -137,8 +196,7 @@ func (d *Deps) mountImage(ctx context.Context, k loopDisk) error {
 		"What=" + k.Image,
 		"Where=" + k.Dir,
 		"Type=ext4",
-		// "discard" gives the blocks of removed data back to the disk of the server.
-		"Options=loop,noatime,nodev,nosuid,discard",
+		"Options=" + mountOptions(k),
 		"",
 		"[Install]",
 		// The mount is ready before the user manager of the owner starts the container.
@@ -154,7 +212,7 @@ func (d *Deps) mountImage(ctx context.Context, k loopDisk) error {
 			return err
 		}
 	}
-	if changed || !isMountPoint(k.Dir) {
+	if changed || !d.mountPoint(k.Dir) {
 		if _, err := d.Run.Run(ctx, "systemctl", "enable", "--now", unit); err != nil {
 			return fmt.Errorf("mount the disk of %s: %w", k.Owner, err)
 		}

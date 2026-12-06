@@ -6,8 +6,11 @@
 // records of the panel, for the types that the panel manages. Record sets of other types stay,
 // and so do the SOA record and the NS records of the zone itself. The Hetzner API has no DNSSEC.
 
-/** The record types that the panel manages. The plugin does not change record sets of other types. */
-export const TYPES = ["A", "AAAA", "CNAME", "MX", "TXT", "SRV", "CAA", "NS"];
+/**
+ * The record types that the plugin manages: the "types" of the provider in plugin.json. The plugin
+ * does not change record sets of other types.
+ */
+export const TYPES = ["A", "AAAA", "CNAME", "HTTPS", "SVCB", "MX", "TXT", "SRV", "CAA", "TLSA", "NS", "DS"];
 
 /** The longest time of a sync, in milliseconds. The panel waits 60 seconds for the answer. */
 const BUDGET = 45000;
@@ -140,6 +143,42 @@ function host(zone, v) {
   return s.endsWith(".") ? s.slice(0, -1) : `${s}.${zone}`;
 }
 
+/** The SvcParam keys of the panel, in the order of their numbers (RFC 9460). */
+const SVC_KEYS = ["mandatory", "alpn", "no-default-alpn", "port", "ipv4hint", "ech", "ipv6hint"];
+
+/** The place of a SvcParam key in the order of the panel. A key that the panel does not have comes last. */
+const svcOrder = (key) => (SVC_KEYS.includes(key) ? SVC_KEYS.indexOf(key) : SVC_KEYS.length);
+
+/**
+ * True when an HTTPS or SVCB record in the form of the panel has a SvcParam key that the panel
+ * does not take, for example dohpath (RFC 9461). The panel cannot keep such a record, thus the
+ * plugin does not change it.
+ */
+export const otherParams = (r) => ["HTTPS", "SVCB"].includes(r.type) && r.value.split(" ").slice(1).some((p) => !SVC_KEYS.includes(p.split("=")[0]));
+
+/**
+ * SvcParams in the form of the panel: no quotation marks, and the keys and the list of
+ * "mandatory" in the order of their numbers.
+ */
+export function svcParams(text) {
+  return [...String(text ?? "").matchAll(/([^\s=]+)(?:=(?:"([^"]*)"|(\S*)))?/g)]
+    .map(([, key, quoted, plain]) => {
+      let value = quoted ?? plain;
+      if (key === "mandatory" && value !== undefined) value = value.split(",").sort((a, b) => svcOrder(a) - svcOrder(b)).join(",");
+      if (key === "ipv6hint" && value !== undefined) value = value.toLowerCase();
+      return { key, value };
+    })
+    .sort((a, b) => svcOrder(a.key) - svcOrder(b.key))
+    .map(({ key, value }) => (value === undefined ? key : `${key}=${value}`))
+    .join(" ");
+}
+
+/** The words of a DS or TLSA record: the three numbers, and the hex data in one part. */
+const hexData = (parts, upper) => {
+  const data = parts.slice(3).join("");
+  return `${parts.slice(0, 3).join(" ")} ${upper ? data.toUpperCase() : data.toLowerCase()}`;
+};
+
 /** One value of a record set of Hetzner in the form of the panel. */
 export function toPanel(zone, set, value) {
   const name = set.name || "@";
@@ -161,6 +200,17 @@ export function toPanel(zone, set, value) {
       const m = /^(\d+)\s+(\S+)\s+"?(.*?)"?$/.exec(String(value).trim());
       return { ...base, value: m ? `${m[1]} ${m[2].toLowerCase()} "${m[3]}"` : String(value) };
     }
+    case "HTTPS":
+    case "SVCB": {
+      // "priority target params". The target "." is the name of the record itself.
+      const target = parts[1] === "." ? "." : host(zone, parts[1]);
+      const params = svcParams(String(value).trim().replace(/^\S+\s+\S+/, ""));
+      return { ...base, value: params ? `${target} ${params}` : target, priority: Number(parts[0]) };
+    }
+    case "DS":
+      return { ...base, value: hexData(parts, true) };
+    case "TLSA":
+      return { ...base, value: hexData(parts, false) };
     default:
       // A, and the types that the panel does not have (the panel shows them as skipped).
       return { ...base, value: String(value) };
@@ -181,6 +231,11 @@ export function toHetzner(r) {
     }
     case "TXT":
       return quoteTxt(r.value);
+    case "HTTPS":
+    case "SVCB": {
+      const [target, ...params] = r.value.split(" ");
+      return [r.priority, target === "." ? "." : `${target}.`, ...params].join(" ");
+    }
     default:
       return r.value;
   }
@@ -189,8 +244,8 @@ export function toHetzner(r) {
 /** The name servers of Hetzner for the zone, with no dot at the end. */
 const assigned = (z) => (z.authoritative_nameservers?.assigned ?? []).map((n) => String(n).replace(/\.$/, ""));
 
-/** The key of one value for the compare. */
-const valueKey = (r) => `${r.type === "TXT" ? r.value : r.value.toLowerCase()} ${r.priority ?? ""}`;
+/** The key of one value for the compare. The text of TXT and the SvcParams (for example ech) keep their case. */
+const valueKey = (r) => `${["TXT", "HTTPS", "SVCB"].includes(r.type) ? r.value : r.value.toLowerCase()} ${r.priority ?? ""}`;
 
 /** True when the record set is the SOA record or the NS records of the zone itself. */
 const reserved = (set) => set.type === "SOA" || (set.type === "NS" && (set.name === "@" || set.name === ""));
@@ -217,6 +272,12 @@ export function plan(zone, desired, existing, defaultTtl = 3600) {
   for (const set of existing.filter((s) => TYPES.includes(s.type) && !reserved(s))) {
     const id = `${set.name}/${set.type}`;
     const target = want.get(id);
+    if (set.records.some((v) => otherParams(toPanel(zone, set, v.value)))) {
+      if (target) {
+        throw new ProviderError(`The ${set.type} record set ${set.name} at Hetzner has a parameter that the panel does not take, for example dohpath, and the panel does not change it. Remove it at Hetzner, or remove the ${set.type} records of ${set.name} in the panel.`, 422);
+      }
+      continue;
+    }
     if (!target) {
       deletes.push({ name: set.name, type: set.type, count: set.records.length });
       continue;

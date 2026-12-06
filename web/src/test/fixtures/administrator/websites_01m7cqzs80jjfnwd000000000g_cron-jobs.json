@@ -1,7 +1,0 @@
-{
-    "request": "GET /websites/01m7cqzs80jjfnwd000000000g/cron-jobs",
-    "status": 200,
-    "body": {
-        "data": []
-    }
-}

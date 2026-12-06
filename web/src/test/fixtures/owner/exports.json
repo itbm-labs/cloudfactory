@@ -7,6 +7,7 @@
                 "id": "01m78a2rr0jga0080000000001",
                 "customerId": "01m7cqzs80h56kh10000000004",
                 "customerName": "Acme Ltd",
+                "backup": null,
                 "state": "ready",
                 "files": true,
                 "databases": true,
@@ -15,7 +16,7 @@
                     "total": 13
                 },
                 "receivedBytes": 7808,
-                "sizeBytes": 66560,
+                "sizeBytes": 67072,
                 "warnings": [
                     {
                         "item": "websites/api.acme.example.com/databases/apiacme_97c4_queue",
@@ -40,6 +41,7 @@
                 "id": "01m7cqzs80jga0080000000002",
                 "customerId": "01m7cqzs80h56kh10000000004",
                 "customerName": "Acme Ltd",
+                "backup": null,
                 "state": "failed",
                 "files": true,
                 "databases": true,

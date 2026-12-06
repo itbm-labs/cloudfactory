@@ -22,8 +22,9 @@ import (
 // The packs of the server (docs/packs.md). The panel sends all its packs with SetPacks. The
 // worker checks each pack, and the root helper checks each pack again before it saves the
 // packs and changes the image policy of Podman. The worker then loads the runtimes of the
-// packs. A pack never gives a program, a path or a command to the agent: only data that the
-// agent checks.
+// packs. SetPacks runs no program, path or command of a pack: it uses only data that the agent
+// checks. The commands of an app pack run only in a container of a website, when the panel
+// installs the app.
 
 const (
 	// DefaultPacksDir holds one directory for each pack, with its manifest, its signature and
@@ -103,18 +104,24 @@ func (d *Deps) usePacks(list []packs.Pack) error {
 			slog.Info("PHP versions of a pack", "pack", p.Manifest.Slug, "version", p.Manifest.Version, "runtime", p.Manifest.Runtime.Family, "signed", p.Signed())
 			continue
 		}
+		if p.Manifest.IsApp() {
+			slog.Info("app of a pack", "pack", p.Manifest.Slug, "version", p.Manifest.Version, "app", p.Manifest.App.Version, "signed", p.Signed())
+			continue
+		}
 		slog.Info("runtime of a pack", "pack", p.Manifest.Slug, "version", p.Manifest.Version, "signed", p.Signed())
 	}
 	return nil
 }
 
-// runtimesOf gives the runtimes of the packs. A PHP pack (cf-php/1) adds no runtime: its
+// runtimesOf gives the runtimes of the packs. The kind of a pack selects what it adds: only a
+// runtime pack with cf-runtime/1 adds a runtime. A PHP pack (cf-php/1) adds no runtime: its
 // images are versions of a built-in PHP runtime, and the agent runs them as that runtime. A
-// database pack adds an engine (packEngines), not a runtime.
+// database pack adds an engine (packEngines). An app pack adds an app that uses a built-in
+// runtime.
 func runtimesOf(list []packs.Pack) []quadlet.RuntimeSpec {
 	out := make([]quadlet.RuntimeSpec, 0, len(list))
 	for _, p := range list {
-		if p.Manifest.PHP() || p.Manifest.IsDatabase() {
+		if p.Manifest.Kind != packs.KindRuntime || p.Manifest.Runtime.Contract != packs.RuntimeContract {
 			continue
 		}
 		out = append(out, quadlet.RuntimeSpec{Name: p.Manifest.Slug, Label: p.Manifest.Name, Kind: quadlet.KindApp, Pack: p.Manifest.Slug + " " + p.Manifest.Version})

@@ -16,7 +16,8 @@ use Illuminate\Http\Request;
 
 /**
  * The protection of a website in the edge proxy: the firewall, the IP address rules, the
- * password-protected paths and the sign-in limit (App\Services\WebsiteSecurity). The panel
+ * password-protected paths, the sign-in limit and the allow list of the administration of
+ * WordPress (App\Services\WebsiteSecurity). The panel
  * saves a change at once, and the agent applies it to the edge route. The container of the
  * website does not restart.
  */
@@ -110,6 +111,9 @@ class SecurityController extends Controller
         }
         if ($before['signInLimit'] !== $after['signInLimit'] || $before['signInPaths'] !== $after['signInPaths']) {
             $parts[] = $after['signInLimit'] > 0 ? "sign-in limit {$after['signInLimit']} a minute" : 'no sign-in limit';
+        }
+        if ($before['adminAllow'] !== $after['adminAllow']) {
+            $parts[] = $after['adminAllow'] ? sprintf('WordPress administration (%d allowed)', count($after['adminAllow'])) : 'WordPress administration open';
         }
 
         return implode('; ', $parts);

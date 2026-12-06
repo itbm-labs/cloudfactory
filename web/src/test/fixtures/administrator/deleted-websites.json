@@ -1,0 +1,27 @@
+{
+    "request": "GET /deleted-websites",
+    "status": 200,
+    "body": {
+        "data": [
+            {
+                "id": "01m7cqzs80jjfnwd000000000g",
+                "name": "blog.acme.example.com",
+                "kind": "public",
+                "customerId": "01m7cqzs80h56kh10000000004",
+                "customerName": "Acme Ltd",
+                "serverId": "01m7cqzs807rnxfq0000000001",
+                "domains": [
+                    "blog.acme.example.com"
+                ],
+                "databases": [
+                    "blogacme_6bd9_wp"
+                ],
+                "backupAt": "2026-11-12T16:10:00+00:00",
+                "deletedAt": "2026-11-12T16:12:00+00:00",
+                "removeAfter": "2026-12-12T16:12:00+00:00",
+                "restore": null,
+                "canRestore": true
+            }
+        ]
+    }
+}

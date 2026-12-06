@@ -43,6 +43,7 @@
                     "update": null
                 }
             ],
+            "debug": false,
             "checkedAt": "2026-11-14T07:00:00+00:00",
             "autoUpdates": {
                 "core": "minor",
@@ -54,6 +55,13 @@
             "error": null
         },
         "commands": [],
-        "busy": null
+        "busy": null,
+        "planDefaults": {
+            "plugins": [
+                "wordfence",
+                "redis-cache"
+            ],
+            "theme": "astra"
+        }
     }
 }

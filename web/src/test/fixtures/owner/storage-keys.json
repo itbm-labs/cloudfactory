@@ -1,0 +1,49 @@
+{
+    "request": "GET /storage-keys",
+    "status": 200,
+    "body": {
+        "data": [
+            {
+                "id": "01m7cqzs80yt73zs0000000002",
+                "name": "Nightly backups",
+                "customerId": "01m7cqzs80h56kh10000000004",
+                "storageInstanceId": "01m7cqzs8093r7v60000000001",
+                "endpoint": "https://s3.panel.example",
+                "region": "us-east-1",
+                "accessKey": "CFSFWASDZSCKORDERDQP",
+                "status": "active",
+                "grants": [
+                    {
+                        "bucketId": "01m7cqzs809p1hc20000000002",
+                        "bucketName": "acme-backups",
+                        "access": "write"
+                    },
+                    {
+                        "bucketId": "01m7cqzs809p1hc20000000001",
+                        "bucketName": "acme-media",
+                        "access": "read"
+                    }
+                ],
+                "createdAt": "2026-11-14T10:00:00+00:00"
+            },
+            {
+                "id": "01m7cqzs80yt73zs0000000001",
+                "name": "Shop uploads",
+                "customerId": "01m7cqzs80h56kh10000000004",
+                "storageInstanceId": "01m7cqzs8093r7v60000000001",
+                "endpoint": "https://s3.panel.example",
+                "region": "us-east-1",
+                "accessKey": "CF6GZQIZ17KBPMD6URXB",
+                "status": "active",
+                "grants": [
+                    {
+                        "bucketId": "01m7cqzs809p1hc20000000001",
+                        "bucketName": "acme-media",
+                        "access": "write"
+                    }
+                ],
+                "createdAt": "2026-11-14T10:00:00+00:00"
+            }
+        ]
+    }
+}

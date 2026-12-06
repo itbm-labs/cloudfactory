@@ -10,6 +10,7 @@
                 "serverName": "web-2",
                 "endpoint": "https://s3.panel.example",
                 "port": 18000,
+                "region": "us-east-1",
                 "status": "running",
                 "limits": {
                     "vcpus": 1,

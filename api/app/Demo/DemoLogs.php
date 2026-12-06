@@ -11,8 +11,9 @@ use Illuminate\Support\Carbon;
  * reads the log of the containers of a website (SearchLogs). The demo agent makes sample
  * entries for the last two days and searches them as the agent does. The entries of a period
  * of ten minutes are the same for each request, so that "Load older" gives the next entries.
- * The answers have the form of the JSON of a real agent: no field with an empty value, and
- * each 64-bit number as text.
+ * A search for new entries, as the live view of the web panel sends it, also gets one or two
+ * requests of the last whole second. The answers have the form of the JSON of a real agent: no
+ * field with an empty value, and each 64-bit number as text.
  */
 class DemoLogs
 {
@@ -26,13 +27,22 @@ class DemoLogs
 
     private const MAX_TERMS = 20;
 
+    /** A search for new entries has a start time in this period. */
+    private const NEW_MINUTES = 30;
+
     /**
      * @param  array<string, mixed>  $p  the SearchLogs request
      * @return array<string, mixed>
      */
     public static function search(Server $server, ?Website $website, array $p): array
     {
+        $from = isset($p['from']) ? Carbon::parse($p['from']) : null;
         $all = self::entries($server, $website);
+        // The live view asks with no summary and no cursor. The other searches stay the same.
+        if ($from !== null && $from->gte(Carbon::now()->subMinutes(self::NEW_MINUTES)) && ! ($p['summary'] ?? false) && ($p['cursor'] ?? '') === '') {
+            $all = [...self::recent($server, $website), ...$all];
+            usort($all, fn (array $a, array $b) => $b['time'] <=> $a['time']);
+        }
         $sources = $website === null ? ['access'] : ($p['sources'] ?? []);
         $sources = $sources === [] ? ['access', 'output', 'error'] : $sources;
         [$include, $exclude] = self::terms((string) ($p['text'] ?? ''));
@@ -40,7 +50,6 @@ class DemoLogs
         $methods = $p['methods'] ?? [];
         $client = (string) ($p['client'] ?? '');
         $accessOnly = $statuses !== [] || $methods !== [] || $client !== '';
-        $from = isset($p['from']) ? Carbon::parse($p['from']) : null;
         $to = isset($p['to']) ? Carbon::parse($p['to']) : null;
 
         $found = array_values(array_filter($all, function (array $e) use ($sources, $include, $exclude, $statuses, $methods, $client, $accessOnly, $from, $to): bool {
@@ -95,7 +104,7 @@ class DemoLogs
     private static function entries(Server $server, ?Website $website): array
     {
         $now = Carbon::now();
-        $seed = $website?->name ?? 'server:'.$server->name;
+        $seed = self::seed($server, $website);
         $entries = [];
         $first = intdiv($now->getTimestamp(), self::SLOT_SECONDS) * self::SLOT_SECONDS;
         for ($slot = $first; $slot > $now->getTimestamp() - self::HOURS * 3600; $slot -= self::SLOT_SECONDS) {
@@ -116,6 +125,33 @@ class DemoLogs
         usort($entries, fn (array $a, array $b) => $b['time'] <=> $a['time']);
 
         return $entries;
+    }
+
+    /**
+     * One or two requests of the last whole second, and the lines for them. Each second has its
+     * own seed, and all the times are before the current second, so that two searches in the
+     * same second get the same entries with the same times.
+     *
+     * @return list<array<string, mixed>>
+     */
+    private static function recent(Server $server, ?Website $website): array
+    {
+        $second = (intdiv(Carbon::now()->getTimestampMs(), 1000) - 1) * 1000;
+        mt_srand(crc32(self::seed($server, $website).':now:'.$second));
+        $entries = [];
+        for ($i = mt_rand(1, 2); $i > 0; $i--) {
+            $at = Carbon::createFromTimestampMsUTC($second + mt_rand(0, 999));
+            array_push($entries, ...($website === null ? self::serverRequest($server, $at) : self::websiteRequest($website, $at)));
+        }
+        mt_srand();
+
+        return $entries;
+    }
+
+    /** The seed of the sample entries of a website or of the server log. */
+    private static function seed(Server $server, ?Website $website): string
+    {
+        return $website?->name ?? 'server:'.$server->name;
     }
 
     /**

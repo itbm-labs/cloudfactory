@@ -40,6 +40,9 @@ return new class extends Migration
             // and "found" (null before the first check).
             $table->json('records')->nullable();
             $table->timestamp('dns_checked_at')->nullable();
+            // The local part of the mailbox or the alias that gets the mail for each address of
+            // the domain that does not exist. Null: the mail server refuses that mail.
+            $table->string('catch_all', 64)->nullable();
             $table->timestamps();
         });
         Schema::create('mailboxes', function (Blueprint $table) {

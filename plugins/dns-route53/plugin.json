@@ -12,6 +12,9 @@
       "name": "Amazon Route 53",
       "path": "/dns/route53",
       "dnssec": true,
+      "types": ["A", "AAAA", "CNAME", "HTTPS", "SVCB", "MX", "TXT", "SRV", "CAA", "TLSA", "NS", "DS"],
+      "maxPriority": { "HTTPS": 32767, "SVCB": 32767 },
+      "maxValueLength": 4000,
       "credentials": [
         {
           "id": "accessKeyId",

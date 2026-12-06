@@ -6,6 +6,7 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Concerns\HasUlids;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 /**
  * A storage instance (docs/storage.md): one SeaweedFS process of one customer on one storage
@@ -16,7 +17,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * Only the S3 API of the process is open, on a port of the private service address of the
  * server. The edge proxy sends the requests for the storage host name of the server to it.
  */
-#[Fillable(['customer_id', 'server_id', 'port', 'limits', 'status'])]
+#[Fillable(['customer_id', 'server_id', 'port', 'limits', 'status', 'keys_version'])]
 class StorageInstance extends Model
 {
     use HasUlids;
@@ -47,7 +48,7 @@ class StorageInstance extends Model
 
     protected function casts(): array
     {
-        return ['limits' => 'array', 'port' => 'integer'];
+        return ['keys_version' => 'integer', 'limits' => 'array', 'port' => 'integer'];
     }
 
     public function customer(): BelongsTo
@@ -59,6 +60,16 @@ class StorageInstance extends Model
     public function server(): BelongsTo
     {
         return $this->belongsTo(Server::class);
+    }
+
+    public function buckets(): HasMany
+    {
+        return $this->hasMany(StorageBucket::class);
+    }
+
+    public function storageKeys(): HasMany
+    {
+        return $this->hasMany(StorageKey::class);
     }
 
     /** The storage instance as the agent gets it. */

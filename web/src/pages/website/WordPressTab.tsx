@@ -1,4 +1,3 @@
-import { ArrowUpRight } from "lucide-react";
 import { useState } from "react";
 import { useAction, useLoad, useStore } from "../../api/hooks";
 import {
@@ -12,13 +11,16 @@ import {
   type WordPressInstall,
   type WordPressUpdateInput,
 } from "../../api/store";
-import type { WordPressAdmin, WordPressCorePolicy, WordPressItem, WordPressSite, WpCliCommand, Website } from "../../api/types";
+import type { PlanWordPressDefaults, WordPressAdmin, WordPressCorePolicy, WordPressItem, WordPressSite, WpCliCommand, Website } from "../../api/types";
 import { Card, ConfirmButton, Empty, Field, FormError, Live, Modal, Status, TableWrap, Toggle } from "../../components/ui";
 import { longDate, relativeTime } from "../../lib/format";
+import { planDefaultsText } from "../../features/PlanWordPressFields";
 import { jobActive } from "../../lib/labels";
 import { CopyField } from "./AccessTab";
 import { MaintenanceCard } from "./MaintenanceCard";
 import { PanelOnlyCard } from "./PanelOnlyCard";
+import { StaticCopyCard } from "./StaticCopyCard";
+import { AddItemButton, AdminAccessCard, DebugCard, FailureNotice, ItemActions, SignInButton, UsersCard, type Failure } from "./WordPressTools";
 
 /** The languages of a new WordPress site. WordPress has more: the API takes each WordPress locale. */
 export const LOCALES: [string, string][] = [
@@ -35,7 +37,7 @@ const CORE_POLICY: Record<WordPressCorePolicy, string> = {
 
 /** True when WordPress can run on the website: a public website with a PHP runtime. */
 export const canHaveWordPress = (website: Website) =>
-  website.kind === "public" && (website.runtime.kind === "frankenphp" || website.runtime.kind === "apache-php-fpm");
+  website.kind === "public" && !website.app && (website.runtime.kind === "frankenphp" || website.runtime.kind === "apache-php-fpm");
 
 export const emptyInstall = (): WordPressInstall => ({ title: "", adminUser: "", adminEmail: "", locale: "en_GB" });
 
@@ -104,7 +106,7 @@ export function WordPressTab({ website }: { website: Website }) {
   if (!load.data) {
     return load.error ? <FormError error={load.error} /> : <p className="muted" aria-busy="true">Loading…</p>;
   }
-  const { wordpress: site, commands, busy } = load.data;
+  const { wordpress: site, commands, busy, planDefaults } = load.data;
   const running = website.status === "running";
 
   return (
@@ -113,7 +115,7 @@ export function WordPressTab({ website }: { website: Website }) {
       {!running && website.status !== "starting" && <div className="alert alert-warning" role="status"><span>The website does not run. Start it before you change WordPress.</span></div>}
       {busy && site?.status !== "installing" && site?.status !== "checking" && site?.status !== "copying" && <div className="alert alert-info" role="status"><span>WordPress has a job on this website now. The page shows the result when it is complete.</span><Live /></div>}
       {!site || site.status === "failed" ? (
-        <InstallCard website={website} site={site} disabled={!running || !!busy} onInstalled={(a) => { setAdmin(a); load.reload(); }} onChecked={load.reload} />
+        <InstallCard website={website} site={site} planDefaults={planDefaults} disabled={!running || !!busy} onInstalled={(a) => { setAdmin(a); load.reload(); }} onChecked={load.reload} />
       ) : site.status === "installing" || site.status === "checking" || site.status === "copying" ? (
         <Card title="WordPress" actions={<Live />}>
           <div className="card-body">
@@ -126,6 +128,7 @@ export function WordPressTab({ website }: { website: Website }) {
       {site?.status === "ready" && <WpCliCard website={website} commands={commands} disabled={!running} reload={load.reload} />}
       {site?.status === "ready" && <MaintenanceCard website={website} />}
       {site?.status === "ready" && <PanelOnlyCard website={website} />}
+      {site?.status === "ready" && <StaticCopyCard website={website} />}
       {admin && <AdminCredentials admin={admin} onClose={() => setAdmin(null)} />}
     </div>
   );
@@ -137,14 +140,18 @@ const PROGRESS = {
   copying: "The panel makes the WordPress copy. It connects WordPress to the database copy, changes the site address to the address of this website, and asks search engines not to index the copy.",
 };
 
-function InstallCard({ website, site, disabled, onInstalled, onChecked }: {
+function InstallCard({ website, site, planDefaults, disabled, onInstalled, onChecked }: {
   website: Website;
   site: WordPressSite | null;
+  planDefaults?: PlanWordPressDefaults;
   disabled: boolean;
   onInstalled: (admin: WordPressAdmin) => void;
   onChecked: () => void;
 }) {
   const [input, setInput] = useState(emptyInstall);
+  // The API gives the defaults of the plan of the website: the plan can be different from the
+  // plan of the customer, and an owner sees only some plans.
+  const defaults = planDefaultsText(planDefaults);
   const install = useAction(async () => {
     const r = await installWordPress(website.id, input);
     onInstalled(r.admin);
@@ -162,7 +169,7 @@ function InstallCard({ website, site, disabled, onInstalled, onChecked }: {
       <Card title="Install WordPress">
         <form className="card-body" noValidate onSubmit={(e) => { e.preventDefault(); void install.run(); }}>
           <p className="muted" style={{ marginBottom: 14 }}>
-            The panel makes a MariaDB database and a user for WordPress, downloads the latest WordPress and installs it in the document root. The document root must be empty, or have only the default page of the panel.
+            The panel makes a MariaDB database and a user for WordPress, downloads the latest WordPress and installs it in the document root. The document root must be empty, or have only the default page of the panel.{defaults && ` ${defaults}`}
           </p>
           <FormError error={install.error} shown={["title", "adminUser", "adminEmail", "locale"]} />
           <WordPressFields value={input} onChange={setInput} errors={errors} />
@@ -186,6 +193,9 @@ function InstallCard({ website, site, disabled, onInstalled, onChecked }: {
 
 const updatesOf = (items: WordPressItem[]) => items.filter((i) => i.update);
 
+/** The names of the other statuses of a plugin or a theme. */
+const STATUS: Record<string, string> = { inactive: "Inactive", parent: "Parent theme", dropin: "Drop-in", "active-network": "Network active" };
+
 function ReadySite({ website, site, disabled, reload }: { website: Website; site: WordPressSite; disabled: boolean; reload: () => void }) {
   const [plugins, setPlugins] = useState<string[]>([]);
   const [themes, setThemes] = useState<string[]>([]);
@@ -203,7 +213,7 @@ function ReadySite({ website, site, disabled, reload }: { website: Website; site
     <>
       <Card
         title="WordPress"
-        actions={site.adminUrl && <a href={site.adminUrl} target="_blank" rel="noreferrer">Open WordPress admin <ArrowUpRight size={14} aria-hidden="true" /><span className="visually-hidden">(opens in a new tab)</span></a>}
+        actions={<SignInButton website={website} disabled={disabled} />}
       >
         <div className="card-body">
           <table className="kv">
@@ -217,6 +227,7 @@ function ReadySite({ website, site, disabled, reload }: { website: Website; site
               </tr>
               {site.siteUrl && <tr><th scope="row">Site address</th><td><a href={site.siteUrl} target="_blank" rel="noreferrer">{site.siteUrl}</a></td></tr>}
               {site.adminUser && <tr><th scope="row">Administrator</th><td><code>{site.adminUser}</code></td></tr>}
+              {site.adminUrl && <tr><th scope="row">Admin page</th><td><a href={site.adminUrl} target="_blank" rel="noreferrer">{site.adminUrl}<span className="visually-hidden"> (opens in a new tab)</span></a></td></tr>}
               <tr><th scope="row">Last check</th><td>{site.checkedAt ? relativeTime(site.checkedAt) : "Not checked yet"}</td></tr>
             </tbody>
           </table>
@@ -259,8 +270,8 @@ function ReadySite({ website, site, disabled, reload }: { website: Website; site
         </Card>
       )}
 
-      <ItemsCard title="Plugins" kind="plugin" items={site.plugins} selected={plugins} setSelected={setPlugins} />
-      <ItemsCard title="Themes" kind="theme" items={site.themes} selected={themes} setSelected={setThemes} />
+      <ItemsCard website={website} title="Plugins" kind="plugin" items={site.plugins} selected={plugins} setSelected={setPlugins} disabled={disabled} />
+      <ItemsCard website={website} title="Themes" kind="theme" items={site.themes} selected={themes} setSelected={setThemes} disabled={disabled} />
       {(plugins.length > 0 || themes.length > 0) && (
         <div className="alert alert-info" role="status">
           <span>{plugins.length + themes.length} selected: {[...plugins, ...themes].join(", ")}</span>
@@ -300,6 +311,11 @@ function ReadySite({ website, site, disabled, reload }: { website: Website; site
         </Card>
         <AutoUpdatesCard website={website} site={site} reload={reload} />
       </div>
+      <UsersCard website={website} site={site} disabled={disabled} />
+      <div className="grid-2">
+        <DebugCard website={website} site={site} disabled={disabled} />
+        <AdminAccessCard website={website} />
+      </div>
     </>
   );
 }
@@ -322,16 +338,21 @@ function LastUpdate({ update }: { update: NonNullable<WordPressSite["lastUpdate"
   );
 }
 
-function ItemsCard({ title, kind, items, selected, setSelected }: {
+function ItemsCard({ website, title, kind, items, selected, setSelected, disabled }: {
+  website: Website;
   title: string;
   kind: "plugin" | "theme";
   items: WordPressItem[];
   selected: string[];
   setSelected: (v: string[]) => void;
+  disabled: boolean;
 }) {
   const toggle = (name: string, on: boolean) => setSelected(on ? [...selected, name] : selected.filter((n) => n !== name));
+  // The last change that failed, with its error.
+  const [failed, setFailed] = useState<Failure | null>(null);
   return (
-    <Card title={title}>
+    <Card title={title} actions={<AddItemButton website={website} kind={kind} disabled={disabled} onFailed={setFailed} />}>
+      <FailureNotice failure={failed} />
       <TableWrap>
         <table>
           <thead>
@@ -341,6 +362,7 @@ function ItemsCard({ title, kind, items, selected, setSelected }: {
               <th scope="col">Status</th>
               <th scope="col">Version</th>
               <th scope="col">Update</th>
+              <th scope="col"><span className="visually-hidden">Actions</span></th>
             </tr>
           </thead>
           <tbody>
@@ -348,12 +370,13 @@ function ItemsCard({ title, kind, items, selected, setSelected }: {
               <tr key={i.name}>
                 <td>{i.update && <input type="checkbox" style={{ width: 18, height: 18, accentColor: "var(--primary)" }} checked={selected.includes(i.name)} onChange={(e) => toggle(i.name, e.target.checked)} aria-label={`Select the update of ${i.title}`} />}</td>
                 <td><strong style={{ fontWeight: 500 }}>{i.title}</strong><span className="cell-sub"><code>{i.name}</code></span></td>
-                <td>{i.status === "active" || i.status === "must-use" ? <Status tone="success">{i.status === "must-use" ? "Must use" : "Active"}</Status> : <span className="muted">{i.status === "inactive" ? "Inactive" : i.status}</span>}</td>
+                <td>{i.status === "active" || i.status === "must-use" ? <Status tone="success">{i.status === "must-use" ? "Must use" : "Active"}</Status> : <span className="muted">{STATUS[i.status] ?? i.status}</span>}</td>
                 <td>{i.version}</td>
                 <td>{i.update ? <span className="badge badge-warning">{i.update}</span> : <span className="muted">None</span>}</td>
+                <td className="cell-actions"><ItemActions website={website} kind={kind} item={i} disabled={disabled} onFailed={setFailed} /></td>
               </tr>
             ))}
-            {items.length === 0 && <tr><td colSpan={5} className="muted">No {kind}s.</td></tr>}
+            {items.length === 0 && <tr><td colSpan={6} className="muted">No {kind}s.</td></tr>}
           </tbody>
         </table>
       </TableWrap>

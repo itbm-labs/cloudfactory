@@ -1,0 +1,7 @@
+{
+    "request": "GET /deleted-mailboxes",
+    "status": 200,
+    "body": {
+        "data": []
+    }
+}

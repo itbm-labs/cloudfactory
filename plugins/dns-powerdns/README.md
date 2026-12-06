@@ -18,15 +18,19 @@ The plugin uses the contract `cf-dns-provider/1`. Refer to
 | `test/` | The tests. Run `node --test test/*.test.mjs`. |
 
 The plugin needs Node.js 22. It has no dependencies. It uses the API v1 of the PowerDNS
-Authoritative Server.
+Authoritative Server. The server must have the version 4.4 or later, because the older versions
+do not take HTTPS and SVCB records. The plugin checks the version when you add a DNS account.
 
 ## What the plugin changes in PowerDNS
 
 - The plugin sends all the changes of a zone in one `PATCH` request. PowerDNS applies it in
   one transaction.
-- The plugin changes only the record types of the panel: A, AAAA, CNAME, MX, TXT, SRV, CAA
-  and NS. Record sets of other types do not change.
+- The plugin changes only the record types in `types` of `plugin.json`: all the record types
+  of the panel. Record sets of other types do not change.
 - The SOA record and the NS records of the zone itself do not change. PowerDNS keeps them.
+- An HTTPS or SVCB record set with a parameter that the panel does not take, for example
+  `dohpath`, does not change. The panel cannot have records with the same name and type: the
+  sync fails until you remove the record set in PowerDNS or the records in the panel.
 - PowerDNS keeps one TTL for each record set (a name and a type). When the records of a set
   have different TTLs in the panel, the set gets the shortest TTL.
 - When the zone is not in PowerDNS, the plugin adds it with the name servers of the DNS

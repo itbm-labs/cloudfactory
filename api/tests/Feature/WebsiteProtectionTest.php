@@ -34,6 +34,7 @@ class WebsiteProtectionTest extends TestCase
             'ipRules' => ['allow' => [], 'block' => []],
             'protectedPaths' => [],
             'signInLimit' => ['requestsPerMinute' => 0, 'paths' => []],
+            'wordpressAdmin' => ['allow' => []],
         ]]);
         // The same value makes no job.
         $this->patchJson("/api/v1/websites/{$website->id}/security", ['firewall' => ['mode' => 'off']])->assertOk()->assertJsonPath('job', null);

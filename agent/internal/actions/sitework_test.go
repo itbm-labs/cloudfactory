@@ -475,7 +475,7 @@ func deployRequest() *agentv1.DeployRequest {
 	}
 }
 
-const buildStart = asSite + "env XDG_RUNTIME_DIR=/run/user/20001 systemd-run --user --wait --collect --pipe --quiet "
+const buildStart = asSite + "env XDG_RUNTIME_DIR=/run/user/20001 systemd-run --user --wait --collect --pipe --quiet --expand-environment=no "
 
 func TestDeployBuildsInAContainerAndSwitchesWithNoStop(t *testing.T) {
 	d, f, edge := withSite(t)

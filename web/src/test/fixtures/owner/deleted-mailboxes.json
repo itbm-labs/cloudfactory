@@ -1,0 +1,22 @@
+{
+    "request": "GET /deleted-mailboxes",
+    "status": 200,
+    "body": {
+        "data": [
+            {
+                "id": "01m7cqzs80ytymcv000000005w",
+                "address": "press@acme.example.com",
+                "domainId": "01m7cqzs80bccfqj0000000001",
+                "customerId": "01m7cqzs80h56kh10000000004",
+                "customerName": "Acme Ltd",
+                "quotaBytes": 1073741824,
+                "encrypted": false,
+                "backupAt": "2026-11-09T11:29:00+00:00",
+                "messages": 2304,
+                "deletedAt": "2026-11-09T11:30:00+00:00",
+                "removeAfter": "2026-12-09T11:30:00+00:00",
+                "canRestore": true
+            }
+        ]
+    }
+}

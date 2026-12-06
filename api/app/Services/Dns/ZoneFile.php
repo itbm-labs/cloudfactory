@@ -57,6 +57,9 @@ class ZoneFile
     /** The longest text of a line in a result. */
     private const TEXT_LENGTH = 200;
 
+    /** The mnemonics of the DNSSEC algorithms that a DS record of the panel can have (RFC 8624). */
+    private const DS_ALGORITHMS = ['RSASHA256' => 8, 'RSASHA512' => 10, 'ECDSAP256SHA256' => 13, 'ECDSAP384SHA384' => 14, 'ED25519' => 15, 'ED448' => 16];
+
     /**
      * Reads a zone file.
      *
@@ -253,11 +256,59 @@ class ZoneFile
                 }
 
                 return ['value' => $plain[0].' '.strtolower($plain[1]).' "'.self::unescape($plain[2]).'"'];
+            case 'DS':
+            case 'TLSA':
+                // The data can be in more than one part. Records::normalize joins the parts.
+                if ($count < 4 || in_array(true, array_column($data, 1), true)) {
+                    return $type === 'DS' ? 'A record of the type DS has a key tag, an algorithm, a digest type and a digest.'
+                        : 'A record of the type TLSA has a usage, a selector, a matching type and the data.';
+                }
+                if ($type === 'DS') {
+                    $plain[1] = (string) (self::DS_ALGORITHMS[strtoupper($plain[1])] ?? $plain[1]);
+                }
+
+                return ['value' => implode(' ', $plain)];
+            case 'HTTPS':
+            case 'SVCB':
+                return self::serviceBinding($type, $data, $origin);
             default:
                 // TXT: one or more strings, with or without quotation marks. The panel keeps
                 // the text as one value, and the DNS server divides it again.
                 return $count === 0 ? 'The record has no text.' : ['value' => implode('', array_map(fn (string $s) => self::unescape($s), $plain))];
         }
+    }
+
+    /**
+     * The priority and the value of an HTTPS or SVCB record: "target params". A value of a
+     * parameter can be in quotation marks, for example alpn="h3,h2". ServiceBinding checks the
+     * parameters.
+     *
+     * @param  list<array{0: string, 1: bool}>  $data
+     * @return array{value: string, priority: int}|string
+     */
+    private static function serviceBinding(string $type, array $data, string $origin): array|string
+    {
+        if (count($data) < 2 || $data[0][1] || $data[1][1] || ! ctype_digit($data[0][0])) {
+            return "A record of the type {$type} has a priority, a target and the parameters.";
+        }
+        $target = $data[1][0] === '.' ? '.' : self::absolute($data[1][0], $origin);
+        if ($target === null) {
+            return "The target {$data[1][0]} is not valid.";
+        }
+        $params = [];
+        for ($i = 2; $i < count($data); $i++) {
+            [$token, $quoted] = $data[$i];
+            if ($quoted) {
+                return 'The parameters of the record are not valid. A value in quotation marks comes directly after "=", for example alpn="h3,h2".';
+            }
+            // key="value": the tokenizer gives "key=" and the text in quotation marks.
+            if (str_ends_with($token, '=') && ($data[$i + 1][1] ?? false)) {
+                $token .= $data[++$i][0];
+            }
+            $params[] = $token;
+        }
+
+        return ['value' => implode(' ', [$target, ...$params]), 'priority' => (int) $data[0][0]];
     }
 
     /** The host name in the data of a record, with no dot at the end, or null. */
@@ -426,15 +477,33 @@ class ZoneFile
             $out[] = $line('@', 3600, 'SOA', "{$primary->value}. hostmaster.{$zone->name}. {$zone->serial} 3600 900 1209600 300");
         }
         foreach ($records as $r) {
-            $out[] = $line($r->name, $r->ttl, $r->type, match ($r->type) {
-                'CNAME', 'NS' => "{$r->value}.",
-                'MX', 'SRV' => ((int) $r->priority)." {$r->value}.",
-                'TXT' => self::quote($r->value),
-                default => $r->value,
-            });
+            $out[] = $line($r->name, $r->ttl, $r->type, self::data($r->type, $r->value, $r->priority));
         }
 
         return implode("\n", $out)."\n";
+    }
+
+    /**
+     * The data of a record in a zone file, after the type, as the agent writes it for the DNS
+     * server (agent/internal/actions/dns.go, renderRecord).
+     */
+    public static function data(string $type, string $value, ?int $priority): string
+    {
+        return match ($type) {
+            'CNAME', 'NS' => "{$value}.",
+            'MX', 'SRV' => ((int) $priority)." {$value}.",
+            'HTTPS', 'SVCB' => ((int) $priority).' '.self::withTarget($value),
+            'TXT' => self::quote($value),
+            default => $value,
+        };
+    }
+
+    /** The value "target params" of an HTTPS or SVCB record with a dot after the target. The target "." is the name of the record. */
+    private static function withTarget(string $value): string
+    {
+        [$target, $params] = array_pad(explode(' ', $value, 2), 2, null);
+
+        return ($target === '.' ? '.' : "{$target}.").($params !== null ? " {$params}" : '');
     }
 
     /** A text as the strings of a TXT record, each with 255 characters or less. */

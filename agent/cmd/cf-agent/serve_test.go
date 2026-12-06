@@ -86,6 +86,29 @@ func TestTheWorkerOwnsTheAccessLogs(t *testing.T) {
 	}
 }
 
+// The worker owns each directory of the data directory that it writes, and only the worker can
+// open them.
+func TestTheWorkerOwnsItsDirectories(t *testing.T) {
+	uid, gid := workerID()
+	data := t.TempDir()
+	if err := ownWorkerDirs(data, uid, gid); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{
+		"jobs",
+		logsDir,
+		edgeHooksDir,
+		"database-dumps",
+		"imports",
+		actions.AppsDir,
+	} {
+		dir := filepath.Join(data, name)
+		if fi, err := os.Stat(dir); err != nil || fi.Mode().Perm() != 0o700 || owner(t, dir) != uid {
+			t.Errorf("%s: %v, owner %d", name, err, owner(t, dir))
+		}
+	}
+}
+
 // After the first start, the worker can write in the directory of the records. Root then
 // changes only a file of root with one name, and never the target of a link.
 func TestRootDoesNotFollowTheLinksOfTheWorker(t *testing.T) {

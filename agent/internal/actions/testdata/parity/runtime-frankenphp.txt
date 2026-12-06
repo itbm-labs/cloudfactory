@@ -127,6 +127,8 @@ $ systemctl --user --machine=acme_x7k2@ daemon-reload
   Environment=SERVER_NAME=:8080
   Environment=CF_DOCUMENT_ROOT=/app/public
   EnvironmentFile=$DIR/config/acme_x7k2/env-b
+  Environment=CF_PHP_WORKERS=10
+  Environment=CF_PHP_THREADS=10
   NoNewPrivileges=true
   DropCapability=all
   ReadOnly=true

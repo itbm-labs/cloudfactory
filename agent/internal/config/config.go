@@ -74,6 +74,12 @@ type Config struct {
 	// the trial of the contract cf-database/1. It is off by default. After a change, restart
 	// cf-agent.
 	ManageTrial bool `json:"manageTrial,omitempty"`
+	// GeoIP is the country database of the visitor statistics (docs/visitor-statistics.md):
+	// "download" (the default) downloads the DB-IP Country Lite database each month while a
+	// website has statistics on, "off" turns the countries off, and an absolute path is a
+	// local MaxMind DB file of countries, for example GeoLite2-Country.mmdb. After a change,
+	// restart cf-agent.
+	GeoIP string `json:"geoip,omitempty"`
 }
 
 // Defaults gives the values for the settings that the file does not set.
@@ -134,6 +140,9 @@ func (c Config) Check() error {
 	}
 	if c.JobTimeoutMinutes < 0 || c.LongJobTimeoutMinutes < 0 {
 		errs = append(errs, errors.New("jobTimeoutMinutes and longJobTimeoutMinutes must not be negative"))
+	}
+	if c.GeoIP != "" && c.GeoIP != "download" && c.GeoIP != "off" && !filepath.IsAbs(c.GeoIP) {
+		errs = append(errs, fmt.Errorf("geoip must be download, off or the absolute path of a file, not %q", c.GeoIP))
 	}
 	return errors.Join(errs...)
 }

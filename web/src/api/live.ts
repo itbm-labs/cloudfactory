@@ -51,6 +51,7 @@ import type {
   Snapshot,
   State,
   TsigAlgorithm,
+  UnappliedLimit,
   UsageAlert,
   UsageAlertSettings,
   User,
@@ -225,11 +226,12 @@ interface ApiMe {
 interface ApiUser { id: number; name: string; email: string; role: User["role"]; teamRole: User["teamRole"]; customerId: string | null; totpEnabled: boolean; mustChangePassword: boolean; createdAt: string | null }
 interface ApiJob { id: string; title: string; ref: string | null; action?: string | null; state: Job["state"]; steps: string[]; step: number; error: string | null; result?: Job["result"] | null; websiteId: string | null; serverId: string | null; databaseServerId?: string | null; dnsZoneId?: string | null; createdAt: string; finishedAt: string | null }
 interface ApiWebsite {
-  id: string; name: string; application: string; customerId: string; serverId: string; movingToServerId?: string | null; planId: string; unixUser: string; networkHost?: string | null; networkPort?: number | null; kind?: Website["kind"]; command?: string | null; installCommand?: string | null; environment?: string[]; status: Website["status"];
-  runtime: { imageId: string; family: string; image: string; phpVersion: string | null; version?: string | null; workerMode: boolean; extensions: string[]; phpIni: Record<string, string>; previousImageId: string | null; documentRoot?: string; digest?: string | null; ownImage?: boolean; behind?: boolean; signatureVerified?: boolean };
+  id: string; name: string; application: string; app?: Website["app"] | null; customerId: string; serverId: string; movingToServerId?: string | null; planId: string; unixUser: string; networkHost?: string | null; networkPort?: number | null; kind?: Website["kind"]; command?: string | null; installCommand?: string | null; environment?: string[]; status: Website["status"];
+  project?: Website["project"];
+  runtime: { imageId: string; family: string; image: string; phpVersion: string | null; version?: string | null; workerMode: boolean; extensions: string[]; phpIni: Record<string, string>; phpWorkers?: number | null; phpWorkersLimit?: number | null; previousImageId: string | null; documentRoot?: string; digest?: string | null; ownImage?: boolean; behind?: boolean; signatureVerified?: boolean };
   sftp?: { enabled: boolean; host: string | null; port: number; username: string; authorizedKeys: string[] };
   maintenance?: boolean;
-  limits: Limits; diskLimitApplied?: boolean | null; usage: Partial<Website["use"]> | null; bandwidthBytes?: number;
+  limits: Limits; limitsNotApplied?: string[] | null; usage: Partial<Website["use"]> | null; bandwidthBytes?: number; bandwidthBlocked?: boolean;
   domains?: { name: string; kind: Website["domains"][number]["kind"]; dnsPointsHere: boolean; certificate: { state: Website["domains"][number]["certificate"]["state"]; expiresAt: string | null; source?: CertificateSource; certificateId?: string | null }; verified?: boolean; verification?: DomainVerification | null }[];
   stagingOf: string | null; previewOf?: Website["previewOf"] | null; managedByTerraform: boolean; createdAt: string; updatedAt: string;
 }
@@ -261,7 +263,7 @@ interface ApiPanelCertificate {
   reportedAt: string | null; letsEncryptAvailable: boolean; serversWithoutCa: string[]; job: ApiJob | null;
 }
 interface ApiDatabaseServer extends Omit<DatabaseServer, "usage" | "createdAt" | "engineVersion"> { usage: DatabaseServer["usage"] | null; createdAt: string | null; engineVersion?: string | null }
-interface ApiDnsRecord extends Omit<DnsRecord, "priority" | "managed"> { priority: number | null; managed: DnsRecord["managed"] | null }
+interface ApiDnsRecord extends Omit<DnsRecord, "priority" | "proxied" | "managed"> { priority: number | null; proxied: boolean | null; managed: DnsRecord["managed"] | null }
 interface ApiDnsZoneProvider extends Omit<DnsZoneProvider, "error" | "syncedAt" | "changes" | "imported" | "handover"> {
   error: string | null; syncedAt: string | null; changes: DnsZoneProvider["changes"] | null; imported: DnsZoneProvider["imported"] | null; handover: { endsAt: string | null } | null;
 }
@@ -335,17 +337,26 @@ export function toPanelCertificate(c: ApiPanelCertificate): PanelCertificate {
   };
 }
 
+const UNAPPLIED_LIMITS: readonly string[] = ["diskBytes", "diskIoBytesPerSecond", "diskIops", "inodes"] satisfies UnappliedLimit[];
+
+/** The known names of the limits that the server does not apply. Null is no report yet. */
+function unappliedLimits(names: string[] | null | undefined): UnappliedLimit[] | undefined {
+  return names ? names.filter((n): n is UnappliedLimit => UNAPPLIED_LIMITS.includes(n)) : undefined;
+}
+
 export function toWebsite(w: ApiWebsite): Website {
   return {
-    id: w.id, name: w.name, application: w.application || "Website", customerId: w.customerId, serverId: w.serverId, movingToServerId: w.movingToServerId ?? undefined, unixUser: w.unixUser,
+    id: w.id, name: w.name, application: w.application || "Website", app: w.app ?? undefined, customerId: w.customerId, serverId: w.serverId, movingToServerId: w.movingToServerId ?? undefined, unixUser: w.unixUser,
     // An API from before the networks sends no name. The name comes from the Unix user.
     networkHost: w.kind === "worker" ? null : w.networkHost ?? `${w.unixUser.replaceAll("_", "-")}.internal`, networkPort: w.kind === "worker" ? null : w.networkPort ?? 80,
     kind: w.kind ?? "public", command: w.command ?? null, installCommand: w.installCommand ?? null, environment: w.environment ?? [],
-    createdAt: w.createdAt, status: w.status, planId: w.planId, limits: w.limits, diskLimitApplied: w.diskLimitApplied ?? undefined,
+    project: w.project ?? null,
+    createdAt: w.createdAt, status: w.status, planId: w.planId, limits: w.limits, limitsNotApplied: unappliedLimits(w.limitsNotApplied),
     runtime: {
       kind: runtimeKind(w.runtime.family), imageId: w.runtime.imageId, phpVersion: (w.runtime.phpVersion ?? undefined) as Website["runtime"]["phpVersion"],
       version: w.runtime.version ?? undefined,
       workerMode: w.runtime.workerMode, extensions: w.runtime.extensions ?? [], phpIni: w.runtime.phpIni ?? {},
+      phpWorkers: w.runtime.phpWorkers ?? null, phpWorkersLimit: w.runtime.phpWorkersLimit ?? null,
       previous: w.runtime.previousImageId ? { imageId: w.runtime.previousImageId, tag: "" } : undefined,
       documentRoot: w.runtime.documentRoot ?? (w.runtime.family === "node" || w.runtime.family === "python" || runtimeKind(w.runtime.family) === "app" ? "." : "public"),
       digest: w.runtime.digest ?? undefined, signatureVerified: w.runtime.signatureVerified ?? undefined,
@@ -353,6 +364,7 @@ export function toWebsite(w: ApiWebsite): Website {
     },
     use: { cpuPercent: 0, memoryBytes: 0, diskBytes: 0, processes: 0, diskIoBytesPerSecond: 0, ...(w.usage ?? {}) },
     bandwidthBytes: w.bandwidthBytes ?? 0,
+    bandwidthBlocked: w.bandwidthBlocked ?? false,
     maintenance: w.maintenance ?? false,
     domains: (w.domains ?? []).map((d) => ({
       name: d.name, kind: d.kind, dnsPointsHere: d.dnsPointsHere,
@@ -422,7 +434,7 @@ export const toMailDomain = (d: ApiMailDomain): MailDomain => ({ ...d, records: 
 export const toMailbox = (m: ApiMailbox): Mailbox => ({ ...m, usedBytes: m.usedBytes ?? 0 });
 export const toDatabaseServer = (s: ApiDatabaseServer): DatabaseServer => ({ ...s, engineVersion: s.engineVersion ?? null, usage: s.usage ?? undefined, createdAt: s.createdAt ?? "" });
 
-export const toDnsRecord = (r: ApiDnsRecord): DnsRecord => ({ id: r.id, name: r.name, type: r.type, value: r.value, ttl: r.ttl, priority: r.priority ?? undefined, managed: r.managed ?? undefined });
+export const toDnsRecord = (r: ApiDnsRecord): DnsRecord => ({ id: r.id, name: r.name, type: r.type, value: r.value, ttl: r.ttl, priority: r.priority ?? undefined, proxied: r.proxied ?? undefined, managed: r.managed ?? undefined });
 
 export interface ApiNetwork extends PrivateNetwork { createdAt?: string | null }
 
@@ -624,7 +636,7 @@ export async function load(previous: State): Promise<State> {
     // The database servers of the customers that the user can see.
     databaseServers: optional(request<{ data: ApiDatabaseServer[] }>("GET", "/database-servers").then((r) => r.data), []),
     // The DNS zones, and the name servers that a customer gives to the registrar of a domain.
-    dns: optional(request<{ data: ApiDnsZone[]; nameServers?: string[] }>("GET", "/dns-zones"), { data: [], nameServers: [] }),
+    dns: optional(request<{ data: ApiDnsZone[]; nameServers?: string[]; templateRecords?: Record<string, number> }>("GET", "/dns-zones"), { data: [], nameServers: [], templateRecords: {} }),
     // The accounts at external DNS providers, and the providers of the plugins.
     dnsAccounts: optional(request<{ data: ApiDnsAccount[]; providers: DnsProvider[] }>("GET", "/dns-accounts"), { data: [], providers: [] }),
     // The secondary DNS servers of the panel, which copy all zones.
@@ -709,6 +721,7 @@ export async function load(previous: State): Promise<State> {
     dnsAccounts: dnsAccounts.data.map(toDnsAccount),
     dnsProviders: dnsAccounts.providers,
     dnsSecondaries,
+    dnsTemplateRecords: dns.templateRecords ?? {},
     // The chain stays from the page of the certificate, while the certificate is the same.
     certificates: certificates.map((c) => {
       const next = toCertificate(c);
@@ -749,13 +762,13 @@ export async function load(previous: State): Promise<State> {
 async function websiteDetails(w: { id: string; serverId: string }) {
   const optional = <T>(p: Promise<T>, fallback: T) => p.catch(() => fallback);
   const [db, snaps] = await Promise.all([
-    optional(request<{ databases: { id: string; engine: Database["engine"]; name: string; sizeBytes: number; number?: number | null; keys?: number | null; databaseServerId?: string | null; host?: string; port?: number }[]; users: { id: string; engine: Database["engine"]; name: string; grants: DatabaseGrant[]; access: DatabaseUser["access"]; databaseServerId?: string | null }[]; servers?: { id: string; remote?: boolean }[] }>("GET", `/websites/${w.id}/databases`), { databases: [], users: [] }),
+    optional(request<{ databases: { id: string; engine: Database["engine"]; name: string; sizeBytes: number; number?: number | null; keys?: number | null; databaseServerId?: string | null; host?: string; port?: number; extensions?: string[] }[]; users: { id: string; engine: Database["engine"]; name: string; grants: DatabaseGrant[]; access: DatabaseUser["access"]; databaseServerId?: string | null }[]; servers?: { id: string; remote?: boolean }[] }>("GET", `/websites/${w.id}/databases`), { databases: [], users: [] }),
     optional(request<{ data: ApiSnapshot[] }>("GET", `/websites/${w.id}/snapshots`).then((r) => r.data), []),
   ]);
   return {
     // The database servers on a different server that the website can use.
     remote: (db.servers ?? []).filter((x) => x.remote).map((x) => x.id),
-    databases: db.databases.map((d): Database => ({ id: d.id, name: d.name, engine: d.engine, websiteId: w.id, sizeBytes: d.sizeBytes ?? 0, serverId: w.serverId, number: d.number ?? undefined, keys: d.keys ?? undefined, databaseServerId: d.databaseServerId ?? undefined, host: d.host, port: d.port })),
+    databases: db.databases.map((d): Database => ({ id: d.id, name: d.name, engine: d.engine, websiteId: w.id, sizeBytes: d.sizeBytes ?? 0, serverId: w.serverId, number: d.number ?? undefined, keys: d.keys ?? undefined, databaseServerId: d.databaseServerId ?? undefined, host: d.host, port: d.port, extensions: d.extensions ?? [] })),
     users: db.users.map((u): DatabaseUser => ({ id: u.id, name: u.name, engine: u.engine, websiteId: w.id, databaseServerId: u.databaseServerId ?? undefined, grants: u.grants ?? [], access: u.access })),
     snapshots: snaps.map((s): Snapshot => ({ id: s.id, at: s.createdAt, kind: s.kind === "manual" ? "manual" : "nightly", sizeBytes: s.sizeBytes ?? 0, websiteId: w.id, databases: s.databases ?? [], part: s.part ?? "website", serverId: s.serverId })),
   };

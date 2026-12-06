@@ -46,6 +46,9 @@ func exportCompresses(engine string) bool { return engine == "mariadb" }
 // ExportWebsite sends the parts of an account export of one website to the panel: the files of
 // the website and the dumps of its databases on this server.
 func (d *Deps) ExportWebsite(req *agentv1.ExportWebsiteRequest) (jobs.Job, error) {
+	if req.GetSnapshotId() != "" {
+		return d.exportBackup(req)
+	}
 	websiteID, unixUser, customer := req.GetWebsiteId(), req.GetUnixUser(), req.GetCustomer()
 	if err := errors.Join(validate.ID(websiteID), validate.UnixUser(unixUser)); err != nil {
 		return jobs.Job{}, err
@@ -147,7 +150,7 @@ func (d *Deps) exportDump(ctx context.Context, websiteID, customer string, db *a
 	if err != nil {
 		return 0, "", err
 	}
-	argv, err := d.dumpCommand(ctx, srv, db.GetName())
+	argv, err := d.archiveDumpCommand(ctx, srv, db.GetName())
 	if err != nil {
 		return 0, "", err
 	}
@@ -161,25 +164,32 @@ func (d *Deps) exportDump(ctx context.Context, websiteID, customer string, db *a
 	}
 	defer release()
 	return d.sendPart(ctx, db.GetPart(), func(ctx context.Context, w io.Writer) error {
-		if !exportCompresses(srv.Engine) {
+		return writeDumpPart(srv.Engine, drv, w, func(w io.Writer) error {
 			return d.Run.Stream(ctx, nil, w, argv[0], argv[1:]...)
-		}
-		// The dump goes through the filter of a restore, then through gzip.
-		pr, pw := io.Pipe()
-		go func() { pw.CloseWithError(d.Run.Stream(ctx, nil, pw, argv[0], argv[1:]...)) }()
-		var dump io.Reader = pr
-		if filter := drv.dumpFilter(); filter != nil {
-			dump = filter(pr)
-		}
-		gz := gzip.NewWriter(w)
-		_, err := io.Copy(gz, dump)
-		// The dump command stops when the copy stops early.
-		pr.CloseWithError(errExportStopped)
-		if err != nil {
-			return err
-		}
-		return gz.Close()
+		})
 	})
+}
+
+// writeDumpPart writes the part of a database dump: the output of dump, which writes the dump
+// to w. A MariaDB dump goes through the filter of a restore, then through gzip.
+func writeDumpPart(engine string, drv sqlDriver, w io.Writer, dump func(w io.Writer) error) error {
+	if !exportCompresses(engine) {
+		return dump(w)
+	}
+	pr, pw := io.Pipe()
+	go func() { pw.CloseWithError(dump(pw)) }()
+	var in io.Reader = pr
+	if filter := drv.dumpFilter(); filter != nil {
+		in = filter(pr)
+	}
+	gz := gzip.NewWriter(w)
+	_, err := io.Copy(gz, in)
+	// The dump command stops when the copy stops early.
+	pr.CloseWithError(errExportStopped)
+	if err != nil {
+		return err
+	}
+	return gz.Close()
 }
 
 // exportFiles sends the archive of the files of a website to the panel. The archive does not
@@ -211,6 +221,14 @@ var errExportStopped = errors.New("the upload of the export part stopped")
 // panel does not get a complete part: the result of the job has only the parts that are
 // complete.
 func (d *Deps) sendPart(ctx context.Context, part string, produce func(ctx context.Context, w io.Writer) error) (int64, string, error) {
+	return d.sendStream(ctx, func(ctx context.Context, r io.Reader) (int64, string, error) {
+		return d.Exports.UploadExportPart(ctx, part, r)
+	}, produce)
+}
+
+// sendStream runs produce and sends its output with upload at the same time, as sendPart
+// describes.
+func (d *Deps) sendStream(ctx context.Context, upload func(ctx context.Context, r io.Reader) (int64, string, error), produce func(ctx context.Context, w io.Writer) error) (int64, string, error) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	pr, pw := io.Pipe()
@@ -220,7 +238,7 @@ func (d *Deps) sendPart(ctx context.Context, part string, produce func(ctx conte
 		pw.CloseWithError(err)
 		made <- err
 	}()
-	size, sum, uploadErr := d.Exports.UploadExportPart(ctx, part, pr)
+	size, sum, uploadErr := upload(ctx, pr)
 	if uploadErr != nil {
 		cancel()
 		pr.CloseWithError(errExportStopped)

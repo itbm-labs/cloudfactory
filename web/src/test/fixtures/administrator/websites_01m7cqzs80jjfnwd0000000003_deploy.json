@@ -4,6 +4,7 @@
     "body": {
         "source": {
             "repository": "git@github.com:acme-example/api.git",
+            "github": null,
             "branch": "main",
             "webDirectory": "public",
             "trigger": "webhook",
@@ -22,7 +23,8 @@
             "secrets": [
                 "COMPOSER_AUTH",
                 "SENTRY_AUTH_TOKEN"
-            ]
+            ],
+            "secretReferences": []
         },
         "releases": [
             {

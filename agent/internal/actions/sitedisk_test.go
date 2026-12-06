@@ -5,6 +5,8 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -33,7 +35,23 @@ func siteDiskDeps(t *testing.T) (*Deps, *execx.Fake) {
 	}
 	t.Cleanup(func() { loopFreeTries, siteUnmountTries = 10, 10 })
 	loopFreeTries, siteUnmountTries = 1, 1
+	both(d, func(d *Deps) { d.IsMountPoint = mountedImages(d) })
 	return d, f
+}
+
+// mountedImages makes the mount point of a disk image a mount point while its mount unit is
+// there. The tests mount nothing.
+func mountedImages(d *Deps) func(dir string) bool {
+	return func(dir string) bool {
+		_, err := os.Stat(filepath.Join(d.systemdDir(), mountUnit(dir)))
+		return err == nil
+	}
+}
+
+// imageInfo gives the output of "tune2fs -l" for the file system of a disk image with a number
+// of inodes.
+func imageInfo(inodes int64) string {
+	return "Filesystem volume name:   <none>\nFilesystem features:      has_journal ext_attr resize_inode dir_index filetype extent 64bit flex_bg sparse_super large_file huge_file dir_nlink extra_isize metadata_csum quota\nInode count:              " + strconv.FormatInt(inodes, 10) + "\n"
 }
 
 // limited gives the website of the tests with a disk limit.
@@ -102,7 +120,7 @@ func TestANewWebsiteGetsADiskImage(t *testing.T) {
 	for _, want := range []string{
 		"Description=Disk of the Cloudfactory website user acme_x7k2\n",
 		"RequiresMountsFor=" + filepath.Dir(k.Image) + "\n",
-		"[Mount]\nWhat=" + k.Image + "\nWhere=" + root + "\nType=ext4\nOptions=loop,noatime,nodev,nosuid,discard\n",
+		"[Mount]\nWhat=" + k.Image + "\nWhere=" + root + "\nType=ext4\nOptions=loop,noatime,nodev,nosuid,discard,usrquota\n",
 		"[Install]\nWantedBy=local-fs.target\n",
 	} {
 		if !strings.Contains(string(content), want) {
@@ -113,7 +131,7 @@ func TestANewWebsiteGetsADiskImage(t *testing.T) {
 	// user, as the directory of a website with no disk image does. The files of the website
 	// go on the disk: the helper makes "app" after the mount.
 	steps := []string{
-		"mkfs.ext4 -q -F -m 0 -b 4096 -E root_owner=0:20001 " + k.Image + ".new",
+		"mkfs.ext4 -q -F -m 0 -b 4096 -i 4096 -O quota -E root_owner=0:20001,quotatype=usrquota " + k.Image + ".new",
 		"systemctl daemon-reload",
 		"systemctl enable --now " + unit,
 		"chmod 0750 " + root,
@@ -129,7 +147,10 @@ func TestANewWebsiteGetsADiskImage(t *testing.T) {
 		}
 		last = i
 	}
-	if f.Called("setquota") {
+	// The only user quota is the files limit in the image.
+	if slices.ContainsFunc(f.Calls, func(c string) bool {
+		return strings.HasPrefix(c, "setquota") && c != "setquota --user acme_x7k2 0 0 2490368 2621440 "+root
+	}) {
 		t.Errorf("a server with no user quotas set a quota: %q", f.Calls)
 	}
 	// The server applies the disk limit of each of its websites.
@@ -149,6 +170,7 @@ func TestOneRootProcessGivesAWebsiteADiskImage(t *testing.T) {
 	d, f, _ := direct(t)
 	os.WriteFile(d.LoopControl, nil, 0o600)
 	os.MkdirAll(d.Host.SitesDir, 0o711)
+	d.IsMountPoint = mountedImages(d)
 	newSite(t, d, 5<<30)
 	if got := sizeOf(t, d.siteDisk(siteUser).Image); got != 5<<30 || !f.Called("systemctl enable --now "+mountUnit(d.Host.SiteRoot(siteUser))) {
 		t.Errorf("size = %d, calls = %q", got, f.Calls)

@@ -12,6 +12,7 @@
       "name": "Hetzner",
       "path": "/dns/hetzner",
       "dnssec": false,
+      "types": ["A", "AAAA", "CNAME", "HTTPS", "SVCB", "MX", "TXT", "SRV", "CAA", "TLSA", "NS", "DS"],
       "credentials": [
         {
           "id": "apiToken",

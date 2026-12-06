@@ -454,19 +454,60 @@ deleted data for a set time, do one of these steps at the storage provider:
 
 Give no key the permission to change the settings of the bucket.
 
+#### Backup schedule and excluded paths
+
+Each website has one scheduled backup each day, at the time of the backup policy. A plan can
+have more backups each day:
+
+1. Open **Plans** and edit the plan.
+2. In **Backups each day**, type 1, 2, 3, 4, 6, 8, 12 or 24.
+3. Select **Save plan**.
+
+The first backup is at the time of the policy. The other backups are at the same interval
+after it. For example, with 4 backups each day and the time 03:00, the backups are at 03:00,
+09:00, 15:00 and 21:00 UTC. A website with a backup in progress gets its next backup at the
+next time.
+
+The retention policy keeps all backups of the last 24 hours of a website with more than one
+backup each day. After that time, the daily, weekly and monthly numbers apply. To change the
+number of hours, type it in **Keep hourly backups (hours)**, or use
+`cf backups policy set --hourly HOURS`. 0 keeps only the daily, weekly and monthly backups.
+
+A website can leave paths out of its backups, for example a cache:
+
+1. Open the website, and then open **Backups**.
+2. In **Paths to leave out of the backups**, type one path on each line, for example
+   `/public/wp-content/cache`. A path includes all its files and folders.
+3. Select **Save settings**.
+
+With the CLI, use `cf backups settings WEBSITE --exclude PATH`. A website can have up to 20
+paths. A restore keeps the files in an excluded path. With **Remove files that are not in the
+backup**, the restore deletes them.
+
+An administrator or a reseller can turn off the scheduled backups of a website: clear
+**Make scheduled backups of this website**, or use `cf backups settings WEBSITE --off`. A user
+can still make a backup of the website. The retention policy removes the scheduled backups
+of the website in time.
+
 #### What the panel keeps
 
-- **Nightly backups.** The retention policy on the **Backups** page gives the number of daily,
-  weekly and monthly backups of each website and of each mailbox.
+- **Scheduled backups.** The retention policy on the **Backups** page gives the number of
+  daily, weekly and monthly backups of each website and of each mailbox, and the hours in
+  which the panel keeps all backups of a website with more than one backup each day.
 - **Manual backups.** The panel keeps the 10 newest manual backups of each website and of each
   mailbox. The retention policy does not remove them. To change the number, set
   `CF_MANUAL_BACKUPS` in `/var/lib/cloudfactory/panel/panel.env` and restart the panel
   services.
-- **Deleted websites.** The backups of a deleted website stay in the repository for 30 days.
-  In this time, you can restore them with restic. To change the time, set
-  `CF_DELETED_WEBSITE_BACKUP_DAYS`.
-- **Deleted mailboxes.** The backups of a deleted mailbox stay in the repository for 30 days.
-  To change the time, set `CF_DELETED_MAILBOX_BACKUP_DAYS`.
+- **Deleted websites.** Before the agent removes a website, it makes a last backup of the
+  website. The backups of a deleted website stay in the repository for 30 days. In this time,
+  a user can restore the website. Refer to
+  [Restore a deleted website](#restore-a-deleted-website). To change the time, set
+  `CF_DELETED_WEBSITE_BACKUP_DAYS`. With 0, the panel keeps no record of a deleted website.
+- **Deleted mailboxes.** Before the mail server removes a mailbox, it makes a last backup of
+  the mailbox. The backups of a deleted mailbox stay in the repository for 30 days. In this
+  time, a user can restore the mailbox. Refer to
+  [Restore a deleted mailbox](#restore-a-deleted-mailbox). To change the time, set
+  `CF_DELETED_MAILBOX_BACKUP_DAYS`.
 
 Each Sunday, each server removes the backups of the websites and the mailboxes that were
 deleted more than 30 days ago, and the data that no snapshot uses. A server that is offline
@@ -493,6 +534,17 @@ server of the website. The panel shows the other databases of the backup, with t
 
 With an API token, a restore of the databases needs the scope `databases:write`.
 
+#### Download a backup
+
+A user can download a snapshot as an archive in the format of an account export:
+
+1. Open the website, and then open **Backups**.
+2. In the row of the snapshot, select **Download…**, and then **Prepare download**.
+3. When the state is **Ready**, select **Download**.
+
+With the CLI, use `cf backups download WEBSITE SNAPSHOT_ID`. To load the archive into a panel,
+import it. Refer to [account-export.md](account-export.md#download-a-backup).
+
 #### Restore a mailbox
 
 The panel makes a backup of all folders and messages of each mailbox each night. To restore
@@ -511,6 +563,153 @@ does not change or remove a message of the mailbox, so you can restore the same 
 A message that is larger than the mail server accepts stays in the backup. The list of backups
 shows the result of the last restore of each backup.
 
+#### Restore a deleted website
+
+The panel keeps the record of a deleted website while its backups stay. The record has the
+settings of the website, its domains, databases, database users, cron jobs and SFTP access.
+To restore a deleted website:
+
+1. Open **Websites**.
+2. In **Recently deleted websites**, select **Restore…** in the row of the website.
+3. Select **Restore website**.
+
+With the CLI, run `cf websites deleted` to show the deleted websites, and
+`cf websites undelete WEBSITE` to restore one.
+
+The website gets the same ID and the same Unix user on its server. The restore has these
+steps:
+
+1. The agent makes the website.
+2. The agents make the databases, each in the database server that it was in.
+3. The agents make the database users, with the password hash from the newest backup. The
+   application then connects with the password in its configuration.
+4. The agents restore the files and the databases from the newest backup of each server.
+5. The agent restores the cron jobs and SFTP access.
+
+When a step fails, the restore stops, and the list shows the error. Correct the cause, and
+then select **Try again**, or run `cf websites undelete WEBSITE` again. Only the jobs that
+failed run again.
+
+Before the restore starts, the panel checks these conditions:
+
+- The server of the website operates. The panel restores the website only on its server.
+- The server has a backup of the files of the website.
+- No different website has the name, the Unix user or a domain of the website.
+- Each database server of the website operates, and no different website has the name of a
+  database or of a database user.
+- The plan of the customer has space for the website and its databases.
+
+Some parts do not come back as they were:
+
+- A PostgreSQL user, or a user of a database server of a pack, gets a new password when the
+  backup has no password hash of it. Set its password again in **Databases**.
+- A Valkey database can get a different number. Check the number in **Databases**.
+- The website is a member of the network `default` of the customer. Add it to the other
+  networks again.
+- A team member with a list of websites does not get the website in the list again.
+
+An administrator and a reseller can restore a deleted website. An owner can restore a deleted
+website only when the plan has the switch `self_restore`. With an API token, a restore needs
+the scope `websites:write`, and also `databases:write` when the website has databases.
+
+#### Restore a deleted mailbox
+
+The panel keeps the record of a deleted mailbox while its backups stay. To restore a deleted
+mailbox:
+
+1. Open **Email**.
+2. In **Recently deleted mailboxes**, select **Restore…** in the row of the mailbox.
+3. Select **Restore mailbox**.
+4. Copy the new password. The panel shows it one time.
+
+With the CLI, run `cf mail mailboxes deleted` to show the deleted mailboxes, and
+`cf mail mailboxes undelete ADDRESS` to restore one.
+
+The mailbox gets the same ID, the same size and the same encryption keys, and a new password.
+When the mail server has the mailbox, it restores the messages of the newest backup. The
+private key of an encrypted mailbox keeps the password from before the removal. The aliases
+and the forwarders of the mailbox do not come back. Add them again.
+
+An owner can restore a deleted mailbox only when the plan has the switch `self_restore`.
+With an API token, a restore needs the scope `mail:write`.
+
+#### Recover a lost server
+
+When a server is offline and does not come back, recover its parts onto different servers.
+The panel makes the websites, the database servers and the mail domains of the lost server
+again, from the newest backups in the repository of the lost server.
+
+Before you start, make sure of these conditions:
+
+- The server is offline. A server that reports is not lost.
+- A backup target is set.
+- A different server with the web role is healthy. It gets the websites and the database
+  servers.
+- When the lost server has mail domains, a different server with email is healthy. It gets
+  the mail domains. A member of a mail cluster has no mail domains of its own: its mail stays
+  on the other members of the cluster.
+- No website or database server moves from the lost server. Wait until the move fails.
+
+To recover a lost server:
+
+1. Open **Servers**, and select the server.
+2. In **Recover this server**, select **Recover the server…**.
+3. Select the server for the websites and the database servers.
+4. Select the server for the mail domains.
+5. Read the list of the websites and their newest backups.
+6. Select the check box, then select **Recover server**.
+7. Copy the new passwords of the mailboxes. The panel shows them one time.
+
+With the CLI, run `cf servers recovery SERVER` to show the parts that the recovery makes
+again. Then run `cf servers recover SERVER --to SERVER --mail-to SERVER --yes`.
+
+First the panel fences the lost server. The server gets the state **Lost**, its agent cannot
+report again, and its open jobs fail. Thus a server that comes back does not serve old data.
+The server is not a name server and has no tunnels after the fence. The zones of the panel
+lose its NS record.
+The recovery cannot be undone. To use the server again, install it again and join it as a new
+server.
+
+Then the recovery has these steps:
+
+1. The agent of the new server makes the database servers.
+2. It makes the websites, with the same IDs and the same Unix users.
+3. It makes the databases.
+4. It makes the database users, with the password hashes from the newest backup.
+5. It restores the files and the databases from the newest backups. A database of a website
+   on a different server comes from the newest backup of the databases.
+6. It restores the cron jobs and SFTP access.
+7. The new mail server makes the mail domains.
+8. It makes the mailboxes, with new passwords, and the aliases and the forwarders.
+9. It restores the messages of the newest backup of each mailbox.
+
+When a step fails, the recovery stops, and the card shows the error. Correct the cause, then
+select **Try again**, or run `cf servers recover-again SERVER`. Only the jobs that failed run
+again.
+
+Some parts do not come back as they were:
+
+- The changes after the newest backups are lost.
+- A website with no backup comes back with no files. A mailbox with no backup comes back with
+  no messages. The card shows a note for each.
+- A database user gets a new password when the backup has no password hash of it. Set its
+  password again in **Databases**.
+- A Valkey database can get a different number. Check the number in **Databases**.
+- Each mailbox gets a new password. The private key of an encrypted mailbox keeps the password
+  from before the recovery.
+- The autoresponders do not come back. Set them again.
+- The panel changes the DNS records of the websites in the zones of the panel. Change the A and
+  AAAA records of the websites at other DNS providers to the addresses of the new server.
+- The new mail server has a different host name and DKIM key. Change the MX, SPF and DKIM
+  records of each mail domain. The page of each mail domain shows the records.
+
+Keep the lost server in the panel until the new servers have backups of all parts. The panel
+removes the password of the repository of the lost server with the server. You cannot remove
+the lost server while its recovery runs or failed.
+
+Only an administrator can recover a server. With an API token, a recovery needs the scope
+`servers:write`.
+
 #### Back up and restore the panel
 
 Each night, the agent of the panel server makes an encrypted backup of the panel. The backup
@@ -523,9 +722,9 @@ has:
 - the settings and the certificate of the agent of the panel server.
 
 The backups go to the repository `panel` below the backup target, with the shared key of the
-backup storage. The installer also makes a backup before an update of the panel. To make a
-backup now, select **Back up now** in **Panel backups** on the **Backups** page, or run
-`cf backups panel create`.
+backup storage. The installer and an update from the panel also make a backup before an update
+of the panel. To make a backup now, select **Back up now** in **Panel backups** on the
+**Backups** page, or run `cf backups panel create`.
 
 The recovery key of the panel server encrypts the backups. Only root on the panel server can
 read the key, and the panel does not have it. A person who gets a copy of the panel database or
@@ -666,24 +865,151 @@ the redirect URI, the entity ID and the ACS URL at each provider.
 
 ### Update to a new release
 
+Each day, the panel checks the registry of the installation for a new release. It uses only a
+release that has a good signature of the release key. You can update the panel from the panel,
+or with the installer.
+
+To update the panel from the panel:
+
+1. Go to **Images and updates**. The card **Panel** shows the version of the panel and the new
+   release.
+2. To check for a new release now, select **Check now**.
+3. Select **Update panel**.
+4. Read the steps, then select **Update to VERSION**.
+
+With the CLI, run `cf panel update`. The command waits until the update is complete. To see the
+new release and the result of the last update, run `cf panel version`.
+
+The agent of the panel server does these steps, one after the other:
+
+1. It pulls the images of the release and checks their signatures. It also compares the database
+   migrations of the release with the migrations of the panel.
+2. Unless you update with no backup, it makes a backup of the panel of the kind "Before an
+   update".
+3. It installs the agent of the release. The panel then waits for the report of the new agent,
+   for 10 minutes at most. When the agent of the panel server has the release already, the
+   agent does not change.
+4. The new agent stops the panel, makes a copy of the panel database, and starts the panel of
+   the release.
+
+The panel is not available for a few minutes during step 4. The page **Images and updates**
+loads again when the panel is back.
+
+The check of step 1 refuses a release that changes a migration of an earlier release. It also
+refuses a release with a different major version of PostgreSQL. Update to such a release with the
+installer, and read the release notes first.
+
+If step 4 fails, the agent puts back the previous panel, its settings and the copy of the
+database. When step 3 installed a new agent, the agent also puts back the previous agent. If the
+new agent does not start in step 3, systemd puts back the previous agent, and the panel does not
+change. The card **Panel** shows the error of the update.
+
+If the agent stops during step 4, for example at a power failure, it continues the update when
+it starts again. If the panel does not have the release yet and more than 150 minutes passed
+since the copy of the database, the agent puts back the previous panel. A panel that has the
+release already continues to the last check.
+
+The agent does not start to put back a copy that is older than 3 hours, because the panel can
+have newer data. If the agent stops while it puts back the copy, it continues when it starts
+again in the first hour after the start of the rollback. Otherwise, it keeps the copy for you.
+
+The panel does not start an update in these conditions:
+
+- The panel server is not healthy or degraded, for example offline.
+- The panel server has a job that changes the server, its agent or the panel, for example a
+  reboot or host updates.
+- A backup of the panel is in progress.
+- The panel cannot make a backup, for example because no backup target is set. Set the backup
+  storage, or select **Update with no backup** (`cf panel update --no-backup`).
+
+While the update runs, the panel refuses an update of the agent, an installation of host
+updates, a reboot and a backup of the panel. The scheduled host updates wait until the update
+is complete. The nightly backup of the panel does not occur on that night.
+
+#### Repair a failed rollback of the panel
+
+The card **Panel** shows the error of the update. If the panel does not operate, read the error
+in the log of the agent: `journalctl -u cf-agent`.
+
+If the error of the update says "The agent could not start the previous panel again", the update
+did not change the panel database or the units. The agent removed its copy. Do these steps as
+root on the panel server:
+
+1. Find the cause in the log of the panel services.
+2. Correct the cause.
+3. Start the panel services:
+
+   ```sh
+   systemctl --user --machine=cf-panel@ start cf-panel-api cf-panel-queue cf-panel-scheduler cf-panel-terminal cf-panel-web
+   ```
+
+If the error says "The copy of the panel from before the update is in
+/var/lib/cloudfactory/panel-update", the agent did not put back the previous panel. The agent
+keeps the copy in that directory and does not continue the update. The agent keeps the version
+of the release, and the panel can have the containers of the previous release or of the new
+release. Do these steps as root on the panel server:
+
+1. Copy the directory `/var/lib/cloudfactory/panel-update` to a safe location. The file
+   `panel.dump` in this directory has the panel database from before the update.
+2. If the error says that the copy is too old or that the agent does not continue the rollback,
+   and a panel operates now, do not restore: the panel can have newer data. If the panel has
+   the new release, go to step 6. If the panel has the previous release, go to step 5.
+3. If this update has a backup, restore the backup of the kind "Before an update" of this
+   update. Refer to [Back up and restore the panel](#back-up-and-restore-the-panel). The
+   restore removes the changes after the backup, and it stops the update in the panel.
+4. If this update has no backup, do not restore an older backup. An older backup does not have
+   the changes after it. Put back `panel.dump` with the commands below.
+5. Run `cf-agent panel update`. The panel then has the version of the agent, and the API
+   applies the migrations of the release.
+6. Make sure that the panel operates.
+7. Remove the directory `/var/lib/cloudfactory/panel-update`. The agent refuses a new update
+   while this directory has the copy.
+
+To put back `panel.dump`, run these commands as root. They run in a separate shell, which stops
+at the first error. The panel starts only after the database is back:
+
+```sh
+sh -eu <<'EOF'
+cd /var/lib/cloudfactory/panel-update
+test -s panel.dump
+db="runuser -u cf-panel -- env XDG_RUNTIME_DIR=/run/user/$(id -u cf-panel) podman exec -i cf-panel-db"
+systemctl --user --machine=cf-panel@ stop cf-panel-web cf-panel-terminal cf-panel-scheduler cf-panel-queue cf-panel-api
+$db pg_restore --no-owner --no-privileges --file=- < panel.dump > /root/panel.sql
+{ printf 'DROP SCHEMA public CASCADE;\nCREATE SCHEMA public;\n'; cat /root/panel.sql; } \
+  | $db psql --username=cloudfactory --dbname=cloudfactory --no-psqlrc --single-transaction --set=ON_ERROR_STOP=1 --quiet
+systemctl --user --machine=cf-panel@ start cf-panel-api cf-panel-queue cf-panel-scheduler cf-panel-terminal cf-panel-web
+rm /root/panel.sql
+EOF
+```
+
+An update from the panel does not do the host steps of `install.sh`, for example new packages or
+a new firewall rule. When the release notes say that the host changes, update with the
+installer.
+
+To update the panel with the installer:
+
 1. Download and verify the `install.sh` of the new release (refer to
    [Verify the script](#verify-the-script)).
 2. Run the script as root on the panel server, with the same options as for the installation.
    The script makes a backup of the panel, and installs the new agent. The agent then changes
    the panel containers and the edge proxy to the images of the new release. The data of the
    panel stays.
-3. In the panel, go to **Servers**. For each other server, open the server and select
-   **Update agent**. With the CLI: `cf servers update-agent SERVER`. The agent checks the
-   signature of the new binary, and the previous binary comes back if the new agent does not
-   start.
-
-If you updated the agent on the panel server in a different way, run `cf-agent panel update`
-as root there. This command changes the panel to the version of the agent.
 
 If the backup of the panel fails, the script stops before it changes the panel. Correct the
 cause, or run the script again with `--skip-panel-backup`. If the update fails after the
 backup, restore the backup of the kind "Before an update". Refer to
 [Back up and restore the panel](#back-up-and-restore-the-panel).
+
+If you updated the agent on the panel server in a different way, run `cf-agent panel update`
+as root there. This command changes the panel to the version of the agent.
+
+After the update of the panel, update the agent of each other server:
+
+1. In the panel, go to **Servers**.
+2. Open the server, and select **Update agent**. With the CLI: `cf servers update-agent SERVER`.
+
+The agent checks the signature of the new binary. The previous binary comes back if the new
+agent does not start.
 
 Release 0.1.9 and the earlier releases had one shared MariaDB container and one shared
 PostgreSQL container on each server. This release does not have them, and the update removes
@@ -973,6 +1299,10 @@ website.
 The backups from before the move stay on the old server for the time of the backups of a
 deleted website. The panel can restore only a database from them.
 
+The visitor statistics of the website start again on the new server. The days from before
+the move stay on the old server, and the agent there deletes them with the old copy of the
+website. Refer to [visitor-statistics.md](visitor-statistics.md#the-limits).
+
 If the move fails, the website stays on the old server and operates there. The new server
 removes what it received. Look at the jobs of the two servers on **Jobs** for the cause,
 correct it, and move the website again.
@@ -983,8 +1313,8 @@ A transfer gives a website to a different customer. The website stays on its ser
 a different server is a different function (see the section above).
 
 An administrator can transfer each website to each customer. A reseller can transfer a website
-of a customer below it to a different customer below it, at all depths. An owner cannot
-transfer a website.
+of a customer below it to a different customer below it, at all depths. The account of the
+reseller is not below it. An owner cannot transfer a website.
 
 The website keeps its ID, its Unix user, its domains, its databases, its backups, its cron
 jobs, its Git source and its uptime checks. These go with the website:
@@ -1000,7 +1330,13 @@ jobs, its Git source and its uptime checks. These go with the website:
 These do not go with the website:
 
 - The SFTP keys. SFTP goes off. The new customer adds its own keys.
+- The access key of a panel-only website. The website gets a new key, and each user must
+  sign in to the website again.
+- The lists of websites of the team members of the old customer. The website is not in these
+  lists after the transfer.
 - The certificates that the old customer uploaded, and the DNS accounts of the old customer.
+- The container images of the old customer. The panel refuses the transfer of a website that
+  runs one.
 - The named networks of the old customer. The website and its database servers join the
   network `default` of the new customer.
 - The records of the website in a DNS zone that stays with the old customer. They become
@@ -1023,31 +1359,34 @@ Before you transfer a website:
    do transfers.
 2. Make sure that the old customer and the new customer are not suspended. A customer below a
    suspended reseller is also suspended.
-3. Make sure that no other website uses a database server of the website.
-4. Move or remove the databases of the other websites in those database servers.
-5. Make sure that no other website of the old customer has a name in a DNS zone of the website.
-6. Make sure that no other website of the old customer has the name of a mail domain of the
+3. Change the runtime of each website that runs a container image of the old customer to an
+   image of the panel. A container image stays with its customer. This also applies to the
+   staging copies and the previews.
+4. Make sure that no other website uses a database server of the website.
+5. Move or remove the databases of the other websites in those database servers.
+6. Make sure that no other website of the old customer has a name in a DNS zone of the website.
+7. Make sure that no other website of the old customer has the name of a mail domain of the
    website.
-7. Transfer those other websites first, or remove their domains.
-8. Make sure that each alias and its mailbox go together, or stay together. Change or remove
+8. Transfer those other websites first, or remove their domains.
+9. Make sure that each alias and its mailbox go together, or stay together. Change or remove
    an alias that sends to a mailbox on the other side. A forwarder can stay.
-9. Move a DNS zone at a DNS account of the old customer to the DNS servers of the panel. A
-   DNS account stays with its customer.
-10. Stop the zone transfers of each DNS zone that goes with the website. The new customer can
+10. Move a DNS zone at a DNS account of the old customer to the DNS servers of the panel. A
+    DNS account stays with its customer.
+11. Stop the zone transfers of each DNS zone that goes with the website. The new customer can
     set them up again.
-11. Make sure that the mail domains of the website are on the mail server of the new customer.
+12. Make sure that the mail domains of the website are on the mail server of the new customer.
     A customer has all its mail domains on one server.
-12. Make sure that the plan of the new customer has the room for the websites, the database
+13. Make sure that the plan of the new customer has the room for the websites, the database
     servers, the mailboxes, the mail storage and the DNS zones that go with the website. The
     plans of the resellers above the new customer must also have the room.
-13. Make sure that the new plan of each database server allows the number of its databases.
-14. Make sure that the plans include the features that the website uses, for example WordPress,
+14. Make sure that the new plan of each database server allows the number of its databases.
+15. Make sure that the plans include the features that the website uses, for example WordPress,
     deploys from Git, staging copies, email and DNS.
-15. Wait until all changes of the website, its database servers, its mail and its DNS zones are
+16. Wait until all changes of the website, its database servers, its mail and its DNS zones are
     complete. The website must run or be stopped.
-16. Wait until each backup or restore of a mailbox that goes with the website is complete.
-17. Close the terminal sessions of the website.
-18. Wait until the imports of the old customer and the sign-ins of the database tool to the
+17. Wait until each backup or restore of a mailbox that goes with the website is complete.
+18. Close the terminal sessions of the website.
+19. Wait until the imports of the old customer and the sign-ins of the database tool to the
     database servers are complete.
 
 To transfer a website:
@@ -1233,10 +1572,13 @@ cf dns records example.com
 
 - The panel makes the NS records of the zone. It also makes the A and AAAA records of each
   domain of a website of the customer that is in the zone.
+- The zone also gets the records of the DNS template of the brand, for example an MX record.
+  Refer to [dns.md](dns.md#zone-templates).
 - Copy the other records that the domain uses at its current DNS provider to the zone. Then
   set the name servers of the panel at the registrar of the domain. The page of the zone
   shows if the registrar has them. `cf dns check example.com` checks again.
-- The types are A, AAAA, CNAME, MX, TXT, SRV, CAA and NS. A TTL is from 60 seconds to 7 days.
+- Refer to [dns.md](dns.md#record-types) for the record types and the form of their values.
+  A TTL is from 60 seconds to 7 days.
 - If a different customer has a zone for the domain or for a name above or below it, the
   panel gives a TXT record. Add the record at the current DNS provider of the domain to prove
   that you control the domain, and then make the zone again.
@@ -1265,7 +1607,8 @@ records that the zone does not have. It does not change or remove a record of th
 panel does not import these lines:
 
 - The SOA record and the NS records of the zone itself. The panel makes these records.
-- Records of other types than A, AAAA, CNAME, MX, TXT, SRV, CAA and NS, for example PTR.
+- Records of a type that the panel does not have, for example PTR. Refer to
+  [dns.md](dns.md#record-types).
 - Names that are not in the zone, and records of a class that is not `IN`.
 - `$INCLUDE` and `$GENERATE`. Put the records of these lines in the file.
 - The A, AAAA and CNAME records of a name that a website of the panel has. The panel makes
@@ -1746,8 +2089,10 @@ limit comes from the file system:
 With a user quota, each website and each database server has its own Unix user, and the file
 system counts the disk space of each user. When a website or a database server is at its
 limit, a write to its files fails with the error `Disk quota exceeded`. The other websites
-and database servers continue to operate. A website or a database server with no disk limit
-has no user quota: the agent removes the user quota when you remove the limit.
+and database servers continue to operate. The user quota of a website also limits the number
+of its files and directories: the files limit of the plan. A website or a database server
+with no disk limit has no user quota: the agent removes the user quota when you remove the
+limit.
 
 The script turns on the user quotas of the file system of `/srv/cloudfactory`, which has the
 files of the websites. It does the same for the file system of `/var/lib/cf-db`, which has the
@@ -1811,6 +2156,13 @@ which the server mounts as a loop device. You do not configure this.
 - The disk limit of a website with a disk image applies to the files of the website. It does
   not apply to the home directory of the website user, which has the files of Podman, the log
   file of the website and, for a custom image, the copy of the image.
+- The disk image of a website has its own user quotas (the ext4 feature `quota`), and the
+  server mounts it with the option `usrquota`. The agent sets the files limit of the website
+  in the image, with a user quota that has only a files limit. This user quota does not need
+  the user quotas of the file system of the server.
+- The file system of a disk image has one inode for each 4 KiB of the disk limit. A larger
+  files limit does not apply, and the panel shows "Not applied on this server" next to the
+  files limit.
 - The directory of a website with a disk image has the directory `lost+found`, which only
   root can open. An SFTP user sees its name next to `app`.
 - The disk image needs the device `/dev/loop-control`. A virtual machine and a physical
@@ -1832,11 +2184,40 @@ The panel shows the part `disk-quotas` of a server as on when the server applies
 limit of each website: with user quotas, or when each website with a disk limit has a disk
 image. If not, the part is an optional part that is off, and its text gives the cause. This
 does not make the server degraded. The setup checklist of the panel then has the item
-"Turn on disk limits on each server", and the pages of each website of that server show
-"Not applied on this server" next to the disk limit. The part `database-disk-limits` has the
-same rule for the database servers. To correct this, turn on the user quotas: run the
-installation script on the server again, or do the steps for your file system in the table
-above.
+"Turn on disk limits on each server". The pages of each website that does not get its disk
+limit show "Not applied on this server" next to the disk limit and next to the files limit.
+The part `database-disk-limits` has the same rule for the database servers. To correct this,
+turn on the user quotas: run the installation script on the server again, or do the steps for
+your file system in the table above.
+
+#### Disk I/O limits
+
+The server applies the disk I/O limit and the disk operations (IOPS) limit of a website with
+the I/O controller of cgroup v2. The limit needs a block device:
+
+- A website with a disk image gets the limits on the loop device of its image.
+- A website with a directory gets the limits on the disk of `/srv/cloudfactory/sites`. At its
+  start, the agent finds this disk with `findmnt` and `lsblk`. It uses the whole disk or the
+  device-mapper volume (for example an LVM volume), not the partition. For btrfs, it removes
+  the subvolume from the source of the mount.
+
+The agent does not find a block device for some file systems, for example ZFS, a network file
+system, or a file system of a container host. On such a server, a website with a directory
+gets no disk I/O and disk operations limits. The panel shows "Not applied on this server"
+next to these limits of each such website.
+
+The panel shows the part `disk-io-limits` of a server as on when each website with one of
+these limits gets it. If not, the part is an optional part that is off, and its text gives
+the cause and the number of websites. The part is also off when a new website gets no disk
+image on such a server. This does not make the server degraded. To correct this, do these
+steps:
+
+1. Put `/srv/cloudfactory/sites` on a file system of a disk or of an LVM volume.
+2. Restart the agent: `systemctl restart cf-agent`.
+
+At its start, the agent writes the unit of each website with a directory again, with the
+limits on the disk that it found. A website that operates gets the limits immediately, and it
+does not restart. A stopped website gets the limits when it starts.
 
 #### A server that already has websites
 
@@ -1868,13 +2249,16 @@ A server is also degraded when the panel cannot connect to its agent. The page o
 shows the address and the reason. Each job for such a server fails, and a new website goes to a
 different server when one is available. Refer to [Add a server](#add-a-server).
 
+A server is **offline** when its agent sent no report in the last 5 minutes. A server is
+**lost** after a recovery. Refer to [Recover a lost server](#recover-a-lost-server).
+
 The `firewall` check looks for the table `inet cloudfactory`. If the table is not there, run
 `nft -f /etc/nftables.d-cloudfactory.nft` as root.
 
 The page of the server also shows the optional parts: the disk limits of the websites
-(`disk-quotas`), the disk limits of the database servers (`database-disk-limits`) and the two
-processes of the agent (`agent-root-helper`). An optional part that is off does not make the
-server degraded.
+(`disk-quotas`), the disk I/O limits of the websites (`disk-io-limits`), the disk limits of the
+database servers (`database-disk-limits`) and the two processes of the agent
+(`agent-root-helper`). An optional part that is off does not make the server degraded.
 
 ### Ports
 

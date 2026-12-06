@@ -20,6 +20,7 @@ use App\Services\Dns\Import;
 use App\Services\Dns\Records;
 use App\Services\Dns\Rollover;
 use App\Services\Dns\Secondaries;
+use App\Services\Dns\Templates;
 use App\Services\Dns\ZoneFile;
 use App\Services\Dns\Zones;
 use App\Validation\Input;
@@ -38,6 +39,7 @@ use Illuminate\Validation\ValidationException;
  * A customer makes a zone for a domain, and then gives the name servers of the panel to the
  * registrar of the domain. Each change of a zone goes to each DNS server as a job. The panel
  * makes the NS records of the zone, and the A and AAAA records of the websites of the customer.
+ * A new zone also gets the records of the DNS template of the customer (DnsTemplateController).
  * A zone with a DNS account goes to an external DNS provider instead (DnsAccountController).
  */
 class DnsZoneController extends Controller
@@ -84,6 +86,9 @@ class DnsZoneController extends Controller
         return response()->json([
             'data' => $zones->map(fn (DnsZone $z) => self::present($z, $servers)),
             'nameServers' => $own === [] ? [] : array_values(array_unique([...$own, ...Secondaries::nameServers()])),
+            // The number of records of the DNS template that a new zone of each customer gets.
+            // The form of a new zone shows the option for the customer that the user selects.
+            'templateRecords' => (object) Templates::counts($request->user()->visibleCustomerIds()),
         ]);
     }
 
@@ -101,6 +106,8 @@ class DnsZoneController extends Controller
             'accountId' => ['nullable', 'string', 'max:64'],
             // With a DNS account: first copy the records that the provider has for the name now.
             'importRecords' => ['sometimes', 'boolean'],
+            // Add the records of the DNS template of the customer (Templates).
+            'applyTemplate' => ['sometimes', 'boolean'],
         ]);
         $user = $request->user();
         $customerId = $data['customerId'] ?? $user->customer_id;
@@ -112,10 +119,16 @@ class DnsZoneController extends Controller
         PlanFeatures::requireFor($customer, 'dns');
 
         $account = self::account($request, $data['accountId'] ?? null, $customer->id);
-        $zone = $this->zones->create($customer, $data['name'], $user, $account, (bool) ($data['importRecords'] ?? true));
+        ['zone' => $zone, 'template' => $template] = $this->zones->create($customer, $data['name'], $user, $account, (bool) ($data['importRecords'] ?? true), (bool) ($data['applyTemplate'] ?? true));
         Audit::record($request, 'Created DNS zone', $zone->name.($account ? " ({$account->providerName()})" : ''), $customer->id);
 
-        return response()->json(['zone' => self::present($zone->fresh(), Zones::servers(), records: true), 'jobs' => self::jobs($request, $zone)], 202);
+        return response()->json([
+            'zone' => self::present($zone->fresh(), Zones::servers(), records: true),
+            // The records of the DNS template that the zone got, and the records that it could not
+            // take. Null when the panel did not use a template.
+            'template' => $template,
+            'jobs' => self::jobs($request, $zone),
+        ], 202);
     }
 
     /** Removes a zone from the DNS servers, with all its records. */
@@ -154,14 +167,25 @@ class DnsZoneController extends Controller
     }
 
     /**
-     * Changes the name, the value, the TTL or the priority of a record. The type stays. A
-     * record that the panel made for a website becomes a record of the user.
+     * Changes the name, the value, the TTL, the priority or the proxy of a record. The type
+     * stays. A record that the panel made for a website becomes a record of the user, unless
+     * only its proxy changes: the panel then still changes its address when the website moves.
      */
     public function updateRecord(Request $request, string $id, string $recordId): JsonResponse
     {
         $zone = $this->findActive($request, $id);
-        $record = self::editable($zone, $recordId);
-        $record->update(Records::check($zone, self::recordInput($request), $record) + ['managed' => null]);
+        $input = self::recordInput($request);
+        // The same lock as for a new record. The checks compare the record with the other
+        // records of its name, for example the NS records of a name with DS records.
+        $record = DB::transaction(function () use ($zone, $recordId, $input) {
+            DnsZone::whereKey($zone->id)->lockForUpdate()->first();
+            $record = self::editable($zone, $recordId);
+            $values = Records::check($zone, $input, $record);
+            $same = collect(['name', 'ttl', 'value', 'priority'])->every(fn (string $key) => $values[$key] === $record->getAttribute($key));
+            $record->update($values + ['managed' => $same ? $record->managed : null]);
+
+            return $record;
+        });
         $jobs = $this->zones->changed($zone, "Change {$record->type} record of {$zone->name}");
         Audit::record($request, 'Changed DNS record', "{$zone->name} {$record->type} {$record->name}", $zone->customer_id);
 
@@ -171,8 +195,16 @@ class DnsZoneController extends Controller
     public function destroyRecord(Request $request, string $id, string $recordId): JsonResponse
     {
         $zone = $this->findActive($request, $id);
-        $record = self::editable($zone, $recordId);
-        $record->delete();
+        // The same lock as for a new record: two requests at the same time cannot remove the
+        // last two NS records of a name with DS records.
+        $record = DB::transaction(function () use ($zone, $recordId) {
+            DnsZone::whereKey($zone->id)->lockForUpdate()->first();
+            $record = self::editable($zone, $recordId);
+            Records::checkRemove($zone, $record);
+            $record->delete();
+
+            return $record;
+        });
         $jobs = $this->zones->changed($zone, "Remove {$record->type} record from {$zone->name}");
         Audit::record($request, 'Removed DNS record', "{$zone->name} {$record->type} {$record->name}", $zone->customer_id);
 
@@ -390,9 +422,12 @@ class DnsZoneController extends Controller
         $data = $request->validate([
             'type' => ['sometimes', 'string', 'max:10'],
             'name' => ['sometimes', 'nullable', 'string', 'max:255'],
-            'value' => ['sometimes', 'string', 'max:4096'],
+            // A TLSA record can have 4096 hexadecimal digits and its three numbers.
+            'value' => ['sometimes', 'string', 'max:8192'],
             'ttl' => ['sometimes', 'integer'],
             'priority' => ['sometimes', 'nullable', 'integer'],
+            // The proxy of the DNS provider, for example Cloudflare (Proxy).
+            'proxied' => ['sometimes', 'nullable', 'boolean'],
         ]);
         // A form sends a number as text. The rule "integer" accepts it, thus the value becomes
         // a number here.
@@ -422,6 +457,9 @@ class DnsZoneController extends Controller
             'value' => $r->value,
             'ttl' => $r->ttl,
             'priority' => $r->priority,
+            // True or false for an A, AAAA or CNAME record of a zone at a provider with a proxy,
+            // for example Cloudflare. Null for the other records.
+            'proxied' => $r->proxied,
             // "ns", "website" or "acme" for a record that the panel made, or null.
             'managed' => $r->managed,
         ];
@@ -450,6 +488,10 @@ class DnsZoneController extends Controller
                 'accountId' => $account->id,
                 'accountName' => $account->name,
                 'name' => $account->providerName(),
+                // The record types that the provider takes. The panel refuses the other types.
+                'types' => $account->definition()['types'] ?? InputRules::DNS_RECORD_TYPES,
+                // True when the provider has a proxy for A, AAAA and CNAME records (Proxy).
+                'proxy' => (bool) ($account->definition()['proxy'] ?? false),
                 // The last change at the provider: "ok", "pending" or "failed".
                 'state' => (($state['serial'] ?? 0) < $z->serial) ? 'pending' : ($state['state'] ?? 'pending'),
                 'error' => $state['error'] ?? null,

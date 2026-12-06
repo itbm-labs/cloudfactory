@@ -11,7 +11,8 @@ use Illuminate\Http\Request;
  * other routes, also the routes that a later change adds. EnsureActive calls this check for
  * each signed-in request.
  *
- * - The routes of the own user: "me", "auth" and "tokens".
+ * - The routes of the own user (OWN). The notification channels are there too, because the
+ *   controller gives such a member only its personal channels.
  * - The routes of a website in the list: "websites/{id}/...".
  * - The lists that the controllers limit to the websites in the list: the websites, the jobs,
  *   the uptime checks, the uptime incidents and the usage alerts.
@@ -23,7 +24,12 @@ use Illuminate\Http\Request;
 class EnsureWebsiteList
 {
     /** The routes for each user, by the first part of the path. */
-    private const OWN = ['auth', 'me', 'tokens'];
+    private const OWN = [
+        'auth',
+        'me',
+        'notification-channels',
+        'tokens',
+    ];
 
     /** The routes of a website in the list that make a new website. */
     private const NEW_WEBSITES = [
