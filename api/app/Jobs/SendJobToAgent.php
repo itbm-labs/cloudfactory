@@ -6,6 +6,7 @@ use App\Enums\JobState;
 use App\Models\AgentJob;
 use App\Models\Server;
 use App\Services\AgentClient;
+use App\Services\Git\GitHubException;
 use App\Services\JobOutcome;
 use App\Services\Secrets\SecretUnavailable;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -24,6 +25,9 @@ class SendJobToAgent implements ShouldQueue
     use Queueable;
 
     public int $tries = 5;
+
+    /** The start of the error of a deploy when the panel cannot get a token of the GitHub App. */
+    public const GITHUB_ERROR = 'The panel cannot get access to the GitHub repository: ';
 
     public function __construct(public string $jobId) {}
 
@@ -53,6 +57,15 @@ class SendJobToAgent implements ShouldQueue
             // The job fails now: the container would start with no value. The message names the
             // account and the key, and has no value.
             app(JobOutcome::class)->finish($job, JobState::Failed, 'The panel could not read a secret: '.$e->getMessage());
+
+            return;
+        } catch (GitHubException $e) {
+            // A temporary error: the queue tries again. Else the job fails now with a text that
+            // the customer can read. The text has no secret.
+            if ($e->temporary) {
+                throw $e;
+            }
+            app(JobOutcome::class)->finish($job, JobState::Failed, self::GITHUB_ERROR.$e->getMessage());
 
             return;
         } catch (ConnectionException $e) {
@@ -111,6 +124,11 @@ class SendJobToAgent implements ShouldQueue
         // The job stays open until the agent reports, or until it is 3 hours old.
         if ($job && $job->resent_at !== null && $job->state === JobState::Queued) {
             app(JobOutcome::class)->started($job);
+
+            return;
+        }
+        if ($job && $e instanceof GitHubException) {
+            app(JobOutcome::class)->finish($job, JobState::Failed, self::GITHUB_ERROR.$e->getMessage());
 
             return;
         }

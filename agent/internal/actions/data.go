@@ -146,10 +146,16 @@ func mariaRequire(access string) string {
 //
 // It also removes the users of restores that did not end, for example because the agent
 // stopped. A restore that runs now has a session, and keeps its user (adversarial review,
-// finding G3-09).
+// finding G3-09). The SQL of an imported dump can make objects that such a user owns, and DROP
+// ROLE then fails. The user then stays with no sign-in and no password, and the server starts
+// (review of the database dumps, round 3).
 const pgHarden = "REVOKE CONNECT ON DATABASE postgres, template1 FROM PUBLIC;\n" + `DO $$DECLARE r name; BEGIN
   FOR r IN SELECT rolname FROM pg_roles WHERE rolname LIKE 'cfrestore\_%' AND NOT EXISTS (SELECT FROM pg_stat_activity WHERE usename = rolname) LOOP
-    EXECUTE format('DROP ROLE IF EXISTS %I', r);
+    EXECUTE format('ALTER ROLE %I NOLOGIN PASSWORD NULL', r);
+    BEGIN
+      EXECUTE format('DROP ROLE IF EXISTS %I', r);
+    EXCEPTION WHEN dependent_objects_still_exist THEN NULL;
+    END;
   END LOOP;
 END$$;
 `
@@ -1593,6 +1599,25 @@ func (d *Deps) emptyAsUser(ctx context.Context, unixUser, dir string) error {
 // Audit batch 2, finding 5: the database is empty before the restore, so that the result is
 // the database of the backup, with no tables that the website made later.
 func (d *Deps) restoreDump(ctx context.Context, s dbServer, name string, extensions []string, feed func(ctx context.Context, client []string) error) error {
+	return d.loadDump(ctx, s, name, extensions, true, func(ctx context.Context, c dumpClients) error {
+		return feed(ctx, c.restore)
+	})
+}
+
+// dumpClients are the commands of loadDump in the container of the database server, as the
+// temporary user.
+type dumpClients struct {
+	// exec runs a command in the container, with the password of the temporary user.
+	exec []string
+	// restore is the restore client (restoreClients), and sql is the SQL client.
+	restore, sql []string
+	// extensions are the extensions that the agent made before the load.
+	extensions []string
+}
+
+// loadDump is restoreDump. With empty false, the database keeps its data (the import of a
+// dump with "Add").
+func (d *Deps) loadDump(ctx context.Context, s dbServer, name string, extensions []string, empty bool, feed func(ctx context.Context, c dumpClients) error) error {
 	drv, err := sqlOf(s.Engine)
 	if err != nil {
 		return err
@@ -1602,7 +1627,12 @@ func (d *Deps) restoreDump(ctx context.Context, s dbServer, name string, extensi
 	if _, err := d.sql(ctx, s, create); err != nil {
 		return err
 	}
-	defer d.sql(context.WithoutCancel(ctx), s, drop)
+	defer func() {
+		// The load is complete or failed already. The error is only in the log.
+		if _, err := d.sql(context.WithoutCancel(ctx), s, drop); err != nil {
+			slog.Error("remove the temporary user of a restore", "database", name, "user", tmpUser, "err", err)
+		}
+	}()
 
 	envFile, err := d.secretFile(ctx, s, passwordEnv+"="+pass+"\n")
 	if err != nil {
@@ -1627,13 +1657,16 @@ func (d *Deps) restoreDump(ctx context.Context, s dbServer, name string, extensi
 	if err != nil {
 		return err
 	}
-	if _, err := d.sql(ctx, s, drv.emptySQL(name)); err != nil {
+	if empty {
+		if _, err := d.sql(ctx, s, drv.emptySQL(name)); err != nil {
+			return err
+		}
+	}
+	made := slices.Compact(slices.Sorted(slices.Values(slices.Concat(have, extensions))))
+	if err := d.makeExtensions(ctx, s, name, made); err != nil {
 		return err
 	}
-	if err := d.makeExtensions(ctx, s, name, slices.Compact(slices.Sorted(slices.Values(slices.Concat(have, extensions))))); err != nil {
-		return err
-	}
-	return feed(ctx, slices.Concat(base, client))
+	return feed(ctx, dumpClients{exec: base, restore: slices.Concat(base, client), sql: slices.Concat(base, check), extensions: made})
 }
 
 // secretsDir holds short-lived files with passwords for the database clients.

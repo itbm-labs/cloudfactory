@@ -175,6 +175,7 @@ class PreviewController extends Controller
     public static function preview(Request $request, Preview $p): array
     {
         $site = $p->previewWebsite;
+        $source = $p->github_comment_id ? GitSource::where('website_id', $p->website_id)->first() : null;
         // The last deploy. Two deploys can start in the same second.
         $release = $site?->releases()->reorder()->orderByDesc('created_at')->orderByDesc('id')->first();
 
@@ -184,6 +185,9 @@ class PreviewController extends Controller
             'branch' => $p->branch,
             // The page of the pull request on the Git host.
             'url' => $p->url,
+            // The comment of the panel on the pull request on GitHub (ReportPreviewComment).
+            'commentUrl' => $p->github_comment_id && $source?->github_repository
+                ? "https://github.com/{$source->github_repository}/pull/{$p->number}#issuecomment-{$p->github_comment_id}" : null,
             'websiteId' => $site?->id,
             'name' => $site?->name,
             'state' => self::state($p, $site, $release),

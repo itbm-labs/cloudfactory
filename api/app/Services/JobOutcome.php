@@ -30,6 +30,7 @@ use App\Services\Certificates\Certificates;
 use App\Services\Deploys\Deploys;
 use App\Services\Dns\Zones;
 use App\Services\Exports\AccountExports;
+use App\Services\Git\GitHubFeedback;
 use App\Services\Imports\Runner;
 use App\Services\Notifications\Notifier;
 use App\Services\Packs\Packs;
@@ -73,7 +74,10 @@ class JobOutcome
     /** The agent accepted the job. */
     public function started(AgentJob $job): void
     {
-        self::changeOpen($job, fn (AgentJob $j) => ['state' => JobState::Running, 'started_at' => $j->started_at ?? now()], queuedOnly: true);
+        if (self::changeOpen($job, fn (AgentJob $j) => ['state' => JobState::Running, 'started_at' => $j->started_at ?? now()], queuedOnly: true)) {
+            // The commit status of a deploy from a repository on GitHub.
+            GitHubFeedback::started($job);
+        }
     }
 
     /** The panel sends a job with no news to the agent again. False when the job is complete. */
@@ -125,12 +129,16 @@ class JobOutcome
             if (isset($job->payload['mailClusterId']) && in_array($job->action, [AgentAction::PrepareMailNode, AgentAction::SetMailNode, AgentAction::SetMailServer], true)) {
                 app(MailClusters::class)->finished($job, $state === JobState::Succeeded, $result);
             }
+            // The export or the import of a database dump.
+            DatabaseDumps::jobFinished($job, $state === JobState::Succeeded, $error, $result);
             // The container of Adminer and its temporary database users.
             DatabaseTools::jobFinished($job, $state === JobState::Succeeded);
             // The container of a plugin that the panel runs.
             Hosting::jobFinished($job, $state === JobState::Succeeded);
             // A preview of a pull request: the first deploy after the website, or a deploy again.
             Previews::jobFinished($job, $state === JobState::Succeeded);
+            // The commit status of a deploy, and the comment of a preview, on GitHub.
+            GitHubFeedback::jobFinished($job, $state === JobState::Succeeded);
             // The storage servers and the storage instances of the customers.
             StorageOutcome::jobFinished($job, $state === JobState::Succeeded, $result);
             // G20: the next stage of an update of the panel.

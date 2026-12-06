@@ -175,6 +175,78 @@ The product specification, section 6.4, gives the requirements.
   the end of the day. The agent deletes the statistics of a website when they go off or when
   the website goes. Refer to [visitor-statistics.md](visitor-statistics.md#privacy).
 
+## The GitHub App
+
+The GitHub App is optional. With no app, the panel makes no request to GitHub. Refer to
+[github-app.md](github-app.md).
+
+- The private key, the client secret and the webhook secret of the app are encrypted with
+  `APP_KEY` in the database. No answer of the API, no job, no log line and no error message has
+  these secrets, an installation token or a GitHub user token.
+- Only an administrator with `platform:write` makes, changes or removes the app. The state value
+  of the manifest flow is random (43 characters). It is for one use, for 10 minutes, and for the
+  administrator who started the flow. The panel converts the code from GitHub with
+  `POST https://api.github.com/app-manifests/{code}/conversions`.
+- A new private key must be an RSA key of 2048 bits or more, and GitHub must accept it for the
+  same app (`GET https://api.github.com/app`). An error message never has a part of the key.
+- A customer can use a GitHub account only after the panel verified that the GitHub user who
+  connected it controls the account. The app asks for the user authorisation during the
+  installation, so GitHub gives a user authorisation code with the installation. The panel gets
+  a user token with the code, and does these checks:
+  - The installation is in `GET https://api.github.com/user/installations` of the user. GitHub
+    lists an installation when the user can access one of its repositories, so this check is
+    not sufficient.
+  - A user account: the GitHub user is the account (`GET https://api.github.com/user`).
+  - An organisation: the user has admin access to each repository of the installation. The
+    list `GET https://api.github.com/user/installations/{id}/repositories` must have each
+    repository of the installation (the total of
+    `GET https://api.github.com/installation/repositories`), and each repository must have
+    `admin`. The panel does not connect a suspended installation of an organisation, or one with
+    more than 1000 repositories.
+
+  Then the panel revokes the user token. It does not keep the token. Thus a forged
+  `installation_id` in the setup callback gives no access to the repositories of a different
+  GitHub account. A collaborator on one repository of an organisation cannot connect the other
+  repositories of the organisation.
+- The state value of a connection is random (43 characters). It is for one use, for 10 minutes,
+  for the user who started the connection, and for the customer. The panel examines again that
+  the user can see the customer and that the customer is not suspended.
+- One GitHub account belongs to one customer in the panel (`github_installations.installation_id`
+  is unique). A customer never sees or uses a GitHub account or a repository of a different
+  customer: the routes give 404, and a Git source accepts only a GitHub account of the customer
+  of the website. A token of a deploy, a branch check or the feedback is also refused when the
+  GitHub account and the website have different customers. A team member with a list of
+  websites cannot use the routes of the GitHub accounts, and cannot set or change the GitHub
+  account or the repository of a Git source.
+- The panel gets a new installation token for a deploy when it sends the job to the agent, not
+  when it makes the job. The token can only read the contents of the one repository
+  (`contents: read`), and stops after one hour. The job in the database and the job in the queue
+  do not have it. The panel examines each token that GitHub gives, and does not use a token with
+  more permissions or more repositories than it asked for.
+- The agent gives the token to Git in a read-only file in the build container of the step "Get
+  the code", not in the address, the command line or the environment. The agent removes the file
+  after the fetch. The build commands and the migration command never get the token.
+- The tokens of the commit status, the deployment and the comment are limited to the one
+  repository and to `statuses: write`, `deployments: write` or `pull_requests: write`. The panel
+  keeps them encrypted with `APP_KEY` in the cache, for a maximum of 55 minutes. A queued job of
+  the feedback has only IDs.
+- The webhook of the app accepts only a correct `X-Hub-Signature-256` of the webhook secret of
+  the app. The panel compares in constant time (`hash_equals`). It finds the Git sources by the
+  installation, the full name of the repository and the ID of the repository, never only by a
+  name. It ignores the events of an installation that no customer connected, and it never makes
+  an installation from an event. The events "deleted" and "suspend" of `installation` turn off
+  the installation. The panel ignores a delivery that it got already. If an error stops an
+  event, the panel forgets its delivery, so that **Redeliver** on GitHub can send the event
+  again.
+- The panel calls only `https://api.github.com` and `https://github.com`, with a time limit of
+  10 seconds, and follows no redirect. It never calls an address from an answer of GitHub. It
+  encodes each value in a path.
+- A log line about GitHub has the path template, the status and the request ID of GitHub. It
+  does not have a body, a header, a token, a key, a JWT or a code.
+- The comment on a pull request has only values of the panel, not the title or the branch name
+  of the pull request.
+- The demonstration mode makes no request to GitHub.
+
 ## WordPress
 
 - The agent runs WP-CLI in the gVisor container of the website, as the website user. WP-CLI
@@ -885,6 +957,9 @@ each row of each table.
 | Secret | How the panel keeps it |
 | --- | --- |
 | Credentials of the backup storage, for example the S3 keys: the shared key, and the key of each server | Encrypted with `APP_KEY`. The API does not show them again. The panel sends the key of a server only to that server. |
+| Private key, client secret and webhook secret of the GitHub App | Encrypted with `APP_KEY`. The API does not show them. |
+| Installation tokens of the GitHub App | A token of a deploy goes only into the request to the agent. The other tokens are encrypted with `APP_KEY` in the cache (the table `cache` by default), for a maximum of 55 minutes. |
+| GitHub user tokens of a connection | Not kept. The panel revokes the token after the check. |
 | restic repository passwords, one for each server | Encrypted with `APP_KEY`. The panel sends a password only to its server. Only an administrator can show the passwords, and the audit log records each view. |
 | TOTP secret of a user | Encrypted with `APP_KEY`. A secret that is not set up yet is encrypted in the cache. |
 | Job data, which can hold database passwords for the agent | Encrypted with `APP_KEY`. The panel removes the passwords when the job is complete. |

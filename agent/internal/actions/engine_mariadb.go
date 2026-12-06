@@ -171,8 +171,10 @@ func (mariaDriver) restoreAccount(name, pass string) (user, create, drop, passwo
 }
 
 func (mariaDriver) restoreClients(user, name string) (restore, check []string) {
-	// --sandbox refuses client commands such as "system" and "source".
-	client := []string{"mariadb", "--sandbox", "--user=" + user, "--batch", name}
+	// --sandbox refuses client commands such as "system" and "source". --local-infile=0
+	// refuses LOAD DATA LOCAL INFILE: the client runs in the container of the server, so the
+	// statement could read the files of the other databases and the superuser password.
+	client := []string{"mariadb", "--sandbox", "--local-infile=0", "--user=" + user, "--batch", name}
 	return client, client
 }
 

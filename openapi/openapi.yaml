@@ -47,6 +47,12 @@ tags:
     description: Deploys of a website from a Git repository.
   - name: Previews
     description: The preview websites of the pull requests of a website that deploys from Git.
+  - name: GitHub
+    description: >-
+      The GitHub App of the panel and the GitHub accounts of the customers. Refer to
+      docs/github-app.md. The routes of the app need an administrator and the platform scope. The
+      routes of the GitHub accounts need the websites scope. A team member with a list of
+      websites cannot use them.
   - name: Databases
   - name: Storage
     description: S3-compatible storage for websites, with SeaweedFS. Refer to docs/storage.md. These routes need the storage scope.
@@ -3738,6 +3744,16 @@ paths:
         the key of the website at the first request. The route starts no deploy.
 
 
+        With `githubInstallationId`, the source deploys from a repository of a GitHub account of
+        the customer of the website, with the GitHub App (refer to docs/github-app.md). The
+        repository is then `OWNER/NAME` of that account, and the panel keeps the address
+        `https://github.com/OWNER/NAME.git`. The panel examines on GitHub that the app can read
+        the repository and that the branch exists (422). Each deploy gets a token that can only
+        read the repository, and no deploy key. The source has no webhook of its own: the webhook
+        of the GitHub App gives its events. A member with a list of websites cannot set or change
+        the GitHub account or the repository (403).
+
+
         Each deploy makes a release: the directory `releases/<id>` in the files of the website.
         The agent gets the code and runs the build commands in a build container: a container
         from the image of the website, as the Unix user of the website, in a gVisor sandbox,
@@ -3763,7 +3779,8 @@ paths:
               type: object
               required: [repository, branch]
               properties:
-                repository: { type: string, example: 'git@github.com:acme/shop.git' }
+                repository: { type: string, maxLength: 300, example: 'git@github.com:acme/shop.git', description: 'With no GitHub account: the address of the repository. With a GitHub account: OWNER/NAME, https://github.com/OWNER/NAME or https://github.com/OWNER/NAME.git.' }
+                githubInstallationId: { type: [string, 'null'], maxLength: 64, description: 'The `id` of a GitHub account of the customer of the website (GET /v1/github/installations), not the installation ID of GitHub. Null: no GitHub account, and the deploy key. Not in the request: the source keeps its GitHub account.' }
                 branch: { type: string, example: main }
                 webDirectory: { type: string, default: public, description: 'The directory in the repository that the web server serves. "." is the repository itself.' }
                 trigger: { type: string, enum: [manual, webhook, schedule], default: manual, description: 'With "webhook", a signed request to `webhookUrl` starts a deploy. With "schedule", the panel checks the branch each `checkMinutes` minutes.' }
@@ -3776,8 +3793,10 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Deploy' }
+        '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '422': { $ref: '#/components/responses/Invalid' }
+        '503': { description: 'GitHub did not answer, or refused the request because of its rate limit.' }
     delete:
       tags: [Deploys]
       summary: Disconnect the Git repository of a website
@@ -3797,7 +3816,7 @@ paths:
       summary: Make a new webhook address and secret
       description: >-
         The old address stops at once. Give the new `webhookUrl` and `webhookSecret` to the Git
-        host.
+        host. A source with a GitHub account has no webhook of its own (422).
       responses:
         '200':
           description: The repository with the new address and secret.
@@ -3903,7 +3922,8 @@ paths:
         checks the website for 5 minutes. If a step or this check fails, the website goes back to
         the release that it had, and the release has the state `failed` with the error. After a
         migration command, a failed check does not go back: the release has `healthError`. The
-        server keeps the last 5 releases. A website has one deploy at a time (409).
+        server keeps the last 5 releases. A website has one deploy at a time (409). A source with
+        a GitHub account that is suspended or removed cannot deploy (422).
       responses:
         '202': { $ref: '#/components/responses/ReleaseJob' }
         '404': { $ref: '#/components/responses/NotFound' }
@@ -3945,7 +3965,9 @@ paths:
       description: >-
         A website that deploys from Git can get a preview website for each pull request to its
         branch. The webhook of the website (`webhookUrl` of the deploy settings) gets the pull
-        request events of GitHub, GitLab, Gitea, Forgejo and Bitbucket Cloud. A preview is a
+        request events of GitHub, GitLab, Gitea, Forgejo and Bitbucket Cloud. A website with a
+        GitHub account gets them from the webhook of the GitHub App, and the panel writes the
+        address and the state of the preview in one comment on the pull request. A preview is a
         website of the plan, with the name `pr-<number>.<domain>`, on the server of the website.
         It deploys the head branch of the pull request. The panel removes it when the pull
         request closes, and removes all previews when the previews go off.
@@ -4042,6 +4064,328 @@ paths:
                   job: { oneOf: [{ $ref: '#/components/schemas/Job' }, { type: 'null' }] }
         '404': { $ref: '#/components/responses/NotFound' }
 
+  /v1/github/app:
+    get:
+      tags: [GitHub]
+      summary: Show the GitHub App of the panel
+      description: >-
+        Only for an administrator, with the platform scope. The answer never has the private key,
+        the client secret or the webhook secret of the app. It also gives the addresses of the
+        panel that the app uses.
+      responses:
+        '200':
+          description: The app, or `app` null when the panel has no app.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/GitHubAppAnswer' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    patch:
+      tags: [GitHub]
+      summary: Change the keys of the GitHub App
+      description: >-
+        Only for an administrator, with the scope `platform:write`. Each field is optional. An
+        empty or missing field keeps its current value. A new private key must be an RSA key of
+        2048 bits or more, and `GET https://api.github.com/app` with a JWT of the key must give
+        the same app (422, field `privateKey`). The panel forgets the tokens that it kept for the
+        app. The audit log records the names of the changed keys, not the values.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                privateKey: { type: [string, 'null'], maxLength: 10000, description: The content of the .pem file that GitHub gave. }
+                clientSecret: { type: [string, 'null'], minLength: 20, maxLength: 255 }
+                webhookSecret: { type: [string, 'null'], minLength: 20, maxLength: 255 }
+      responses:
+        '200':
+          description: The app.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/GitHubAppAnswer' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { description: The panel has no GitHub App. }
+        '422': { $ref: '#/components/responses/Invalid' }
+        '429': { description: More than 10 requests in one minute. }
+        '503': { description: 'GitHub did not answer, or refused the request because of its rate limit.' }
+    delete:
+      tags: [GitHub]
+      summary: Remove the GitHub App
+      description: >-
+        Only for an administrator, with the scope `platform:write`. The panel forgets the app, its
+        keys and the GitHub accounts of all customers. It does not delete the app on GitHub: delete
+        it in the settings of the app on GitHub (`settingsUrl`).
+      responses:
+        '204': { description: Removed. }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { description: The panel has no GitHub App. }
+        '409': { description: 'Websites deploy with the app. Change their repository first.' }
+
+  /v1/github/app/callback:
+    post:
+      tags: [GitHub]
+      summary: Save the GitHub App that GitHub made from the manifest
+      description: >-
+        GitHub sends the browser to `redirectUrl` with `code` and `state`. The web panel then sends
+        this request with the session of the same administrator. The state is for one use, for 10
+        minutes, and for the administrator who started the flow (422, field `state`). The panel
+        converts the code with `POST https://api.github.com/app-manifests/{code}/conversions`, and
+        keeps the private key, the client secret and the webhook secret encrypted. A code that
+        GitHub refuses gives 422 (field `code`). Only for an administrator, with the scope
+        `platform:write`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code, state]
+              properties:
+                code: { type: string, pattern: '^[A-Za-z0-9_-]{1,100}$' }
+                state: { type: string, maxLength: 100 }
+      responses:
+        '201':
+          description: The app.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/GitHubAppAnswer' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { description: The panel has a GitHub App. Remove it first. }
+        '422': { $ref: '#/components/responses/Invalid' }
+        '429': { description: More than 10 requests in one minute. }
+        '503': { description: 'GitHub did not answer, or refused the request because of its rate limit.' }
+
+  /v1/github/app/manifest:
+    post:
+      tags: [GitHub]
+      summary: Start to make the GitHub App with the app manifest of GitHub
+      description: >-
+        Gives the address of GitHub and the manifest of the app. The browser sends a form with the
+        field `manifest` to `url` (POST). GitHub makes the app, and sends the browser back to
+        `redirectUrl` with a code. The manifest makes a public app with the setting "Request user
+        authorization (OAuth) during installation", the permissions `contents: read`,
+        `deployments: write`, `metadata: read`, `pull_requests: write` and `statuses: write`, and
+        the events `pull_request` and `push`. The state in `url` is random, for one use, for 10
+        minutes, and for this administrator. Only for an administrator, with the scope
+        `platform:write`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string, minLength: 1, maxLength: 34, example: Cloudfactory, description: 'The name of the app: letters, digits, spaces, dots, underscores and hyphens. It must be unique on GitHub.' }
+                organization: { type: [string, 'null'], pattern: '^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$', description: The GitHub organisation that owns the app. Null gives the app to the GitHub user of the administrator. }
+      responses:
+        '200':
+          description: The address and the manifest.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [url, manifest]
+                properties:
+                  url: { type: string, example: 'https://github.com/settings/apps/new?state=Q2x0', description: 'For an organisation: https://github.com/organizations/<organization>/settings/apps/new?state=...' }
+                  manifest: { type: string, description: 'The manifest as a JSON text, for the form field `manifest`.' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { description: The panel has a GitHub App. Remove it first. }
+        '422': { $ref: '#/components/responses/Invalid' }
+        '429': { description: More than 10 requests in one minute. }
+
+  /v1/github/installations:
+    get:
+      tags: [GitHub]
+      summary: List the GitHub accounts of the customers
+      description: >-
+        The GitHub accounts of the customers that you can see, by account name. Each account is an
+        installation of the GitHub App on a GitHub user or organisation. `app` is null when the
+        panel has no GitHub App: then `data` is empty.
+      parameters:
+        - { name: customerId, in: query, schema: { type: string, maxLength: 64 }, description: Only the accounts of this customer. }
+      responses:
+        '200':
+          description: The app and the accounts.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [app, data]
+                properties:
+                  app:
+                    type: [object, 'null']
+                    properties:
+                      name: { type: string, example: Cloudfactory Demo }
+                      slug: { type: string, example: cloudfactory-demo }
+                  data: { type: array, items: { $ref: '#/components/schemas/GitHubInstallation' } }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/Invalid' }
+
+  /v1/github/installations/callback:
+    post:
+      tags: [GitHub]
+      summary: Keep a GitHub account after the installation of the GitHub App
+      description: >-
+        GitHub sends the browser to `callbackUrl` with `installation_id`, `setup_action`, `state`
+        and `code`. The web panel then sends this request with the session of the same user. The
+        state is for one use, for 10 minutes, for the user who started the connection and for the
+        customer (422, field `state`). The panel converts `code` into a GitHub user token, and
+        revokes the token after the checks. It keeps the account only when the GitHub user
+        controls it (else 403): the installation is in
+        `GET https://api.github.com/user/installations`, and the user is the user account
+        (`GET https://api.github.com/user`), or has admin access to each repository of the
+        installation on an organisation
+        (`GET https://api.github.com/user/installations/{id}/repositories`). A suspended
+        installation of an organisation gives 422 (field `code`). With `setupAction` "request",
+        an owner of the organisation must approve the app first (202). A GitHub account
+        belongs to one customer (409). A customer can connect 20 GitHub accounts (422, field
+        `customerId`).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [state, installationId, setupAction]
+              properties:
+                state: { type: string, maxLength: 100 }
+                installationId: { type: integer, minimum: 1, maximum: 9007199254740992, description: '`installation_id` of the address.' }
+                setupAction: { type: string, enum: [install, update, request], description: '`setup_action` of the address.' }
+                code: { type: [string, 'null'], pattern: '^[A-Za-z0-9_-]{1,100}$', description: 'The user authorisation code of the address. Necessary for "install" and "update".' }
+      responses:
+        '200':
+          description: The panel changed a GitHub account of the customer.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/GitHubInstallation' }
+        '201':
+          description: The panel connected a new GitHub account.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/GitHubInstallation' }
+        '202':
+          description: An owner of the GitHub organisation must approve the app.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string, enum: [requested] }
+                  message: { type: string }
+        '403': { description: 'Your GitHub user does not control the GitHub account of the installation, you are a member with a list of websites, or the token does not have the scope.' }
+        '409': { description: 'The panel has no GitHub App, or the GitHub account is connected to a different customer.' }
+        '422': { $ref: '#/components/responses/Invalid' }
+        '429': { description: More than 10 requests in one minute. }
+        '503': { description: 'GitHub did not answer, or refused the request because of its rate limit.' }
+
+  /v1/github/installations/connect:
+    post:
+      tags: [GitHub]
+      summary: Start to connect a GitHub account to a customer
+      description: >-
+        Gives the address of GitHub where the user installs the GitHub App. The state in the
+        address is random, for one use, for 10 minutes, for this user and for the customer. After
+        the installation, GitHub sends the browser to `callbackUrl` (`POST
+        /v1/github/installations/callback`).
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                customerId: { type: [string, 'null'], maxLength: 64, description: 'The customer of the GitHub account. Default for a user of one customer: that customer. An administrator and a reseller must give it (422).' }
+      responses:
+        '200':
+          description: The address of GitHub.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [url]
+                properties:
+                  url: { type: string, example: 'https://github.com/apps/cloudfactory-demo/installations/new?state=Q2x0' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { description: 'The panel has no GitHub App, or the customer is suspended.' }
+        '422': { $ref: '#/components/responses/Invalid' }
+        '429': { description: More than 10 requests in one minute. }
+
+  /v1/github/installations/{id}:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    delete:
+      tags: [GitHub]
+      summary: Remove a GitHub account from the panel
+      description: >-
+        The app stays on the GitHub account: uninstall it on GitHub (`settingsUrl`). The panel
+        forgets the tokens and the list of the repositories of the account.
+      responses:
+        '204': { description: Removed. }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: 'Websites deploy from this GitHub account. Change their repository first.' }
+
+  /v1/github/installations/{id}/branches:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    get:
+      tags: [GitHub]
+      summary: List the branches of a repository of a GitHub account
+      description: The first 100 branches. `truncated` is true when the repository has more.
+      parameters:
+        - { name: repository, in: query, required: true, schema: { type: string, maxLength: 200, example: acme-example/api }, description: 'OWNER/NAME. The repository must belong to the account, and be in the list of the repositories.' }
+      responses:
+        '200':
+          description: The branches.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, defaultBranch, truncated]
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/GitHubBranch' } }
+                  defaultBranch: { type: string, example: main }
+                  truncated: { type: boolean }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: 'The GitHub account is suspended or removed, or GitHub refused the request.' }
+        '422': { $ref: '#/components/responses/Invalid' }
+        '429': { description: More than 60 requests in one minute. }
+        '503': { description: 'GitHub did not answer, or refused the request because of its rate limit.' }
+
+  /v1/github/installations/{id}/repositories:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    get:
+      tags: [GitHub]
+      summary: List the repositories that the GitHub App can read on a GitHub account
+      description: >-
+        The repositories, by name. The panel reads at most 500 repositories from GitHub, and keeps
+        the list for 60 seconds. `truncated` is true when the account has more. `search` finds only
+        the repositories in this list.
+      parameters:
+        - { name: search, in: query, schema: { type: string, maxLength: 100 }, description: A part of the full name. Upper case and lower case are the same. }
+      responses:
+        '200':
+          description: The repositories.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, repositorySelection, truncated]
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/GitHubRepository' } }
+                  repositorySelection: { type: string, enum: [all, selected] }
+                  truncated: { type: boolean }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: 'The GitHub account is suspended or removed, or GitHub refused the request.' }
+        '422': { $ref: '#/components/responses/Invalid' }
+        '429': { description: More than 60 requests in one minute. }
+        '503': { description: 'GitHub did not answer, or refused the request because of its rate limit.' }
+
   /v1/hooks/deploy/{token}:
     parameters:
       - { name: token, in: path, required: true, schema: { type: string } }
@@ -4070,6 +4414,10 @@ paths:
         of the website, and it does not need the trigger `webhook`. The panel ignores a pull
         request from a different repository, for example a fork, and a pull request to a
         different branch.
+
+
+        A website with a GitHub account ignores the requests to this address (200, `ignored`). It
+        gets its events from the webhook of the GitHub App (`/v1/hooks/github`).
       security: []
       parameters:
         - { name: X-Hub-Signature-256, in: header, required: false, schema: { type: string, example: 'sha256=5d1f...' } }
@@ -4097,6 +4445,69 @@ paths:
         '401': { description: The request has no correct signature. }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { description: 'The panel could not make the website, or its customer is suspended.' }
+
+  /v1/hooks/github:
+    post:
+      tags: [Deploys]
+      summary: The webhook of the GitHub App
+      description: >-
+        GitHub sends the events of all installations of the GitHub App to this address
+        (`webhookUrl` of `GET /v1/github/app`). Each request must have `X-Hub-Signature-256:
+        sha256=<HMAC-SHA256 of the body>` with the webhook secret of the app (401). The panel does
+        not accept the headers of other Git hosts on this route. The panel ignores an event for a
+        different app (`X-GitHub-Hook-Installation-Target-ID`), a delivery that it got in the last
+        24 hours (`X-GitHub-Delivery`), and an event of an installation that no customer connected.
+
+
+        A `push` starts a deploy of each website whose Git source has the GitHub account, the
+        repository (full name and ID) and the branch of the push, and the trigger `webhook`. A
+        `pull_request` makes, deploys or removes the preview of each such website with previews. A
+        `pull_request` event with a value that is not correct gives 422.
+        The events `installation` (deleted, suspend, unsuspend, created, new_permissions_accepted)
+        and `installation_repositories` change the GitHub account in the panel. At most 300
+        requests in one minute from one address.
+      security: []
+      parameters:
+        - { name: X-Hub-Signature-256, in: header, required: true, schema: { type: string, example: 'sha256=5d1f...' } }
+        - { name: X-GitHub-Event, in: header, required: true, schema: { type: string, example: push } }
+        - { name: X-GitHub-Delivery, in: header, required: true, schema: { type: string, maxLength: 100 } }
+        - { name: X-GitHub-Hook-Installation-Target-ID, in: header, required: true, schema: { type: string, example: '1234567' }, description: The ID of the app. }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              description: The event of GitHub.
+              properties:
+                action: { type: string }
+                installation: { type: object, properties: { id: { type: integer } } }
+                repository: { type: object, properties: { id: { type: integer }, full_name: { type: string } } }
+                ref: { type: string, example: refs/heads/main }
+                after: { type: string, description: The ID of the new commit of a push. }
+      responses:
+        '200':
+          description: 'A ping, a change of an installation (`ok`), an event that starts nothing (`ignored`), or a push or a pull request event that changes no website.'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/GitHubHookAnswer' }
+        '202':
+          description: One or more websites started or queued a deploy, or made, deployed or removed a preview.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/GitHubHookAnswer' }
+        '401':
+          description: The request has no correct signature of the GitHub App.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '404':
+          description: The panel has no GitHub App.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '422': { $ref: '#/components/responses/Invalid' }
+        '429': { description: More than 300 requests in one minute from this address. }
 
   /v1/websites/{websiteId}/databases:
     parameters:
@@ -4287,6 +4698,271 @@ paths:
       responses:
         '202': { $ref: '#/components/responses/JobOnly' }
         '404': { $ref: '#/components/responses/NotFound' }
+
+  /v1/websites/{websiteId}/databases/{databaseId}/dumps:
+    parameters:
+      - { $ref: '#/components/parameters/WebsiteId' }
+      - { name: databaseId, in: path, required: true, schema: { type: string } }
+    get:
+      tags: [Databases]
+      summary: List the dumps of a database
+      description: >-
+        The 20 newest exports and imports of the database (docs/databases.md), newest first.
+        The panel keeps the file of a dump for 7 days, and the newest 3 dumps of each database
+        that are not in progress.
+      responses:
+        '200':
+          description: The dumps.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/DatabaseDump' } }
+        '404': { $ref: '#/components/responses/NotFound' }
+    post:
+      tags: [Databases]
+      summary: Export a database
+      description: >-
+        The agent makes a dump of the database, compresses it with gzip and sends it to the
+        panel. A MariaDB or PostgreSQL dump is SQL text. The dump of a database pack is the
+        output of the operation `dump` of the pack. When the job is complete, the dump has the
+        status `ready`: get a download link. The response is 422 for a Valkey database, and
+        while an export of the database is in progress.
+      responses:
+        '202':
+          description: The dump and the job that makes it.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  dump: { $ref: '#/components/schemas/DatabaseDump' }
+                  job: { $ref: '#/components/schemas/Job' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/Invalid' }
+
+  /v1/websites/{websiteId}/databases/{databaseId}/dumps/{dumpId}:
+    parameters:
+      - { $ref: '#/components/parameters/WebsiteId' }
+      - { name: databaseId, in: path, required: true, schema: { type: string } }
+      - { name: dumpId, in: path, required: true, schema: { type: string } }
+    delete:
+      tags: [Databases]
+      summary: Remove a dump
+      description: Removes the dump and its file. The response is 409 while the job of the dump runs.
+      responses:
+        '204': { description: Removed. }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: The job of the dump runs. }
+
+  /v1/websites/{websiteId}/databases/{databaseId}/dumps/{dumpId}/download-link:
+    parameters:
+      - { $ref: '#/components/parameters/WebsiteId' }
+      - { name: databaseId, in: path, required: true, schema: { type: string } }
+      - { name: dumpId, in: path, required: true, schema: { type: string } }
+    get:
+      tags: [Databases]
+      summary: Get a download link of an export
+      description: >-
+        Gives a link that downloads the file of an export with no token. The link is valid for
+        10 minutes. A dump has all the data of the database, so this request needs the scope
+        `databases:write`. The audit log records each link.
+      responses:
+        '200':
+          description: The link.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [url, fileName, sizeBytes, expiresAt]
+                properties:
+                  url: { type: string, description: 'A path on the panel, for example "/api/v1/database-dump-downloads/{id}?expires=...&signature=...".' }
+                  fileName: { type: string, description: 'For example "acme_x7k2_shop-20261206-1015.sql.gz".' }
+                  sizeBytes: { type: integer }
+                  sha256: { type: string, description: The SHA-256 hash of the file that the agent sent. The panel does not calculate it again. Compare it with the hash of the downloaded file. }
+                  expiresAt: { type: string, format: date-time }
+        '403': { description: The token does not have the scope databases:write. }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: The dump is not an export, or it is not ready.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /v1/database-dump-downloads/{id}:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    get:
+      tags: [Databases]
+      summary: Download a database export
+      description: >-
+        The file of an export, with gzip. Use the link from
+        /v1/websites/{websiteId}/databases/{databaseId}/dumps/{dumpId}/download-link. The
+        signature in the link is the only credential. A request with a range
+        (`Range: bytes=N-`) continues a download that stopped.
+      security: []
+      parameters:
+        - { name: expires, in: query, required: true, schema: { type: integer } }
+        - { name: signature, in: query, required: true, schema: { type: string } }
+        - { name: Range, in: header, required: false, schema: { type: string }, description: 'One range of bytes, for example "bytes=1048576-".' }
+      responses:
+        '200':
+          description: The file.
+          content:
+            application/gzip:
+              schema: { type: string, format: binary }
+        '206':
+          description: The range of the file.
+          content:
+            application/gzip:
+              schema: { type: string, format: binary }
+        '403':
+          description: The signature is not correct, or the link expired.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '410':
+          description: The export is not ready, or it expired.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /v1/websites/{websiteId}/databases/{databaseId}/imports:
+    parameters:
+      - { $ref: '#/components/parameters/WebsiteId' }
+      - { name: databaseId, in: path, required: true, schema: { type: string } }
+    post:
+      tags: [Databases]
+      summary: Start the import of a dump
+      description: >-
+        Makes an import of a dump file into a MariaDB or PostgreSQL database. Then send the file
+        in parts, and start the import. The file can be plain SQL, or SQL with gzip, bzip2 or
+        zstd. A PostgreSQL dump can also have the custom format of pg_dump. The size of a file
+        has the limit of an account import (50 GiB by default).
+
+
+        A database has one import that did not start: a new import removes it and its file.
+        The panel removes the file of an import that does not start and gets no part for one
+        day, and the import then has the status "expired". Each part moves `expiresAt`.
+
+
+        The response is 422 for a Valkey database or a database of a pack, when the dump is
+        larger than the free disk space of the database server (with `replace`, the space of
+        the data of the database counts as free), and when the panel does not have enough free
+        disk space for the file and the other uploads that are not complete. It is 409 for a
+        suspended customer.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [fileName, sizeBytes, replace]
+              properties:
+                fileName: { type: string, maxLength: 255, example: shop.sql.gz }
+                sizeBytes: { type: integer, minimum: 1 }
+                replace: { type: boolean, description: 'The choice that the start will have: true for "Replace", false for "Add". The panel checks the free disk space of the database server with it before the upload.' }
+      responses:
+        '201':
+          description: The import waits for the file.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  dump: { $ref: '#/components/schemas/DatabaseDump' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: The customer of the website is suspended. }
+        '422': { $ref: '#/components/responses/Invalid' }
+
+  /v1/websites/{websiteId}/databases/{databaseId}/imports/{dumpId}/parts:
+    parameters:
+      - { $ref: '#/components/parameters/WebsiteId' }
+      - { name: databaseId, in: path, required: true, schema: { type: string } }
+      - { name: dumpId, in: path, required: true, schema: { type: string } }
+    put:
+      tags: [Databases]
+      summary: Send a part of a dump
+      description: >-
+        Send the parts in order. Each part has 1 byte to 4 MiB. `offset` is the number of
+        bytes that the panel has. After a connection error, read `receivedBytes` and send from
+        that offset. After the last part, the dump has the status `uploaded`.
+      parameters:
+        - { name: offset, in: query, required: true, schema: { type: integer, minimum: 0 } }
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema: { type: string, format: binary, maxLength: 4194304 }
+      responses:
+        '200':
+          description: The panel has the part.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  receivedBytes: { type: integer }
+                  status: { type: string, enum: [uploading, uploaded] }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: The offset is not the number of bytes that the panel has, or the import does not wait for a file.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: { type: string }
+                  receivedBytes: { type: integer }
+        '422': { $ref: '#/components/responses/Invalid' }
+        '507':
+          description: The disk of the panel does not have sufficient free space.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /v1/websites/{websiteId}/databases/{databaseId}/imports/{dumpId}/start:
+    parameters:
+      - { $ref: '#/components/parameters/WebsiteId' }
+      - { name: databaseId, in: path, required: true, schema: { type: string } }
+      - { name: dumpId, in: path, required: true, schema: { type: string } }
+    post:
+      tags: [Databases]
+      summary: Load an uploaded dump into the database
+      description: >-
+        The agent downloads the file from the panel, and loads it as a user that can use only
+        this database. It makes the extensions of the database first. With `replace`, the
+        agent removes all data of the database first. Without, the dump goes into the database
+        as it is: a table that the database has already can stop the load. The panel removes
+        the file when the job ends.
+
+
+        The response is 409 when the panel does not have all of the file, when the import
+        started already or expired, and for a suspended customer. It is 422 when the dump is
+        larger than the free disk space of the database server.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [replace]
+              properties:
+                replace: { type: boolean, description: True empties the database before the load. }
+      responses:
+        '202':
+          description: The dump and the job that loads it.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  dump: { $ref: '#/components/schemas/DatabaseDump' }
+                  job: { $ref: '#/components/schemas/Job' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: The panel does not have all of the file, the import started already, or the customer is suspended. }
+        '422': { $ref: '#/components/responses/Invalid' }
 
   /v1/websites/{websiteId}/databases/{databaseId}/adminer:
     parameters:
@@ -11291,6 +11967,77 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
 
+  /agent/v1/database-dumps/{id}/file:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    put:
+      tags: [Agent]
+      summary: Send a piece of a database export
+      description: >-
+        The agent of an ExportDatabase job sends the dump in pieces of at most 4 MiB, as the
+        parts of an account export. The panel keeps a piece only when `offset` is 0 or the size
+        of the file that it has. Offset 0 starts the file again.
+      security:
+        - agentToken: []
+      parameters:
+        - { name: offset, in: query, required: true, schema: { type: integer, minimum: 0 } }
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema: { type: string, format: binary }
+      responses:
+        '200':
+          description: The panel has the piece.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  sizeBytes: { type: integer, description: The size of the file that the panel has now. }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: The piece does not start at the end of the file. `sizeBytes` is the size of the file that the panel has.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: { type: string }
+                  sizeBytes: { type: integer }
+        '410':
+          description: The export or its job is not in progress.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '413':
+          description: The piece has more than 4 MiB.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '507':
+          description: The disk of the panel does not have sufficient free space. The agent does not try again.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+    get:
+      tags: [Agent]
+      summary: Download the file of a database import
+      description: >-
+        The uploaded dump of an import, for the agent of the server with the open
+        ImportDatabase job of the dump. Each other agent gets 404.
+      security:
+        - agentToken: []
+      responses:
+        '200':
+          description: The file.
+          content:
+            application/octet-stream:
+              schema: { type: string, format: binary }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
 components:
   securitySchemes:
     token:
@@ -12808,6 +13555,7 @@ components:
           description: The Git repository of the website. Null when the website has none.
           properties:
             repository: { type: string }
+            github: { oneOf: [{ $ref: '#/components/schemas/GitSourceGitHub' }, { type: 'null' }], description: The GitHub account and the repository. Null for a source with no GitHub account. }
             branch: { type: string }
             webDirectory: { type: string }
             trigger: { type: string, enum: [manual, webhook, schedule] }
@@ -12816,13 +13564,22 @@ components:
             checkError: { type: [string, 'null'], description: The error of the last branch check. }
             buildCommands: { type: array, items: { type: string } }
             migrationCommand: { type: [string, 'null'], description: The command that changes the database. }
-            deployKey: { type: string, description: The public SSH key of the website. Add it to a private repository as a read-only deploy key. }
-            webhookUrl: { type: [string, 'null'], description: 'A signed POST request to this address starts a deploy when the trigger is "webhook". Only a token with the scope to change websites gets it.' }
-            webhookSecret: { type: [string, 'null'], description: The secret of the webhook signatures. Only a token with the scope to change websites gets it. }
+            deployKey: { type: [string, 'null'], description: The public SSH key of the website. Add it to a private repository as a read-only deploy key. Null for a source with a GitHub account. }
+            webhookUrl: { type: [string, 'null'], description: 'A signed POST request to this address starts a deploy when the trigger is "webhook". Only a token with the scope to change websites gets it. Null for a source with a GitHub account.' }
+            webhookSecret: { type: [string, 'null'], description: The secret of the webhook signatures. Only a token with the scope to change websites gets it. Null for a source with a GitHub account. }
             deployQueued: { type: boolean, description: True when a push came during a deploy. The panel deploys it when the deploy is complete. }
             secrets: { type: array, items: { type: string }, description: The names of the secrets with a value in the panel. No route gives a value. }
             secretReferences: { type: array, items: { $ref: '#/components/schemas/SecretReference' }, description: The secrets whose values are in a secret manager (docs/secret-managers.md). }
         releases: { type: array, items: { $ref: '#/components/schemas/Release' } }
+    GitSourceGitHub:
+      type: object
+      description: The GitHub account and the repository of a Git source that deploys with the GitHub App.
+      properties:
+        installationId: { type: string, description: The `id` of the GitHub account in the panel. }
+        account: { type: string, example: acme-example }
+        repository: { type: string, example: acme-example/api }
+        repositoryUrl: { type: string, example: 'https://github.com/acme-example/api' }
+        state: { type: string, enum: [active, suspended, removed] }
     Release:
       type: object
       properties:
@@ -12867,6 +13624,7 @@ components:
         title: { type: string }
         branch: { type: string, description: The head branch of the pull request. }
         url: { type: [string, 'null'], description: The page of the pull request on the Git host. }
+        commentUrl: { type: [string, 'null'], description: 'The comment of the panel on the pull request on GitHub. Null for a source with no GitHub account, or before the first comment.' }
         websiteId: { type: [string, 'null'], description: The preview website. Null when the panel could not make it. }
         name: { type: [string, 'null'], example: pr-12.preview.example.com }
         state: { type: string, enum: [creating, deploying, live, failed, removing] }
@@ -12874,6 +13632,80 @@ components:
         error: { type: [string, 'null'], description: Why the panel could not make the preview, or could not start its deploy. }
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
+    GitHubApp:
+      type: object
+      description: The GitHub App of the panel. It never has the private key, the client secret or the webhook secret.
+      properties:
+        appId: { type: integer, example: 1234567 }
+        slug: { type: string, example: cloudfactory-demo }
+        name: { type: string, example: Cloudfactory Demo }
+        owner: { type: string, example: cloudfactory-demo, description: The GitHub user or organisation that owns the app. }
+        ownerType: { type: string, enum: [User, Organization] }
+        htmlUrl: { type: string, example: 'https://github.com/apps/cloudfactory-demo' }
+        settingsUrl: { type: string, description: The settings of the app on GitHub. }
+        installUrl: { type: string, example: 'https://github.com/apps/cloudfactory-demo/installations/new', description: The page on GitHub where a user installs the app. }
+        clientId: { type: string }
+        permissions:
+          type: object
+          description: The permissions that GitHub gave to the app.
+          additionalProperties: { type: string, enum: [read, write, admin] }
+          example: { contents: read, deployments: write, metadata: read, pull_requests: write, statuses: write }
+        events: { type: array, items: { type: string }, example: [pull_request, push] }
+        installations: { type: integer, description: The number of GitHub accounts that the customers connected. }
+        websites: { type: integer, description: The number of Git sources that deploy with the app. }
+        createdAt: { type: string, format: date-time }
+    GitHubAppAnswer:
+      type: object
+      required: [app, webhookUrl, redirectUrl, callbackUrl]
+      properties:
+        app: { oneOf: [{ $ref: '#/components/schemas/GitHubApp' }, { type: 'null' }], description: Null when the panel has no GitHub App. }
+        webhookUrl: { type: string, example: 'https://panel.example.com/api/v1/hooks/github', description: The webhook address of the app. }
+        redirectUrl: { type: string, example: 'https://panel.example.com/settings/github', description: GitHub sends the browser to this address after it made the app. }
+        callbackUrl: { type: string, example: 'https://panel.example.com/github/connected', description: GitHub sends the browser to this address after an installation of the app. }
+    GitHubBranch:
+      type: object
+      properties:
+        name: { type: string, example: main }
+        protected: { type: boolean }
+    GitHubHookAnswer:
+      type: object
+      properties:
+        status: { type: string, enum: [ok, ignored] }
+        message: { type: string }
+        websites:
+          type: array
+          description: The result of each website of a push or a pull request event.
+          items:
+            type: object
+            properties:
+              websiteId: { type: string }
+              status: { type: string, enum: [started, queued, ignored, waiting, removing, updated, failed, refused] }
+              message: { type: string }
+              releaseId: { type: string, description: The release of a deploy that started. }
+              previewWebsiteId: { type: string, description: The preview website of a pull request event. }
+    GitHubInstallation:
+      type: object
+      description: A GitHub account of a customer. It is an installation of the GitHub App on a GitHub user or organisation, and belongs to one customer.
+      properties:
+        id: { type: string, description: The ID in the panel. A Git source uses it as `githubInstallationId`. }
+        customerId: { type: string }
+        customerName: { type: [string, 'null'] }
+        installationId: { type: integer, example: 55500001, description: The installation ID of GitHub. }
+        account: { type: string, example: acme-example, description: The name of the GitHub user or organisation. }
+        accountType: { type: string, enum: [User, Organization] }
+        repositorySelection: { type: string, enum: [all, selected], description: '"all": the app can read all repositories of the account. "selected": only the repositories that the account selected.' }
+        state: { type: string, enum: [active, suspended, removed], description: 'The events of GitHub set "suspended" and "removed". A website cannot deploy from such an account.' }
+        settingsUrl: { type: string, description: 'The settings of the installation on GitHub, where the account selects the repositories of the app.' }
+        websites: { type: integer, description: The number of Git sources that use the account. }
+        createdAt: { type: string, format: date-time }
+    GitHubRepository:
+      type: object
+      properties:
+        id: { type: integer, example: 810000001 }
+        fullName: { type: string, example: acme-example/api }
+        private: { type: boolean }
+        defaultBranch: { type: string, example: main }
+        htmlUrl: { type: string, example: 'https://github.com/acme-example/api' }
     JobState:
       type: string
       enum: [queued, running, succeeded, failed]
@@ -14708,6 +15540,29 @@ components:
         privileges: { type: string, enum: [readonly, readwrite] }
         username: { type: string, description: The temporary database user. }
         expiresAt: { type: string, format: date-time }
+    DatabaseDump:
+      type: object
+      description: An export or an import of one database (docs/databases.md).
+      properties:
+        id: { type: string }
+        databaseId: { type: string }
+        direction: { type: string, enum: [export, import] }
+        status:
+          type: string
+          enum: [uploading, uploaded, running, ready, imported, failed, expired]
+          description: >-
+            Import: "uploading", "uploaded" (start the import), "running", then "imported" or
+            "failed". Export: "running", then "ready" (download the file) or "failed". The
+            panel removes the file at `expiresAt`, and the dump then has the status "expired".
+        fileName: { type: string }
+        sizeBytes: { type: [integer, 'null'], description: The size of the file. Null for an export that is not ready. }
+        receivedBytes: { type: integer, description: The bytes of the file that the panel has. }
+        replace: { type: [boolean, 'null'], description: 'Import only: true for "Replace", false for "Add". Null before the start.' }
+        jobId: { type: [string, 'null'] }
+        error: { type: [string, 'null'], description: The reason of a failed dump. Only an administrator sees the internal details of the server. }
+        createdBy: { type: [string, 'null'] }
+        createdAt: { type: string, format: date-time }
+        expiresAt: { type: [string, 'null'], format: date-time }
     DatabaseGrant:
       type: object
       properties:

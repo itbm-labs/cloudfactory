@@ -3,6 +3,7 @@
 
 import type { ThemeChoice } from "../lib/theme";
 import type { WebsiteApp } from "./apps";
+import type { GitSourceGitHub } from "./github";
 import type { InterfacePreferences } from "./interface";
 import type { DatabaseServerProject, WebsiteProject } from "./projects";
 import type { SecretRef } from "./secrets";
@@ -1832,6 +1833,8 @@ export type DeployTrigger = "manual" | "webhook" | "schedule";
 
 export interface GitSource {
   repository: string;
+  /** The GitHub account and the repository of a source that deploys with the GitHub App, or null. */
+  github: GitSourceGitHub | null;
   branch: string;
   /** The directory in the repository that the web server serves. */
   webDirectory: string;
@@ -1844,9 +1847,9 @@ export interface GitSource {
   buildCommands: string[];
   /** A command that changes the database. It runs before the switch. */
   migrationCommand: string | null;
-  /** The public key that gives read access to the repository. */
-  deployKey: string;
-  /** Only a token that can change websites gets the address and the secret. */
+  /** The public key that gives read access to the repository. Null for a source with a GitHub account. */
+  deployKey: string | null;
+  /** Only a token that can change websites gets the address and the secret. Null for a source with a GitHub account. */
   webhookUrl: string | null;
   webhookSecret: string | null;
   /** True when a push came during a deploy. The panel deploys it next. */
@@ -1910,6 +1913,8 @@ export interface Preview {
   /** The head branch of the pull request. */
   branch: string;
   url: string | null;
+  /** The comment of the panel on the pull request on GitHub, or null. */
+  commentUrl: string | null;
   /** The preview website. Null when the panel could not make it: "error" has the cause. */
   websiteId: string | null;
   name: string | null;

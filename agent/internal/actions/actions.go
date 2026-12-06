@@ -119,6 +119,9 @@ type Deps struct {
 	ReadyTimeout time.Duration
 	// MaxWatch is the maximum time that the agent watches a website after a runtime change.
 	MaxWatch time.Duration
+	// Dumps sends the file of a database export to the panel (dbdump.go). Nil means that the
+	// agent cannot send a database export.
+	Dumps DumpUploader
 	// Exports sends the parts of an account export to the panel (export.go). Nil means that
 	// the agent cannot send an export, for example a command of an administrator.
 	Exports ExportUploader

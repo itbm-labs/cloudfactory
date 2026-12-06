@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
+import { canExport } from "../api/database-dumps";
 import { extensionsError, hasExtensions } from "../api/database-extensions";
 import { useAction, useStore } from "../api/hooks";
 import { createDatabase, createDatabaseUser, databaseServersFor, deleteDatabase, deleteDatabaseUser, openInAdminer, partialDetails, setDatabaseUser, type GrantInput } from "../api/store";
@@ -7,6 +8,7 @@ import type { Database, DatabaseEngine, DatabasePrivileges, DatabaseServer, Data
 import { Card, ConfirmButton, Field, FormError, Modal, RowMenu, TableWrap } from "../components/ui";
 import { bytes, count } from "../lib/format";
 import { engineHost, engineInfo, engineName, jobActive } from "../lib/labels";
+import { DumpsDialog } from "./DatabaseDumps";
 import { ExtensionChecks, ExtensionsDialog, ExtensionsInfo } from "./DatabaseExtensions";
 
 /** The release of a built-in engine comes with the agent. A database server of a pack engine has its own version. */
@@ -33,6 +35,8 @@ export function DatabasesPanel({ websiteId }: { websiteId?: string }) {
   // The PostgreSQL extensions of a new database, and the database whose extensions change.
   const [extensions, setExtensions] = useState<string[]>([]);
   const [extensionsOf, setExtensionsOf] = useState<Database | null>(null);
+  // The database whose dumps the user exports or imports.
+  const [dumpsOf, setDumpsOf] = useState<Database | null>(null);
   const [password, setPassword] = useState<{ user: string; value: string; valkey?: boolean } | null>(null);
   // The action of a database user that waits for a confirmation.
   const [asking, setAsking] = useState<{ user: DatabaseUser; action: "password" | "remove" } | null>(null);
@@ -150,6 +154,7 @@ export function DatabasesPanel({ websiteId }: { websiteId?: string }) {
                         </button>
                       )}
                       {hasExtensions(d) && <button type="button" className="btn btn-sm" onClick={() => setExtensionsOf(d)}>Extensions</button>}
+                      {canExport(d.engine) && <button type="button" className="btn btn-sm" onClick={() => setDumpsOf(d)}>Export or import</button>}
                       <ConfirmButton className="btn btn-sm btn-danger" title={`Remove database ${d.name}?`} confirm="Remove database" message={d.engine === "valkey" ? <p>The data and the user of the database are removed now. A backup has no Valkey data, so you cannot restore it.</p> : <p>The data is removed now. The users of this database lose access to it. You can restore it from a backup for the retention period.</p>} onConfirm={() => deleteDatabase(d.id)}>Remove</ConfirmButton>
                       </div>
                     </td>
@@ -342,6 +347,7 @@ export function DatabasesPanel({ websiteId }: { websiteId?: string }) {
         </Modal>
       )}
       {extensionsOf && <ExtensionsDialog database={extensionsOf} onClose={() => setExtensionsOf(null)} />}
+      {dumpsOf && <DumpsDialog database={dumpsOf} onClose={() => setDumpsOf(null)} />}
       {adminer?.error && (
         <Modal title="Adminer did not open" onClose={() => setAdminer(null)} footer={<button type="button" className="btn btn-primary" onClick={() => setAdminer(null)}>Close</button>}>
           <p>{adminer.error}</p>

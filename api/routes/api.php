@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Agent\AgentController;
+use App\Http\Controllers\Agent\DatabaseDumpFileController;
 use App\Http\Controllers\Agent\ExportPartController;
 use App\Http\Controllers\Agent\JoinController;
 use App\Http\Controllers\Agent\TerminalController;
@@ -566,6 +567,10 @@ Route::prefix('agent/v1')->group(function () {
         Route::post('report', [AgentController::class, 'report']);
         // A piece of a part of an account export (AccountExports::receive).
         Route::put('export-parts/{id}', ExportPartController::class);
+        // The file of a database dump: a piece of an export, and the file of an import
+        // (DatabaseDumpFileController).
+        Route::put('database-dumps/{id}/file', [DatabaseDumpFileController::class, 'upload']);
+        Route::get('database-dumps/{id}/file', [DatabaseDumpFileController::class, 'download']);
         Route::post('terminal-sessions/{id}/commands', [TerminalController::class, 'commands']);
         Route::post('terminal-sessions/{id}/end', [TerminalController::class, 'end']);
         // The uploaded archive of an import, for a server with a download job of the import.

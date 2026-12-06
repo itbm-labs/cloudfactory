@@ -4,6 +4,7 @@
     "body": {
         "source": {
             "repository": "git@github.com:acme-example/api.git",
+            "github": null,
             "branch": "feature/invoice-csv",
             "webDirectory": "public",
             "trigger": "manual",

@@ -103,6 +103,7 @@ the script before you run it.
 - [Projects: environments and shared variables](docs/projects.md)
 - [Secret managers: variables from Vault, Infisical and Doppler](docs/secret-managers.md)
 - [Container images of the customers](docs/container-images.md)
+- [The GitHub App: deploys from GitHub and feedback on pull requests](docs/github-app.md)
 - [Import an account from a different panel](docs/imports.md)
 - [Email notifications](docs/email-notifications.md)
 - [Account export](docs/account-export.md)

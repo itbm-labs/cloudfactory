@@ -114,12 +114,12 @@ $ runuser -u db-01jbq3z5k8n6t4w2x9y7r5p3d1 -- env XDG_RUNTIME_DIR=/run/user/1000
   | ALTER USER 'cfdefiner_RANDOM'@'localhost' IDENTIFIED BY 'HEX24' ACCOUNT UNLOCK;
   | GRANT ALL PRIVILEGES ON `acme\_x7k2\_shop`.* TO 'cfdefiner_RANDOM'@'localhost';
 $ chown db-01jbq3z5k8n6t4w2x9y7r5p3d1 $DIR/secrets/env-RANDOM
-$ runuser -u db-01jbq3z5k8n6t4w2x9y7r5p3d1 -- env XDG_RUNTIME_DIR=/run/user/10001 podman exec -i --env-file $DIR/secrets/env-RANDOM cf-mariadb-01jbq3z5k8n6t4w2x9y7r5p3d1 mariadb --sandbox --user=cfdefiner_RANDOM --batch acme_x7k2_shop
+$ runuser -u db-01jbq3z5k8n6t4w2x9y7r5p3d1 -- env XDG_RUNTIME_DIR=/run/user/10001 podman exec -i --env-file $DIR/secrets/env-RANDOM cf-mariadb-01jbq3z5k8n6t4w2x9y7r5p3d1 mariadb --sandbox --local-infile=0 --user=cfdefiner_RANDOM --batch acme_x7k2_shop
   | SELECT 1;
 $ runuser -u db-01jbq3z5k8n6t4w2x9y7r5p3d1 -- env XDG_RUNTIME_DIR=/run/user/10001 podman exec -i cf-mariadb-01jbq3z5k8n6t4w2x9y7r5p3d1 mariadb --user=root --batch --skip-column-names
   | DROP DATABASE IF EXISTS `acme_x7k2_shop`;
   | CREATE DATABASE `acme_x7k2_shop` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
-$ runuser -u db-01jbq3z5k8n6t4w2x9y7r5p3d1 -- env XDG_RUNTIME_DIR=/run/user/10001 podman exec -i --env-file $DIR/secrets/env-RANDOM cf-mariadb-01jbq3z5k8n6t4w2x9y7r5p3d1 mariadb --sandbox --user=cfdefiner_RANDOM --batch acme_x7k2_shop
+$ runuser -u db-01jbq3z5k8n6t4w2x9y7r5p3d1 -- env XDG_RUNTIME_DIR=/run/user/10001 podman exec -i --env-file $DIR/secrets/env-RANDOM cf-mariadb-01jbq3z5k8n6t4w2x9y7r5p3d1 mariadb --sandbox --local-infile=0 --user=cfdefiner_RANDOM --batch acme_x7k2_shop
   | DUMP OF acme_x7k2_shop
 $ runuser -u db-01jbq3z5k8n6t4w2x9y7r5p3d1 -- env XDG_RUNTIME_DIR=/run/user/10001 podman exec -i cf-mariadb-01jbq3z5k8n6t4w2x9y7r5p3d1 mariadb --user=root --batch --skip-column-names
   | ALTER USER IF EXISTS 'cfdefiner_RANDOM'@'localhost' IDENTIFIED BY 'HEX24' ACCOUNT LOCK;

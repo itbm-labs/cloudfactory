@@ -867,6 +867,25 @@ each pack from the new release. Refer to [Install a new version](#install-a-new-
 The panel shows the end of support of each version. Move each website to PHP 8.4 or later
 before that date. Refer to [plugins/packs](../plugins/packs/README.md).
 
+### The app packs of Cloudfactory
+
+The directory `plugins/packs` also has app packs of Cloudfactory. Each one adds an app that
+the panel installs in a new website. Refer to [apps.md](apps.md).
+
+| Pack | App | Runtimes | Database engines |
+| --- | --- | --- | --- |
+| [`joomla`](../plugins/packs/joomla/README.md) | Joomla 6.2.2, a content management system | FrankenPHP and Apache + PHP-FPM, with PHP 8.4 and 8.5 | MariaDB and PostgreSQL |
+
+The release does not publish the app packs yet. To install an app pack:
+
+1. Sign its `pack.json` with your key, with no change. Refer to
+   [Make and sign a pack](#make-and-sign-a-pack).
+2. Add your public key on **Packs > Trusted keys**.
+3. Install the pack. Refer to [Install a pack](#install-a-pack).
+
+An app pack has its own version. A new version of the app pack can have a new version of the
+app. It is for the next installs only: the panel does not update an installed app.
+
 ## Publish a pack
 
 Give these files to the administrators:

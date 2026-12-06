@@ -4,6 +4,13 @@
     "body": {
         "data": [
             {
+                "id": "01m7cqzs80ykv31f0000000003",
+                "name": "Example Hosting Ltd",
+                "fingerprint": "662af2d6d5f390279d4407b3880422244a9ec9f6a39bd8c721457e5cc606fecc",
+                "publicKey": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEQCdNqg7zd1fhPUA3KBJby/fv7bu5\nlKa99Z1emehH1YN4d9VbBramZAYqLR/MRyrMMFGl6g9//1yhN4nlLEaUtQ==\n-----END PUBLIC KEY-----\n",
+                "createdAt": "2026-11-14T10:00:00+00:00"
+            },
+            {
                 "id": "01m7cqzs80ykv31f0000000002",
                 "name": "Example Packs Ltd",
                 "fingerprint": "067005014690dd7fc66989ecc7cf98cb8715565d111930631d3908ebc606bb78",

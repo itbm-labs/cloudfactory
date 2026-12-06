@@ -98,6 +98,7 @@ func TestTheWorkerOwnsItsDirectories(t *testing.T) {
 		"jobs",
 		logsDir,
 		edgeHooksDir,
+		"database-dumps",
 		"imports",
 		actions.AppsDir,
 	} {

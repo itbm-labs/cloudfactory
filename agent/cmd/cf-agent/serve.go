@@ -371,6 +371,9 @@ func ownWorkerDirs(dataDir string, uid, gid int) error {
 	if err := ownWorkerDir(dataDir, geoipDir, uid, gid); err != nil {
 		return err
 	}
+	if err := ownDumps(dataDir, uid, gid); err != nil {
+		return err
+	}
 	if err := ownImports(dataDir, uid, gid); err != nil {
 		return err
 	}
@@ -396,6 +399,12 @@ const (
 // ownLogs gives the directory of the access logs to the worker.
 func ownLogs(dataDir string, uid, gid int) error {
 	return ownWorkerDir(dataDir, logsDir, uid, gid)
+}
+
+// ownDumps gives the directory of the dump files of the database imports to the worker
+// (actions.DumpsDir). The worker downloads the files and reads them as streams.
+func ownDumps(dataDir string, uid, gid int) error {
+	return ownWorkerDir(dataDir, "database-dumps", uid, gid)
 }
 
 // ownImports gives the directory of the import archives to the worker (actions.ImportsDir).
@@ -629,7 +638,9 @@ func work(ctx context.Context, cfg config.Config, g gate.Gate) error {
 	gv := gvisor.Installer{Root: gvisorRoot, BinDir: gvisorBin}
 	reporter := panel.New(cfg.PanelURL, cfg.AgentToken, &cert, cfg.PanelServerCertificateSHA256, cfg.PanelCASHA256)
 	dialLocal(reporter, deps)
-	// The parts of an account export go to the panel on the connection of the reports.
+	// The parts of an account export and the database exports go to the panel on the
+	// connection of the reports.
+	deps.Dumps = reporter
 	deps.Exports = reporter
 	deps.TerminalPanel = reporter
 	deps.PanelDownload = reporter.Download

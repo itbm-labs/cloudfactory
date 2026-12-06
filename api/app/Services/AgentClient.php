@@ -13,6 +13,8 @@ use App\Services\Backups\PanelBackups;
 use App\Services\Certificates\Certificates;
 use App\Services\Dns\Secondaries;
 use App\Services\Dns\Zones;
+use App\Services\Git\GitHubApp;
+use App\Services\Git\GitHubException;
 use App\Services\Packs\Packs;
 use App\Services\Projects\Variables;
 use App\Services\Secrets\Secrets;
@@ -35,6 +37,7 @@ class AgentClient
      *
      * @throws ConnectionException
      * @throws RequestException
+     * @throws GitHubException when the panel cannot get the token of a deploy from GitHub
      */
     public function send(AgentJob $job): void
     {
@@ -130,9 +133,12 @@ class AgentClient
 
     /**
      * The private SSH key and the secrets of a deploy. They are not in the job: the panel adds
-     * the current values each time that it sends the job, as for the backup credentials.
+     * the current values each time that it sends the job, as for the backup credentials. A
+     * source with a GitHub account gets a new installation token each time instead of a key.
      *
      * @return array<string, mixed>
+     *
+     * @throws GitHubException
      */
     private static function deploySecrets(AgentJob $job, Secrets $secrets): array
     {
@@ -145,6 +151,8 @@ class AgentClient
             'deployKey' => self::deployKeyFor($source),
             // With the values of the references to secret managers (docs/secret-managers.md).
             'secrets' => (object) $secrets->forBuild($source),
+            // A short-lived token of the GitHub App that can only read this repository.
+            ...($source->usesGitHubApp() ? ['gitToken' => app(GitHubApp::class)->deployToken($source)] : []),
         ];
     }
 

@@ -928,7 +928,7 @@ func TestRestoreDatabaseChecksTheHashAndUsesATemporaryUser(t *testing.T) {
 			restore = c
 		}
 	}
-	if !strings.Contains(restore, "mariadb --sandbox --user=cfdefiner_") || strings.Contains(restore, "--user=root") || !strings.HasSuffix(restore, "--batch acme_x7k2_shop") {
+	if !strings.Contains(restore, "mariadb --sandbox --local-infile=0 --user=cfdefiner_") || strings.Contains(restore, "--user=root") || !strings.HasSuffix(restore, "--batch acme_x7k2_shop") {
 		t.Errorf("restore command = %q", restore)
 	}
 	in := strings.Join(f.Inputs, "")

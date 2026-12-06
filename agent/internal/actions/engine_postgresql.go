@@ -191,13 +191,17 @@ func (pgDriver) closeSQL(user string) string { return pgCloseSQL(user) }
 // dumpArgs gives a dump with no extension of pgSuperuserExtensions. The user of a restore
 // cannot make such an extension, change its comment or load its configuration table, so
 // restoreDump makes these extensions as the superuser first.
-func (pgDriver) dumpArgs(name string) []string { return pgDumpArgs(name, pgSuperuserExtensions) }
+func (pgDriver) dumpArgs(name string) []string {
+	return pgDumpArgs(name, "custom", pgSuperuserExtensions)
+}
 
 // archiveDumpArgs gives a dump with all extensions, for an account export.
-func (pgDriver) archiveDumpArgs(name string) []string { return pgDumpArgs(name, nil) }
+func (pgDriver) archiveDumpArgs(name string) []string { return pgDumpArgs(name, "custom", nil) }
 
-func pgDumpArgs(name string, exclude []string) []string {
-	args := []string{"pg_dump", "--username=postgres", "--format=custom", "--no-owner", "--no-privileges"}
+// pgDumpArgs gives a pg_dump command with no owners and no privileges. format is "custom" or
+// "plain" (a database export, dbdump.go).
+func pgDumpArgs(name, format string, exclude []string) []string {
+	args := []string{"pg_dump", "--username=postgres", "--format=" + format, "--no-owner", "--no-privileges"}
 	for _, e := range exclude {
 		args = append(args, "--exclude-extension="+e)
 	}
@@ -206,10 +210,17 @@ func pgDumpArgs(name string, exclude []string) []string {
 
 func (pgDriver) dumpFilter() func(io.Reader) io.Reader { return nil }
 
+// restoreAccount gives a temporary role with the role of the database. The SQL of an imported
+// dump runs as this role: it can leave the role of the database, change the password of the
+// temporary role and make objects that the temporary role owns. Then DROP ROLE fails, and the
+// role stays with a password that the dump chose (review of the database dumps, round 3). So
+// drop first takes the sign-in and the password from the role and closes its sessions. Then
+// the role of the database gets the objects of the role, and DROP ROLE removes it.
 func (pgDriver) restoreAccount(name, pass string) (user, create, drop, passwordEnv string) {
 	user = "cfrestore_" + randomHex(8)
 	create = fmt.Sprintf("CREATE ROLE \"%[1]s\" LOGIN PASSWORD '%[2]s';\nGRANT \"%[3]s\" TO \"%[1]s\";\n", user, pass, pgRole(name, "readwrite"))
-	drop = fmt.Sprintf("DROP ROLE IF EXISTS \"%s\";\n", user)
+	drop = fmt.Sprintf("ALTER ROLE \"%s\" NOLOGIN PASSWORD NULL;\n", user) + pgCloseSQL(user) + pgDisownSQL(user, name) +
+		fmt.Sprintf("DROP ROLE IF EXISTS \"%s\";\n", user)
 	return user, create, drop, "PGPASSWORD"
 }
 

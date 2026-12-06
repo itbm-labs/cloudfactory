@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/iotest"
 	"time"
 
 	"github.com/itbm/cloudfactory/agent/internal/execx"
@@ -169,6 +170,27 @@ func TestPipeAndStream(t *testing.T) {
 type iotestErr struct{}
 
 func (iotestErr) Read([]byte) (int, error) { return 0, errKnown }
+
+// An error of the gate can go through the gate again, for example the error of a command
+// whose output is the input of a second command. A runner can give the error of the input as
+// the error of the command, as execx.Fake does.
+func TestAnErrorOfTheGateGoesThroughTheGateAgain(t *testing.T) {
+	c, _ := start(t)
+	first := c.Call(context.Background(), "known", nil, nil)
+	s := &Server{Run: &execx.Fake{}, Allow: func(Command) error { return nil }}
+	done := make(chan error, 1)
+	go func() {
+		done <- s.Local().Stream(context.Background(), iotest.ErrReader(first), io.Discard, "cat")
+	}()
+	select {
+	case err := <-done:
+		if !errors.Is(err, errKnown) {
+			t.Fatalf("stream with an input that failed: %v", err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the gate did not answer")
+	}
+}
 
 func TestCallOperations(t *testing.T) {
 	for name, g := range gates(t) {

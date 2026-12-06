@@ -1809,7 +1809,9 @@ The trigger of the Git source is `manual`, `webhook` or `schedule`.
   different branch, a push of a tag and a removal of the branch give `ignored`. When a
   deploy is in progress, the panel keeps the commit of the push (`deploy_queued`). When the
   deploy is complete, the panel deploys the branch again, unless the deploy got that
-  commit (`Deploys::jobFinished`).
+  commit (`Deploys::jobFinished`). A source with a GitHub account gets its events from the
+  webhook of the GitHub App, `POST /api/v1/hooks/github` (refer to
+  [github-app.md](github-app.md#the-webhook-of-the-app)).
 - **schedule:** the command `cloudfactory:check-branches` runs each minute. It finds each
   source whose check is due (`check_minutes`, the default is 5). For each server, it sends
   one request `CheckBranches` to the agent, with at most 20 checks. This request does not
@@ -1818,6 +1820,56 @@ The trigger of the Git source is `manual`, `webhook` or `schedule`.
   commit of the last release, the panel deploys that commit. The panel deploys each commit
   one time: when the deploy of a commit fails, the next check does not deploy it again. The
   panel records the time and the error of the last check in `checked_at` and `check_error`.
+  For a source with a GitHub account, the panel reads the head of the branch through the
+  GitHub API, not through the agent (`BranchChecks::checkOnGitHub`). The panel sends the
+  requests to the agents first. After the first temporary error of GitHub, it stops the GitHub
+  checks of that run and records the error on the sources that it did not check.
+
+#### Deploys from GitHub with the GitHub App
+
+An administrator can make one GitHub App for the panel. A customer connects a GitHub account,
+and a Git source then uses a repository of that account with no deploy key. Refer to
+[github-app.md](github-app.md).
+
+The tables:
+
+- `github_apps`: the app of the panel, a maximum of one row. The private key, the client
+  secret and the webhook secret are encrypted with `APP_KEY`.
+- `github_installations`: the GitHub accounts of the customers. Each row is an installation of
+  the app on a GitHub user or organisation, and belongs to one customer. The state is
+  `active`, `suspended` or `removed`.
+- `git_sources`: `github_installation_id`, `github_repository_id` and `github_repository`
+  (`OWNER/NAME`). The address of a source with a GitHub account is
+  `https://github.com/OWNER/NAME.git`. The webhook token and secret of the source stay in the
+  table, but the panel does not use them.
+- `previews.github_comment_id`: the comment of the panel on the pull request.
+- `releases.github_status_commit` and `releases.github_deployment_id`: the commit that got the
+  status `pending`, and the GitHub deployment of the deploy.
+
+The deploy:
+
+1. The panel makes the release and the job `Deploy`, as for a different source. The job has no
+   token.
+2. When the panel sends the job, `AgentClient` gets a new installation token from GitHub
+   (`GitHubApp::deployToken`). The token can only read the contents of the repository, and
+   stops after one hour. It goes into `DeployRequest.git_token`. The request has no deploy key.
+3. In the step **Get the code**, the agent writes a Git configuration file with the token. It
+   mounts the file read-only as `/run/cf-git-config` in the build container, and sets
+   `GIT_CONFIG_GLOBAL=/run/cf-git-config`. Git sends the token only to `https://github.com/`.
+4. The agent removes the file after the fetch. The build and the migration do not get the
+   token.
+
+If the panel cannot get a token, the job fails with an error that starts with "The panel
+cannot get access to the GitHub repository:". After a temporary error of GitHub, the queue
+tries again to send the job. After the last attempt, the job fails with the same error.
+
+The feedback: `GitHubFeedback` dispatches the queued jobs `ReportCommitStatus` and
+`ReportPreviewComment` when a deploy goes into the queue (`DeployController::deploy`), starts
+(`JobOutcome::started`) and ends (`JobOutcome::finish`), and when the panel makes or removes a
+preview (`Previews`). The jobs send the commit status, the GitHub deployment and the comment.
+They do nothing in the demonstration mode. While a job `DeleteWebsite` of a preview website is
+open (`GitHubFeedback::removing`), the comment says "Removed" and the GitHub deployment becomes
+`inactive`, also when a deploy of the preview ends after the removal started.
 
 ### Previews of pull requests
 
@@ -1876,6 +1928,11 @@ How the panel makes a preview:
   panel removes all preview websites.
 - A CI pipeline can make a preview with `POST /api/v1/websites/<id>/previews`, or with
   `cf previews create`. This is for a Git host that the panel does not read.
+- For a Git source with a GitHub account, the webhook of the GitHub App gives the pull request
+  events, and the preview gets the GitHub account of the source. The panel writes one comment on
+  the pull request with the address and the state of the preview, and changes it after each
+  deploy (`previews.github_comment_id`). Refer to
+  [github-app.md](github-app.md#comment-on-the-pull-request).
 - The plugin events `website.created` and `website.removed` also occur for a preview.
 
 ## WordPress sites
@@ -2933,6 +2990,24 @@ Limits of this release:
 
 In this release, a network member is a database server. A later release adds websites as
 members, private websites, and networks with a name.
+
+### Database dumps
+
+A user exports one database as a dump file, or imports a dump file into one database (refer to
+[databases.md](databases.md#export-and-import-a-dump)). The panel keeps the files in
+`CF_EXPORT_PATH/database-dumps`, with the limits of the account exports.
+
+- An export is one `ExportDatabase` job on the server of the database server. The agent sends
+  the dump with gzip to the panel while the dump command operates, in pieces of 4 MiB
+  (`PUT /api/agent/v1/database-dumps/{id}/file`), as for an account export. The server keeps no
+  copy.
+- The browser and the CLI send the file of an import to the panel in parts of 4 MiB
+  (`App\Services\Imports\PartUpload`, as for the archive of an account import). Then an
+  `ImportDatabase` job with the ID of the dump downloads the file
+  (`GET /api/agent/v1/database-dumps/{id}/file`) to `/var/lib/cloudfactory/database-dumps`, and
+  loads it as the temporary user of a restore. The worker owns this directory (mode `0700`).
+- The scheduler runs `cloudfactory:expire-database-dumps` each hour. It removes the files that
+  expired, and fails a dump with no job after a day.
 
 ## Change of runtime without downtime
 

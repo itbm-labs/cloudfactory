@@ -38,8 +38,8 @@ describe("the Apps page", () => {
     await signedIn("owner");
     render(<MemoryRouter initialEntries={["/apps"]}><App /></MemoryRouter>);
     const tile = (await screen.findByRole("heading", { name: "Joomla" })).closest("section")!;
-    expect(tile.textContent).toContain("Joomla 6.2.1");
-    expect(tile.textContent).toContain("Runtime: FrankenPHP with PHP 8.5 or 8.4; Apache + PHP-FPM with PHP 8.5 or 8.4");
+    expect(tile.textContent).toContain("Joomla 6.2.2");
+    expect(tile.textContent).toContain("Runtime: FrankenPHP with PHP 8.4 or 8.5; Apache + PHP-FPM with PHP 8.4 or 8.5");
     expect(tile.textContent).toContain("Database: MariaDB or PostgreSQL");
     expect(tile.textContent).toContain("Plan: at least 256 MiB of memory and 1024 MiB of disk space");
     expect(within(tile).getByRole("link", { name: "New Joomla website" }).getAttribute("href")).toBe("/websites/new?app=joomla");
@@ -247,7 +247,7 @@ describe("the app of a website", () => {
     await signedIn("owner");
     render(<MemoryRouter initialEntries={[`/websites/${website("old.acme.example.com").id}`]}><App /></MemoryRouter>);
     const card = (await screen.findByRole("heading", { name: "App" })).closest(".card") as HTMLElement;
-    expect(card.textContent).toContain("Joomla 6.2.1");
+    expect(card.textContent).toContain("Joomla 6.2.2");
     expect(card.textContent).toContain("From the pack joomla 1.0.0");
     expect(within(card).getByText("Ready")).toBeTruthy();
     expect(within(card).getByText("PostgreSQL")).toBeTruthy();

@@ -950,7 +950,10 @@ export function readDeploy(websiteId: string): Promise<Deploy> {
 }
 
 export interface GitSourceInput {
+  /** With a GitHub account: "owner/name". Else the SSH or HTTPS address. */
   repository: string;
+  /** The GitHub account of the customer (GitHubInstallation.id), or null for none. Not set: the source keeps its account. */
+  githubInstallationId?: string | null;
   branch: string;
   webDirectory: string;
   trigger: DeployTrigger;

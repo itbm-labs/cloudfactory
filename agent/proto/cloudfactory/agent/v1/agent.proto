@@ -21,6 +21,7 @@ option go_package = "github.com/itbm/cloudfactory/agent/gen/cloudfactory/agent/v
 import "cloudfactory/agent/v1/apps.proto";
 import "cloudfactory/agent/v1/bandwidth.proto";
 import "cloudfactory/agent/v1/container_images.proto";
+import "cloudfactory/agent/v1/database_dumps.proto";
 import "cloudfactory/agent/v1/edge.proto";
 import "cloudfactory/agent/v1/logforwarding.proto";
 import "cloudfactory/agent/v1/storage.proto";
@@ -65,6 +66,9 @@ service AgentService {
   rpc DeleteStorageInstance(DeleteStorageInstanceRequest) returns (JobAccepted);
   rpc DeleteWebsite(DeleteWebsiteRequest) returns (JobAccepted);
   rpc Deploy(DeployRequest) returns (JobAccepted);
+  // The export of one database (docs/databases.md): the agent sends a dump with gzip to
+  // /api/agent/v1/database-dumps/{id}/file in pieces. The agent keeps no copy.
+  rpc ExportDatabase(ExportDatabaseRequest) returns (JobAccepted);
   // Account export (docs/account-export.md): the agent sends the files and the database dumps
   // of a website to the panel, as parts of an export. Each part goes to
   // /api/agent/v1/export-parts/{id} in pieces. The agent keeps no copy.
@@ -1485,6 +1489,11 @@ message DeployRequest {
   // operate with the changed database (FR-1009). The result then has the error of the
   // health check in "healthError".
   string migration_command = 12;
+  // A short-lived installation token of a GitHub App, or empty. Only with a repository
+  // "https://github.com/..." and no deploy key. The token can only read this repository, for at
+  // most one hour. The agent gives it to Git in a configuration file, and not in the address,
+  // the command line or the environment. The agent does not keep it.
+  string git_token = 13;
 }
 
 // ActivateRelease starts the website from a release that is on the server.
@@ -1870,14 +1879,21 @@ message ImportFilesRequest {
   map<string, string> wordpress_values = 9;
 }
 
-// Loads a database dump of the archive into a database of a website. The database is empty
-// first, as for a restore.
+// Loads a database dump into a database of a website, as the temporary user of a restore. The
+// dump comes from one of two sources:
+//
+//   - The archive of an account import (import_id and path). The engine is "mariadb".
+//   - A dump file that a user sent to the panel (dump_id, docs/databases.md). The agent
+//     downloads it from /api/agent/v1/database-dumps/{id}/file first. The engine is "mariadb"
+//     or "postgresql".
+//
+// The database is empty first, as for a restore, unless add is true.
 message ImportDatabaseRequest {
   string job_id = 1;
   string import_id = 2;
   string website_id = 3;
   string unix_user = 4;
-  // "mariadb".
+  // "mariadb" or "postgresql".
   string engine = 5;
   string name = 6;
   // The dump in the archive: plain SQL, or SQL in gzip, bzip2 or zstd.
@@ -1886,6 +1902,16 @@ message ImportDatabaseRequest {
   string database_server = 8;
   // The ID of the customer of the website. It is necessary for a website of a different server.
   string customer = 9;
+  // The ID of the dump file in the panel. The file is plain SQL, or SQL in gzip, bzip2 or zstd.
+  // A PostgreSQL dump can also have the custom format of pg_dump.
+  string dump_id = 10;
+  // The size of the dump file in the panel, in bytes.
+  int64 size_bytes = 11;
+  // true: the agent loads the dump into the database and keeps its data ("Add"). false: the
+  // agent removes the data of the database first ("Replace").
+  bool add = 12;
+  // The PostgreSQL extensions of the database. The superuser makes them before the load.
+  repeated string extensions = 13;
 }
 
 // Copies the messages of Maildir folders in the archive into mailboxes of the mail server. A

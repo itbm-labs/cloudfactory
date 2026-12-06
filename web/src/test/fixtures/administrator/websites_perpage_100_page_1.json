@@ -837,7 +837,7 @@
                 "app": {
                     "slug": "joomla",
                     "name": "Joomla",
-                    "version": "6.2.1",
+                    "version": "6.2.2",
                     "packVersion": "1.0.0",
                     "engine": "postgresql",
                     "status": "ready",

@@ -3,7 +3,9 @@
 namespace App\Demo;
 
 use App\Models\Certificate;
+use App\Models\DatabaseDump;
 use App\Models\DnsZone;
+use App\Models\GitHubInstallation;
 use App\Models\Import;
 use App\Models\Mailbox;
 use App\Models\MailDomain;
@@ -52,6 +54,8 @@ class Fixtures
         '/dns-zones',
         '/edge-pages',
         '/exports',
+        '/github/app',
+        '/github/installations',
         '/identity-providers',
         '/images',
         '/imports',
@@ -148,6 +152,7 @@ class Fixtures
     public const RECORD_PATHS = [
         '/certificates/{id}' => Certificate::class,
         '/dns-zones/{id}' => DnsZone::class,
+        '/github/installations/{id}/repositories' => GitHubInstallation::class,
         '/mail/domains/{id}/logs?limit=50' => MailDomain::class,
         '/mail/domains/{id}/sender-rules' => MailDomain::class,
         '/projects/{id}' => Project::class,
@@ -165,6 +170,11 @@ class Fixtures
             foreach (self::WEBSITE_PATHS as $path) {
                 $paths[] = str_replace('{id}', $id, $path);
             }
+            // The dialog of the dumps of a database reads the dumps. The fixtures have the
+            // databases that have dumps.
+            foreach (DatabaseDump::whereHas('database', fn ($q) => $q->where('website_id', $id))->distinct()->orderBy('database_id')->pluck('database_id') as $database) {
+                $paths[] = "/websites/{$id}/databases/{$database}/dumps";
+            }
             // The tab "Uptime" of a website reads each check with its history.
             foreach (UptimeCheck::where('website_id', $id)->orderBy('created_at')->pluck('id') as $check) {
                 $paths[] = "/websites/{$id}/uptime-checks/{$check}";
@@ -174,6 +184,12 @@ class Fixtures
         foreach (self::RECORD_PATHS as $path => $model) {
             foreach ($model::query()->when($visible !== null, fn ($q) => $q->whereIn('customer_id', $visible))->orderBy('id')->pluck('id') as $id) {
                 $paths[] = str_replace('{id}', $id, $path);
+            }
+        }
+        // The repository picker reads the branches of each repository of an installation.
+        foreach (GitHubInstallation::query()->when($visible !== null, fn ($q) => $q->whereIn('customer_id', $visible))->orderBy('id')->get() as $installation) {
+            foreach (DemoGitHubApp::REPOSITORIES[$installation->installation_id] ?? [] as $repository) {
+                $paths[] = "/github/installations/{$installation->id}/branches?repository=".rawurlencode($repository['fullName']);
             }
         }
         // The page of an import reads the import with its plan or its parts.
