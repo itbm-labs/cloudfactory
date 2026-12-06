@@ -1,8 +1,8 @@
 # WordPress tools
 
 This document describes the tools on the **WordPress** tab of a site that is ready: the
-plugins and the themes, the users, the one-time sign-in links, the debug mode and the access
-to wp-admin. It also describes the plugins and the theme that a plan gives to each new
+plugins and the themes, the users, the one-time sign-in links, the debug mode, the access
+to wp-admin and the object cache. It also describes the plugins and the theme that a plan gives to each new
 WordPress site. For the install, the updates, the restore point, WP-CLI and the staging copy,
 refer to [architecture.md](architecture.md#wordpress-sites). For the maintenance mode, refer
 to [edge.md](edge.md#maintenance-mode).
@@ -11,6 +11,8 @@ Not tested on a real server: the job `ConfigureWordPress` in a gVisor container,
 of the theme of a plan, the sign-in plugin and the access rule of wp-admin in the edge
 container. The test
 `TestRealCaddyWordPressAdmin` checks the access rule with the Caddy build of the edge image.
+Not tested on a real server: the job `SetWordPressObjectCache` and the plugin Redis Object
+Cache with a Valkey database.
 
 ## How a change runs
 
@@ -228,6 +230,117 @@ cf wordpress admin-access shop.example.com 192.0.2.10 198.51.100.0/24
 cf wordpress admin-access shop.example.com --all
 ```
 
+## Object cache
+
+The object cache keeps the results of the database queries of WordPress in a Valkey database
+of the website. The plugin Redis Object Cache from WordPress.org connects WordPress to Valkey.
+The pages that the page cache cannot keep get faster, for example wp-admin, the cart of a
+shop and the pages of a user that is signed in.
+
+To turn on the object cache:
+
+1. On the **WordPress** tab, find the **Object cache** card.
+2. Turn on **Use Valkey for the object cache**.
+3. Wait until the job is complete. The card then shows **On** and the name of the Valkey
+   database.
+
+To turn off the object cache, turn off **Use Valkey for the object cache**.
+
+![The card Object cache with the object cache on](screenshots/wordpress/19-object-cache.png)
+
+With the command line tool:
+
+```sh
+cf wordpress object-cache shop.example.com on
+cf wordpress object-cache shop.example.com off
+```
+
+### How the object cache turns on
+
+The panel makes a Valkey database with the name `<prefix>_wpcache`, and a user with the same
+name. The database is in a Valkey database server of the customer on the server of the
+website. When the customer has no Valkey database server with space on that server, the panel
+makes one with the plan of the customer. Then the job `SetWordPressObjectCache` does these
+steps:
+
+1. **Create the Valkey database.** The agent makes the database and its user. It also makes
+   the Valkey database server when it does not operate yet.
+2. **Connect WordPress to Valkey.** The agent writes the connection to `wp-config.php`,
+   between the lines `// BEGIN Cloudfactory object cache` and `// END Cloudfactory object
+   cache`: the host `valkey.internal`, the port, the database number, the user and the
+   password. The password goes to the agent only. The panel does not keep it.
+3. **Turn on the object cache.** The agent installs and activates the plugin Redis Object
+   Cache when the site does not have it. Then it runs `wp redis enable`, which copies the
+   drop-in `object-cache.php` to `wp-content`.
+4. **Check WordPress.** The agent makes sure that the object cache connects to Valkey and that
+   WordPress loads.
+
+When a step fails, the agent undoes the changes of the job:
+
+- When the step **Turn on the object cache** started, or when `wp-config.php` has lines of the
+  panel from an earlier job, the agent removes the drop-in. It deactivates the plugin when the
+  panel activated it. Otherwise, the plugin and the drop-in of the site do not change.
+- When WordPress does not load, the agent removes the drop-in file directly, as the website
+  user.
+- The agent removes its lines from `wp-config.php`. When it cannot remove the drop-in, the
+  lines stay with `WP_REDIS_DISABLED`, which turns off the drop-in.
+- The agent removes the Valkey database. The panel then removes the database from the list
+  of the databases.
+
+When the agent activates the plugin, it first adds a line to its lines in `wp-config.php`.
+Thus the undo also deactivates the plugin when the job runs again after a restart of the
+agent.
+
+### How the object cache turns off
+
+The job `SetWordPressObjectCache` does these steps:
+
+1. **Turn off the object cache.** The agent removes the drop-in `object-cache.php` and
+   deactivates the plugin. The plugin stays installed.
+2. **Disconnect WordPress from Valkey.** The agent removes the lines of the panel from
+   `wp-config.php`.
+3. **Remove the Valkey database.** The agent removes the database and its user.
+4. **Check WordPress.** The agent makes sure that WordPress loads.
+
+When the job fails before step 4, the object cache stays on. Turn it off again. When step 4
+fails, for example because a different plugin stops WordPress, the object cache is off. The
+job shows the error of PHP.
+
+### Rules and limits
+
+- The server of the website must have an agent with Valkey. The token of the API must have the
+  scope `databases:write`.
+- The object cache uses the memory limit of the Valkey database server. When the memory is
+  full, Valkey removes the keys that were not used for the longest time. WordPress then reads
+  the data from its database again. Refer to [installation.md](installation.md#valkey).
+- When Valkey does not answer, WordPress operates with no object cache. The connection uses
+  the setting `WP_REDIS_GRACEFUL`.
+- The PHP extension `redis` is not necessary. With no extension, the plugin uses its own PHP
+  client. The extension is faster. To use it, turn it on on the **Runtime** tab.
+- The job fails when `wp-config.php` already has settings `WP_REDIS_` of a connection, or
+  when `wp-content` has a drop-in `object-cache.php` of a different plugin. Remove them, and
+  try again.
+- The panel does not remove the Valkey database of the object cache, and does not give its
+  user a new password. To get a new password, turn the object cache off and on again.
+- The panel does not deactivate or delete the plugin Redis Object Cache while the object
+  cache is on. Turn off the object cache first.
+- When `wp-config.php` is a symbolic link, the agent changes the file of the link. The website
+  user must be able to change that file and its directory.
+- A staging copy gets its own Valkey database with no data. The agent connects the copy to
+  it. The copy never uses the Valkey database of the live site.
+- A roll back of an update keeps the object cache as it is now. The restore point can be from
+  before a change of the object cache. Thus the agent writes the connection to
+  `wp-config.php` again, clears the object cache, and then activates the plugin and copies its
+  drop-in when the restore removed them. When the object cache is off, the agent removes the
+  drop-in and deactivates the plugin that the restore put back. A drop-in and a plugin that the
+  site had before the roll back stay.
+- After you restore a backup of the database, clear the object cache with
+  `cf wordpress cli shop.example.com -- cache flush`.
+- After a move of the website to a different server, the Valkey database stays on the old
+  server, and WordPress operates with no object cache. Turn the object cache off and on
+  again. The panel then removes the Valkey database on the old server, and makes a new one on
+  the server of the website.
+
 ## Defaults of a plan
 
 A plan can have plugins and a theme for each new WordPress site. The agent installs them when
@@ -274,6 +387,7 @@ To remove the defaults, clear **Plugins** and **Theme**, and save the plan.
 | `POST /v1/websites/{id}/wordpress/users/{userId}/password` | Gives a user a new password. |
 | `POST /v1/websites/{id}/wordpress/sign-in` | Makes a sign-in link: `{"userId": 3}`, or `{}` for the administrator. |
 | `PATCH /v1/websites/{id}/wordpress` | Turns the debug mode on or off: `{"debug": true}`. |
+| `PATCH /v1/websites/{id}/wordpress` | Turns the object cache on or off: `{"objectCache": true}`. Send `objectCache` with no other field. |
 | `PATCH /v1/websites/{id}/security` | Changes the access list of wp-admin: `{"wordpressAdmin": {"allow": ["192.0.2.10"]}}`. |
 | `PATCH /v1/plans/{id}` | Changes the defaults of a plan: `{"wordpressDefaults": {"plugins": ["wordfence"], "theme": "astra"}}`, with the other fields of the plan. A request with no `wordpressDefaults` keeps them. |
 

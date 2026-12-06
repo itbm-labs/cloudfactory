@@ -19,6 +19,7 @@ use App\Services\Previews;
 use App\Services\Projects\Projects;
 use App\Services\Projects\Variables;
 use App\Services\Secrets\Secrets;
+use App\Services\Storage\StorageWebsites;
 use App\Validation\Input;
 use App\Validation\InputRules;
 use Illuminate\Http\JsonResponse;
@@ -165,6 +166,10 @@ class SecretRefController extends Controller
                 $before[$website->id] = Variables::forWebsite($website);
             }
             $this->save($owner, $changes);
+            if ($owner instanceof Website) {
+                // The storage of the website sets its own variables (docs/storage.md#the-variables).
+                StorageWebsites::checkVariables($owner, array_filter($changes), 'references');
+            }
             $rows = [];
             foreach (Website::with(['image', 'domains', 'server', 'projectEnvironment.project'])->whereIn('id', array_keys($before))->get() as $website) {
                 $rows[] = [$website, $before[$website->id], Variables::forWebsite($website)];

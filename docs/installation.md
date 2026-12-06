@@ -1853,7 +1853,9 @@ REDIS_DB=3
 REDIS_CACHE_DB=3
 ```
 
-Example for WordPress with the plugin Redis Object Cache (`wp-config.php`):
+For a WordPress site that is ready, the panel can do this for you: turn on the object cache
+on the **WordPress** tab (refer to [wordpress.md](wordpress.md#object-cache)). To set the
+plugin Redis Object Cache yourself, use this example (`wp-config.php`):
 
 ```php
 define( 'WP_REDIS_HOST', 'valkey.internal' );

@@ -31,6 +31,7 @@
                     "migration": false,
                     "healthError": null,
                     "durationSeconds": 58,
+                    "imageId": null,
                     "error": null,
                     "jobId": null,
                     "createdAt": "2026-11-14T08:00:00+00:00"

@@ -32,7 +32,7 @@ func githubDeployRequest() *agentv1.DeployRequest {
 func fetchCall(t *testing.T, f *execx.Fake) string {
 	t.Helper()
 	for _, c := range f.Calls {
-		if strings.HasPrefix(c, buildStart) && strings.Contains(c, "git clone") {
+		if strings.HasPrefix(c, buildStart) && strings.Contains(c, fetchScript) {
 			return c
 		}
 	}
@@ -46,10 +46,13 @@ func fetchOptions(t *testing.T, f *execx.Fake) string {
 	t.Helper()
 	fetch := fetchCall(t, f)
 	_, rest, ok := strings.Cut(fetch, " --workdir=/app/releases/"+releaseID+" ")
-	options, _, ok2 := strings.Cut(rest, " "+siteImage+" sh -c set -e\ngit clone ")
-	if !ok || !ok2 {
+	options, _, ok2 := strings.Cut(rest, " "+siteImage+" sh -c "+fetchScript)
+	// Remove the options of the private Git directory of the deploy. Other tests check them.
+	gitDir := strings.LastIndex(options, " --volume=")
+	if !ok || !ok2 || gitDir < 0 || !strings.HasSuffix(options, ".git:"+gitDirPath+":Z --env=GIT_DIR="+gitDirPath) {
 		t.Fatalf("the fetch command has an unknown form:\n%s", fetch)
 	}
+	options = options[:gitDir]
 	// Remove the options for the names of the hosts. Other tests check them.
 	for {
 		first, rest, _ := strings.Cut(options, " ")
@@ -126,7 +129,7 @@ func TestDeployRemovesTheGitConfigAfterTheFetch(t *testing.T) {
 	fetch, remove, build := -1, -1, -1
 	for i, c := range f.Calls {
 		switch {
-		case strings.HasPrefix(c, buildStart) && strings.Contains(c, "git clone"):
+		case strings.HasPrefix(c, buildStart) && strings.Contains(c, fetchScript):
 			fetch = i
 		case c == asSite+"rm -f -- "+file:
 			remove = i

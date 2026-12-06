@@ -2,6 +2,7 @@ package actions
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -92,17 +93,18 @@ func storageKeys(version int64, grants ...*agentv1.StorageGrant) *agentv1.Storag
 }
 
 // storageReady gives Deps whose storage instances answer, on a server with a storage host name.
-func storageReady(t *testing.T) (*Deps, *execx.Fake, *fakeEdge, *fakeWeed) {
+// The S3 API of the storage instances is a fake.
+func storageReady(t *testing.T) (*Deps, *execx.Fake, *fakeEdge, *fakeWeed, *fakeS3) {
 	d, f, edge := deps(t)
 	d.Health = func(context.Context, int, string) (int, error) { return 403, nil }
 	if err := d.State.SetStorageHostname("s3.example.net"); err != nil {
 		t.Fatal(err)
 	}
-	return d, f, edge, useFakeWeed(d, f)
+	return d, f, edge, useFakeWeed(d, f), useFakeS3(t, d, edge)
 }
 
 func TestSetStorageBucketMakesTheBucketAndItsRoute(t *testing.T) {
-	d, f, edge, weed := storageReady(t)
+	d, f, edge, weed, _ := storageReady(t)
 	account := host.StorageInstanceUser(storageKey1)
 	bucket := func(id string, port int32, name string) error {
 		return run(t)(d.SetStorageBucket(&agentv1.SetStorageBucketRequest{JobId: jobID, StorageInstance: storageInstance(id, port), Bucket: name}))
@@ -170,7 +172,7 @@ func TestSetStorageBucketMakesTheBucketAndItsRoute(t *testing.T) {
 }
 
 func TestSetStorageKeysWritesOnlyNewerKeys(t *testing.T) {
-	d, f, _, _ := storageReady(t)
+	d, f, _, _, _ := storageReady(t)
 	account := host.StorageInstanceUser(storageKey1)
 	keys := func(k *agentv1.StorageKeys) error {
 		return run(t)(d.SetStorageKeys(&agentv1.SetStorageKeysRequest{JobId: jobID, StorageInstance: storageInstance(storageID, 18000), StorageKeys: k}))
@@ -183,6 +185,12 @@ func TestSetStorageKeysWritesOnlyNewerKeys(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	agent, err := rootOf(d).readStorageAgentKey(storageKey1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The write level can set ACLs, and the read level can read them: Flysystem sends an ACL
+	// with each upload. The public access block of the bucket refuses public ACLs.
 	want := `{
   "identities": [
     {
@@ -198,8 +206,23 @@ func TestSetStorageKeysWritesOnlyNewerKeys(t *testing.T) {
         "List:acme-photos",
         "Read:acme-backups",
         "Read:acme-photos",
+        "ReadAcp:acme-backups",
+        "ReadAcp:acme-photos",
         "Tagging:acme-photos",
-        "Write:acme-photos"
+        "Write:acme-photos",
+        "WriteAcp:acme-photos"
+      ]
+    },
+    {
+      "name": "cf-agent",
+      "credentials": [
+        {
+          "accessKey": "` + agent.AccessKey + `",
+          "secretKey": "` + agent.SecretKey + `"
+        }
+      ],
+      "actions": [
+        "Admin"
       ]
     }
   ]
@@ -240,11 +263,12 @@ func TestSetStorageKeysWritesOnlyNewerKeys(t *testing.T) {
 	if b2, _ := os.ReadFile(path); string(b2) != want || f.Called(hup) {
 		t.Errorf("an older job changed the keys: %s %q", b2, f.Calls)
 	}
-	// A newer job with no keys leaves no key. SeaweedFS then refuses each request.
+	// A newer job with no keys leaves no key, only the identity of the agent. SeaweedFS then
+	// refuses each request of a customer.
 	if err := keys(&agentv1.StorageKeys{Version: 3}); err != nil {
 		t.Fatal(err)
 	}
-	if b, _ := os.ReadFile(path); string(b) != storageEmptyIdentities || storageEmptyIdentities != "{\n  \"identities\": []\n}\n" {
+	if b, _ := os.ReadFile(path); string(b) != storageIdentities(agent, nil, nil) || strings.Count(string(b), `"name"`) != 1 {
 		t.Errorf("identities: %s", b)
 	}
 
@@ -273,7 +297,7 @@ func TestSetStorageKeysWritesOnlyNewerKeys(t *testing.T) {
 }
 
 func TestDeleteStorageBucketRemovesTheGrantsFirst(t *testing.T) {
-	d, f, edge, weed := storageReady(t)
+	d, f, edge, weed, _ := storageReady(t)
 	account := host.StorageInstanceUser(storageKey1)
 	for _, name := range []string{"acme-photos", "acme-backups"} {
 		if err := run(t)(d.SetStorageBucket(&agentv1.SetStorageBucketRequest{JobId: jobID, StorageInstance: storageInstance(storageID, 18000), Bucket: name})); err != nil {
@@ -394,15 +418,85 @@ func TestCheckStorageKeysBoundsTheKeysAndTheGrants(t *testing.T) {
 	for i := range validate.MaxStorageKeyGrants {
 		key.Grants = append(key.Grants, storageGrant{Bucket: fmt.Sprintf("bucket-%04d", i), Access: "read"})
 	}
-	if err := checkStorageKeys([]s3Key{key}); err != nil {
+	if err := checkStorageKeys([]s3Key{key}, nil); err != nil {
 		t.Fatalf("a key with the largest number of grants: %v", err)
 	}
 	key.Grants = append(key.Grants, storageGrant{Bucket: "bucket-extra", Access: "read"})
-	if err := checkStorageKeys([]s3Key{key}); err == nil || !strings.Contains(err.Error(), "grants") {
+	if err := checkStorageKeys([]s3Key{key}, nil); err == nil || !strings.Contains(err.Error(), "grants") {
 		t.Errorf("a key with too many grants: %v", err)
 	}
-	if err := checkStorageKeys(make([]s3Key, validate.MaxStorageKeys+1)); err == nil || !strings.Contains(err.Error(), "keys") {
+	if err := checkStorageKeys(make([]s3Key, validate.MaxStorageKeys+1), nil); err == nil || !strings.Contains(err.Error(), "keys") {
 		t.Errorf("too many keys: %v", err)
+	}
+	// The key of the panel does not count in the number of keys.
+	many := make([]s3Key, validate.MaxStorageKeys)
+	for i := range many {
+		many[i] = s3Key{ID: fmt.Sprintf("01jbq3z5k8n6t4w2x9y7r5%04d", i), AccessKey: fmt.Sprintf("CF%018d", i), SecretKey: storageSecretKey}
+	}
+	if err := checkStorageKeys(many, &s3Credential{AccessKey: storagePanelAccessKey, SecretKey: storageSecretKey}); err != nil {
+		t.Errorf("the largest number of keys and the key of the panel: %v", err)
+	}
+}
+
+const storagePanelAccessKey = "CFPANEL0123456789ABC"
+
+// The key of the panel gets the bare actions of the bucket browser: they are for all buckets
+// of the storage instance. It has no ID and no grants, and the same rules as the keys.
+func TestSetStorageKeysWritesTheKeyOfThePanel(t *testing.T) {
+	d, _, _, _, _ := storageReady(t)
+	keys := storageKeys(1, &agentv1.StorageGrant{Bucket: "acme-photos", Access: "read"})
+	keys.Panel = &agentv1.StorageKey{AccessKey: storagePanelAccessKey, SecretKey: storageSecretKey}
+	if err := run(t)(d.SetStorageKeys(&agentv1.SetStorageKeysRequest{JobId: jobID, StorageInstance: storageInstance(storageID, 18000), StorageKeys: keys})); err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(filepath.Join(rootOf(d).storageConfigDir(storageKey1), "s3.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var file struct {
+		Identities []s3Identity `json:"identities"`
+	}
+	if err := json.Unmarshal(b, &file); err != nil || len(file.Identities) != 3 {
+		t.Fatalf("identities: %s %v", b, err)
+	}
+	names := []string{file.Identities[0].Name, file.Identities[1].Name, file.Identities[2].Name}
+	if !slices.Equal(names, []string{storageKeyID, "cf-agent", "cf-panel"}) {
+		t.Errorf("names: %q", names)
+	}
+	panel := file.Identities[2]
+	if !slices.Equal(panel.Actions, []string{"List", "Read", "Tagging", "Write"}) || len(panel.Credentials) != 1 ||
+		panel.Credentials[0] != (s3Credential{AccessKey: storagePanelAccessKey, SecretKey: storageSecretKey}) {
+		t.Errorf("the identity of the panel: %+v", panel)
+	}
+
+	// A job with no key of the panel writes no identity of the panel.
+	if err := run(t)(d.SetStorageKeys(&agentv1.SetStorageKeysRequest{JobId: jobID, StorageInstance: storageInstance(storageID, 18000), StorageKeys: storageKeys(2)})); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(filepath.Join(rootOf(d).storageConfigDir(storageKey1), "s3.json")); strings.Contains(string(b), "cf-panel") {
+		t.Errorf("identities: %s", b)
+	}
+
+	for name, p := range map[string]*agentv1.StorageKey{
+		"an ID":                          {Id: storageID, AccessKey: storagePanelAccessKey, SecretKey: storageSecretKey},
+		"a grant":                        {AccessKey: storagePanelAccessKey, SecretKey: storageSecretKey, Grants: []*agentv1.StorageGrant{{Bucket: "acme-photos", Access: "read"}}},
+		"an access key in lower case":    {AccessKey: strings.ToLower(storagePanelAccessKey), SecretKey: storageSecretKey},
+		"no access key":                  {SecretKey: storageSecretKey},
+		"a short secret key":             {AccessKey: storagePanelAccessKey, SecretKey: storageSecretKey[:39]},
+		"the access key ID of a key":     {AccessKey: storageAccessKey, SecretKey: storageSecretKey},
+		"a secret key with a line break": {AccessKey: storagePanelAccessKey, SecretKey: storageSecretKey[:39] + "\n"},
+	} {
+		keys := storageKeys(9)
+		keys.Panel = p
+		_, err := d.SetStorageKeys(&agentv1.SetStorageKeysRequest{JobId: jobID, StorageInstance: storageInstance(storageID, 18000), StorageKeys: keys})
+		if err == nil || strings.Contains(err.Error(), storageSecretKey[:30]) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	// The root helper checks the key of the panel again.
+	err = d.Gate.Call(context.Background(), opStorageKeys, storageKeysIn{ID: storageKey1, Panel: &s3Credential{AccessKey: "x", SecretKey: storageSecretKey}}, nil)
+	if err == nil || !strings.Contains(err.Error(), "panel") {
+		t.Errorf("the root helper accepted the key of the panel: %v", err)
 	}
 }
 

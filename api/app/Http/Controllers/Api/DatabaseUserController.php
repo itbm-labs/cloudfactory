@@ -15,6 +15,7 @@ use App\Services\DatabaseNames;
 use App\Services\DatabaseServers;
 use App\Services\DatabaseTools;
 use App\Services\JobDispatcher;
+use App\Services\WordPressObjectCache;
 use App\Validation\Input;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -104,6 +105,7 @@ class DatabaseUserController extends Controller
         if ($user->engine === Database::VALKEY && (isset($data['access']) || array_key_exists('grants', $data) || ! ($data['resetPassword'] ?? false))) {
             throw ValidationException::withMessages(['user' => 'A Valkey user has access to its own database only, from the container of the website only. You can only make a new password.']);
         }
+        WordPressObjectCache::refuseChange($user->name, $user->engine, $website->id);
         if ($user->engine === 'postgresql' && ($data['access'] ?? 'website') === 'anywhere' && $user->access !== 'anywhere') {
             throw ValidationException::withMessages(['access' => self::NO_POSTGRESQL_ANYWHERE]);
         }

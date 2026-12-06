@@ -14,8 +14,8 @@ import (
 )
 
 // The WordPress tools (docs/wordpress.md): the plugins, the themes, the users, the one-time
-// sign-in links, the debug mode and the allow list of wp-admin. Each change is a job that runs
-// WP-CLI in the container of the website.
+// sign-in links, the debug mode, the object cache and the allow list of wp-admin. Each change is a
+// job that runs WP-CLI in the container of the website.
 
 // wordpressTools runs a WordPress tool. args has the arguments after the website.
 func (a *app) wordpressTools(ctx context.Context, sub string, w client.Website, base string, args []string) error {
@@ -87,6 +87,14 @@ func (a *app) wordpressTools(ctx context.Context, sub string, w client.Website, 
 			return errors.New("give on or off")
 		}
 		return a.change(ctx, http.MethodPatch, base, map[string]any{"debug": args[0] == "on"})
+	case "object-cache":
+		if err := need(args, 1, "on or off"); err != nil {
+			return err
+		}
+		if args[0] != "on" && args[0] != "off" {
+			return errors.New("give on or off")
+		}
+		return a.change(ctx, http.MethodPatch, base, map[string]any{"objectCache": args[0] == "on"})
 	case "admin-access":
 		return a.wordpressAdminAccess(ctx, w, args)
 	}

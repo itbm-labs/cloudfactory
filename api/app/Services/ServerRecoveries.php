@@ -17,6 +17,7 @@ use App\Models\Mailbox;
 use App\Models\MailboxSnapshot;
 use App\Models\MailDomain;
 use App\Models\MeshTunnel;
+use App\Models\Release;
 use App\Models\Server;
 use App\Models\ServerRecovery;
 use App\Models\Snapshot;
@@ -397,6 +398,11 @@ final class ServerRecoveries
             if ($w->status === WebsiteStatus::Failed) {
                 $w->moveTo(WebsiteStatus::Starting);
             }
+            // The images that deploys built were on the lost server, not in the backups. The
+            // website runs its own image until its next deploy builds one (ImageBuilds), and a
+            // release with a built image cannot go live again.
+            $w->update(['built_image' => null]);
+            $w->releases()->where('state', Release::READY)->where('live', false)->whereNotNull('built_image')->update(['state' => Release::REMOVED]);
 
             return $this->jobs->dispatch($w->server, AgentAction::CreateWebsite, JobDispatcher::websitePayload($w->fresh(['image', 'domains'])) + $mark, "Recover website {$w->name}", $w);
         }

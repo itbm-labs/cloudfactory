@@ -183,7 +183,7 @@
                     "diskBytes": 134217728,
                     "diskSizeBytes": 10737418240
                 },
-                "databases": 2,
+                "databases": 3,
                 "maxDatabases": 20,
                 "project": {
                     "id": "01m7cqzs80e97cx40000000001",

@@ -20,7 +20,7 @@ trait WordPressAccess
     use Concerns;
 
     /** The WordPress jobs that change a site. Only one of them runs on a website at a time. */
-    private const BUSY_ACTIONS = [AgentAction::InstallWordPress, AgentAction::CheckWordPress, AgentAction::ConfigureWordPress, AgentAction::UpdateWordPress, AgentAction::RestoreWordPress, AgentAction::StageWordPress];
+    private const BUSY_ACTIONS = [AgentAction::InstallWordPress, AgentAction::CheckWordPress, AgentAction::ConfigureWordPress, AgentAction::UpdateWordPress, AgentAction::RestoreWordPress, AgentAction::SetWordPressObjectCache, AgentAction::StageWordPress];
 
     /** A website that a user can change. */
     private function changeable(Request $request, string $websiteId): Website

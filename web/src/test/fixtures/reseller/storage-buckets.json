@@ -11,6 +11,8 @@
                 "serverName": "web-2",
                 "url": "https://s3.panel.example/harbour-books-covers",
                 "status": "ready",
+                "corsOrigins": [],
+                "websiteId": null,
                 "createdAt": "2026-11-14T10:00:00+00:00"
             }
         ]

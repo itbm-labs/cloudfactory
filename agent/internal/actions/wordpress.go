@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -583,6 +584,32 @@ tar -C "$root" --anchored "$@" -czf "$dir.new/files.tar.gz" .`, "sh", dir, d.sit
 // putBackRestorePoint puts back the files and the database of the restore point. The
 // directories of wpKeep stay as they are.
 func (d *Deps) putBackRestorePoint(ctx context.Context, site *Site, s dbServer, name string) error {
+	// The object cache stays as it is now: the panel knows it, and the restore point can be
+	// from before a change of it (wordpress_object_cache.go).
+	cache, known := d.objectCacheNow(ctx, site)
+	if err := d.putBackFilesAndDatabase(ctx, site, s, name); err != nil {
+		return err
+	}
+	var err error
+	if known {
+		err = d.keepObjectCacheConfig(ctx, site, cache)
+	}
+	// The object cache has the values of the database before the restore. A site with no
+	// object cache has nothing to flush. The flush runs before the commands that load the
+	// plugins, which would read these values.
+	if name != "" {
+		if _, err := d.wp(ctx, site, "", append([]string{"cache", "flush"}, wpMaintenance...)...); err != nil {
+			slog.Warn("no flush of the object cache after the restore point", "website", site.ID, "err", err)
+		}
+	}
+	if known && err == nil {
+		err = d.keepObjectCachePlugin(ctx, site, cache)
+	}
+	return err
+}
+
+// putBackFilesAndDatabase puts back the files and the database of the restore point.
+func (d *Deps) putBackFilesAndDatabase(ctx context.Context, site *Site, s dbServer, name string) error {
 	dir := d.restoreDir(site)
 	out, err := d.asUser(ctx, site.UnixUser, "", "sh", "-c", `[ -f "$1/files.tar.gz" ] || exit 0; echo files; [ -f "$1/database.sql" ] && echo database; exit 0`, "sh", dir)
 	if err != nil {

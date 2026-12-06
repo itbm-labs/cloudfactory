@@ -11,6 +11,7 @@ use App\Models\Database;
 use App\Models\DatabaseUser;
 use App\Models\Server;
 use App\Models\Website;
+use App\Services\Storage\StorageWebsites;
 use Illuminate\Support\Collection;
 
 /**
@@ -41,6 +42,8 @@ class WebsiteRemoval
     /** Starts the removal. It gives the first job: the last backup, when the website has backups. */
     public function start(Website $website): AgentJob
     {
+        // The S3 key of the website goes, and its bucket stays (docs/storage.md#website-storage).
+        StorageWebsites::websiteRemoved($website);
         $open = AgentJob::where(['website_id' => $website->id, 'action' => AgentAction::Backup])->whereIn('state', [JobState::Queued, JobState::Running])->get();
         if ($last = $open->first(fn (AgentJob $j) => $j->payload[self::AFTER_BACKUP] ?? false)) {
             return $last;
@@ -52,6 +55,23 @@ class WebsiteRemoval
         }
 
         return $this->removeDatabasesFirst($website);
+    }
+
+    /**
+     * True while a removal of the website runs: its last backup, a job for a database or a
+     * database user on a different server, or DeleteWebsite. The DeleteWebsite of a move
+     * removes only the old copy of the website.
+     */
+    public static function running(Website $website): bool
+    {
+        return AgentJob::where('website_id', $website->id)->whereIn('state', [JobState::Queued, JobState::Running])
+            ->whereIn('action', [AgentAction::Backup, AgentAction::DeleteDatabase, AgentAction::DeleteDatabaseUser, AgentAction::DeleteWebsite])
+            ->get(['action', 'payload'])
+            ->contains(fn (AgentJob $job) => match ($job->action) {
+                AgentAction::Backup => (bool) ($job->payload[self::AFTER_BACKUP] ?? false),
+                AgentAction::DeleteWebsite => ! ($job->payload['moved'] ?? false),
+                default => (bool) ($job->payload[self::THEN] ?? false),
+            });
     }
 
     /**

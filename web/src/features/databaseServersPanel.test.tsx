@@ -231,12 +231,13 @@ describe("the database server of a new database", () => {
 
   it("shows only the database servers of the engine, and does not offer a full one", async () => {
     await databases();
-    server("valkey-1").maxDatabases = 2;
+    const full = server("valkey-1");
+    full.maxDatabases = full.databases;
     fireEvent.click(screen.getByRole("button", { name: "New database" }));
     const dialog = screen.getByRole("dialog");
     fireEvent.click(within(dialog).getByRole("radio", { name: /Valkey/ }));
     const select = within(dialog).getByLabelText("Database server") as HTMLSelectElement;
-    expect([...select.options].map((o) => [o.textContent, o.disabled])).toEqual([["Automatic: the first database server with space", false], ["valkey-1 · port 6379 · 2 of 2 databases", true]]);
+    expect([...select.options].map((o) => [o.textContent, o.disabled])).toEqual([["Automatic: the first database server with space", false], [`valkey-1 · port 6379 · ${full.databases} of ${full.databases} databases`, true]]);
   });
 
   it("offers a database server for each new database", async () => {

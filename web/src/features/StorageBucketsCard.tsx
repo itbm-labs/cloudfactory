@@ -1,15 +1,18 @@
 import { useState } from "react";
+import { Link, useSearchParams } from "react-router-dom";
 import { useAction, useStore } from "../api/hooks";
 import { contextCustomers, inContext } from "../api/selectors";
 import type { ApiError } from "../api/store";
 import {
-  createStorageBucket, removeStorageBucket, retryStorageBucket, STORAGE_LIMITS, storageJobRef,
+  createStorageBucket, removeStorageBucket, retryStorageBucket, setStorageBucketCors, STORAGE_LIMITS, storageJobRef,
   type StorageBucket, type StorageBucketStatus, type StorageInstance,
 } from "../api/storage";
 import type { Customer, Job, Plan, State } from "../api/types";
 import { Card, Field, FormError, JobError, Modal, RowMenu, Status, TableWrap, type Tone } from "../components/ui";
+import { ENGLISH } from "../i18n";
 import { bytes } from "../lib/format";
 import { jobActive } from "../lib/labels";
+import { StorageBrowser } from "./StorageBrowser";
 
 export const BUCKET_STATUS: Record<StorageBucketStatus, { label: string; tone: Tone }> = {
   creating: { label: "Creating", tone: "info" },
@@ -69,9 +72,15 @@ export function StorageBucketsCard({ buckets, loading, error, onChange }: {
 }) {
   const state = useStore();
   const [removing, setRemoving] = useState<StorageBucket | null>(null);
+  const [cors, setCors] = useState<StorageBucket | null>(null);
+  // A link to a bucket ("/storage?bucket=ID", from the Storage tab of a website) opens its objects.
+  const [params] = useSearchParams();
+  const [browsing, setBrowsing] = useState<string | null>(() => params.get("bucket"));
   const retry = useAction(retryStorageBucket);
   const remove = useAction(removeStorageBucket);
   const shown = buckets.filter((b) => inContext(state, b.customerId));
+  const browsed = shown.find((b) => b.id === browsing && b.status === "ready");
+  const websiteName = (id: string) => state.websites.find((w) => w.id === id)?.name;
   const customers = contextCustomers(state);
   const customer = (id: string) => state.customers.find((c) => c.id === id);
   const showCustomer = customers.length > 1 || shown.some((b) => b.customerId !== customers[0]?.id);
@@ -79,74 +88,144 @@ export function StorageBucketsCard({ buckets, loading, error, onChange }: {
   const use = customers.length === 1 ? bucketUse(state, buckets, customers[0]) : undefined;
 
   return (
-    <Card title="Buckets">
-      <div className="card-body" style={{ paddingBottom: 12 }}>
-        <p className="muted">
-          A bucket keeps the objects of websites: files such as images, uploads and backups. The names of the buckets are unique on all storage servers.
-          {use && <> {use.text}</>}
+    <>
+      <Card title="Buckets">
+        <div className="card-body" style={{ paddingBottom: 12 }}>
+          <p className="muted">
+            A bucket keeps the objects of websites: files such as images, uploads and backups. The names of the buckets are unique on all storage servers.
+            {use && <> {use.text}</>}
+          </p>
+          <FormError error={retry.error ?? remove.error} />
+        </div>
+        <TableWrap>
+          <table aria-busy={loading}>
+            <thead>
+              <tr>
+                <th scope="col">Bucket</th>
+                <th scope="col">URL</th>
+                <th scope="col">Server</th>
+                <th scope="col">Status</th>
+                <th scope="col"><span className="visually-hidden">Actions</span></th>
+              </tr>
+            </thead>
+            <tbody>
+              {shown.map((b) => {
+                const status = BUCKET_STATUS[b.status];
+                const jobs = bucketJobs(state.jobs, b);
+                const job = jobs.find(jobActive);
+                // The error of the newest job, when that job failed. An older error is not the cause.
+                const failed = b.status === "failed" && jobs[0]?.state === "failed" ? jobs[0] : undefined;
+                return (
+                  <tr key={b.id}>
+                    <td>
+                      <span className="cell-title">{b.name}</span>
+                      {showCustomer && <span className="cell-sub">{customer(b.customerId)?.name ?? "Removed customer"}</span>}
+                      {b.websiteId && <span className="cell-sub">{websiteName(b.websiteId) ? <>Storage of <Link to={`/websites/${b.websiteId}/storage`}>{websiteName(b.websiteId)}</Link></> : "Storage of a website"}</span>}
+                      {b.corsOrigins.length > 0 && <span className="cell-sub">CORS: {b.corsOrigins.length === 1 ? b.corsOrigins[0] : `${b.corsOrigins.length} origins`}</span>}
+                    </td>
+                    <td>{b.url ? <code className="nowrap">{b.url}</code> : <span className="muted">No URL</span>}</td>
+                    <td className="nowrap">{b.serverName ?? <span className="muted">No server</span>}</td>
+                    <td style={{ minWidth: 120 }}>
+                      <Status tone={status.tone}>{status.label}</Status>
+                      {job && <span className="cell-sub">{job.steps[Math.min(job.step, job.steps.length - 1)]}…</span>}
+                      {failed && <JobError job={failed} />}
+                    </td>
+                    <td className="cell-actions">
+                      {/* The panel cannot remove a bucket that it makes. */}
+                      {b.status !== "removing" && b.status !== "creating" && (
+                        <RowMenu label={`Actions for the bucket ${b.name}`} actions={[
+                          ...(b.status === "ready" ? [{ label: "Browse", onSelect: () => setBrowsing(b.id) }, { label: "CORS", onSelect: () => setCors(b) }] : []),
+                          ...(b.status === "failed" ? [{ label: "Try again", onSelect: () => void retry.run(b.id).then(onChange) }] : []),
+                          { label: "Remove", danger: true, onSelect: () => setRemoving(b) },
+                        ]} />
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
+              {shown.length === 0 && <tr><td colSpan={5} className="muted">{loading ? "Loading…" : error ? "The panel could not load the buckets." : "No buckets."}</td></tr>}
+            </tbody>
+          </table>
+        </TableWrap>
+        <p className="card-body muted small" style={{ paddingTop: 12 }}>
+          A bucket is private. Only a key with access to the bucket, a presigned link and the bucket browser of the panel can read or change its objects.
         </p>
-        <FormError error={retry.error ?? remove.error} />
-      </div>
-      <TableWrap>
-        <table aria-busy={loading}>
-          <thead>
-            <tr>
-              <th scope="col">Bucket</th>
-              <th scope="col">URL</th>
-              <th scope="col">Server</th>
-              <th scope="col">Status</th>
-              <th scope="col"><span className="visually-hidden">Actions</span></th>
-            </tr>
-          </thead>
-          <tbody>
-            {shown.map((b) => {
-              const status = BUCKET_STATUS[b.status];
-              const jobs = bucketJobs(state.jobs, b);
-              const job = jobs.find(jobActive);
-              // The error of the newest job, when that job failed. An older error is not the cause.
-              const failed = b.status === "failed" && jobs[0]?.state === "failed" ? jobs[0] : undefined;
-              return (
-                <tr key={b.id}>
-                  <td>
-                    <span className="cell-title">{b.name}</span>
-                    {showCustomer && <span className="cell-sub">{customer(b.customerId)?.name ?? "Removed customer"}</span>}
-                  </td>
-                  <td>{b.url ? <code className="nowrap">{b.url}</code> : <span className="muted">No URL</span>}</td>
-                  <td className="nowrap">{b.serverName ?? <span className="muted">No server</span>}</td>
-                  <td style={{ minWidth: 120 }}>
-                    <Status tone={status.tone}>{status.label}</Status>
-                    {job && <span className="cell-sub">{job.steps[Math.min(job.step, job.steps.length - 1)]}…</span>}
-                    {failed && <JobError job={failed} />}
-                  </td>
-                  <td className="cell-actions">
-                    {/* The panel cannot remove a bucket that it makes. */}
-                    {b.status !== "removing" && b.status !== "creating" && (
-                      <RowMenu label={`Actions for the bucket ${b.name}`} actions={[
-                        ...(b.status === "failed" ? [{ label: "Try again", onSelect: () => void retry.run(b.id).then(onChange) }] : []),
-                        { label: "Remove", danger: true, onSelect: () => setRemoving(b) },
-                      ]} />
-                    )}
-                  </td>
-                </tr>
-              );
-            })}
-            {shown.length === 0 && <tr><td colSpan={5} className="muted">{loading ? "Loading…" : error ? "The panel could not load the buckets." : "No buckets."}</td></tr>}
-          </tbody>
-        </table>
-      </TableWrap>
-      <p className="card-body muted small" style={{ paddingTop: 12 }}>
-        A bucket is private. Only a key with access to the bucket can read or change its objects.
-      </p>
-      {removing && (
-        <Modal
-          title={`Remove the bucket ${removing.name}?`}
-          onClose={() => setRemoving(null)}
-          footer={<><button type="button" className="btn" onClick={() => setRemoving(null)}>Cancel</button><button type="button" className="btn btn-danger-solid" onClick={() => { const id = removing.id; setRemoving(null); void remove.run(id).then(onChange); }}>Remove bucket</button></>}
-        >
-          <p>The panel removes the bucket <code>{removing.name}</code> and all the objects in it. You cannot restore them. The keys lose their access to the bucket, and the websites that use it get errors.</p>
-        </Modal>
-      )}
-    </Card>
+        {removing && (removing.websiteId ? (
+          <Modal
+            title={`Remove the bucket ${removing.name}?`}
+            onClose={() => setRemoving(null)}
+            footer={<button type="button" className="btn btn-primary" onClick={() => setRemoving(null)}>Close</button>}
+          >
+            <p>The website {websiteName(removing.websiteId) ?? "of the customer"} uses this bucket. Turn off the storage of the website first, on the <Link to={`/websites/${removing.websiteId}/storage`}>Storage tab of the website</Link>. The bucket then stays as a bucket of the customer, and you can remove it.</p>
+          </Modal>
+        ) : (
+          <Modal
+            title={`Remove the bucket ${removing.name}?`}
+            onClose={() => setRemoving(null)}
+            footer={<><button type="button" className="btn" onClick={() => setRemoving(null)}>Cancel</button><button type="button" className="btn btn-danger-solid" onClick={() => { const id = removing.id; setRemoving(null); void remove.run(id).then(onChange); }}>Remove bucket</button></>}
+          >
+            <p>The panel removes the bucket <code>{removing.name}</code> and all the objects in it. You cannot restore them. The keys lose their access to the bucket, and the websites that use it get errors.</p>
+          </Modal>
+        ))}
+        {cors && <CorsDialog bucket={cors} onClose={(changed) => { setCors(null); if (changed) onChange(); }} />}
+      </Card>
+      {browsed && <StorageBrowser key={browsed.id} bucket={browsed} onClose={() => setBrowsing(null)} />}
+    </>
+  );
+}
+
+/** The fields of the errors of the origins, for FormError. */
+const originFields = (origins: string[]) => origins.map((_, i) => `corsOrigins.${i}`);
+
+/**
+ * Changes the CORS origins of a bucket: the web pages that can send requests to the bucket from
+ * a browser. The panel always gives its own origin access, for the bucket browser.
+ */
+function CorsDialog({ bucket, onClose }: { bucket: StorageBucket; onClose: (changed: boolean) => void }) {
+  const [origins, setOrigins] = useState<string[]>(() => [...bucket.corsOrigins]);
+  const save = useAction(setStorageBucketCors);
+  const set = (i: number, value: string) => setOrigins(origins.map((o, n) => (n === i ? value : o)));
+  const errors = save.error?.fields;
+
+  return (
+    <Modal
+      wide
+      title={`CORS origins of ${bucket.name}`}
+      onClose={() => onClose(false)}
+      footer={<><button type="button" className="btn" onClick={() => onClose(false)}>Cancel</button><button type="submit" form="bucket-cors" className="btn btn-primary" disabled={save.busy}>Save origins</button></>}
+    >
+      <form id="bucket-cors" noValidate onSubmit={async (e) => {
+        e.preventDefault();
+        // Empty rows do not go to the API. The rows that stay keep the numbers of the errors.
+        const clean = origins.map((o) => o.trim().toLowerCase()).filter(Boolean);
+        setOrigins(clean);
+        const r = await save.run(bucket.id, clean);
+        if (r.ok) onClose(true);
+      }}>
+        <FormError error={save.error} shown={originFields(origins)} />
+        <p>A web page on one of these origins can send requests to the bucket from a browser, for example an upload with a presigned link. The request also needs a key or a presigned link.</p>
+        <fieldset className="grant-list" style={{ marginTop: 14 }}>
+          <legend>Origins</legend>
+          {origins.length === 0 && <p className="muted small" style={{ marginBottom: 8 }}>The bucket has no origins. Only the bucket browser of the panel can send requests to it from a browser.</p>}
+          {origins.map((o, i) => {
+            const failure = errors?.[`corsOrigins.${i}`];
+            return (
+              <div key={i} style={{ marginBottom: 8 }}>
+                <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
+                  <input className="input" style={{ flex: "1 1 260px", minWidth: 0 }} aria-label={`Origin ${i + 1}`} aria-invalid={failure ? true : undefined} autoComplete="off" spellCheck={false} maxLength={253} value={o} placeholder="https://shop.example.com" onChange={(e) => set(i, e.target.value)} />
+                  <button type="button" className="btn" aria-label={`Remove origin ${i + 1}`} onClick={() => setOrigins(origins.filter((_, n) => n !== i))}>Remove</button>
+                </div>
+                {failure && <p className="text-danger small" lang={ENGLISH} style={{ marginTop: 4 }}>{failure}</p>}
+              </div>
+            );
+          })}
+          <button type="button" className="btn btn-sm" onClick={() => setOrigins([...origins, ""])}>Add an origin</button>
+        </fieldset>
+        <p className="muted small" style={{ marginTop: 10 }}>
+          Use an origin such as <code>https://shop.example.com</code> or <code>http://localhost:3000</code>, with no path. <code>https://*.example.com</code> agrees with all the subdomains of example.com, and <code>*</code> agrees with all origins. The panel also gives its own address access, for the bucket browser. The storage server applies the change with a job.
+        </p>
+      </form>
+    </Modal>
   );
 }
 

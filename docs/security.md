@@ -138,8 +138,29 @@ The product specification, section 6.4, gives the requirements.
 - A check of the branch for a deploy on a schedule runs `git ls-remote` in the build
   container of the website, as the website user, with the deploy key of the website. The
   host of the agent runs no Git command. The agent removes the key after the check.
+- The website can write in a new release while the step "Get the code" writes the files. The
+  Git directory of that step is thus not in the release. It is in the home directory of the
+  website user, which the website and SFTP cannot open, and only the build container mounts
+  it. Git runs no hook. Thus the website cannot give Git a hook or a configuration file that
+  reads the deploy key.
 - The migration command runs in the build container, before the switch, with the build
   secrets. A customer controls this command, as it controls the build commands.
+- A deploy that builds the image of a website from a Dockerfile runs Buildah in the builder
+  image, in the build container of the website: gVisor, the Unix user of the website and the
+  limits of the website. Buildah is root only in the user namespace of the website user. The
+  container has only the capabilities that Buildah needs for the files of the image (`CHOWN`,
+  `DAC_OVERRIDE`, `FOWNER`, `FSETID`, `SETFCAP`, `SETGID`, `SETUID` and `SYS_CHROOT`), cannot
+  get new privileges, and sees the release read-only. The build gets no build secrets and no
+  deploy key. gVisor keeps the changes of the root file system of the build container, with
+  the storage of Buildah, in a file with no name in the directory of the website. Thus the disk
+  limit of the website applies to the build: the user quota or the disk image. The built image
+  stays in the storage of the website user, as an image of the customer, with no layer of the
+  shared image store. Refer to
+  [container-images.md](container-images.md#builds-from-a-dockerfile).
+- A move to a different server sends a built image only for a website that runs one. The new
+  server refuses an archive without the image of the website, and an image part that is larger
+  than 64 GiB and than the disk limit of the website. It does not load an image part for a
+  website that runs no built image.
 - A preview of a pull request clones the branch from the repository of the Git source, not
   from the fork of the pull request. The panel ignores a pull request from a fork. A pull
   request event needs the same signature as a push. Thus a preview gets only the code of a
@@ -618,7 +639,10 @@ terminal. These rules apply:
 
 ## Storage
 
-> Not tested on a real server.
+> Not tested on a real server. The requests to the S3 API of SeaweedFS (the public access
+> block, the CORS rule, and the requests of the panel) have tests with a fake S3 server only.
+> The route of the edge proxy that refuses the requests with no signature has a test of its
+> configuration only. The ACL rules come from the source of SeaweedFS 4.55.
 
 - Each customer has its own storage instance on a storage server: one SeaweedFS process in
   its own gVisor sandbox, with its own Unix user and its own limits for the CPU, the memory
@@ -633,22 +657,90 @@ terminal. These rules apply:
   server and the filer listen only on `127.0.0.1` in the container. The IAM API, the
   embedded IAM API on the S3 port, WebDAV, SFTP, the Iceberg endpoint and the Lance endpoint
   are off.
-- A new storage instance has no S3 key. SeaweedFS refuses each request with no key of the
-  identity file `s3.json`, also a request with no signature. Root owns the identity file and
-  its directory. Only the group of the Unix user of the storage instance can read them, so
-  SeaweedFS can read the keys but cannot change them.
+- The first identity file of a new storage instance has only the identity `cf-agent`, and no
+  key of a customer. SeaweedFS refuses each request that has no key of the identity file
+  `s3.json`, with two exceptions. It answers the preflight request of a browser (`OPTIONS`)
+  with the CORS rule of the bucket. It lets a request with no signature read an object with a
+  public ACL, but the public access block of each bucket stops this. Root owns the identity
+  file and its directory. Only the group of the Unix user of the storage instance can read
+  them, so SeaweedFS can read the keys but cannot change them.
 - The panel keeps each secret key of an S3 key encrypted with `APP_KEY`. It shows the secret
   key one time only: in the answer to the request that makes the key. The list and the details
   of a key show only the access key ID.
 - The job that the panel keeps does not have the secret keys. The panel adds the current keys
   only when it sends the job to the agent.
-- The worker of the agent gives the keys to the root helper on its socket, not on a command
-  line. The root helper examines each key and each grant, and writes `s3.json` itself. The
-  commands of `weed shell` go on its standard input.
-- No key has the S3 action `Admin`. A key cannot make or remove a bucket, and it cannot change
-  the ACLs or the policy of a bucket. Thus a key cannot make a bucket or an object public. Each
+- The worker of the agent gives the keys and the panel key to the root helper on its socket,
+  not on a command line. The root helper examines each key, each grant and the panel key, and
+  writes `s3.json` itself. The commands of `weed shell` go on its standard input.
+- No key has the S3 action `Admin` or `DeleteBucket`. A key cannot make or remove a bucket,
+  and it cannot change the public access block, the policy or the CORS rule of a bucket. Each
   action of a key applies only to the buckets of its grants. The IAM API is off, so a key
   cannot make keys.
+- A key with the access `write` has the S3 actions `WriteAcp` and `ReadAcp`, and a key with
+  the access `read` has `ReadAcp`. SeaweedFS examines `WriteAcp` for each upload with an ACL
+  header, also `x-amz-acl: private`, and Laravel (Flysystem) sends an ACL with each upload.
+  Each bucket has a public access block with its four values true.
+  SeaweedFS then refuses each public ACL (a grant to `AllUsers` or `AuthenticatedUsers`, for
+  example `public-read`) with the status 403, and ignores the public ACLs when it reads an
+  object. Thus a key can set only ACLs that are not public, and it cannot make an object or a
+  bucket public. Refer to [storage.md](storage.md#acls).
+- The agent sets the public access block in the step **Configure bucket** of the job of the
+  bucket. This step comes before the step that gives the bucket its route in the edge proxy.
+- The edge proxy refuses each request for a bucket with no signature, with the status 403:
+  a request with no `Authorization` header and with no query parameter that makes SeaweedFS
+  examine a presigned link (`X-Amz-Credential` or `AWSAccessKeyId`). SeaweedFS reads a request
+  with only `X-Amz-Signature` or `Signature` as a request with no signature, so the edge proxy
+  refuses it too. The query parser of Go reads no parameter of a query with more than 10000
+  parameters, so the edge proxy also refuses a request with no `Authorization` header and a
+  query of 1000 parameters or more. `OPTIONS` and `POST` go to SeaweedFS: a preflight request
+  has no signature, and a form upload has its signature in the body. This check does not
+  depend on the access control of SeaweedFS. The edge proxy removes the `Connection` header
+  before it sends a request, so that the proxy cannot remove the `Authorization` header that
+  the check found. The edge proxy does not examine the signature: SeaweedFS does. The edge
+  proxy does not change the `Host` header or the path, because the signature includes them.
+  Refer to [storage.md](storage.md#requests-with-no-signature).
+- Each storage instance has the identity `cf-agent` with the S3 action `Admin` for all its
+  buckets. Only the root helper uses it, to set the public access block and the CORS rule of
+  a bucket. The root helper makes its key one time with `crypto/rand`, and keeps it in
+  `config/cf-agent.json` (mode 0600, owner root). The worker of the agent and the panel never
+  get the secret key. The worker gives only the ID of the storage instance, the port, the
+  bucket and the CORS origins (`storage.bucket.config`), and the root helper examines them
+  again. The root helper sends the requests only to the private service address. SeaweedFS
+  also reads the key in `s3.json`, and the key also operates through the edge proxy. A person
+  who reads `s3.json` or `cf-agent.json` thus controls all the buckets of that storage
+  instance.
+- Each storage instance has a panel key, the identity `cf-panel`, with the S3 actions `List`,
+  `Read`, `Tagging` and `Write` for all its buckets. The panel uses it for the bucket browser
+  and the presigned links. The panel keeps its secret key encrypted with `APP_KEY`, and no API
+  answer has it. The panel sends it only to the storage server of the storage instance, in the
+  jobs that write the keys. The panel key has no `Admin`, `DeleteBucket`, `ReadAcp` or
+  `WriteAcp` action. A storage instance has the buckets of one customer only, so the panel key
+  gives access only to the data of that customer. Refer to
+  [storage.md](storage.md#the-panel-key).
+- A presigned link of the panel is valid for 1 minute to 7 days. Anyone with the link can
+  download that object, or upload it with a link for `put`, until the link expires. The panel
+  cannot cancel a link. The audit log records each link and each removal of an object.
+- The panel refuses an object key with a control character, a `/` at the start, `//`, or a
+  part `.` or `..`. The edge proxy cleans such a path, and could send the request to a
+  different bucket.
+- SeaweedFS starts with `-s3.allowedOrigins=` with no value. A bucket with no CORS rule thus
+  gives no access to a browser on a different origin. The default of SeaweedFS is all origins.
+  Each bucket gets a CORS rule with the origins of the panel and the origins of the customer.
+  A CORS rule gives no access alone: each request also needs a key or a presigned link.
+- The storage variables of a website are not in `websites.environment`, in the jobs in the
+  database, in the exports, in the previews or in the staging copies. The panel adds them only
+  when it sends a job with the website, and only while the key of the website is active. The
+  key of a website has a write grant for the bucket of the website only. The panel never shows
+  its secret key. Refer to [storage.md](storage.md#website-storage).
+- A user who turns the storage of a website on or off needs write access to the websites and
+  to the storage (`websites:write` and `storage:write`). Of the team roles, only Manager has
+  the two scopes. A user who can change a website can
+  read its environment variables, for example in the web terminal. Without the second scope, a
+  Collaborator could attach a bucket of the customer to a website and read a write key for it.
+  A team member with a list of websites cannot turn the storage on or off.
+- Each removal of a website removes the key of the website, also the removal of a preview.
+  The panel refuses to turn on the storage of a website while its removal runs, and removes a
+  key of the website again when the agent has removed the website.
 - The panel accepts a grant only for a bucket in the storage instance of the key.
 - The automatic creation of buckets is off (`-s3.autoCreateBucket=false`). An upload to a
   bucket that does not exist does not make the bucket. Only the panel makes buckets, so each
@@ -1074,10 +1166,12 @@ These rules apply to the three lists:
   worker cannot give a path, the text of the unit or the identity file. Refer to
   [Storage](#storage).
 - For the buckets and the keys of a storage instance, the worker gives the ID of the storage
-  instance, a bucket name and the keys (`storage.bucket` and `storage.keys`). The root helper
-  examines the bucket name, each key and each grant. It makes the commands of `weed shell`
-  and the identity file itself. It runs `weed shell` only as the Unix user of the storage
-  instance, in its own container.
+  instance, a bucket name, the CORS origins and the keys (`storage.bucket`,
+  `storage.bucket.config` and `storage.keys`). The root helper examines the bucket name, the
+  origins, each key and each grant. It makes the commands of `weed shell`, the identity file
+  and the signed requests of the bucket configuration itself. It runs `weed shell` only as the
+  Unix user of the storage instance, in its own container. Only the root helper has the key of
+  the identity `cf-agent`.
 - The root helper examines the signature and the version of a new agent release again. It
   installs a release only when the signed manifest has the line `rootHelper=1`. Thus the
   worker cannot install a release that has no root helper.
@@ -1208,7 +1302,8 @@ each row of each table.
 | Sign-in and API tokens | SHA-256 hash. The panel shows a token one time only. |
 | Agent tokens and join tokens | SHA-256 hash. |
 | Database passwords | Not kept. The panel shows a new password one time only. |
-| Secret keys of the S3 keys of the customers | Encrypted with `APP_KEY`. The panel shows a secret key one time only, and sends it only to the storage server of the key. |
+| Secret keys of the S3 keys of the customers | Encrypted with `APP_KEY`. The panel shows a secret key one time only. It sends it to the storage server of the key, and the key of a website also to the server of the website, as an environment variable. |
+| Secret keys of the panel keys of the storage instances | Encrypted with `APP_KEY`. The panel uses them for its bucket browser, and sends them only to the storage server of the storage instance. |
 | SFTP | No passwords. SFTP accepts SSH keys only. The panel keeps the public keys. The SFTP container keeps its own host keys in `/var/lib/cloudfactory/sftp-host-keys` (mode `0700`). |
 
 The shared variables of a project and of its environments are encrypted with `APP_KEY`, as the
@@ -1234,7 +1329,8 @@ directory with mode 0700:
 - `APP_KEY` in `/var/lib/cloudfactory/panel/panel.env`. Anyone with this key can decrypt the
   secrets above. Keep a copy of this file in a safe place. If you lose it, you must enter
   the backup credentials again, users must set up TOTP again, and the customers must remove
-  their S3 keys and make new keys.
+  their S3 keys and make new keys. The panel keys of the storage instances also stop working,
+  and the panel cannot make new panel keys yet.
 - The private key of the panel for mutual TLS, in `/var/lib/cloudfactory/panel/pki/panel.key`.
 - The private key of the panel CA, in `/var/lib/cloudfactory/caddy/caddy/pki/authorities/cloudfactory/`.
 
@@ -1621,6 +1717,10 @@ session and go back to your own session.
   website user, with the policy `/etc/cloudfactory/container-images-policy.json`, which root
   owns. The image never goes into the shared image store. Refer to
   [container-images.md](container-images.md#security).
+- An image that a deploy builds from a Dockerfile has no signature. The agent loads it from an
+  OCI archive in the home directory of the website user, as the website user, with the same
+  policy. That policy accepts the transport `oci-archive` for this load. The image stays in the
+  storage of the website user.
 - The release pipeline signs the agent binary, the CLI and the installation script. Each
   release has a `.sig` file and a `.sha256` file for each file.
 - The agent and the CLI build with the Go release in the `toolchain` line of `go.mod`. CI runs
@@ -2218,7 +2318,14 @@ These items stay open in release 0.1:
   website. It does not limit the home directory of the website user, which has the files of
   Podman, the log file of the website (10 MB at most) and, for a custom image, the copy of
   the image. A customer with a custom image can thus use disk space of the server with the
-  size of that image. A user quota counts these files.
+  size of that image. The images of the releases that deploys built from a Dockerfile are
+  there too. Between two deploys, there are at most 6 images: the images of the 4 releases
+  that the panel keeps, of the new release, and of the release that was live before the
+  deploy. During a deploy, the image of that deploy is there too, so there are at most 7
+  images. The last step of each deploy removes the other built images. A build on a server
+  with disk limits makes an image that is smaller than the disk limit of the website. But a
+  moved image can be larger, up to 64 GiB. An image from before a change of the plan can be as
+  large as the disk limit of the old plan. A user quota counts these files.
 - **Sum of the disk limits.** A user quota and a disk image use only the disk space that
   the website or the database server uses, and the sum of the disk limits can be more than
   the disk of the server. Monitor the free disk space of the server.

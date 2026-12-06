@@ -32,17 +32,21 @@ const storageChanges = (api: PanelApi) => api.changes.filter((c) => c.path.start
 describe("the buckets and the keys", () => {
   it("shows an owner its buckets and its keys with their grants", async () => {
     await open("owner");
-    await waitFor(() => expect(rows("Buckets")).toHaveLength(2));
+    await waitFor(() => expect(rows("Buckets")).toHaveLength(3));
     expect(rows("Buckets")[0].textContent).toContain("acme-backups");
     expect(rows("Buckets")[0].textContent).toContain("https://s3.panel.example/acme-backups");
     expect(rows("Buckets")[0].textContent).toContain("web-2");
     expect(rows("Buckets")[0].textContent).toContain("Ready");
     // One customer: no customer names, and the plan use.
     expect(rows("Buckets")[0].textContent).not.toContain("Acme Ltd");
-    expect(card("Buckets").textContent).toContain("Acme Ltd has 2 of 5 buckets.");
+    expect(card("Buckets").textContent).toContain("Acme Ltd has 3 of 5 buckets.");
+    // The bucket of the storage of a website names the website.
+    expect(rows("Buckets")[2].textContent).toContain("api-acme-example-com-k7q2");
+    expect(within(rows("Buckets")[2]).getByRole("link", { name: "api.acme.example.com" }).getAttribute("href")).toBe(`/websites/${bucket("owner", "api-acme-example-com-k7q2").websiteId}/storage`);
+    expect(rows("Buckets")[1].textContent).toContain("CORS: 2 origins");
 
-    await waitFor(() => expect(rows("Keys")).toHaveLength(2));
-    const [backups, uploads] = rows("Keys");
+    await waitFor(() => expect(rows("Keys")).toHaveLength(3));
+    const [backups, uploads, websiteKey] = rows("Keys");
     expect(backups.textContent).toContain("Nightly backups");
     expect(backups.textContent).toContain("CFSFWASDZSCKORDERDQP");
     expect(backups.textContent).toContain("acme-backups: write");
@@ -50,20 +54,26 @@ describe("the buckets and the keys", () => {
     expect(backups.textContent).toContain("Active");
     expect(uploads.textContent).toContain("Shop uploads");
     expect(uploads.textContent).toContain("acme-media: write");
+    expect(websiteKey.textContent).toContain("Website api.acme.example.com");
+    expect(websiteKey.textContent).toContain("api-acme-example-com-k7q2: write");
+    // The Storage tab of the website changes and removes the key of a website.
+    expect(within(websiteKey).getByRole("link", { name: "api.acme.example.com" }).getAttribute("href")).toMatch(/^\/websites\/.+\/storage$/);
+    expect(within(websiteKey).queryByRole("button", { name: /Actions for the key/ })).toBeNull();
+    expect(within(backups).getByRole("button", { name: "Actions for the key Nightly backups" })).toBeTruthy();
     // The panel does not have the secret keys.
     expect(main().textContent).not.toContain("Secret key");
   });
 
   it("makes a bucket for an owner", async () => {
     const api = await open("owner");
-    await waitFor(() => expect(rows("Buckets")).toHaveLength(2));
+    await waitFor(() => expect(rows("Buckets")).toHaveLength(3));
     const made: StorageBucket = { ...bucket("owner", "acme-media"), id: "01new", name: "acme-photos", url: "https://s3.panel.example/acme-photos", status: "creating" };
     api.on("POST /storage-buckets", () => [202, { storageBucket: made, storageInstance: null, job: apiJob({ action: "SetStorageBucket", ref: `storage-instance:${made.storageInstanceId}` }), instanceJob: null }]);
     fireEvent.click(within(main()).getByRole("button", { name: "New bucket" }));
     const dialog = screen.getByRole("dialog", { name: "New bucket" });
     // An owner has one customer, so the dialog has no customer field.
     expect(within(dialog).queryByLabelText("Customer")).toBeNull();
-    expect(dialog.textContent).toContain("Acme Ltd has 2 of 5 buckets.");
+    expect(dialog.textContent).toContain("Acme Ltd has 3 of 5 buckets.");
     fireEvent.change(within(dialog).getByLabelText("Name"), { target: { value: "acme-photos" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Create bucket" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
@@ -73,7 +83,7 @@ describe("the buckets and the keys", () => {
 
   it("shows the error of the API next to the name of a new bucket", async () => {
     const api = await open("owner");
-    await waitFor(() => expect(rows("Buckets")).toHaveLength(2));
+    await waitFor(() => expect(rows("Buckets")).toHaveLength(3));
     api.on("POST /storage-buckets", () => [422, { message: "The name is in use.", errors: { name: ["A bucket with this name exists. The names of the buckets are unique on all storage servers."] } }]);
     fireEvent.click(within(main()).getByRole("button", { name: "New bucket" }));
     const dialog = screen.getByRole("dialog", { name: "New bucket" });
@@ -85,7 +95,7 @@ describe("the buckets and the keys", () => {
 
   it("makes a key and shows its secret key one time", async () => {
     const api = await open("owner");
-    await waitFor(() => expect(rows("Keys")).toHaveLength(2));
+    await waitFor(() => expect(rows("Keys")).toHaveLength(3));
     const instance = instances("owner")[0];
     const media = bucket("owner", "acme-media");
     const backups = bucket("owner", "acme-backups");
@@ -102,7 +112,10 @@ describe("the buckets and the keys", () => {
     expect((within(dialog).getByLabelText("Bucket 1") as HTMLSelectElement).value).toBe(backups.id);
     fireEvent.click(within(dialog).getByRole("button", { name: "Add a bucket" }));
     expect((within(dialog).getByLabelText("Bucket 2") as HTMLSelectElement).value).toBe(media.id);
+    fireEvent.click(within(dialog).getByRole("button", { name: "Add a bucket" }));
+    expect((within(dialog).getByLabelText("Bucket 3") as HTMLSelectElement).value).toBe(bucket("owner", "api-acme-example-com-k7q2").id);
     expect((within(dialog).getByRole("button", { name: "Add a bucket" }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(within(dialog).getByRole("button", { name: "Remove api-acme-example-com-k7q2 from the key" }));
     fireEvent.change(within(dialog).getByLabelText("Access to bucket 2"), { target: { value: "write" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Create key" }));
 
@@ -124,7 +137,7 @@ describe("the buckets and the keys", () => {
 
   it("changes the buckets of a key", async () => {
     const api = await open("owner");
-    await waitFor(() => expect(rows("Keys")).toHaveLength(2));
+    await waitFor(() => expect(rows("Keys")).toHaveLength(3));
     const uploads = keys("owner").find((k) => k.name === "Shop uploads")!;
     const media = bucket("owner", "acme-media");
     const backups = bucket("owner", "acme-backups");
@@ -148,7 +161,7 @@ describe("the buckets and the keys", () => {
 
   it("sends only the name when the grants of a key do not change", async () => {
     const api = await open("owner");
-    await waitFor(() => expect(rows("Keys")).toHaveLength(2));
+    await waitFor(() => expect(rows("Keys")).toHaveLength(3));
     const uploads = keys("owner").find((k) => k.name === "Shop uploads")!;
     api.on("PATCH /storage-keys/*", (body) => ({ storageKey: { ...uploads, ...(body as object) }, job: null }));
     fireEvent.click(within(rows("Keys")[1]).getByRole("button", { name: "Actions for the key Shop uploads" }));
@@ -162,7 +175,7 @@ describe("the buckets and the keys", () => {
 
   it("removes a key after a question", async () => {
     const api = await open("owner");
-    await waitFor(() => expect(rows("Keys")).toHaveLength(2));
+    await waitFor(() => expect(rows("Keys")).toHaveLength(3));
     const uploads = keys("owner").find((k) => k.name === "Shop uploads")!;
     api.on("DELETE /storage-keys/*", () => [202, { job: apiJob({ action: "SetStorageKeys" }) }]);
     fireEvent.click(within(rows("Keys")[1]).getByRole("button", { name: "Actions for the key Shop uploads" }));
@@ -176,7 +189,7 @@ describe("the buckets and the keys", () => {
 
   it("asks before it removes a bucket and its objects", async () => {
     const api = await open("owner");
-    await waitFor(() => expect(rows("Buckets")).toHaveLength(2));
+    await waitFor(() => expect(rows("Buckets")).toHaveLength(3));
     const media = bucket("owner", "acme-media");
     api.on("DELETE /storage-buckets/*", () => [202, { job: apiJob({ action: "DeleteStorageBucket", ref: `storage-instance:${media.storageInstanceId}` }) }]);
     fireEvent.click(within(rows("Buckets")[1]).getByRole("button", { name: "Actions for the bucket acme-media" }));
@@ -289,12 +302,12 @@ describe("the buckets and the keys", () => {
 
   it("shows an administrator the buckets and the keys of all customers, with the plan of each customer", async () => {
     await open("administrator");
-    await waitFor(() => expect(rows("Buckets")).toHaveLength(3));
+    await waitFor(() => expect(rows("Buckets")).toHaveLength(4));
     expect(rows("Buckets")[0].textContent).toContain("acme-backups");
     expect(rows("Buckets")[0].textContent).toContain("Acme Ltd");
-    expect(rows("Buckets")[2].textContent).toContain("harbour-books-covers");
-    expect(rows("Buckets")[2].textContent).toContain("Harbour Books");
-    await waitFor(() => expect(rows("Keys")).toHaveLength(3));
+    expect(rows("Buckets")[3].textContent).toContain("harbour-books-covers");
+    expect(rows("Buckets")[3].textContent).toContain("Harbour Books");
+    await waitFor(() => expect(rows("Keys")).toHaveLength(4));
     expect(rows("Keys")[0].textContent).toContain("Cover images");
     expect(rows("Keys")[0].textContent).toContain("Harbour Books");
     expect(rows("Keys")[0].textContent).toContain("harbour-books-covers: write");

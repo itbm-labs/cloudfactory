@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -561,6 +562,10 @@ type deployState struct {
 		CheckError       string   `json:"checkError"`
 		BuildCommands    []string `json:"buildCommands"`
 		MigrationCommand string   `json:"migrationCommand"`
+		BuildMode        string   `json:"buildMode"`
+		Dockerfile       string   `json:"dockerfile"`
+		BuildContext     string   `json:"buildContext"`
+		ContainerPort    int      `json:"containerPort"`
 		DeployKey        string   `json:"deployKey"`
 		WebhookURL       string   `json:"webhookUrl"`
 		WebhookSecret    string   `json:"webhookSecret"`
@@ -572,7 +577,8 @@ type deployState struct {
 		// GitHub is the GitHub account of a source that deploys with the GitHub App, or nil.
 		GitHub *gitHubSource `json:"github"`
 	} `json:"source"`
-	Releases []map[string]any `json:"releases"`
+	Releases      []map[string]any `json:"releases"`
+	CanBuildImage bool             `json:"canBuildImage"`
 }
 
 func (a *app) printDeploy(d deployState) error {
@@ -599,7 +605,17 @@ func (a *app) printDeploy(d deployState) error {
 			fmt.Fprintln(a.out, "Queued:         a push came during the deploy. The panel deploys it next.")
 		}
 	}
+	if s.BuildMode == "dockerfile" {
+		// Each deploy builds the image of the website from the Dockerfile.
+		fmt.Fprintf(a.out, "Build:          the image from %s, directory %s, port %d\n", s.Dockerfile, s.BuildContext, s.ContainerPort)
+		if !d.CanBuildImage {
+			fmt.Fprintln(a.out, "                The plan of the website does not include own container images. A deploy cannot build the image.")
+		}
+	}
 	for i, c := range s.BuildCommands {
+		if s.BuildMode == "dockerfile" {
+			break
+		}
 		fmt.Fprintf(a.out, "Build %d:        %s\n", i+1, c)
 	}
 	fmt.Fprintf(a.out, "Migration:      %s\nSecrets:        %s\n", cell(s.MigrationCommand), cell(strings.Join(withRefs(s.Secrets, s.SecretReferences), ", ")))
@@ -612,18 +628,35 @@ func (a *app) printDeploy(d deployState) error {
 	}
 	if len(d.Releases) > 0 {
 		fmt.Fprintln(a.out)
+		columns := []string{"id", "createdAt", "state", "live", "trigger", "migration", "commit", "message"}
 		for _, r := range d.Releases {
 			if c, ok := r["commit"].(string); ok && len(c) > 7 {
 				r["commit"] = c[:7]
+			}
+			// The image that the deploy built from a Dockerfile.
+			if id, ok := r["imageId"].(string); ok && id != "" {
+				r["image"] = shortImageID(id)
+				if !slices.Contains(columns, "image") {
+					columns = append(columns, "image")
+				}
 			}
 			// The health check failed after a migration, and the website kept the release.
 			if h, ok := r["healthError"].(string); ok && h != "" {
 				r["state"] = fmt.Sprint(r["state"]) + ", check failed"
 			}
 		}
-		a.table(d.Releases, []string{"id", "createdAt", "state", "live", "trigger", "migration", "commit", "message"})
+		a.table(d.Releases, columns)
 	}
 	return nil
+}
+
+// shortImageID gives the first 12 characters of the ID of an image, with no "sha256:".
+func shortImageID(id string) string {
+	id = strings.TrimPrefix(id, "sha256:")
+	if len(id) > 12 {
+		return id[:12]
+	}
+	return id
 }
 
 func (a *app) deploys(ctx context.Context, sub string, args []string) error {
@@ -660,6 +693,10 @@ func (a *app) deploys(ctx context.Context, sub string, args []string) error {
 		migration := fs.String("migration", "", "a command that changes the database, for example php artisan migrate --force")
 		noMigration := fs.Bool("no-migration", false, "remove the migration command")
 		noBuild := fs.Bool("no-build", false, "remove the build commands")
+		buildMode := fs.String("build-mode", "", "commands, or dockerfile: each deploy builds the image of the website from a Dockerfile")
+		dockerfile := fs.String("dockerfile", "", "for the build mode dockerfile: the path of the Dockerfile in the repository, for example Dockerfile")
+		buildContext := fs.String("build-context", "", `for the build mode dockerfile: the directory that the build gets, for example web, or "." for the repository`)
+		containerPort := fs.Int("container-port", 0, "for the build mode dockerfile: the HTTP port of the image (1 to 65535)")
 		var build multi
 		fs.Var(&build, "build", "a build command; give the option one time for each command")
 		github := addGitHubSourceFlags(fs)
@@ -706,6 +743,18 @@ func (a *app) deploys(ctx context.Context, sub string, args []string) error {
 			body["migrationCommand"] = *migration
 		} else if *noMigration {
 			body["migrationCommand"] = nil
+		}
+		if *buildMode != "" {
+			body["buildMode"] = *buildMode
+		}
+		if *dockerfile != "" {
+			body["dockerfile"] = *dockerfile
+		}
+		if *buildContext != "" {
+			body["buildContext"] = *buildContext
+		}
+		if *containerPort != 0 {
+			body["containerPort"] = *containerPort
 		}
 		if err := a.api.Do(ctx, http.MethodPut, base, nil, body, &state); err != nil {
 			return err

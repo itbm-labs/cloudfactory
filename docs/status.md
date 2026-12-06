@@ -182,7 +182,7 @@ one feature. In the list **Where**, put one path on each line.
 
   Where: `api/app/Services/DatabaseServers.php`, `api/app/Http/Controllers/Api/DatabaseServerController.php`, `agent/internal/actions/dbserver.go`, `agent/internal/actions/dbdisk.go`, `web/src/features/DatabaseServersPanel.tsx`, `cli/cmd/cf/dbservers.go`
 
-- Storage servers (part 2 of 5): a server with the role `storage` gets an S3 endpoint with a TLS certificate. Each customer has one storage instance on a storage server: one SeaweedFS 4.55 process in its own gVisor sandbox, with its own Unix user and limits. The first bucket of a customer makes its storage instance, or an administrator makes it. A customer makes S3 buckets and S3 keys. Each key has grants for the buckets of its storage instance, with read access or write access, and the panel shows its secret key one time only. The edge proxy sends the requests for each bucket to its storage instance. The plan limits the number of buckets (`storage_buckets`) and the S3 storage (`storage_bytes`). The page **Storage**, `cf storage`, `cf storage buckets`, `cf storage keys`, `/v1/storage-instances`, `/v1/storage-buckets` and `/v1/storage-keys`. Not done yet: uploads with an ACL header (for example from Laravel and Flysystem), the website variables, the presigned links, the status and usage report of the storage instances, the usage alerts and the backups of the buckets. Not tested on a real server: the SeaweedFS image, the unit in gVisor, the memory use, the jobs of the buckets and the keys with a real SeaweedFS, and the routes of the buckets in the edge proxy
+- Storage servers (part 3 of 5): a server with the role `storage` gets an S3 endpoint with a TLS certificate. Each customer has one storage instance on a storage server: one SeaweedFS 4.55 process in its own gVisor sandbox, with its own Unix user and limits. The first bucket of a customer makes its storage instance, or an administrator makes it. A customer makes S3 buckets and S3 keys. Each key has grants for the buckets of its storage instance, with read access or write access, and the panel shows its secret key one time only. A key can set ACLs that are not public, so uploads from Laravel and Flysystem operate: each bucket has a public access block, and the edge proxy refuses the requests for a bucket with no signature. A website with a runtime can get a bucket and a key in its environment variables, for the AWS SDKs and the `s3` disk of Laravel. The panel adds the variables when it sends a job of the website. The bucket browser of the panel lists and removes objects with the panel key of the storage instance, and uploads and downloads them with presigned links. Each bucket has CORS origins. The edge proxy sends the requests for each bucket to its storage instance. The plan limits the number of buckets (`storage_buckets`) and the S3 storage (`storage_bytes`). The page **Storage**, the tab **Storage** of a website, `cf storage`, `cf storage buckets`, `cf storage keys`, `cf storage objects`, `cf storage website`, `/v1/storage-instances`, `/v1/storage-buckets` (with its objects and links), `/v1/storage-keys` and `/v1/websites/{id}/storage`. Not done yet: the status and usage report of the storage instances, the usage alerts and the backups of the buckets. Not tested on a real server: the SeaweedFS image, the unit in gVisor, the memory use, the jobs of the buckets and the keys with a real SeaweedFS, the ACL rules, the public access block and the CORS rule with a real SeaweedFS (a fake S3 server only), the bucket browser and the presigned links with a real SeaweedFS, a Laravel website with the storage variables, the routes of the buckets in the edge proxy, and the refusal of the requests with no signature in a real Caddy
 
   Where:
 
@@ -190,22 +190,31 @@ one feature. In the list **Where**, put one path on each line.
   - `api/app/Http/Controllers/Api/StorageBucketController.php`
   - `api/app/Http/Controllers/Api/StorageInstanceController.php`
   - `api/app/Http/Controllers/Api/StorageKeyController.php`
+  - `api/app/Http/Controllers/Api/StorageObjectController.php`
   - `api/app/Http/Controllers/Api/StorageServerController.php`
+  - `api/app/Http/Controllers/Api/WebsiteStorageController.php`
   - `api/app/Plans/Features/StorageBuckets.php`
   - `api/app/Plans/Features/StorageBytes.php`
   - `agent/internal/actions/storage.go`
+  - `agent/internal/actions/storagebucketconfig.go`
   - `agent/internal/actions/storagebucketroot.go`
   - `agent/internal/actions/storagebuckets.go`
   - `agent/internal/actions/storageroot.go`
+  - `agent/internal/actions/storagesigv4.go`
   - `agent/internal/caddy/storage.go`
   - `agent/internal/quadlet/storage.go`
   - `images/seaweedfs`
   - `web/src/pages/StoragePage.tsx`
+  - `web/src/pages/website/StorageTab.tsx`
+  - `web/src/features/StorageBrowser.tsx`
   - `web/src/features/StorageBucketsCard.tsx`
   - `web/src/features/StorageKeysCard.tsx`
   - `web/src/features/StorageServerCard.tsx`
   - `cli/cmd/cf/storage.go`
   - `cli/cmd/cf/storagebuckets.go`
+  - `cli/cmd/cf/storagecors.go`
+  - `cli/cmd/cf/storageobjects.go`
+  - `cli/cmd/cf/storagewebsite.go`
   - `docs/storage.md`
 
 - Email: an administrator turns on a mail server (Stalwart) for a server. A customer adds mail domains with their DNS records, mailboxes with a size limit, aliases and forwarders. The email page shows the mailboxes that are 90% full or more. The plan gives the number and the total size of the mailboxes
@@ -387,6 +396,15 @@ one feature. In the list **Where**, put one path on each line.
   - `api/app/Services/WordPress.php`
   - `agent/internal/actions/wordpress_staging.go`
   - `web/src/pages/website/WordPressTab.tsx`
+
+- WordPress object cache: the plugin Redis Object Cache with a Valkey database of the website, which the panel makes and removes. A staging copy gets its own Valkey database. The **WordPress** tab, `cf wordpress object-cache` and `/v1/websites/{id}/wordpress`. Refer to [wordpress.md](wordpress.md#object-cache). Not tested on a real server
+
+  Where:
+
+  - `api/app/Services/WordPressObjectCache.php`
+  - `agent/internal/actions/wordpress_object_cache.go`
+  - `web/src/pages/website/ObjectCacheCard.tsx`
+  - `cli/cmd/cf/wordpress_tools.go`
 
 - WordPress tools: install plugins and themes from WordPress.org or from the `https://` address of a ZIP file, activate, deactivate and delete them, with a check that WordPress loads after an activation and an undo when it does not. The users of the site, a new password for a user, one-time sign-in links to wp-admin for 5 minutes, the debug mode with no errors for the visitors, and an access list of IP addresses for wp-admin in the edge proxy. The plugins and the theme of a plan for each new WordPress site. The **WordPress** tab, `cf wordpress` and `/v1/websites/{id}/wordpress`. Refer to [wordpress.md](wordpress.md). Not tested on a real server: the job `ConfigureWordPress` in a gVisor container, the install of the theme of a plan, the sign-in plugin and the access rule of wp-admin in the edge container. `TestRealCaddyWordPressAdmin` checks the access rule with the Caddy build of the edge image
 
@@ -821,6 +839,17 @@ one feature. In the list **Where**, put one path on each line.
 
   Where: `agent/internal/actions/containerimages.go`, `api/app/Services/ContainerImages.php`, `api/app/Services/Registry/ContainerRegistry.php`, `api/app/Http/Controllers/Api/ContainerImageController.php`, `web/src/pages/ContainerImagesPage.tsx`, `cli/cmd/cf/containerimages.go`, [container-images.md](container-images.md)
 
+- Builds from a Dockerfile: a website that runs a container image builds its image from the Dockerfile of each release with Buildah, in its own gVisor sandbox, as its Unix user and with its limits. The files of the build use the disk of the website. Each release keeps its image, so a go back runs the image of that release. A move and a staging copy take the image that the website runs with them. Not tested on a real server: a build in gVisor with the limits of a website, the network of the build, the pull of the builder image, the load of a built image next to the shared image store, the list of the built images of a website user, and the move of a built image
+
+  Where:
+
+  - `images/builder`
+  - `agent/internal/actions/imagebuilds.go`
+  - `api/app/Services/Deploys/ImageBuilds.php`
+  - `web/src/pages/website/DeploysTab.tsx`
+  - `cli/cmd/cf/sitetools.go`
+  - [container-images.md](container-images.md#builds-from-a-dockerfile)
+
 - Node.js (22, 24 and 26) and Python (3.13 and 3.14) websites: a start command, an install command that runs in a build container, a change of version with no stop, Git deploys, private websites and workers. Environment variables for each website, encrypted in the panel and written to a file that only the website user can read
 
   Where: `images/node`, `images/python`, `agent/internal/actions/deploy.go`, `api/app/Http/Controllers/Api/RuntimeController.php`, `web/src/pages/website/RuntimeTab.tsx`
@@ -879,7 +908,7 @@ one feature. In the list **Where**, put one path on each line.
   - `web/src/features/LogSearch.tsx`
   - `web/src/features/useLiveLogs.ts`
 
-- **Deploys**: The build and the migration command run in the runtime image of the website. The PHP images have Git and Composer but not Node.js: to build front-end files with npm, use a Node.js website or build the files before the push. A website with a custom image cannot deploy from Git. A preview of a pull request does not get a copy of the databases or the files of the website. For a Git host other than GitHub with the GitHub App, the panel does not show the address of a preview on the pull request.
+- **Deploys**: The build and the migration command run in the runtime image of the website. The PHP images have Git and Composer but not Node.js: to build front-end files with npm, use a Node.js website or build the files before the push. A website with a custom image gets its code with Git in the builder image, and can build its image from a Dockerfile. A preview of a pull request does not get a copy of the databases or the files of the website. For a Git host other than GitHub with the GitHub App, the panel does not show the address of a preview on the pull request.
 
 - **GitHub App**: The app operates only with github.com, not with GitHub Enterprise Server. The panel needs a public HTTPS address, with a certificate that GitHub trusts, for the callbacks and the webhook of the app. After a rename of a repository, change the repository of the website. The panel sends commit statuses and GitHub deployments, but no check runs. Nobody has tested the app with a real GitHub account yet: the tests use fake answers of GitHub. Refer to [github-app.md](github-app.md#limits).
 

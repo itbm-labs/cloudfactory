@@ -3,10 +3,12 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Concerns\HasUlids;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Str;
 
 /**
  * A storage instance (docs/storage.md): one SeaweedFS process of one customer on one storage
@@ -16,8 +18,14 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  *
  * Only the S3 API of the process is open, on a port of the private service address of the
  * server. The edge proxy sends the requests for the storage host name of the server to it.
+ *
+ * The panel key is an S3 key of the panel in each storage instance (docs/storage.md#the-panel-key).
+ * The panel makes it with the storage instance. The agent gives it List, Read, Tagging and
+ * Write on all buckets of the storage instance. The panel lists and removes objects and signs
+ * links with it. The API never gives it.
  */
-#[Fillable(['customer_id', 'server_id', 'port', 'limits', 'status', 'keys_version'])]
+#[Fillable(['customer_id', 'server_id', 'port', 'limits', 'status', 'keys_version', 'panel_access_key', 'panel_secret_key'])]
+#[Hidden(['panel_access_key', 'panel_secret_key'])]
 class StorageInstance extends Model
 {
     use HasUlids;
@@ -48,7 +56,22 @@ class StorageInstance extends Model
 
     protected function casts(): array
     {
-        return ['keys_version' => 'integer', 'limits' => 'array', 'port' => 'integer'];
+        return ['keys_version' => 'integer', 'limits' => 'array', 'panel_secret_key' => 'encrypted', 'port' => 'integer'];
+    }
+
+    protected static function booted(): void
+    {
+        // The panel key of a new storage instance: "CP" and 18 capital letters and digits, and
+        // a secret key of 40 letters and digits. The keys of the customers start with "CF".
+        static::creating(function (StorageInstance $instance) {
+            if ($instance->panel_access_key === null) {
+                do {
+                    $id = 'CP'.strtoupper(Str::random(18));
+                } while (self::where('panel_access_key', $id)->exists());
+                $instance->panel_access_key = $id;
+            }
+            $instance->panel_secret_key ??= Str::random(40);
+        });
     }
 
     public function customer(): BelongsTo

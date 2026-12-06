@@ -23,6 +23,12 @@ func (a *app) storage(ctx context.Context, sub string, args []string) error {
 		return a.storageBuckets(ctx, args)
 	case "keys", "key":
 		return a.storageKeys(ctx, args)
+	// The objects of a bucket (storageobjects.go).
+	case "objects", "object":
+		return a.storageObjects(ctx, args)
+	// The bucket and the key of a website (storagewebsite.go).
+	case "website":
+		return a.storageWebsite(ctx, args)
 	case "list", "ls":
 		fs := flag.NewFlagSet("list", flag.ContinueOnError)
 		customer := fs.String("customer", "", "show the storage instances of this customer ID")

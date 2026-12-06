@@ -166,6 +166,8 @@ Usage:
   cf wordpress password WEBSITE USER_ID                Give a user a new password. The command shows it once.
   cf wordpress sign-in WEBSITE [--user USER_ID]        A link that opens wp-admin with no password. It works one time, for 5 minutes.
   cf wordpress debug WEBSITE on|off                    WP_DEBUG in wp-config.php. The errors go to the log of the website.
+  cf wordpress object-cache WEBSITE on|off             The object cache: the plugin Redis Object Cache with a Valkey database of
+                                                       the website. The panel makes the database, and removes it when it is off.
   cf wordpress admin-access WEBSITE [ADDRESS]... [--all]
                                                        Only these IP addresses open wp-admin. --all opens it to all addresses.
                                                        With no address, show the list.
@@ -191,12 +193,17 @@ Usage:
   cf deploys connect WEBSITE --repository URL --branch BRANCH [--web-directory DIR]
                              [--trigger manual|webhook|schedule] [--check-minutes N]
                              [--build COMMAND]... [--no-build] [--migration COMMAND | --no-migration]
+                             [--build-mode commands|dockerfile] [--dockerfile PATH] [--build-context DIR] [--container-port N]
                              [--github ACCOUNT | --no-github]
                                                        Also changes the settings. For a private repository, add the deploy key
                                                        that the command shows to the repository. The trigger schedule checks
                                                        the branch each N minutes (default 5). The migration command runs
                                                        before the switch. After a migration, the panel does not go back
-                                                       when the health check fails: it sends an email.
+                                                       when the health check fails: it sends an email. With the build mode
+                                                       dockerfile, a website that runs a container image builds its image
+                                                       from the Dockerfile of each release. The files of the website are
+                                                       at /app when the image runs: keep the files of the image in a
+                                                       different directory, for example /srv/app.
                                                        --github: deploy the repository OWNER/NAME of a GitHub account of the
                                                        customer with the GitHub App. The website then needs no deploy key and
                                                        no webhook. --no-github: deploy with a deploy key again. Give --repository.
@@ -308,6 +315,12 @@ Usage:
                                                        NAME: 3 to 63 lower-case letters, digits and hyphens. The
                                                        name is unique on all storage servers. The first bucket of
                                                        a customer also makes its storage instance.
+  cf storage buckets cors BUCKET [--origin ORIGIN]... [--clear]
+                                                       The origins that can send requests to the bucket from a
+                                                       browser (CORS), for example https://shop.example.com. With
+                                                       no flags, show the origins. --origin replaces all the
+                                                       origins. --clear removes them. The bucket browser of the
+                                                       panel always works.
   cf storage buckets retry BUCKET                      Make a bucket again after its first job failed.
   cf storage buckets delete BUCKET                     Remove a bucket and all its objects. You cannot restore them.
   cf storage keys list [--customer ID] [--storage-instance ID]
@@ -322,6 +335,24 @@ Usage:
                                                        --grant replaces all the grants. --no-grants removes them.
   cf storage keys retry KEY                            Write the keys again after the job of a key failed.
   cf storage keys delete KEY                           Remove a key. The websites that use it lose their access.
+  cf storage objects list BUCKET [--prefix PREFIX]     The folders and the objects of a bucket. --prefix photos/
+                                                       shows the folder photos. KEY in the commands below is the
+                                                       full key of an object, for example photos/cat.jpg.
+  cf storage objects link BUCKET KEY [--put] [--expires DURATION]
+                                                       Show a temporary link that downloads an object. With --put,
+                                                       the link uploads the object. Anyone with the link can use it.
+                                                       DURATION: 1m to 7d, for example 15m (the default), 1h or 7d.
+  cf storage objects rm BUCKET KEY                     Remove an object. You cannot restore it.
+  cf storage website show WEBSITE                      The bucket and the key of a website, and the names of its
+                                                       S3 environment variables.
+  cf storage website on WEBSITE [--bucket BUCKET] [--name NAME]
+                                                       Give a website a bucket and a key with a write grant. The
+                                                       website gets the S3 environment variables, for example
+                                                       AWS_BUCKET and AWS_ENDPOINT. --bucket: a bucket of the
+                                                       customer with no website. --name: the name of a new bucket.
+                                                       With no --bucket and no --name, the panel makes a name.
+  cf storage website off WEBSITE                       Remove the key and the variables of a website. The bucket
+                                                       and its objects stay.
   cf databases list WEBSITE
   cf databases create WEBSITE --engine ENGINE --name NAME [--no-user] [--database-server DATABASE_SERVER]
                       [--extension NAME]...

@@ -24,6 +24,7 @@ import "cloudfactory/agent/v1/bandwidth.proto";
 import "cloudfactory/agent/v1/container_images.proto";
 import "cloudfactory/agent/v1/database_dumps.proto";
 import "cloudfactory/agent/v1/edge.proto";
+import "cloudfactory/agent/v1/image_builds.proto";
 import "cloudfactory/agent/v1/logforwarding.proto";
 import "cloudfactory/agent/v1/storage.proto";
 import "cloudfactory/agent/v1/visitorstats.proto";
@@ -188,6 +189,9 @@ service AgentService {
   // the password-protected paths and the sign-in limit (WebsiteSecurity). The agent keeps the
   // value with the website and changes only the edge route. The container does not restart.
   rpc SetWebsiteSecurity(SetWebsiteSecurityRequest) returns (JobAccepted);
+  // Turns the object cache of a WordPress site on or off: the Redis Object Cache plugin with a
+  // Valkey database of the website (docs/wordpress.md#object-cache).
+  rpc SetWordPressObjectCache(SetWordPressObjectCacheRequest) returns (JobAccepted);
   // Makes the WordPress site of a new staging copy use the address of the copy: the agent
   // replaces the address of the live site in the database copy, and asks search engines not to
   // index the copy.
@@ -627,6 +631,11 @@ message WordPressCopy {
   // The user of the copy: the name of a MariaDB user in copy_users, in the same database
   // server. The password of the user comes from copy_users.
   string user = 2;
+  // The Valkey database of the object cache of the copy (docs/wordpress.md#object-cache): the
+  // name of a Valkey user in copy_users. The agent sets it in wp-config.php of the copy, so
+  // that the copy never uses the object cache of the live site. Empty: the agent removes the
+  // settings of the object cache of the panel from wp-config.php of the copy.
+  string object_cache = 3;
 }
 
 // A staging copy copies the database "from" of the source website into the new database "to".
@@ -1492,6 +1501,10 @@ message DeployRequest {
   // most one hour. The agent gives it to Git in a configuration file, and not in the address,
   // the command line or the environment. The agent does not keep it.
   string git_token = 13;
+  // The build of the image of the website from a Dockerfile, or no value. With a value, the
+  // website has the image "localhost/cf-build:<release_id>", the step "Build" builds that image,
+  // and the deploy has no build commands. The result then has the ID of the image in "imageId".
+  ImageBuild image_build = 14;
 }
 
 // ActivateRelease starts the website from a release that is on the server.
@@ -1794,6 +1807,34 @@ message RunWpCliRequest {
   string job_id = 1;
   string website_id = 2;
   repeated string args = 3;
+}
+
+// Turns the object cache of a WordPress site on or off (docs/wordpress.md#object-cache). The
+// object cache is the plugin Redis Object Cache (redis-cache) and its drop-in
+// wp-content/object-cache.php, with a Valkey database of the website in a Valkey database
+// server of the customer on this server.
+//
+// On: the agent makes the Valkey database and its user, sets the connection in wp-config.php,
+// installs and activates the plugin and turns on its drop-in. Then it checks that WordPress
+// loads and connects to Valkey. When a step fails, the agent undoes all steps and removes the
+// Valkey database.
+//
+// Off: the agent removes the drop-in of the plugin, deactivates the plugin, removes the
+// connection from wp-config.php and removes the Valkey database.
+message SetWordPressObjectCacheRequest {
+  string job_id = 1;
+  string website_id = 2;
+  // The Unix user of the website.
+  string unix_user = 3;
+  bool on = 4;
+  // The name of the Valkey database and of its user, for example acme_x7k2_wpcache. To turn
+  // the object cache off, empty when the website has no Valkey database for it.
+  string database = 5;
+  // On: the password of the user. 16 to 64 letters and digits. The panel removes it from the
+  // job when the job ends.
+  string password = 6;
+  // The Valkey database server of the database, on this server.
+  DatabaseServer database_server = 7;
 }
 
 // StageWordPress. The agent replaces each address of the live site with the address of the

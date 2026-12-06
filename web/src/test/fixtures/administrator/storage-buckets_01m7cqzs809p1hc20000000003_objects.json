@@ -1,0 +1,24 @@
+{
+    "request": "GET /storage-buckets/01m7cqzs809p1hc20000000003/objects",
+    "status": 200,
+    "body": {
+        "data": [
+            {
+                "key": "logo.png",
+                "size": 48213,
+                "lastModified": "2026-11-02T08:14:09Z",
+                "etag": "efcd5b2067fab931157de18bae34f45d"
+            },
+            {
+                "key": "price-list.pdf",
+                "size": 182044,
+                "lastModified": "2026-11-18T16:40:51Z",
+                "etag": "b585b5742df7f0e9d38833dcd28f909f"
+            }
+        ],
+        "prefixes": [
+            "uploads/"
+        ],
+        "nextToken": null
+    }
+}

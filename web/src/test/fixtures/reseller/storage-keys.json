@@ -12,6 +12,7 @@
                 "region": "us-east-1",
                 "accessKey": "CFNG3UC1PDMJAICJHXSV",
                 "status": "active",
+                "websiteId": null,
                 "grants": [
                     {
                         "bucketId": "01m7cqzs809p1hc20000000003",

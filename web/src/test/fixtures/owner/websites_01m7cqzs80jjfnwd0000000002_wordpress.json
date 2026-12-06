@@ -51,6 +51,11 @@
                 }
             ],
             "debug": false,
+            "objectCache": {
+                "on": false,
+                "databaseId": null,
+                "database": null
+            },
             "checkedAt": "2026-11-14T07:00:00+00:00",
             "autoUpdates": {
                 "core": "minor",

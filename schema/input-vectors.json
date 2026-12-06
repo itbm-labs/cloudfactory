@@ -119,6 +119,10 @@
         {"repeat": ["s3:", ["a", 998]]}
       ]
     },
+    "buildContext": {
+      "valid": [".", "web", "apps/shop", "a/b/c/d/e/f/g/h", "my-app_1/v1.2"],
+      "invalid": ["", "/", "/web", "web/", "..", "../web", "web/../x", "./web", ".git", "web/.env", "a//b", "a b", "a/b/c/d/e/f/g/h/i", "web\n"]
+    },
     "commandArgument": {
       "valid": [
         "node",
@@ -685,6 +689,10 @@
         "-----BEGIN PRIVATE KEY-----\n-----END PRIVATE KEY-----\n",
         "-----BEGIN PRIVATE KEY-----\r\nMIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgXPp0NcPTfuvVAfE7\r\nRjCRMBMbsS2I+3iUFIIvnyXoBcehRANCAASI5sgdyL1vcLknQnyjpcAydWTQcaua\r\nxOe3eVPUWceCz/Q9Xi15X/z+tg8LVRAv9SDdnZL3H8oKg1qI8YEwSygP\r\n-----END PRIVATE KEY-----\r\n"
       ]
+    },
+    "dockerfilePath": {
+      "valid": ["Dockerfile", "Containerfile", "docker/web.Dockerfile", "a/b/c/d/e/f/g/Dockerfile", "web-1/Dockerfile_v2"],
+      "invalid": ["", ".", "/Dockerfile", "docker/", "..", "../Dockerfile", "docker/../Dockerfile", "./Dockerfile", ".Dockerfile", "docker/.hidden", "a//b", "my Dockerfile", "a/b/c/d/e/f/g/h/Dockerfile", "Dockerfile\n"]
     },
     "documentRoot": {
       "valid": [
@@ -1672,6 +1680,10 @@
     "storageBucket": {
       "valid": ["acme-photos", "abc", "a1b", "123", "photos-2026", "status-files", "my-healthz", {"repeat": [["a", 63]]}],
       "invalid": ["", "ab", "Acme", "acme.photos", "acme_photos", "-acme", "acme-", "acme photos", "acme/photos", "acme*", "xn--acme", "sthree-acme", "acme-s3alias", "acme--ol-s3", "acme--x-s3", "acme--table-s3", "filemeta", "healthz", "readyz", "status", "acme\n", {"repeat": [["a", 64]]}]
+    },
+    "storageCorsOrigin": {
+      "valid": ["*", "https://shop.example.com", "http://localhost:3000", "https://*.example.com", "https://example.com:8443", "http://127.0.0.1:8080"],
+      "invalid": ["", "example.com", "https://example.com/", "https://Example.com", "ftp://example.com", "https://*", "https://a.*.example.com", "*.example.com", "https://exa mple.com", "https://-example.com", "https://example.com:123456", "https://example.com\n", "https://example.com/path"]
     },
     "storageSecretKey": {
       "valid": ["wJalrXUtnFEMIK7MDENGbPxRfiCYEXAMPLEKEY12", {"repeat": [["A", 40]]}],

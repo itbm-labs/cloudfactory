@@ -57,6 +57,10 @@ message SetStorageBucketRequest {
   StorageInstance storage_instance = 2;
   // The name of the bucket. The names are unique on the server.
   string bucket = 3;
+  // The origins that can send requests to the bucket from a browser (CORS). The panel adds its
+  // own origin for its bucket browser. With no origins, the bucket has no CORS configuration,
+  // and SeaweedFS refuses all requests from a browser on a different origin.
+  repeated string cors_origins = 4;
 }
 
 // DeleteStorageBucket writes the keys of a storage instance with no grants for a bucket, then
@@ -82,6 +86,10 @@ message StorageKeys {
   // agent does not write keys with a version that is not newer than the keys on the server.
   int64 version = 1;
   repeated StorageKey keys = 2;
+  // The key of the panel, for its bucket browser. It can list, read, write and delete the
+  // objects of all buckets of the storage instance. It has no ID and no grants. It does not
+  // count in the largest number of keys.
+  StorageKey panel = 3;
 }
 
 // StorageKey is one S3 key of a storage instance.

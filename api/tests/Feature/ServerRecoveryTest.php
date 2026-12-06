@@ -17,6 +17,7 @@ use App\Models\Mailbox;
 use App\Models\MailboxSnapshot;
 use App\Models\MailDomain;
 use App\Models\MeshTunnel;
+use App\Models\Release;
 use App\Models\Server;
 use App\Models\ServerRecovery;
 use App\Models\Setting;
@@ -239,6 +240,26 @@ class ServerRecoveryTest extends TestCase
             ]);
         // The lost server goes from the panel only when it has no parts.
         $this->deleteJson("/api/v1/servers/{$this->lost->id}")->assertNoContent();
+    }
+
+    public function test_a_recovered_website_runs_its_own_image_until_its_next_build(): void
+    {
+        $this->lostServer();
+        $this->actingWith($this->user());
+        $live = Release::create(['website_id' => $this->website->id, 'ref' => 'main', 'state' => Release::READY, 'live' => true, 'trigger' => 'manual',
+            'built_image' => ['id' => 'sha256:'.str_repeat('1', 64), 'containerPort' => 8080]]);
+        $older = Release::create(['website_id' => $this->website->id, 'ref' => 'main', 'state' => Release::READY, 'live' => false, 'trigger' => 'manual',
+            'built_image' => ['id' => 'sha256:'.str_repeat('2', 64), 'containerPort' => 8080]]);
+        $this->website->update(['built_image' => ['release' => $live->id, 'containerPort' => 8080]]);
+
+        $this->postJson("/api/v1/servers/{$this->lost->id}/recovery", ['serverId' => $this->target->id, 'mailServerId' => $this->mail->id])->assertAccepted();
+        $this->finishAll(AgentAction::SetDatabaseServer);
+
+        // The images that deploys built were on the lost server.
+        $create = AgentJob::where('action', AgentAction::CreateWebsite->value)->where('website_id', $this->website->id)->sole();
+        $this->assertStringStartsWith($this->website->image->reference.':', $create->payload['website']['image']);
+        $this->assertNull($this->website->fresh()->built_image);
+        $this->assertSame([Release::READY, Release::REMOVED], [$live->fresh()->state, $older->fresh()->state]);
     }
 
     public function test_a_job_that_fails_stops_the_recovery_and_try_again_sends_it(): void

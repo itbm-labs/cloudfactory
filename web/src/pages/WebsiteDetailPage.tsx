@@ -28,6 +28,7 @@ import { MalwareScanCard } from "./website/MalwareScanCard";
 import { SecurityTab } from "./website/SecurityTab";
 import { SettingsTab } from "./website/SettingsTab";
 import { StatisticsTab } from "./website/StatisticsTab";
+import { StorageTab } from "./website/StorageTab";
 import { canHaveWordPress, WordPressTab } from "./website/WordPressTab";
 import { UptimeCard, UptimeTab } from "./website/UptimeTab";
 import { PluginActionsCard } from "../components/PluginActions";
@@ -41,6 +42,7 @@ const TABS = [
   ["runtime", "Runtime"],
   ["files", "Files"],
   ["databases", "Databases"],
+  ["storage", "Storage"],
   ["wordpress", "WordPress"],
   ["deploys", "Deploys"],
   ["cron", "Cron"],
@@ -396,6 +398,7 @@ export function WebsiteDetailPage() {
         ))}
         {tab === "runtime" && <RuntimeTab website={website} />}
         {tab === "databases" && <DatabasesTab website={website} />}
+        {tab === "storage" && <StorageTab key={website.id} website={website} />}
         {tab === "wordpress" && <WordPressTab key={website.id} website={website} />}
         {tab === "files" && <FilesTab website={website} />}
         {tab === "deploys" && <DeploysTab key={website.id} website={website} />}

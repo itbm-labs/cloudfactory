@@ -801,6 +801,10 @@ func (d *Deps) RootOps() map[string]gate.Handler {
 			return d.State.save(in.Data)
 		}),
 	}
+	// The image builder.
+	for name, op := range d.imageBuildRootOps() {
+		ops[name] = op
+	}
 	// The mail server.
 	for name, op := range d.mailRootOps() {
 		ops[name] = op

@@ -106,6 +106,8 @@ class DeletedWebsiteTest extends TestCase
     public function test_an_administrator_restores_a_deleted_website_with_its_databases_and_settings(): void
     {
         $this->site();
+        // The backup does not keep the image that a deploy built.
+        $this->website->update(['built_image' => ['release' => '01jbuilt', 'containerPort' => 3000]]);
         $user = $this->website->unix_user;
         $this->actingWith($this->user());
         $deleted = $this->remove();
@@ -128,6 +130,7 @@ class DeletedWebsiteTest extends TestCase
         $this->assertDatabaseHas('audit_entries', ['action' => 'Restored deleted website', 'target' => 'acme.example']);
         $website = Website::findOrFail($deleted->id);
         $this->assertSame($user, $website->unix_user);
+        $this->assertNull($website->built_image);
         $this->assertTrue($website->sftp_enabled);
         $this->assertSame(['acme.example'], $website->domains()->pluck('name')->all());
         $this->assertSame(3, $website->snapshots()->count());

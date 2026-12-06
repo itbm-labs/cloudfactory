@@ -1473,6 +1473,7 @@ paths:
       responses:
         '202': { $ref: '#/components/responses/WebsiteJob' }
         '200': { description: Nothing changed. `job` is null. }
+        '409': { description: The customer of the website is suspended, or a deploy or a go back is in progress and the website or the job uses a built image. }
         '422': { $ref: '#/components/responses/Invalid' }
 
   /v1/php-ini-settings:
@@ -1564,6 +1565,12 @@ paths:
         build commands of a deploy and the install command also get them. If the health check of
         the new container fails, the old container continues with the old values, and the
         website gets the new values at its next start.
+
+
+        While the storage of the website is on (GET /v1/websites/{websiteId}/storage), the
+        panel adds the storage variables when it sends a job. Then the names of the storage
+        variables are not available for the variables and the secret references of the website,
+        and the 9 storage variables count in the limit of 50.
       requestBody:
         required: true
         content:
@@ -1581,7 +1588,7 @@ paths:
         '202': { $ref: '#/components/responses/WebsiteJob' }
         '200': { description: The variables of the container did not change. The panel keeps a change of the variables of the website. `job` is null. }
         '403': { $ref: '#/components/responses/Forbidden' }
-        '409': { description: The customer of the website is suspended. }
+        '409': { description: The customer of the website is suspended, or a deploy or a go back is in progress and the website or the job uses a built image. }
         '422': { $ref: '#/components/responses/Invalid' }
 
   /v1/websites/{websiteId}/secret-references:
@@ -1615,7 +1622,9 @@ paths:
 
         A reference counts as one variable in the 50 variables of the website, with the variables
         and the references of its project and its environment. The response is 422 (field
-        `references`) when the website would have more than 50 variables. The panel reads the
+        `references`) when the website would have more than 50 variables. While the storage of
+        the website is on (GET /v1/websites/{websiteId}/storage), the names of the storage
+        variables are not available: the response is 422 (field `references.NAME`). The panel reads the
         values only when it sends a job with the website to the agent, and keeps no copy. When
         the variables of the container change, the agent starts a new container with no stop (a
         job `SetRuntime` with the title "Apply secret references"). If the panel cannot read a
@@ -1715,6 +1724,107 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { description: The website or one of its previews moves to a different server, or the customer is suspended. }
+        '422': { $ref: '#/components/responses/Invalid' }
+
+  /v1/websites/{websiteId}/storage:
+    parameters:
+      - { $ref: '#/components/parameters/WebsiteId' }
+    get:
+      tags: [Websites]
+      summary: Get the storage of a website
+      description: >-
+        The S3 storage of the website: a bucket, and a key that can read and write only that
+        bucket. While the key is active, the panel adds the key to the environment variables of
+        the website each time that it sends a job with the website. The values are not in the
+        variables of the website, and the API never gives them. The routes of the storage of a
+        website need the websites scope. POST and DELETE also need the scope storage:write,
+        because they make or remove a bucket and a key of the customer.
+      responses:
+        '200':
+          description: The storage. `bucket` and `key` are null when the storage is off.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  storage: { $ref: '#/components/schemas/WebsiteStorage' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    post:
+      tags: [Websites]
+      summary: Turn on the storage of a website
+      description: >-
+        With `bucketId`, the website gets a bucket of its customer that no website uses, with
+        the status `ready` or `creating`. With no `bucketId`, the panel makes a new bucket with
+        the name `name`, or with a name from the host name of the website and 4 random letters
+        and digits. A new bucket counts in the plan limit, as POST /v1/storage-buckets does,
+        and the first bucket of the customer also makes its storage instance.
+
+
+        Then the panel makes the key "Website <name of the website>" with a write grant for the
+        bucket. When the agent wrote the key, the panel sends `SetRuntime`: the website starts
+        again with these environment variables: AWS_ACCESS_KEY_ID, AWS_BUCKET,
+        AWS_DEFAULT_REGION, AWS_ENDPOINT, AWS_ENDPOINT_URL_S3, AWS_REGION,
+        AWS_SECRET_ACCESS_KEY, AWS_USE_PATH_STYLE_ENDPOINT (`true`) and S3_BUCKET. The jobs of
+        the bucket and of the key have the ref `storage-instance:<ID>` and no website.
+
+
+        The response is 422 for a static website (it gets no environment variables), when the
+        storage is on, when the website has a variable or a secret reference with one of these
+        names, when the variables of the project, of the environment and of the website, with
+        the storage variables, are more than 50, while the panel removes the website, for each
+        reason of POST /v1/storage-buckets and POST /v1/storage-keys, and when the panel could
+        not make the website. A storage variable
+        replaces a variable of the project or of the environment with the same name. The
+        response is 403 for a token with no scope storage:write, and for a team member with a
+        list of websites.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                bucketId: { type: [string, 'null'], description: A bucket of the customer of the website. Do not give `name` with it. }
+                name: { type: [string, 'null'], pattern: '^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$', description: The name of a new bucket. }
+      responses:
+        '202':
+          description: The storage, and the jobs that make the bucket and the key.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [storage, jobs]
+                properties:
+                  storage: { $ref: '#/components/schemas/WebsiteStorage' }
+                  jobs: { type: array, items: { $ref: '#/components/schemas/Job' } }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: The customer of the website is suspended, or the website moves to a different server. }
+        '422': { $ref: '#/components/responses/Invalid' }
+        '429': { description: More than 10 requests in one minute. }
+    delete:
+      tags: [Websites]
+      summary: Turn off the storage of a website
+      description: >-
+        The key of the website has the status `removing`, and the agent removes it. The bucket
+        and its objects stay, as a bucket of the customer: remove it on the Storage page. The
+        panel sends `SetRuntime`, and the website starts again with no storage variables. When
+        the website goes, also a preview, the panel turns off its storage in the same way, at the
+        start of the removal and again when the agent has removed the website. The response is
+        422 when the storage is off. It is 403 for a token with no scope
+        storage:write, and for a team member with a list of websites.
+      responses:
+        '202':
+          description: The jobs that remove the key and start the website again.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [jobs]
+                properties:
+                  jobs: { type: array, items: { $ref: '#/components/schemas/Job' } }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: The customer of the website is suspended, or the website moves to a different server. }
         '422': { $ref: '#/components/responses/Invalid' }
 
   /v1/websites/{websiteId}/files:
@@ -2980,7 +3090,7 @@ paths:
         '422': { $ref: '#/components/responses/Invalid' }
     patch:
       tags: [WordPress]
-      summary: Change the automatic updates or the debug mode of WordPress
+      summary: Change the automatic updates, the debug mode or the object cache of WordPress
       description: >-
         In the maintenance window of its server, the panel looks for updates one time each day.
         It updates WordPress, the plugins and the themes as these settings allow, with a restore
@@ -2988,6 +3098,15 @@ paths:
         major version, for example 6.8.1 to 6.8.3. A change of `debug` is a job: the agent sets
         WP_DEBUG in wp-config.php. With debug on, WP_DEBUG_DISPLAY and WP_DEBUG_LOG are false:
         PHP reports the errors to the log of the website, and the visitors do not see them.
+        A change of `objectCache` is a job (docs/wordpress.md#object-cache). On: the panel makes
+        a Valkey database of the website and its user, in a Valkey database server of the
+        customer on the server of the website, and the agent sets the connection in
+        wp-config.php, installs and activates the plugin Redis Object Cache and turns on its
+        drop-in. When a step fails, the agent undoes all steps, and the panel removes the
+        database. Off: the agent removes the drop-in, deactivates the plugin, removes the
+        connection and removes the Valkey database. When WordPress does not load after the
+        removal, the job fails and the object cache is off. A change of `objectCache` needs the
+        scope databases:write. Send `objectCache` alone, with no `debug` and no `autoUpdates`.
       requestBody:
         required: true
         content:
@@ -2997,6 +3116,7 @@ paths:
               properties:
                 autoUpdates: { $ref: '#/components/schemas/WordPressAutoUpdates' }
                 debug: { type: boolean }
+                objectCache: { type: boolean, description: Turns the object cache on or off. }
       responses:
         '200':
           description: The WordPress site. The change has no job.
@@ -3008,7 +3128,7 @@ paths:
                   wordpress: { $ref: '#/components/schemas/WordPress' }
                   job: { type: 'null' }
         '202':
-          description: The WordPress site, and the job that changes the debug mode.
+          description: The WordPress site, and the job that changes the debug mode or the object cache.
           content:
             application/json:
               schema:
@@ -3016,8 +3136,9 @@ paths:
                 properties:
                   wordpress: { $ref: '#/components/schemas/WordPress' }
                   job: { $ref: '#/components/schemas/Job' }
+        '403': { description: 'For objectCache: the token does not have the scope databases:write.' }
         '404': { $ref: '#/components/responses/NotFound' }
-        '409': { description: 'For debug: WordPress is not ready, the website does not run, WordPress has an open job, or the customer is suspended.' }
+        '409': { description: 'For debug and objectCache: WordPress is not ready, the website does not run, WordPress has an open job, or the customer is suspended.' }
         '422': { $ref: '#/components/responses/Invalid' }
 
   /v1/websites/{websiteId}/wordpress/check:
@@ -3698,7 +3819,8 @@ paths:
         Each deploy makes a release: the directory `releases/<id>` in the files of the website.
         The agent gets the code and runs the build commands in a build container: a container
         from the image of the website, as the Unix user of the website, in a gVisor sandbox,
-        with the limits of the website. Thus the image must have `git`. The working directory of
+        with the limits of the website. Thus the image must have `git`. For a website that runs a
+        container image, Git runs in the builder image instead. The working directory of
         the build commands is the release. The directory `/app/shared` is for the files that all
         releases use, for example an `.env` file. The link `/app/current` points to the release
         that the website serves.
@@ -3712,6 +3834,16 @@ paths:
 
         The trigger `schedule` checks the branch each `checkMinutes` minutes, and deploys each new
         commit one time. A commit whose deploy failed does not deploy again on the next check.
+
+
+        With `buildMode` "dockerfile", each deploy builds an image from the Dockerfile of the
+        release, in place of the build commands. The website then runs the image of the release
+        on `containerPort`. Only a website that runs a container image can do this
+        (`canBuildImage`), and the plan must include own container images. A go back to a release
+        runs the image of that release. The files of the website are at `/app` when the image
+        runs, so the image must keep its own files in a different directory. The migration
+        command runs with `sh` in the new image, with no ENTRYPOINT, in the directory of the
+        release. Refer to docs/container-images.md.
       requestBody:
         required: true
         content:
@@ -3728,6 +3860,10 @@ paths:
                 checkMinutes: { type: integer, minimum: 1, maximum: 1440, default: 5, description: The interval of the branch check for the trigger "schedule". }
                 buildCommands: { type: array, maxItems: 10, items: { type: string, maxLength: 1000 }, example: ['composer install --no-dev', 'ln -s /app/shared/.env .env'] }
                 migrationCommand: { type: [string, 'null'], maxLength: 1000, example: 'php artisan migrate --force', description: A command that changes the database. Empty or null removes it. }
+                buildMode: { type: string, enum: [commands, dockerfile], default: commands, description: '"commands" runs the build commands. "dockerfile" builds the image of the website from a Dockerfile.' }
+                dockerfile: { type: string, maxLength: 200, default: Dockerfile, example: docker/web.Dockerfile, description: The path of the Dockerfile in the repository. }
+                buildContext: { type: string, maxLength: 200, default: '.', example: web, description: 'The directory of the repository that the build gets. "." is the top of the repository.' }
+                containerPort: { type: [integer, 'null'], minimum: 1, maximum: 65535, description: The HTTP port of the image that the build makes. null is the port of the image that the website has now, or 8080. The default keeps the port of the settings. }
       responses:
         '200':
           description: The repository and the releases.
@@ -4639,6 +4775,8 @@ paths:
       responses:
         '202': { $ref: '#/components/responses/JobOnly' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: 'The website moves to a different server, or the object cache of WordPress uses the Valkey database (docs/wordpress.md#object-cache).' }
+        '422': { $ref: '#/components/responses/Invalid' }
 
   /v1/websites/{websiteId}/databases/{databaseId}/dumps:
     parameters:
@@ -5031,6 +5169,7 @@ paths:
       responses:
         '202': { $ref: '#/components/responses/DatabaseUserJob' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: 'The website moves to a different server, or the object cache of WordPress uses the Valkey user (docs/wordpress.md#object-cache).' }
         '422': { $ref: '#/components/responses/Invalid' }
     delete:
       tags: [Databases]
@@ -5363,14 +5502,22 @@ paths:
 
 
         The job of the bucket and the job of the storage instance have the ref
-        `storage-instance:<ID of the storage instance>`. The S3 clients use the path-style
-        address of the bucket: `https://<host name>/<bucket>/<key>`.
+        `storage-instance:<ID of the storage instance>`. A new storage instance has no keys, so
+        a third job, with the same ref, writes its keys: the key of the panel for the bucket
+        browser. The S3 clients use the path-style address of the bucket:
+        `https://<host name>/<bucket>/<key>`.
+
+
+        `corsOrigins` are the origins that can send requests to the bucket from a browser
+        (CORS). The job also gives this access to the origins of the web panel, for the bucket
+        browser. With no origins, only the web panel has this access.
 
 
         The response is 422 when the plan allows no more buckets, when a bucket with the name
         exists, when the plan has less than 1 GB of free S3 storage for a new storage instance,
-        when no storage server can get a storage instance for the customer, and when the panel
-        removes the storage instance or could not make it.
+        when no storage server can get a storage instance for the customer, when the CORS
+        origins are not correct or are too many, and when the panel removes the storage instance
+        or could not make it.
       requestBody:
         required: true
         content:
@@ -5390,6 +5537,7 @@ paths:
                     SeaweedFS uses these names.
                 customerId: { type: [string, 'null'], description: Default is the customer of the user. }
                 storageInstanceId: { type: [string, 'null'], description: 'A storage instance of a customer that you can see. The bucket gets the customer of the storage instance, and the panel ignores `customerId`.' }
+                corsOrigins: { $ref: '#/components/schemas/StorageCorsOrigins' }
       responses:
         '202':
           description: >-
@@ -5424,6 +5572,46 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/StorageBucket' }
         '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [Storage]
+      summary: Change the CORS origins of an S3 bucket
+      description: >-
+        `corsOrigins` replaces all CORS origins of the bucket. An empty list removes them. The
+        origins of the web panel keep their access: the panel does not show them in the list.
+        The job sets the origins in SeaweedFS. The bucket keeps the status `ready`. When the job
+        fails before the end of the step "Configure bucket", the bucket gets its old origins
+        again. When it fails in the step "Configure edge proxy", the bucket keeps the new
+        origins, because SeaweedFS has them. The same origins give no job.
+
+
+        The response is 422 when the bucket does not have the status `ready`, when the panel
+        removes the storage instance or could not make it, when a job of the storage instance is
+        not complete (one change at a time), and when the origins are not correct or are too
+        many.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [corsOrigins]
+              properties:
+                corsOrigins: { $ref: '#/components/schemas/StorageCorsOrigins' }
+      responses:
+        '200':
+          description: Changed. `job` is null when the origins did not change.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [storageBucket, job]
+                properties:
+                  storageBucket: { $ref: '#/components/schemas/StorageBucket' }
+                  job: { oneOf: [{ $ref: '#/components/schemas/Job' }, { type: 'null' }] }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: The customer is suspended. }
+        '422': { $ref: '#/components/responses/Invalid' }
     delete:
       tags: [Storage]
       summary: Remove an S3 bucket
@@ -5440,13 +5628,124 @@ paths:
         the status `pending` until the agent wrote them.
 
 
-        The response is 422 when the bucket has the status `creating` or `removing`, and when the
-        panel removes the storage instance of the bucket or could not make it.
+        The response is 422 when the bucket has the status `creating` or `removing`, when a
+        website uses the bucket (turn off the storage of the website first), and when the panel
+        removes the storage instance of the bucket or could not make it.
       responses:
         '202': { $ref: '#/components/responses/JobOnly' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '422': { $ref: '#/components/responses/Invalid' }
+
+  /v1/storage-buckets/{id}/links:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    post:
+      tags: [Storage]
+      summary: Make a link that downloads or uploads an object
+      description: >-
+        A presigned URL of the S3 endpoint: a link that downloads the object (`get`) or uploads
+        it (`put`) with no other credentials, until it expires. The panel signs it with the key
+        of the panel of the storage instance. Send an upload as the body of a PUT request to the
+        URL, with no other headers. Nobody can cancel a link before it expires, so keep the time
+        short. A link cannot limit the size of an upload: the disk limit of the storage instance
+        is the limit.
+
+
+        The response is 422 when the key is not correct, when the bucket does not have the status
+        `ready`, when the panel removes the storage instance or could not make it, and when
+        storage on the server has no host name.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [key, method]
+              properties:
+                key: { $ref: '#/components/schemas/StorageObjectKey' }
+                method: { type: string, enum: [get, put] }
+                expiresIn: { type: integer, minimum: 60, maximum: 604800, default: 900, description: 'The time until the link expires, in seconds: 1 minute to 7 days.' }
+      responses:
+        '201':
+          description: The link.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [url, method, expiresAt]
+                properties:
+                  url: { type: string, description: 'For example `https://s3.example.net/acme-photos/logo.png?X-Amz-Algorithm=AWS4-HMAC-SHA256&...`.' }
+                  method: { type: string, enum: [get, put] }
+                  expiresAt: { type: string, format: date-time }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/Invalid' }
+        '429': { description: More than 300 requests in one minute. }
+
+  /v1/storage-buckets/{id}/objects:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    get:
+      tags: [Storage]
+      summary: List the objects of an S3 bucket
+      description: >-
+        One page of the objects and the folders of a folder of the bucket, in the order of
+        their keys. A folder is a prefix of keys that ends with "/". `data` has the objects of
+        the folder, and `prefixes` has the folders in it. A page has at most 1000 objects. For
+        the next page, send `nextToken` as `token`. The panel sends the request to the S3
+        endpoint, with the key of the panel of the storage instance. The routes of the objects
+        and of the links do not remove the spaces at the start and at the end of a key, a
+        prefix or a token.
+
+
+        The response is 422 when the bucket does not have the status `ready`, when the panel
+        removes the storage instance or could not make it, and when storage on the server has
+        no host name. It is 502 when SeaweedFS refuses the request: the message has the S3 error
+        code.
+      parameters:
+        - { name: prefix, in: query, schema: { type: string, maxLength: 1024 }, description: 'The folder, for example "photos/2026/". Empty for the top of the bucket.' }
+        - { name: token, in: query, schema: { type: string, maxLength: 1024 }, description: The nextToken of the previous page. }
+      responses:
+        '200':
+          description: The objects and the folders.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, prefixes, nextToken]
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/StorageObject' } }
+                  prefixes: { type: array, items: { type: string }, description: 'The folders in the folder, for example "photos/2026/".' }
+                  nextToken: { type: [string, 'null'], description: Null on the last page. }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/Invalid' }
+        '429': { description: More than 120 requests in one minute. }
+        '502': { description: SeaweedFS refused the request, or the panel could not connect to the S3 endpoint. }
+    delete:
+      tags: [Storage]
+      summary: Remove an object of an S3 bucket
+      description: >-
+        Removes the object with the key. You cannot restore it. The response is also 204 when
+        the object does not exist. The response is 422 and 502 in the same cases as for the
+        list.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [key]
+              properties:
+                key: { $ref: '#/components/schemas/StorageObjectKey' }
+      responses:
+        '204': { description: Removed. }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/Invalid' }
+        '429': { description: More than 300 requests in one minute. }
+        '502': { description: SeaweedFS refused the request, or the panel could not connect to the S3 endpoint. }
 
   /v1/storage-buckets/{id}/retry:
     parameters:
@@ -5504,7 +5803,8 @@ paths:
         storage instance gets 1 vCPU, 512 MB of memory and a disk of the free S3 storage of the
         plan of the customer: the limit `storage_bytes` of the plan, less the disk limits of the
         other storage instances of the customer. The disk limits of all storage instances of the
-        customer cannot be more than `storage_bytes`.
+        customer cannot be more than `storage_bytes`. A second job, with the same ref, writes the
+        keys of the new storage instance: the key of the panel for the bucket browser.
 
 
         The response is 422 when the customer has a storage instance on the server, when storage
@@ -5621,8 +5921,8 @@ paths:
         Only an administrator. For a storage instance with the status `failed`. The response is
         422 for each other status. A removal that failed possibly removed the data, so the panel
         also makes the buckets of the storage instance again (the status `creating`), and writes
-        its keys again (the status `pending`). For the buckets and the keys that exist, these jobs
-        make no change.
+        its keys and the key of the panel again (the status `pending`). For the buckets and the
+        keys that exist, these jobs make no change.
       responses:
         '202':
           description: The job makes the storage instance.
@@ -5663,8 +5963,9 @@ paths:
       description: >-
         A key is an access key ID and a secret key for the S3 API. A key is in one storage
         instance. It can use only the buckets of its grants, and all these buckets are in its
-        storage instance. No key can make or remove a bucket, or change the ACLs or the policy of
-        a bucket. A storage instance can have 100 keys.
+        storage instance. No key can make or remove a bucket, or change the policy or the CORS
+        configuration of a bucket. A key can set ACLs that are not public: each bucket blocks
+        public ACLs. A storage instance can have 100 keys.
 
 
         The key is in the storage instance of `storageInstanceId`. With no `storageInstanceId`,
@@ -5740,8 +6041,9 @@ paths:
         give the key the status `pending` until the agent wrote the keys of the storage instance.
         A new name only gives no job. The response is 422 when the panel removes the key, when a
         key with the name exists in the storage instance, when a bucket of a grant is not in the
-        storage instance of the key or the panel removes it, when a bucket is in two grants, and
-        when the panel removes the storage instance or could not make it.
+        storage instance of the key or the panel removes it, when a bucket is in two grants, when
+        the key is the key of a website and the grants change, and when the panel removes the
+        storage instance or could not make it.
       requestBody:
         required: true
         content:
@@ -5770,8 +6072,8 @@ paths:
       description: >-
         The key has the status `removing`. It operates until the agent wrote the other keys of
         the storage instance. Then the panel removes the key. When the job fails, remove the key
-        again. The response is 422 when the panel removes the storage instance or could not make
-        it.
+        again. The response is 422 when a website uses the key (turn off the storage of the
+        website first), and when the panel removes the storage instance or could not make it.
       responses:
         '202': { $ref: '#/components/responses/JobOnly' }
         '403': { $ref: '#/components/responses/Forbidden' }
@@ -13467,6 +13769,7 @@ components:
             digest: { type: [string, 'null'], description: The digest that the website runs. }
             ownImage: { type: boolean, description: True for a container image of the customer (docs/container-images.md). }
             behind: { type: boolean, description: True when the website runs an older version of its own image. Its last update failed, or it moved to a different server during the update. }
+            builtRelease: { type: [string, 'null'], description: The release whose image the website runs. A deploy built that image from a Dockerfile. Null when the website runs its own image. }
             signatureVerified: { type: boolean }
             phpVersion: { type: [string, 'null'] }
             version: { type: [string, 'null'], description: 'The version of Node.js or Python, for example "24".' }
@@ -13663,6 +13966,13 @@ components:
         plugins: { type: array, items: { $ref: '#/components/schemas/WordPressItem' } }
         themes: { type: array, items: { $ref: '#/components/schemas/WordPressItem' } }
         debug: { type: [boolean, 'null'], description: WP_DEBUG in wp-config.php at the last check. Null when the panel does not know it. }
+        objectCache:
+          type: object
+          description: The object cache (docs/wordpress.md#object-cache).
+          properties:
+            'on': { type: boolean, description: True when the last job turned the object cache on. }
+            databaseId: { type: [string, 'null'], description: The Valkey database of the object cache, from the request to turn it on until it is off. }
+            database: { type: [string, 'null'], example: acme_x7k2_wpcache }
         checkedAt: { type: [string, 'null'], format: date-time }
         autoUpdates: { $ref: '#/components/schemas/WordPressAutoUpdates' }
         lastUpdate:
@@ -13772,6 +14082,10 @@ components:
             checkError: { type: [string, 'null'], description: The error of the last branch check. }
             buildCommands: { type: array, items: { type: string } }
             migrationCommand: { type: [string, 'null'], description: The command that changes the database. }
+            buildMode: { type: string, enum: [commands, dockerfile] }
+            dockerfile: { type: string, description: The path of the Dockerfile in the repository. }
+            buildContext: { type: string, description: 'The directory of the repository that the build gets. "." is the top of the repository.' }
+            containerPort: { type: integer, description: The HTTP port of the image that the build makes. }
             deployKey: { type: [string, 'null'], description: The public SSH key of the website. Add it to a private repository as a read-only deploy key. Null for a source with a GitHub account. }
             webhookUrl: { type: [string, 'null'], description: 'A signed POST request to this address starts a deploy when the trigger is "webhook". Only a token with the scope to change websites gets it. Null for a source with a GitHub account.' }
             webhookSecret: { type: [string, 'null'], description: The secret of the webhook signatures. Only a token with the scope to change websites gets it. Null for a source with a GitHub account. }
@@ -13779,6 +14093,7 @@ components:
             secrets: { type: array, items: { type: string }, description: The names of the secrets with a value in the panel. No route gives a value. }
             secretReferences: { type: array, items: { $ref: '#/components/schemas/SecretReference' }, description: The secrets whose values are in a secret manager (docs/secret-managers.md). }
         releases: { type: array, items: { $ref: '#/components/schemas/Release' } }
+        canBuildImage: { type: boolean, description: True when the website can build its image from a Dockerfile. It runs a container image, and its plan includes own container images. }
     GitSourceGitHub:
       type: object
       description: The GitHub account and the repository of a Git source that deploys with the GitHub App.
@@ -13801,7 +14116,8 @@ components:
         migration: { type: boolean, description: True when the deploy ran the migration command. }
         healthError: { type: [string, 'null'], description: 'The error of the health check after the switch, for a deploy with a migration. The website kept the release.' }
         durationSeconds: { type: integer }
-        error: { type: [string, 'null'], description: 'The error of a deploy that failed, with the end of the output of Git, of a build command or of the migration command.' }
+        imageId: { type: [string, 'null'], description: The ID of the image that the deploy built from a Dockerfile. }
+        error: { type: [string, 'null'], description: 'The error of a deploy that failed, with the end of the output of Git, of a build command, of the image build or of the migration command.' }
         jobId: { type: [string, 'null'] }
         createdAt: { type: string, format: date-time }
     HookAnswer:
@@ -15480,7 +15796,36 @@ components:
             bucket, or a removal failed after its first step and SeaweedFS possibly removed the
             bucket. Remove it again or make it again. "removing": the agent removes the bucket
             and all its objects.
+        corsOrigins: { type: array, items: { type: string }, description: 'The origins that can send requests to the bucket from a browser (CORS). The origins of the web panel also have this access, but are not in the list.' }
+        websiteId: { type: [string, 'null'], description: 'The website that uses the bucket (GET /v1/websites/{websiteId}/storage), or null.' }
         createdAt: { type: string, format: date-time }
+    StorageCorsOrigins:
+      type: array
+      maxItems: 20
+      uniqueItems: true
+      description: >-
+        The origins that can send requests to the bucket from a browser (CORS), for example
+        "https://shop.example.com" or "http://localhost:3000". "https://*.example.com" agrees
+        with all the subdomains of example.com, and "*" agrees with all origins. An origin is in
+        lower case and has no path. The origins of the web panel count in the limit of 20.
+      items: { type: string, maxLength: 253, pattern: '^(\*|https?://(\*\.)?[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*(:[0-9]{1,5})?)$' }
+    StorageObject:
+      type: object
+      description: An object of a bucket.
+      required: [key, size, lastModified, etag]
+      properties:
+        key: { type: string, description: 'The full key, with the folder, for example "photos/2026/logo.png".' }
+        size: { type: integer, description: The size in bytes. }
+        lastModified: { type: [string, 'null'], format: date-time }
+        etag: { type: [string, 'null'], description: The ETag with no quotes. }
+    StorageObjectKey:
+      type: string
+      minLength: 1
+      description: >-
+        The key of an object, for example "photos/2026/logo.png": 1 to 1024 bytes of UTF-8, with
+        no control characters. It does not start with "/", and it has no "//" and no part "." or
+        "..". The edge proxy cleans paths with these parts, so the request could go to a
+        different bucket.
     StorageLimits:
       type: object
       description: The limits of a storage instance. The disk limit is the user quota of its Unix user, or a disk image of this size.
@@ -15521,6 +15866,7 @@ components:
         endpoint: { type: [string, 'null'], description: 'The S3 endpoint, for example `https://s3.example.net`. The S3 clients use path-style addresses: `https://<host name>/<bucket>/<key>`.' }
         region: { type: string, example: us-east-1, description: The region for the signatures of the S3 clients. }
         accessKey: { type: string, pattern: '^[A-Z0-9]{20}$', description: 'The access key ID: "CF" and 18 capital letters and digits.' }
+        websiteId: { type: [string, 'null'], description: 'The website that gets the key in its environment variables, or null. The panel refuses a removal of this key and a change of its grants: turn off the storage of the website.' }
         status:
           type: string
           enum: [pending, active, failed, removing]
@@ -15539,6 +15885,15 @@ components:
         - type: object
           properties:
             bucketName: { type: string }
+    WebsiteStorage:
+      type: object
+      required: [bucket, key, endpoint, region, variables]
+      properties:
+        bucket: { oneOf: [{ $ref: '#/components/schemas/StorageBucket' }, { type: 'null' }] }
+        key: { oneOf: [{ $ref: '#/components/schemas/StorageKey' }, { type: 'null' }], description: The key of the website. The website gets the variables only while the key is `active`. }
+        endpoint: { type: [string, 'null'], description: 'The S3 endpoint, for example `https://s3.example.net`. Null when the storage is off.' }
+        region: { type: string, example: us-east-1 }
+        variables: { type: array, items: { type: string }, description: The names of the environment variables of the storage. Empty when the storage is off. }
     StorageKeyGrantInput:
       type: object
       required: [bucketId, access]
@@ -15548,9 +15903,11 @@ components:
           type: string
           enum: [read, write]
           description: >-
-            "read" gives the S3 actions Read and List on the bucket. "write" gives Read, List,
-            Tagging and Write: the key can also write and delete objects. No key gets Admin: a key
-            cannot make or remove a bucket, or change the ACLs or the policy of a bucket.
+            "read" gives the S3 actions Read, List and ReadAcp on the bucket. "write" gives Read,
+            List, ReadAcp, Tagging, Write and WriteAcp: the key can also write and delete objects,
+            and upload with an ACL header. Each bucket blocks public ACLs, so a key cannot make a
+            bucket or an object public. No key gets Admin: a key cannot make or remove a bucket,
+            or change the policy or the CORS configuration of a bucket.
     MailCluster:
       type: object
       properties:

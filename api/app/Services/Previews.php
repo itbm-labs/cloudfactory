@@ -355,8 +355,10 @@ class Previews
             // As for a staging copy, the preview gets the runtime, the limits and the server of
             // the website, but not its relations, counters, flags (for example the bandwidth
             // block), the reported limits that its server does not apply, and SFTP access.
+            // The preview runs the own image of the website until its first deploy builds its own
+            // image (ImageBuilds).
             $site = $website->replicate(['usage', 'managed_by_terraform', 'sftp_enabled', 'sftp_keys', 'sftp_shell', 'bandwidth_month', 'bandwidth_bytes', 'bandwidth_blocked', 'limits_not_applied',
-                'stopped_by_suspension', 'sftp_closed_by_suspension', 'previous_image_id', 'previous_image_tag', 'staging_of', 'environment'])->withoutRelations();
+                'stopped_by_suspension', 'sftp_closed_by_suspension', 'previous_image_id', 'previous_image_tag', 'staging_of', 'environment', 'built_image'])->withoutRelations();
             $site->fill([
                 'name' => $name,
                 'application' => Str::limit("Preview of {$website->name}, pull request #{$preview->number}", 100, ''),
@@ -534,6 +536,10 @@ class Previews
             'checked_at' => null,
             'check_error' => null,
             'build_commands' => $source->build_commands ?? [],
+            'build_mode' => $source->build_mode,
+            'dockerfile' => $source->dockerfile,
+            'build_context' => $source->build_context,
+            'container_port' => $source->container_port,
             // A preview does not change a database: the code of a pull request is not reviewed,
             // and the variables can point to the live database.
             'migration_command' => null,

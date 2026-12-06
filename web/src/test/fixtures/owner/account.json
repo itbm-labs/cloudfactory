@@ -83,7 +83,7 @@
         },
         "usage": {
             "websites": 9,
-            "databases": 8,
+            "databases": 9,
             "dnsZones": 3,
             "networks": 2,
             "diskBytes": 33491517440,

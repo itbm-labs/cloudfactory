@@ -12,6 +12,7 @@ use App\Models\WordPressSite;
 use App\Plans\WordPressDefaults;
 use App\Services\Audit;
 use App\Services\WordPress;
+use App\Services\WordPressObjectCache;
 use App\Services\WordPressTools;
 use App\Validation\Input;
 use App\Validation\InputRules;
@@ -74,21 +75,28 @@ class WordPressController extends Controller
     }
 
     /**
-     * The settings of the automatic updates, and the debug mode of WordPress. A change of the
-     * debug mode is a job: the agent changes WP_DEBUG in wp-config.php.
+     * The settings of the automatic updates, the debug mode and the object cache of WordPress. A
+     * change of the debug mode is a job: the agent changes WP_DEBUG in wp-config.php. A change of
+     * the object cache is a job that also makes or removes a Valkey database
+     * (WordPressObjectCache), so a token needs the scope databases:write.
      */
     public function update(Request $request, string $websiteId): JsonResponse
     {
         $website = $this->changeable($request, $websiteId);
         $site = $website->wordpress()->firstOrFail();
         $data = $request->validate([
-            'autoUpdates' => ['required_without:debug', 'array'],
+            'autoUpdates' => ['required_without_all:debug,objectCache', 'array'],
             'autoUpdates.core' => ['sometimes', Rule::in(WordPressSite::CORE_POLICIES)],
             'autoUpdates.plugins' => ['sometimes', 'boolean'],
             'autoUpdates.themes' => ['sometimes', 'boolean'],
-            'debug' => ['sometimes', 'boolean'],
+            // One job at a time: the two changes are two requests.
+            'debug' => ['sometimes', 'boolean', 'prohibits:objectCache'],
+            'objectCache' => ['sometimes', 'boolean', 'prohibits:autoUpdates'],
         ]);
-        if (array_key_exists('debug', $data)) {
+        if (array_key_exists('objectCache', $data)) {
+            self::requireDatabaseScope($request);
+        }
+        if (array_key_exists('debug', $data) || array_key_exists('objectCache', $data)) {
             $this->ready($website);
             $this->refuseBusy($website);
         }
@@ -106,6 +114,10 @@ class WordPressController extends Controller
         if (array_key_exists('debug', $data)) {
             $job = WordPressTools::setDebug($site, (bool) $data['debug'], Audit::actorId($request));
             Audit::record($request, 'Changed WordPress debug mode', "{$website->name}: ".($data['debug'] ? 'on' : 'off'), $website->customer_id);
+        }
+        if (array_key_exists('objectCache', $data)) {
+            $job = $data['objectCache'] ? WordPressObjectCache::turnOn($site, $request->user()) : WordPressObjectCache::turnOff($site);
+            Audit::record($request, 'Changed WordPress object cache', "{$website->name}: ".($data['objectCache'] ? 'on' : 'off'), $website->customer_id);
         }
 
         return response()->json(['wordpress' => WordPress::resource($site->fresh()), 'job' => $job ? new JobResource($job) : null], $job ? 202 : 200);

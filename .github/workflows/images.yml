@@ -62,6 +62,7 @@ jobs:
               { "image": "edge", "context": "images/edge", "file": "images/edge/Containerfile", "args": "", "paths": ["images/edge/"] },
               { "image": "sftp", "context": ".", "file": "images/sftp/Containerfile", "args": "", "paths": ["images/sftp/", "agent/cmd/cf-ssh/", "agent/internal/sshwire/", "agent/go.mod", "agent/go.sum", ".dockerignore"] },
               { "image": "adminer", "context": "images/adminer", "file": "images/adminer/Containerfile", "args": "", "paths": ["images/adminer/"] },
+              { "image": "builder", "context": "images/builder", "file": "images/builder/Containerfile", "args": "", "paths": ["images/builder/"] },
               { "image": "dns", "context": "images/dns", "file": "images/dns/Containerfile", "args": "", "paths": ["images/dns/"] },
               { "image": "panel-api", "context": ".", "file": "images/panel-api/Containerfile", "args": "", "paths": ["images/panel-api/", "api/", "openapi/openapi.yaml", ".dockerignore", "agent/cmd/cf-terminal-relay/", "agent/internal/relay/", "agent/internal/wsock/", "agent/go.mod", "agent/go.sum"] },
               { "image": "panel-web", "context": ".", "file": "images/panel-web/Containerfile", "args": "", "paths": ["images/panel-web/", "web/", ".dockerignore"] },
@@ -221,6 +222,31 @@ jobs:
             [ "$code" != 000 ]
             # The rules of the spam filter are in the image, and the mail server can read them.
             docker exec smoke gzip -t /usr/local/share/stalwart/spam-filter-rules.json.gz
+            exit 0
+          fi
+          if [ "$IMAGE" = builder ]; then
+            # The capabilities of a build (actions.buildImage): Buildah builds a Dockerfile in a
+            # read-only release, and writes the image to an OCI archive. On a server, gVisor is
+            # the sandbox of the build. Docker has no gVisor here, so its seccomp filter stays off
+            # for the user namespace of Buildah. The build needs no registry.
+            mkdir -p "$RUNNER_TEMP/build/src" "$RUNNER_TEMP/build/out"
+            printf '%s\n' 'FROM scratch' 'COPY index.html /srv/index.html' >"$RUNNER_TEMP/build/src/Dockerfile"
+            echo ok >"$RUNNER_TEMP/build/src/index.html"
+            chmod -R a+rwX "$RUNNER_TEMP/build"
+            # Ubuntu 24.04 and later move a process with no CAP_SYS_ADMIN that makes a user
+            # namespace to an AppArmor profile with no capabilities. Buildah makes one, so turn
+            # the rule off for this step. An older runner has no such rule.
+            if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
+              sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+            fi
+            docker run --rm --cap-drop=all --cap-add CHOWN --cap-add DAC_OVERRIDE --cap-add FOWNER --cap-add FSETID \
+              --cap-add SETFCAP --cap-add SETGID --cap-add SETUID --cap-add SYS_CHROOT --security-opt no-new-privileges \
+              --security-opt seccomp=unconfined --security-opt apparmor=unconfined --tmpfs /tmp \
+              -v "$RUNNER_TEMP/build/src:/src:ro" -v "$RUNNER_TEMP/build/out:/out" -w /src builder:test \
+              sh -c 'buildah bud --layers=false --file Dockerfile --tag localhost/cf-build:smoke . && buildah push --quiet localhost/cf-build:smoke oci-archive:/out/image.tar:localhost/cf-build:smoke'
+            tar -tf "$RUNNER_TEMP/build/out/image.tar" | grep -qx index.json
+            # Git gets the code of a website of the runtime "custom" in this image.
+            docker run --rm --cap-drop=all --security-opt no-new-privileges --read-only builder:test sh -c 'git --version && ssh -V'
             exit 0
           fi
           if [ "$IMAGE" = mail-keep ]; then
