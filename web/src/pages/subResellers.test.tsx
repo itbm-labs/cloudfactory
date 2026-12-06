@@ -194,6 +194,29 @@ describe("sub-resellers", () => {
     expect(options(within(main()).getByLabelText("Plan"))).toContain("Fjord Mini");
   });
 
+  it("names the provider of the selected customer below the plan of a new website", async () => {
+    await open("reseller", "/websites/new");
+    const select = within(main()).getByLabelText("Customer");
+    expect(main().textContent).toContain("Only your provider can change the plan of your account.");
+    fireEvent.change(select, { target: { value: customer("Corner Bakery").id } });
+    expect(main().textContent).toContain("To change it, change the plan of the customer on the Customers page.");
+    fireEvent.change(select, { target: { value: customer("Birch Florist").id } });
+    expect(main().textContent).toContain("Plan: Fjord Mini.");
+    expect(main().textContent).toContain("Only Fjord Web Studio can change the plan of Birch Florist.");
+  });
+
+  it("names the provider of a sub-reseller on the plans page", async () => {
+    // The sample reseller is at the top. Here it is a sub-reseller below Lakeside Hosting.
+    const api = panelApi("reseller");
+    api.change<{ provider: { name: string; email: string } | null }>("/account", (account) => { account.provider = { name: "Lakeside Hosting", email: "support@lakeside.example.net" }; });
+    await signIn(EMAIL.reseller, "password");
+    render(<MemoryRouter initialEntries={["/plans"]}><App /></MemoryRouter>);
+    for (const name of ["Agency", "Business", "Starter"]) expect(row(name).textContent).toContain("From Lakeside Hosting");
+    expect(row("Northwind Small").textContent).toContain("Your plan");
+    expect(row("Fjord Mini").textContent).toContain("Made by Fjord Web Studio");
+    expect(main().textContent).not.toContain("From your provider");
+  });
+
   it("tells a reseller further up who gives a website more bandwidth", async () => {
     const api = await signedIn("reseller");
     // The website used 45 GB of its 50 GB this month.
