@@ -64,7 +64,7 @@ func TestStorageArgs(t *testing.T) {
 	}
 	for _, want := range []string{
 		"-ip=127.0.0.1", "-ip.bind=127.0.0.1", "-s3.ip.bind=0.0.0.0", "-s3.port=8333",
-		"-s3.config=/etc/cloudfactory-s3/s3.json", "-s3.iam=false", "-iam=false", "-webdav=false", "-sftp=false",
+		"-s3.config=/etc/cloudfactory-s3/s3.json", "-s3.autoCreateBucket=false", "-s3.iam=false", "-iam=false", "-webdav=false", "-sftp=false",
 		"-s3.port.iceberg=0", "-s3.port.lance=0", "-master.telemetry=false", "-volume.max=256",
 		"-master.volumeSizeLimitMB=640", "-dir=/data",
 	} {

@@ -240,8 +240,12 @@ class RemoteDatabaseTest extends TestCase
         // When the panel removes the website, each server removes the backups in its repository.
         $this->website->databases()->delete();
         $this->website->databaseUsers()->delete();
-        $removal = $this->deleteJson("/api/v1/websites/{$this->website->id}")->assertStatus(202);
-        $this->finish($removal->json('job.id'));
+        $this->deleteJson("/api/v1/websites/{$this->website->id}")->assertStatus(202);
+        // G15: the last backup goes first.
+        foreach (AgentJob::where(['action' => AgentAction::Backup->value, 'state' => 'queued'])->pluck('id') as $backup) {
+            $this->finish($backup);
+        }
+        $this->finish(AgentJob::where('action', AgentAction::DeleteWebsite->value)->sole()->id);
         $expected = [$this->data->id, $this->web->id];
         sort($expected);
         $this->assertSame($expected, BackupRemoval::where('website_id', $this->website->id)->orderBy('server_id')->pluck('server_id')->all());

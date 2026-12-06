@@ -3,6 +3,7 @@ import { useStore } from "./api/hooks";
 import { retryLoad, signOut } from "./api/store";
 import { BrandTheme } from "./components/Brand";
 import { Layout } from "./components/Layout";
+import { GitHubConnectedPage } from "./features/GitHubApp";
 import { PanelLanguage } from "./i18n/Language";
 import { HOME, canOpen } from "./lib/roles";
 import { AccountPage } from "./pages/AccountPage";
@@ -35,6 +36,7 @@ import { SetTotpPage } from "./pages/SetTotpPage";
 import { PluginFramePage } from "./pages/PluginFramePage";
 import { PacksPage } from "./pages/PacksPage";
 import { PluginsPage } from "./pages/PluginsPage";
+import { ProjectsPage } from "./pages/ProjectsPage";
 import { SettingsPage } from "./pages/SettingsPage";
 import { SetupPage } from "./pages/SetupPage";
 import { SsoPage } from "./pages/SsoPage";
@@ -116,6 +118,7 @@ export function App() {
             <Route path="websites/:id" element={<WebsiteDetailPage />} />
             <Route path="websites/:id/open" element={<OpenWebsitePage />} />
             <Route path="websites/:id/:tab" element={<WebsiteDetailPage />} />
+            <Route path="projects" element={<ProjectsPage />} />
             <Route path="files" element={<FilesPage />} />
             <Route path="databases" element={<DatabasesPage />} />
             <Route path="storage" element={<StoragePage />} />
@@ -135,6 +138,7 @@ export function App() {
             <Route path="brand" element={<BrandPage />} />
             <Route path="settings" element={<SettingsPage />} />
             <Route path="settings/:tab" element={<SettingsPage />} />
+            <Route path="github/connected" element={<GitHubConnectedPage />} />
             <Route path="team" element={<TeamPage />} />
             <Route path="packs" element={<PacksPage />} />
             <Route path="plugins" element={<PluginsPage />} />

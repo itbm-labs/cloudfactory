@@ -63,7 +63,7 @@
                 "customerId": "01m7cqzs80h56kh10000000004",
                 "status": "active",
                 "serial": 1794592800,
-                "recordCount": 26,
+                "recordCount": 28,
                 "nameServers": [
                     "ns1.panel.example",
                     "ns2.panel.example",
@@ -165,6 +165,21 @@
                     "accountId": "01m7cqzs806nsqez0000000002",
                     "accountName": "Acme Cloudflare",
                     "name": "Cloudflare",
+                    "types": [
+                        "A",
+                        "AAAA",
+                        "CNAME",
+                        "HTTPS",
+                        "SVCB",
+                        "MX",
+                        "TXT",
+                        "SRV",
+                        "CAA",
+                        "TLSA",
+                        "NS",
+                        "DS"
+                    ],
+                    "proxy": true,
                     "state": "ok",
                     "error": null,
                     "active": true,
@@ -180,9 +195,9 @@
                         "skipped": [
                             {
                                 "line": 7,
-                                "text": "www 300 HTTPS 1 . alpn=\"h2\"",
+                                "text": "office 300 LOC 51 30 12.748 N 0 7 39.611 W 0.00m",
                                 "code": "invalid",
-                                "reason": "Select one of these types: A, AAAA, CNAME, MX, TXT, SRV, CAA, NS."
+                                "reason": "Select one of these types: A, AAAA, CNAME, HTTPS, SVCB, MX, TXT, SRV, CAA, TLSA, NS, DS."
                             }
                         ]
                     },
@@ -386,6 +401,21 @@
                     "accountId": "01m7cqzs806nsqez0000000001",
                     "accountName": "Panel Cloudflare",
                     "name": "Cloudflare",
+                    "types": [
+                        "A",
+                        "AAAA",
+                        "CNAME",
+                        "HTTPS",
+                        "SVCB",
+                        "MX",
+                        "TXT",
+                        "SRV",
+                        "CAA",
+                        "TLSA",
+                        "NS",
+                        "DS"
+                    ],
+                    "proxy": true,
                     "state": "ok",
                     "error": null,
                     "active": false,
@@ -435,6 +465,13 @@
             "ns1.panel.example",
             "ns2.panel.example",
             "ns3.backup-dns.example"
-        ]
+        ],
+        "templateRecords": {
+            "01m7cqzs80h56kh10000000001": 5,
+            "01m7cqzs80h56kh10000000002": 5,
+            "01m7cqzs80h56kh10000000003": 5,
+            "01m7cqzs80h56kh10000000004": 4,
+            "01m7cqzs80h56kh10000000005": 4
+        }
     }
 }

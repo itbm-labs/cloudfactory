@@ -7,6 +7,7 @@ import { Topbar } from "../components/Layout";
 import { Card, ConfirmButton, Field, FormError, JobRow, Modal, PageHeader, Status, TableWrap, Tabs } from "../components/ui";
 import { auditCsv } from "../lib/csv";
 import { daysUntil, longDate, relativeTime, shortDate } from "../lib/format";
+import { GitHubAppSettings } from "../features/GitHubApp";
 import { EmailDelivery, NotificationSettings } from "../features/Notifications";
 import { PasskeysCard } from "../features/Passkeys";
 import { SecurityPolicySettings } from "../features/SecurityPolicy";
@@ -72,6 +73,7 @@ export function SettingsPage() {
     { id: "tokens", label: "API tokens" },
     { id: "audit", label: "Audit log" },
     ...(isAdmin ? [{ id: "sso", label: "Single sign-on" }] : []),
+    ...(platform ? [{ id: "github", label: "GitHub App" }] : []),
     ...(platform ? [{ id: "session-controls", label: "Session controls" }] : []),
     ...(isAdmin ? [{ id: "panel", label: "Panel certificate" }] : []),
     ...(isAdmin ? [{ id: "brand", label: "Brand" }] : []),
@@ -92,6 +94,7 @@ export function SettingsPage() {
         {tab === "tokens" && <Tokens />}
         {tab === "audit" && <Audit />}
         {tab === "sso" && <IdentityProviders />}
+        {tab === "github" && <GitHubAppSettings />}
         {tab === "panel" && <PanelCertificateSettings />}
         {tab === "brand" && <DefaultBrandSettings />}
       </main>

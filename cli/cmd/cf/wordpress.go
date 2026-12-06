@@ -208,7 +208,7 @@ func (a *app) wordpress(ctx context.Context, sub string, args []string) error {
 		a.table(out.Data, []string{"ranAt", "user", "status", "exitCode", "command"})
 		return nil
 	}
-	return fmt.Errorf("unknown command wordpress %s", sub)
+	return a.wordpressTools(ctx, sub, w, base, args[1:])
 }
 
 // followJob waits for the job of an answer, unless the user gave --no-wait.

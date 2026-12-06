@@ -98,8 +98,8 @@ func serverProviderPanel(t *testing.T) (*httptest.Server, *[]string) {
 	return srv, &calls
 }
 
-// changes gives the requests that are not GET.
-func changes(calls []string) []string {
+// providerChanges gives the requests that are not GET.
+func providerChanges(calls []string) []string {
 	var out []string
 	for _, c := range calls {
 		if !strings.HasPrefix(c, "GET ") {
@@ -147,7 +147,7 @@ func TestServerProviderAccounts(t *testing.T) {
 	if err := a.dispatch(ctx, []string{"server-providers", "add", "Hetzner", "Staging", "--set", "projectId=7654321"}); err != nil {
 		t.Fatal(err)
 	}
-	if got, want := changes(*calls), []string{`POST /server-provider-accounts {"credentials":{"apiToken":"token-1","projectId":"7654321"},"name":"Staging","pluginId":"P5","provider":"hetzner"}`}; !slices.Equal(got, want) {
+	if got, want := providerChanges(*calls), []string{`POST /server-provider-accounts {"credentials":{"apiToken":"token-1","projectId":"7654321"},"name":"Staging","pluginId":"P5","provider":"hetzner"}`}; !slices.Equal(got, want) {
 		t.Errorf("calls: %v", got)
 	}
 	for _, text := range []string{
@@ -165,7 +165,7 @@ func TestServerProviderAccounts(t *testing.T) {
 	if err := a.dispatch(ctx, []string{"server-providers", "set", "hetzner production", "--name", "Production", "--credentials"}); err != nil {
 		t.Fatal(err)
 	}
-	if got, want := changes(*calls), []string{`PATCH /server-provider-accounts/A1 {"credentials":{"apiToken":"token-1"},"name":"Production"}`}; !slices.Equal(got, want) {
+	if got, want := providerChanges(*calls), []string{`PATCH /server-provider-accounts/A1 {"credentials":{"apiToken":"token-1"},"name":"Production"}`}; !slices.Equal(got, want) {
 		t.Errorf("calls: %v", got)
 	}
 	if !strings.Contains(out.String(), "Changed the server provider account Production.") {
@@ -198,7 +198,7 @@ func TestServerProviderAccounts(t *testing.T) {
 			t.Errorf("%s: error %v, want %q", args, err, want)
 		}
 	}
-	if got := changes(*calls); len(got) != 0 {
+	if got := providerChanges(*calls); len(got) != 0 {
 		t.Errorf("calls: %v", got)
 	}
 }
@@ -321,7 +321,7 @@ func TestCreateServerAtProvider(t *testing.T) {
 	if err := a.dispatch(ctx, []string{"servers", "create", "web-06", "--account", "A1", "--location", "nbg1", "--type", "cx32", "--image", "ubuntu-26.04"}); err != nil {
 		t.Fatal(err)
 	}
-	if got := changes(*calls); len(got) != 1 || got[0] != `POST /provider-servers {"accountId":"A1","image":"ubuntu-26.04","location":"nbg1","name":"web-06","roles":["web"],"serverType":"cx32"}` {
+	if got := providerChanges(*calls); len(got) != 1 || got[0] != `POST /provider-servers {"accountId":"A1","image":"ubuntu-26.04","location":"nbg1","name":"web-06","roles":["web"],"serverType":"cx32"}` {
 		t.Errorf("calls: %v", got)
 	}
 }
@@ -349,7 +349,7 @@ func TestCreateServerAtProviderRefusesChoicesBeforeThePost(t *testing.T) {
 			t.Errorf("%s:\nerror %v\nwant  %q", args, err, want)
 		}
 	}
-	if got := changes(*calls); len(got) != 0 {
+	if got := providerChanges(*calls); len(got) != 0 {
 		t.Errorf("calls: %v", got)
 	}
 }
@@ -426,7 +426,7 @@ func TestServersCancel(t *testing.T) {
 	if err := a.dispatch(ctx, []string{"servers", "cancel", "R4", "--keep-at-provider"}); err != nil {
 		t.Fatal(err)
 	}
-	if got, want := changes(*calls), []string{"DELETE /provider-servers/R5?atProvider=1", "DELETE /provider-servers/R4"}; !slices.Equal(got, want) {
+	if got, want := providerChanges(*calls), []string{"DELETE /provider-servers/R5?atProvider=1", "DELETE /provider-servers/R4"}; !slices.Equal(got, want) {
 		t.Errorf("calls: %v", got)
 	}
 	if want := "Deleted the server web-5 at Hetzner, and removed it from the panel.\n" +
@@ -445,7 +445,7 @@ func TestServersCancel(t *testing.T) {
 			t.Errorf("%s: error %v, want %q", args, err, want)
 		}
 	}
-	if got := changes(*calls); len(got) != 0 {
+	if got := providerChanges(*calls); len(got) != 0 {
 		t.Errorf("calls: %v", got)
 	}
 }
@@ -462,7 +462,7 @@ func TestServersRemoveAtProvider(t *testing.T) {
 	if err := a.dispatch(ctx, []string{"servers", "remove", "web-2"}); err != nil {
 		t.Fatal(err)
 	}
-	if got, want := changes(*calls), []string{"DELETE /servers/S2?atProvider=1", "DELETE /servers/S2"}; !slices.Equal(got, want) {
+	if got, want := providerChanges(*calls), []string{"DELETE /servers/S2?atProvider=1", "DELETE /servers/S2"}; !slices.Equal(got, want) {
 		t.Errorf("calls: %v", got)
 	}
 	if !strings.HasPrefix(out.String(), "Deleted the server web-2 at its provider, and removed it from the panel.\n"+

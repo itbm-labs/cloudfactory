@@ -3,11 +3,13 @@
 // when they open, so it is not in the state of the store.
 
 import * as live from "./live";
+import type { DeliveryChannel } from "./notificationChannels";
 import { ApiError } from "./store";
 
 export type NotificationEvent =
   | "job.failed" | "backup.failed" | "certificate.expiring" | "account.suspended"
-  | "account.restored" | "signin.new_device" | "signin.support" | "usage.alert" | "server.offline" | "deploy.attention" | "password.reset"
+  | "account.restored" | "signin.new_device" | "signin.support" | "usage.alert" | "website.bandwidth_blocked"
+  | "website.bandwidth_unblocked" | "server.offline" | "deploy.attention" | "password.reset"
   | "uptime.down" | "uptime.up" | "malware.found";
 
 export interface NotificationPreference {
@@ -30,6 +32,8 @@ export interface NotificationDelivery {
   error: string | null;
   attempts: number;
   sentBy: "panel" | "reseller";
+  /** The chat or webhook channel of the message. Null for an email. */
+  channel: DeliveryChannel | null;
   createdAt: string;
   sentAt: string | null;
   body?: string;
@@ -94,10 +98,11 @@ export const readPreferences = () => call(() => live.request<{ data: Notificatio
 export const setPreferences = (events: Partial<Record<NotificationEvent, boolean>>) =>
   call(() => live.request<{ data: NotificationPreference[] }>("PUT", "/me/notification-preferences", { events })).then((r) => r.data);
 
-export function readDeliveries(filter: { state?: DeliveryState; event?: NotificationEvent; perPage?: number } = {}) {
+export function readDeliveries(filter: { state?: DeliveryState; event?: NotificationEvent; via?: "email" | "channel"; perPage?: number } = {}) {
   const q = new URLSearchParams();
   if (filter.state) q.set("state", filter.state);
   if (filter.event) q.set("event", filter.event);
+  if (filter.via) q.set("via", filter.via);
   q.set("perPage", String(filter.perPage ?? 50));
   return call(() => live.request<{ data: NotificationDelivery[]; meta: { total: number } }>("GET", `/notifications?${q.toString()}`));
 }

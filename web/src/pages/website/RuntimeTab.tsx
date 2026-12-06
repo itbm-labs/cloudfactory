@@ -1,14 +1,19 @@
 import { useState } from "react";
-import { useAction, useStore } from "../../api/hooks";
+import { Link } from "react-router-dom";
+import { useAction, useLoad, useStore } from "../../api/hooks";
 import { imageOf, supportEnds } from "../../api/selectors";
 import { setPhpExtensions } from "../../api/php";
-import { changeRuntime, installDependencies, revertRuntime, setCommand, setDocumentRoot, setEnvironment, setInstallCommand, setWorkerMode } from "../../api/store";
+import { applySecrets, listSecretRefs, setWebsiteSecretRefs, type SecretRefInput } from "../../api/secrets";
+import { changeRuntime, installDependencies, readPreviews, revertRuntime, setCommand, setDocumentRoot, setEnvironment, setInstallCommand, setWorkerMode } from "../../api/store";
 import type { Website } from "../../api/types";
 import { Card, Field, FormError, Toggle } from "../../components/ui";
+import { canChangeSecretRefs, EMPTY_REF, mergeRefs, refChange, refComplete, refErrors, SecretRefFields, SecretRefName, SourceChoice, type ValueSource } from "../../features/SecretReferences";
 import { longDate } from "../../lib/format";
 import { jobActive } from "../../lib/labels";
 import { OwnImageCard } from "./OwnImageCard";
 import { PhpIniCard } from "./PhpIniCard";
+import { PhpWorkersCard } from "./PhpWorkersCard";
+import { ProjectVariables } from "./ProjectCard";
 
 export function RuntimeTab({ website }: { website: Website }) {
   const state = useStore();
@@ -38,6 +43,9 @@ export function RuntimeTab({ website }: { website: Website }) {
   const prev = website.runtime.previous && state.images.find((i) => i.id === website.runtime.previous!.imageId);
   const busy = state.jobs.some((j) => j.websiteId === website.id && jobActive(j) && (j.title.startsWith("Change runtime") || j.title.startsWith("Install dependencies")));
   const end = supportEnds(state, website);
+  // The ionCube loader works only with the built-in Apache + PHP-FPM images, not with the images
+  // of packs (Image::hasIonCube in the API). A website that has the extension can turn it off.
+  const noIonCube = (website.runtime.kind !== "apache-php-fpm" || Boolean(current?.pack)) && !extensions.includes("ioncube");
 
   return (
     <div className="grid-2">
@@ -129,15 +137,17 @@ export function RuntimeTab({ website }: { website: Website }) {
               <legend>Extensions in the {plan?.name ?? "website"} plan</legend>
               {(plan?.phpExtensions ?? website.runtime.extensions).map((ext) => (
                 <label className="check" key={ext}>
-                  <input type="checkbox" checked={extensions.includes(ext)} onChange={(e) => setExtensions(e.target.checked ? [...extensions, ext] : extensions.filter((x) => x !== ext))} />
+                  <input type="checkbox" checked={extensions.includes(ext)} disabled={ext === "ioncube" && noIonCube} aria-describedby={ext === "ioncube" && noIonCube ? "ioncube-hint" : undefined} onChange={(e) => setExtensions(e.target.checked ? [...extensions, ext] : extensions.filter((x) => x !== ext))} />
                   <code>{ext}</code>
                 </label>
               ))}
             </fieldset>
+            {noIonCube && (plan?.phpExtensions ?? []).includes("ioncube") && <p className="hint" id="ioncube-hint" style={{ marginTop: 10 }}>The ionCube loader (<code>ioncube</code>) works only with the built-in Apache + PHP-FPM images, not with FrankenPHP or the images of packs.</p>}
             <button type="submit" className="btn btn-primary" style={{ marginTop: 14 }} disabled={settings.busy}>Save extensions</button>
           </form>
         </Card>
       )}
+      {isPhp && website.kind !== "worker" && <PhpWorkersCard website={website} plan={plan} />}
       {isPhp && <PhpIniCard website={website} />}
       </div>
     </div>
@@ -146,51 +156,124 @@ export function RuntimeTab({ website }: { website: Website }) {
 
 /**
  * The environment variables of a website. The panel keeps the values encrypted and never shows
- * them again: the card lists the names only. A change starts a new container with no stop.
+ * them again: the card lists the names only. A variable can also get its value from a secret
+ * manager: the card then shows where the value is. A change starts a new container with no stop.
  */
 function EnvironmentCard({ website, busy }: { website: Website; busy: boolean }) {
+  const state = useStore();
   const [name, setName] = useState("");
   const [value, setValue] = useState("");
+  const [source, setSource] = useState<ValueSource>("value");
+  const [ref, setRef] = useState<SecretRefInput>(EMPTY_REF);
   const save = useAction(setEnvironment);
   const remove = useAction(setEnvironment);
-  const exists = website.environment.includes(name.trim());
+  // A value replaces the reference with the same name, so the references load again after a change of the names.
+  const refs = useLoad(() => listSecretRefs(website.id), [website.id, website.environment.join()]);
+  const saveRef = useAction(setWebsiteSecretRefs);
+  const removeRef = useAction(setWebsiteSecretRefs);
+  const apply = useAction(applySecrets);
+  const readOnly = usePreviewVariables(website);
+  const references = canChangeSecretRefs(state) && !readOnly;
+  const items = mergeRefs(website.environment, refs.data ?? []);
+  const exists = items.some((i) => i.name === name.trim());
+  // A value replaces the reference with the same name. A user who cannot change the references
+  // cannot replace one either: the API gives 403.
+  const lockedRef = !references && items.some((i) => i.name === name.trim() && i.secretRef);
+  const secret = references && source === "secret";
+  const errors = refErrors(saveRef.error);
+  const error = save.error ?? remove.error ?? removeRef.error ?? apply.error ?? refs.error;
+  const removing = remove.busy || removeRef.busy || busy;
   return (
     <Card title="Environment variables">
       <div className="card-body">
-        <FormError error={save.error ?? remove.error} />
+        <FormError error={error} />
+        <FormError error={saveRef.error} shown={errors.shown} />
         <p className="hint">The app gets these variables when it starts, and the install command and the build commands get them too. The panel keeps the values encrypted and does not show them again. The panel sets <code>PORT</code>, <code>HOST</code> and <code>HOME</code>.</p>
-        {website.environment.length > 0 ? (
+        {readOnly && website.previewOf && <PreviewVariablesNotice website={website} />}
+        {items.length > 0 ? (
           <ul style={{ marginTop: 12, listStyle: "none", padding: 0 }} aria-label="Variables">
-            {website.environment.map((n) => (
+            {items.map(({ name: n, secretRef }) => (
               <li key={n} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, padding: "6px 0", borderBottom: "1px solid var(--border)" }}>
-                <span><code>{n}</code> <span className="muted">= ••••••</span></span>
-                <button type="button" className="btn btn-sm" disabled={remove.busy || busy} onClick={() => void remove.run(website.id, { [n]: null })} aria-label={`Remove ${n}`}>Remove</button>
+                {secretRef ? <SecretRefName secretRef={secretRef} /> : <span><code>{n}</code> <span className="muted">= ••••••</span></span>}
+                {!readOnly && (!secretRef || references) && (
+                  <button type="button" className="btn btn-sm" disabled={removing} onClick={() => void (secretRef ? removeRef.run(website.id, { [n]: null }).then((r) => { if (r.ok) refs.set(r.value); }) : remove.run(website.id, { [n]: null }))} aria-label={`Remove ${n}`}>Remove</button>
+                )}
               </li>
             ))}
           </ul>
         ) : (
-          <p className="muted" style={{ marginTop: 12 }}>No variables.</p>
+          <p className="muted" style={{ marginTop: 12 }}>{refs.loading ? "Loading…" : "No variables."}</p>
         )}
-        <form noValidate style={{ marginTop: 14 }} onSubmit={async (e) => {
-          e.preventDefault();
-          // The API reads an empty value as "remove the variable" (finding W2-05).
-          if (!name.trim() || value === "") return;
-          if ((await save.run(website.id, { [name.trim()]: value })).ok) {
-            setName("");
-            setValue("");
-          }
-        }}>
-          <div className="form-row">
-            <Field label="Name" error={save.error ? Object.entries(save.error.fields).find(([k]) => k.startsWith("variables"))?.[1] : undefined}>
-              {(p) => <input {...p} className="input mono" value={name} onChange={(e) => setName(e.target.value)} placeholder="DATABASE_URL" spellCheck={false} autoCapitalize="none" autoComplete="off" />}
-            </Field>
-            <Field label="Value">
-              {(p) => <input {...p} className="input mono" value={value} onChange={(e) => setValue(e.target.value)} spellCheck={false} autoCapitalize="none" autoComplete="off" />}
-            </Field>
+        <ProjectVariables website={website} />
+        {((refs.data?.length ?? 0) > 0 || website.project) && (
+          <div style={{ marginTop: 14 }}>
+            <p className="hint">After you change a value in a secret manager, select <strong>Apply secrets</strong>. The website gets a new container with the new values, with no stop.</p>
+            <button type="button" className="btn btn-sm" style={{ marginTop: 8 }} disabled={apply.busy || busy} onClick={() => void apply.run(website.id)}>Apply secrets</button>
           </div>
-          <button type="submit" className="btn" style={{ marginTop: 12 }} disabled={save.busy || busy || !name.trim()}>{exists ? "Replace value" : "Add variable"}</button>
-        </form>
+        )}
+        {!readOnly && (
+          <form noValidate style={{ marginTop: 14 }} aria-label="Add a variable" onSubmit={async (e) => {
+            e.preventDefault();
+            const n = name.trim();
+            if (secret) {
+              if (!n || !refComplete(ref)) return;
+              const r = await saveRef.run(website.id, refChange(n, ref));
+              if (r.ok) {
+                refs.set(r.value);
+                setName("");
+                setRef({ ...ref, path: "", key: "" });
+              }
+              return;
+            }
+            // The API reads an empty value as "remove the variable" (finding W2-05).
+            if (!n || value === "") return;
+            if ((await save.run(website.id, { [n]: value })).ok) {
+              setName("");
+              setValue("");
+            }
+          }}>
+            {references && <SourceChoice source={source} onChange={(s) => { setSource(s); save.clear(); saveRef.clear(); }} />}
+            <div className="form-row">
+              <Field label="Name" hint={lockedRef ? "This variable gets its value from a secret manager. Ask a manager of the account to change it." : undefined} error={secret ? errors.name : save.error ? Object.entries(save.error.fields).find(([k]) => k.startsWith("variables"))?.[1] : undefined}>
+                {(p) => <input {...p} className="input mono" value={name} onChange={(e) => setName(e.target.value)} placeholder="DATABASE_URL" spellCheck={false} autoCapitalize="none" autoComplete="off" />}
+              </Field>
+              {!secret && (
+                <Field label="Value">
+                  {(p) => <input {...p} className="input mono" value={value} onChange={(e) => setValue(e.target.value)} spellCheck={false} autoCapitalize="none" autoComplete="off" />}
+                </Field>
+              )}
+            </div>
+            {secret && <SecretRefFields customerId={website.customerId} value={ref} onChange={setRef} error={saveRef.error} />}
+            {secret
+              ? <button type="submit" className="btn" style={{ marginTop: 12 }} disabled={saveRef.busy || busy || !name.trim() || !refComplete(ref)}>{exists ? "Replace with the reference" : "Add reference"}</button>
+              : <button type="submit" className="btn" style={{ marginTop: 12 }} disabled={save.busy || busy || !name.trim() || lockedRef}>{exists ? "Replace value" : "Add variable"}</button>}
+          </form>
+        )}
       </div>
     </Card>
+  );
+}
+
+/**
+ * True for a preview whose website gives it its environment variables (docs/projects.md). The
+ * variables of the preview are then read-only: the API refuses a change.
+ */
+function usePreviewVariables(website: Website): boolean {
+  const of = website.previewOf?.websiteId;
+  const previews = useLoad(() => (of ? readPreviews(of) : Promise.resolve(null)), [of]);
+  return Boolean(previews.data?.settings?.copyEnvironment);
+}
+
+function PreviewVariablesNotice({ website }: { website: Website }) {
+  const state = useStore();
+  const of = website.previewOf!;
+  const base = state.websites.find((w) => w.id === of.websiteId);
+  return (
+    <div className="alert alert-info" role="note" style={{ marginTop: 12 }}>
+      <p>
+        This website is the preview of pull request #{of.number}. It gets the environment variables of {base ? <Link to={`/websites/${base.id}/runtime`}>{base.name}</Link> : "the website of the pull request"}, so you cannot change them here.
+        Change them on that website, or turn off this setting in its card Previews of pull requests.
+      </p>
+    </div>
   );
 }

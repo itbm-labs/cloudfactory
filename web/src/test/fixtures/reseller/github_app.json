@@ -1,0 +1,7 @@
+{
+    "request": "GET /github/app",
+    "status": 403,
+    "body": {
+        "message": "Only administrators can do this."
+    }
+}

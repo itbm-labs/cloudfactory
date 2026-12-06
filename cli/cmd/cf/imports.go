@@ -281,10 +281,15 @@ func (a *app) importCreate(ctx context.Context, args []string) error {
 	return a.waitImport(ctx, id, "ready")
 }
 
-// uploadArchive sends a file to the panel in parts, from the offset that the panel has. When
-// the panel has a different offset, for example after a connection error, the command
-// continues from the offset of the panel.
+// uploadArchive sends the archive of an import to the panel in parts (uploadParts).
 func (a *app) uploadArchive(ctx context.Context, id, path string, size, from int64) error {
+	return a.uploadParts(ctx, "/imports/"+url.PathEscape(id)+"/archive", path, size, from)
+}
+
+// uploadParts sends a file to the panel in parts, from the offset that the panel has. When
+// the panel has a different offset, for example after a connection error, the command
+// continues from the offset of the panel. route is the route of the parts.
+func (a *app) uploadParts(ctx context.Context, route, path string, size, from int64) error {
 	f, err := os.Open(path)
 	if err != nil {
 		return err
@@ -307,7 +312,7 @@ func (a *app) uploadArchive(ctx context.Context, id, path string, size, from int
 		var out struct {
 			ReceivedBytes int64 `json:"receivedBytes"`
 		}
-		err = a.api.SendBytes(ctx, http.MethodPut, "/imports/"+url.PathEscape(id)+"/archive", url.Values{"offset": {strconv.FormatInt(offset, 10)}}, buf[:n], &out)
+		err = a.api.SendBytes(ctx, http.MethodPut, route, url.Values{"offset": {strconv.FormatInt(offset, 10)}}, buf[:n], &out)
 		var apiErr *client.Error
 		if errors.As(err, &apiErr) && apiErr.Status == http.StatusConflict {
 			// The panel has a different part of the file.

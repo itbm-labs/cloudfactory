@@ -1,0 +1,22 @@
+{
+    "request": "GET /github/installations/01m7cqzs80tqfh6k0000000001/branches?repository=acme-example%2Fapi",
+    "status": 200,
+    "body": {
+        "data": [
+            {
+                "name": "main",
+                "protected": true
+            },
+            {
+                "name": "develop",
+                "protected": false
+            },
+            {
+                "name": "feature/invoice-csv",
+                "protected": false
+            }
+        ],
+        "defaultBranch": "main",
+        "truncated": false
+    }
+}

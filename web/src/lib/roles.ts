@@ -46,6 +46,7 @@ export interface NavSection {
 
 const hosting = (websites: string, jobs: string): NavEntry[] => [
   { to: "/websites", label: websites, icon: "websites", scope: "websites" },
+  { to: "/projects", label: "Projects", icon: "projects", scope: "websites" },
   { to: "/files", label: "Files", icon: "files", scope: "websites" },
   { to: "/databases", label: "Databases", icon: "databases", scope: "databases" },
   { to: "/storage", label: "Storage", icon: "storage", scope: "storage" },

@@ -1,0 +1,84 @@
+syntax = "proto3";
+
+// Log forwarding (docs/log-forwarding.md). The agent sends the access log of a website, and the
+// output and the errors of its containers, to services of the customer: a syslog server over
+// TLS, Grafana Loki, or an HTTP log intake. The worker of the agent sends the entries. It
+// connects only to public addresses.
+package cloudfactory.agent.v1;
+
+option go_package = "github.com/itbm/cloudfactory/agent/gen/cloudfactory/agent/v1;agentv1";
+
+// LogForwarder is one destination of the logs of a website.
+message LogForwarder {
+  // The ID of the forwarder in the panel.
+  string id = 1;
+  // "syslog", "loki" or "http".
+  string kind = 2;
+  // syslog: "syslog+tls://host:port". loki: the HTTPS address of the push API, which ends with
+  // "/loki/api/v1/push". http: an HTTPS address. The address has no user name and no password.
+  string url = 3;
+  // The logs to send: "access", "output" and "error".
+  repeated string sources = 4;
+  // False: the agent keeps the forwarder and sends nothing.
+  bool enabled = 5;
+  LogForwarderCredentials credentials = 6;
+}
+
+// LogForwarderCredentials are the credentials of a forwarder. syslog has none. loki has a user
+// name and a password (basic authentication) or a token (bearer), and an optional tenant
+// (X-Scope-OrgID). http has one header, for example "Authorization: Bearer ...".
+message LogForwarderCredentials {
+  string username = 1;
+  string password = 2;
+  string token = 3;
+  string tenant = 4;
+  string header_name = 5;
+  string header_value = 6;
+}
+
+// SetLogForwarding sets all forwarders of a website. A forwarder that the agent has and that is
+// not in the list stops. An empty list stops all forwarders of the website.
+message SetLogForwardingRequest {
+  string job_id = 1;
+  string website_id = 2;
+  // The Unix user of the website. The agent reads the log of the containers as this user.
+  string unix_user = 3;
+  // The name of the website, for example "shop.example.com". It is in each entry.
+  string website_name = 4;
+  repeated LogForwarder forwarders = 5;
+}
+
+message GetLogForwardingRequest {
+  string website_id = 1;
+}
+
+// LogForwardingState is the state of each forwarder of a website that sends now, since the
+// start of the agent.
+message LogForwardingState {
+  repeated LogForwarderState forwarders = 1;
+}
+
+message LogForwarderState {
+  string id = 1;
+  // The entries that the destination accepted.
+  int64 sent = 2;
+  // The entries that the agent dropped: the queue was full, or the destination refused them.
+  int64 dropped = 3;
+  // The error of the last attempt, with no credentials. Empty after a successful attempt.
+  string last_error = 4;
+  // The time of the last batch that the destination accepted (RFC 3339), or empty.
+  string last_sent_at = 5;
+}
+
+// TestLogForwarderRequest sends one test entry to a forwarder now. The forwarder does not need
+// to be on the agent: the panel sends its current values.
+message TestLogForwarderRequest {
+  string website_id = 1;
+  string website_name = 2;
+  LogForwarder forwarder = 3;
+}
+
+message TestLogForwarderResult {
+  // The error for people, or empty when the destination accepted the entry.
+  string error = 1;
+}

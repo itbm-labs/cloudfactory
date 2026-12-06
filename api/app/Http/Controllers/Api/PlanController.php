@@ -6,20 +6,25 @@ use App\Enums\AgentAction;
 use App\Enums\JobState;
 use App\Http\Controllers\Controller;
 use App\Models\AgentJob;
+use App\Models\Customer;
 use App\Models\DatabaseServer;
 use App\Models\Plan;
 use App\Models\Website;
+use App\Plans\Features\PhpWorkers;
 use App\Plans\PlanAccess;
 use App\Plans\PlanFeature;
 use App\Plans\PlanFeatures;
 use App\Plans\ResellerPlanFit;
 use App\Plans\WebsiteLimits;
+use App\Plans\WordPressDefaults;
 use App\Services\Audit;
+use App\Services\BandwidthBlocks;
 use App\Services\JobDispatcher;
 use App\Validation\Input;
 use App\Validation\PhpIni;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -58,8 +63,11 @@ class PlanController extends Controller
         $resellerId = PlanAccess::resellerOfNew($request->user());
         $plan = new Plan([...self::validated($request), 'reseller_id' => $resellerId]);
         self::refuseGroupOfResellerPlan($plan);
-        ResellerPlanFit::check($plan, $request->user()->isAdministrator());
-        $plan->save();
+        DB::transaction(function () use ($plan, $request) {
+            self::lockParent($plan);
+            ResellerPlanFit::check($plan, $request->user()->isAdministrator());
+            $plan->save();
+        });
         Audit::record($request, 'Created plan', $plan->name, $plan->reseller_id);
 
         return response()->json(self::present($plan), 201);
@@ -72,7 +80,6 @@ class PlanController extends Controller
         $oldDatabaseLimits = $plan->database_limits;
         $new = self::validated($request, $plan);
         self::refuseGroupOfResellerPlan((clone $plan)->fill($new));
-        ResellerPlanFit::check((clone $plan)->fill($new), $request->user()->isAdministrator());
         // The database servers that get the new limits: those with the limits of the plan. A
         // database server with limits that an administrator set for it keeps them.
         $databaseServers = isset($new['database_limits']) && $new['database_limits'] != $oldDatabaseLimits
@@ -84,12 +91,18 @@ class PlanController extends Controller
         if ($busy) {
             throw ValidationException::withMessages(['databaseLimits' => "A change of the database server {$databaseServers->firstWhere('id', $busy)->name} is in progress. Wait until it is complete, then change the limits of the plan."]);
         }
-        $plan->update($new);
+        $oldWorkers = PhpWorkers::limitOf($plan);
+        DB::transaction(function () use ($plan, $new, $request) {
+            self::lockParent($plan);
+            Plan::whereKey($plan->id)->lockForUpdate()->firstOrFail();
+            ResellerPlanFit::check((clone $plan)->fill($new), $request->user()->isAdministrator());
+            $plan->update($new);
+        });
         Audit::record($request, 'Changed plan', $plan->name, $plan->reseller_id);
         // Batch 1, finding 8: the websites of the plan get the new limits and extensions. A
         // website with limits that an administrator set for it keeps them.
         foreach ($plan->websites()->with(['image', 'domains', 'server'])->get() as $website) {
-            self::applyPlan($this->jobs, $website, $plan, $website->limits == $oldLimits);
+            self::applyPlan($this->jobs, $website, $plan, $website->limits == $oldLimits, $oldWorkers);
         }
         // The database servers of the plan get the new limits in the same way. The agent
         // restarts a database server to apply them.
@@ -104,11 +117,34 @@ class PlanController extends Controller
     public function destroy(Request $request, string $id): JsonResponse
     {
         $plan = PlanAccess::findToChange($request->user(), $id);
-        PlanAccess::refuseInUse($plan);
-        $plan->delete();
+        // The lock waits for a change of a customer to this plan (CustomerController::update).
+        DB::transaction(function () use ($plan) {
+            Plan::whereKey($plan->id)->lockForUpdate()->firstOrFail();
+            PlanAccess::refuseInUse($plan);
+            $plan->delete();
+        });
         Audit::record($request, 'Deleted plan', $plan->name, $plan->reseller_id);
 
         return response()->json(null, 204);
+    }
+
+    /**
+     * Locks the rows that the check of a plan of a reseller reads (ResellerPlanFit), until the end
+     * of the transaction: the reseller with the resellers above it (Customer::lockForLimits), and
+     * the plan of the reseller. A change of the plan of the reseller (CustomerController::update)
+     * and a change of the values of that plan take the same locks. Thus the plan that the
+     * reseller makes or changes cannot pass against values that change at the same time. A plan
+     * of the provider has nothing to lock here.
+     */
+    private static function lockParent(Plan $plan): void
+    {
+        if ($plan->reseller_id === null) {
+            return;
+        }
+        $reseller = Customer::lockForLimits($plan->reseller_id);
+        if ($reseller->plan_id !== null) {
+            Plan::whereKey($reseller->plan_id)->lockForUpdate()->first();
+        }
     }
 
     /**
@@ -128,6 +164,8 @@ class PlanController extends Controller
     {
         $d = $request->validate([
             ...PlanFeatures::rules(),
+            // The plugins and the theme of each new WordPress site of the plan.
+            ...WordPressDefaults::rules(),
             'name' => ['required', 'string', 'max:100'],
             'websites' => ['required', 'integer', 'min:1', 'max:1000000'],
             'mailboxes' => ['required', 'integer', 'min:0', 'max:1000000'],
@@ -142,7 +180,8 @@ class PlanController extends Controller
             ...WebsiteLimits::rules(),
             'limits.processes' => ['required', 'integer', 'gt:0'],
             // The traffic of each website in a calendar month. 0 or none is no limit. The panel
-            // shows the traffic and alerts near the limit. It does not stop the website.
+            // shows the traffic and alerts near the limit. At the limit, the edge proxy blocks
+            // the visitors of the website until the next month (BandwidthBlocks).
             'limits.bandwidthBytes' => ['sometimes', 'integer', 'min:0'],
             // The number of database servers of a customer with the plan, and the limits of
             // each database server with the plan. A request with none keeps the values of the
@@ -182,6 +221,7 @@ class PlanController extends Controller
             ...(array_key_exists('serverGroupId', $d) ? ['server_group_id' => $d['serverGroupId']] : []),
             // The switches and limits: a request can give only some of them.
             'features' => PlanFeatures::merge($d['features'] ?? [], $plan->features ?? []),
+            ...WordPressDefaults::fromRequest($d),
             ...(isset($d['databaseLimits']) ? ['database_limits' => [
                 'vcpus' => (float) $d['databaseLimits']['vcpus'],
                 'memoryBytes' => (int) $d['databaseLimits']['memoryBytes'],
@@ -204,12 +244,15 @@ class PlanController extends Controller
 
     /**
      * Gives a website the limits and the extensions of its plan, and sends the changes to the
-     * agent. A website keeps only the extensions that the plan has.
+     * agent. A website keeps only the extensions that the plan has. A new bandwidth limit can
+     * start or end the bandwidth block of the website.
      */
-    public static function applyPlan(JobDispatcher $jobs, Website $website, Plan $plan, bool $limits = true): void
+    public static function applyPlan(JobDispatcher $jobs, Website $website, Plan $plan, bool $limits = true, ?int $oldWorkers = null): void
     {
         $extensions = array_values(array_intersect($website->extensions, $plan->php_extensions));
         $limitsChanged = $limits && $website->limits != $plan->limits;
+        // $oldWorkers is the PHP worker limit of the plan before the change.
+        $workersChanged = $oldWorkers !== null && PhpWorkers::of($website, $oldWorkers) !== PhpWorkers::of($website->setRelation('plan', $plan));
         $extensionsChanged = $extensions !== array_values($website->extensions);
         $oldMemory = (int) ($website->limits['memoryBytes'] ?? 0);
         $website->update(array_filter([
@@ -218,9 +261,10 @@ class PlanController extends Controller
         ], fn ($v) => $v !== null));
         if ($limitsChanged) {
             $jobs->dispatch($website->server, AgentAction::SetLimits, ['websiteId' => $website->id, 'unixUser' => $website->unix_user, 'limits' => $website->limits], 'Apply resource limits', $website);
+            app(BandwidthBlocks::class)->sync($website);
         }
-        if ($extensionsChanged) {
-            self::applyRuntime($jobs, $website, 'Apply PHP extensions of the plan');
+        if ($extensionsChanged || $workersChanged) {
+            self::applyRuntime($jobs, $website, $extensionsChanged ? 'Apply PHP extensions of the plan' : 'Apply PHP workers of the plan');
         } elseif ($limitsChanged) {
             self::applyMemoryToPhpIni($jobs, $website, $oldMemory);
         }
@@ -273,6 +317,8 @@ class PlanController extends Controller
             'networks' => $p->networks ?? 0,
             // The server group of the new websites of the plan. Null: each server that is not reserved.
             'serverGroupId' => $p->server_group_id,
+            // The plugins and the theme from WordPress.org of each new WordPress site of the plan.
+            'wordpressDefaults' => WordPressDefaults::of($p),
             // The value of each switch and limit (GET /v1/plan-features).
             'features' => (object) PlanFeatures::values($p->features),
         ];

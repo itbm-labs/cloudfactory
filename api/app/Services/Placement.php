@@ -8,6 +8,7 @@ use App\Models\Server;
 use App\Models\ServerGroup;
 use App\Models\Setting;
 use App\Models\UsageAlert;
+use Closure;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
@@ -32,7 +33,9 @@ use Illuminate\Validation\ValidationException;
  *   samples comes after the servers with a load, by the number of websites.
  * - "random": a random server.
  *
- * The image of a pack goes only to a server whose agent loaded the pack.
+ * The image of a pack goes only to a server whose agent loaded the pack. A caller can give a
+ * preference, for example the servers that can install an app: a server with the preference comes
+ * first, when one can run the image.
  */
 class Placement
 {
@@ -61,9 +64,11 @@ class Placement
      * server outside the group. Only an administrator sees the name of the group in the error:
      * the customers and the resellers do not see the server groups.
      *
+     * @param  (Closure(Server): bool)|null  $prefer  True for a server that comes first.
+     *
      * @throws ValidationException
      */
-    public static function forWebsite(Plan $plan, Image $image, bool $administrator = false, ?Carbon $now = null): ?Server
+    public static function forWebsite(Plan $plan, Image $image, bool $administrator = false, ?Carbon $now = null, ?Closure $prefer = null): ?Server
     {
         $groupId = $plan->placementGroupId();
         $group = $groupId ? ServerGroup::find($groupId) : null;
@@ -85,7 +90,8 @@ class Placement
             default => $servers,
         };
 
-        return $servers->first(fn (Server $s) => $s->canRun($image)) ?? $servers->first();
+        return ($prefer ? $servers->first(fn (Server $s) => $s->canRun($image) && $prefer($s)) : null)
+            ?? $servers->first(fn (Server $s) => $s->canRun($image)) ?? $servers->first();
     }
 
     /**

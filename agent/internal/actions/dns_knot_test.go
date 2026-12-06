@@ -8,6 +8,7 @@ import (
 	"crypto/rand"
 	"crypto/x509"
 	"encoding/binary"
+	"encoding/json"
 	"encoding/pem"
 	"fmt"
 	"io"
@@ -136,6 +137,12 @@ func TestKnotServer(t *testing.T) {
 		"www.example.com CNAME":     "example.com.",
 		"_sip._tcp.example.com SRV": "10 5 5060 sip.voice.example.",
 		"x.dev.example.com A":       "198.51.100.7",
+		"example.com HTTPS":         "1 . alpn=h3,h2 ipv4hint=203.0.113.10 ipv6hint=2001:db8::10",
+		"cdn.example.com HTTPS":     "0 cdn.provider.example.",
+		"_dns.example.com SVCB":     "1 dns.example.net. mandatory=alpn,port alpn=dot port=853",
+		"shop.example.com DS":       "12345 13 2 D0BAF129E411F0ADCAB4CE8D1A821803AF18DFDB101C50269A11F61F67FEBEFF",
+		// kdig gives the data of a TLSA record in upper case.
+		"_443._tcp.example.com TLSA": "3 1 1 2236BC74006FA2D31E9FC6A3C62AE7056DBA0722F215F68B243F81E6A733EE66",
 	} {
 		if out := dig(strings.Fields(query)...); !strings.Contains(out, want) || !strings.Contains(out, "status: NOERROR") {
 			t.Errorf("%s: no %q in:\n%s", query, want, out)
@@ -296,6 +303,88 @@ func TestKnotServer(t *testing.T) {
 	if keys, err := d.dnsKeys(ctx, "second.example"); err == nil && len(keys) != 0 {
 		t.Errorf("the keys of a removed zone: %v", keys)
 	}
+}
+
+// Knot loads each value of the new record types that the agent writes: the valid examples of
+// the rules in schema/input-vectors.json, and the forms that the panel keeps in
+// schema/dns-record-vectors.json. A value that a rule accepts and Knot refuses would stop the
+// zone of the customer at the step "Load zones".
+func TestKnotLoadsEachValueOfTheNewTypes(t *testing.T) {
+	d, _ := knotServer(t)
+	ctx := context.Background()
+	var inputs struct {
+		Rules map[string]struct{ Valid []json.RawMessage }
+	}
+	var stored struct {
+		Records []struct {
+			Type, Name, Value string
+			Priority          int
+			Stored            *string
+		}
+	}
+	for path, v := range map[string]any{"../../../schema/input-vectors.json": &inputs, "../../../schema/dns-record-vectors.json": &stored} {
+		b, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := json.Unmarshal(b, v); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var records []dnsRecord
+	for rule, r := range map[string]dnsRecord{"dnsDs": {Name: "shop", Type: "DS"}, "dnsTlsa": {Name: "_443._tcp", Type: "TLSA"}, "dnsSvcb": {Name: "@", Type: "HTTPS", Priority: 1}} {
+		for _, raw := range inputs.Rules[rule].Valid {
+			r.Value = vectorText(t, raw)
+			records = append(records, r)
+		}
+	}
+	for _, c := range stored.Records {
+		if c.Stored != nil {
+			records = append(records, dnsRecord{Name: c.Name, Type: c.Type, Value: *c.Stored, Priority: c.Priority})
+		}
+	}
+	for i, r := range records {
+		r.TTL = 3600
+		// Only the values that the agent writes. TestRenderRecordAgreesWithThePanel checks
+		// that the agent writes each value that the panel keeps.
+		if _, err := renderRecord("example.com", r); err != nil {
+			continue
+		}
+		z := exampleZone()
+		z.Serial += int64(i)
+		// The NS record of the delegation of a DS record.
+		z.Records = append(z.Records[:2], dnsRecord{Name: "shop", Type: "NS", TTL: 3600, Value: "ns1.shop-dns.example"}, r)
+		if err := d.writeDnsZones(ctx, []dnsZone{z}); err != nil {
+			t.Fatalf("%s %s %q: %v", r.Name, r.Type, r.Value, err)
+		}
+		if err := d.loadDnsZones(ctx, []string{z.Name}); err != nil {
+			t.Errorf("%s %s %d %q: Knot does not load the value: %v", r.Name, r.Type, r.Priority, r.Value, err)
+		}
+	}
+}
+
+// vectorText gives the text of one example of schema/input-vectors.json: a string, or
+// {"repeat": [...]} with strings and [string, number] pairs.
+func vectorText(t *testing.T, raw json.RawMessage) string {
+	t.Helper()
+	var plain string
+	if json.Unmarshal(raw, &plain) == nil {
+		return plain
+	}
+	var parts struct{ Repeat []any }
+	if err := json.Unmarshal(raw, &parts); err != nil {
+		t.Fatal(err)
+	}
+	var out strings.Builder
+	for _, part := range parts.Repeat {
+		switch p := part.(type) {
+		case string:
+			out.WriteString(p)
+		case []any:
+			out.WriteString(strings.Repeat(p[0].(string), int(p[1].(float64))))
+		}
+	}
+	return out.String()
 }
 
 // Knot refuses a zone with a record that the rules of DNS do not allow. The job then fails.

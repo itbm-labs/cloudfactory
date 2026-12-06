@@ -68,7 +68,7 @@ func TestSecurityRoutesHaveTheOrderOfTheProtection(t *testing.T) {
 		`"match":[{"not":[{"remote_ip":{"ranges":["203.0.113.0/24"]}}]}]`,
 		// Each website has its own counters.
 		`"rate_limits":{"cf-` + securedID + `":{"key":"{http.request.remote.host}","max_events":10,"window":"1m"}}`,
-		`"match":[{"method":["POST"],"path":["/wp-login.php","/xmlrpc.php"]}]`,
+		`"match":[{"method":["POST"],"path":["/wp-login.php","/wp-login.php*","/xmlrpc.php","/xmlrpc.php*"]}]`,
 		// A directory is the path with no "/" and all paths in it.
 		`"match":[{"path":["/staging","/staging/*"]}]`,
 		`"password":"$2y$10$rwv0zN7amtbNiLIYD4lBl.AIDGf.p4y0hHxXqLDrkhORIHaBKMPuS","username":"client"`,
@@ -76,7 +76,7 @@ func TestSecurityRoutesHaveTheOrderOfTheProtection(t *testing.T) {
 		// The transaction ID starts with the ID of the website. The website does not get it.
 		`"X-Cf-Firewall-Id":["` + securedID + `-{http.request.uuid}"]`,
 		`"tx_id_req_header":"X-Cf-Firewall-Id"`,
-		`"headers":{"request":{"delete":["X-Cf-Firewall-Id"]}}`,
+		`"headers":{"request":{"delete":["X-Cf-Firewall-Id"],"set":{"X-Cloudfactory-Static":["{http.vars.cf_static}"]}}}`,
 		`SecRuleRemoveById 920450 942100"`,
 	} {
 		if !strings.Contains(text, want) {

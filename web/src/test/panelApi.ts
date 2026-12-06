@@ -5,6 +5,7 @@
 
 import { vi } from "vitest";
 import { getState, refresh, resetState, signIn, signOut } from "../api/store";
+import { page } from "../api/panelUpdate";
 import type { Role, Website } from "../api/types";
 
 type Answer = { status: number; body: unknown };
@@ -98,6 +99,7 @@ export async function signedIn(role: Role): Promise<PanelApi> {
 
 /** Signs out and removes the fake API. Call it after each test. */
 export function reset() {
+  page.version = undefined;
   signOut();
   resetState();
   vi.unstubAllGlobals();

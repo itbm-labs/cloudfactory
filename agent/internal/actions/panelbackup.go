@@ -160,23 +160,34 @@ func (d *Deps) dumpPanel(ctx context.Context) (panelDumpOut, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return panelDumpOut{}, err
 	}
-	args, err := d.panelDatabaseExec("pg_dump", "--format=custom", "--username="+quadlet.PanelDatabaseName, "--dbname="+quadlet.PanelDatabaseName)
-	if err != nil {
+	// An update of the panel can stop the database (panelupdate.go).
+	d.panelMu.Lock()
+	defer d.panelMu.Unlock()
+	if err := d.dumpPanelDatabase(ctx, d.panelDumpFile()); err != nil {
 		return panelDumpOut{}, err
 	}
-	f, err := os.OpenFile(d.panelDumpFile(), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	ca, err := os.Lstat(d.panelCADir())
+	return panelDumpOut{CA: err == nil && ca.IsDir()}, nil
+}
+
+// dumpPanelDatabase writes a dump of the panel database to a new file that only root can read.
+func (d *Deps) dumpPanelDatabase(ctx context.Context, path string) error {
+	args, err := d.panelDatabaseExec("pg_dump", "--format=custom", "--username="+quadlet.PanelDatabaseName, "--dbname="+quadlet.PanelDatabaseName)
 	if err != nil {
-		return panelDumpOut{}, err
+		return err
+	}
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if err != nil {
+		return err
 	}
 	err = d.Run.Stream(ctx, nil, f, "runuser", args...)
 	if cerr := f.Close(); err == nil {
 		err = cerr
 	}
 	if err != nil {
-		return panelDumpOut{}, fmt.Errorf("dump the panel database: %w", err)
+		return fmt.Errorf("dump the panel database: %w", err)
 	}
-	ca, err := os.Lstat(d.panelCADir())
-	return panelDumpOut{CA: err == nil && ca.IsDir()}, nil
+	return nil
 }
 
 // removePanelDump removes the dump of the panel database.

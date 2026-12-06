@@ -18,7 +18,8 @@ import (
 // The route of a website with protection is a subroute. The edge proxy applies the parts in
 // this order, before the request goes to the website container:
 //
-//  1. The IP address rules: the block list, then the allow list. Status 403.
+//  1. The IP address rules: the block list, the allow list, then the allow list of the
+//     administration of WordPress. Status 403.
 //  2. The sign-in limit: POST requests to the sign-in paths from one IP address. Status 429.
 //  3. The password-protected paths: HTTP basic authentication. Status 401.
 //  4. The firewall: Coraza with the OWASP Core Rule Set (CRS). Status 403 in the mode "block".
@@ -65,7 +66,28 @@ type Security struct {
 	// SignInPaths. 0 is no limit.
 	SignInLimit int
 	SignInPaths []string
+	// AdminAllow are the IP addresses and ranges that can open the administration of
+	// WordPress (wordPressAdminPaths). No value: each address can open it.
+	AdminAllow []string
 }
+
+// wordPressAdminPaths are the paths of the administration of WordPress, also of a WordPress
+// in a directory. "*/wp-login.php*" is a substring match: PHP also runs wp-login.php for
+// /wp-login.php/x (PATH_INFO), and FrankenPHP for /wp-login.phpx (split_path .php). The
+// cleaned path of each request agrees, so "//", "/./" and the letter case do not help.
+//
+// wordPressAdminOpen are the scripts in it that the pages of a site use, so they stay open:
+// the Ajax requests and the forms of the visitors. A path with two ".php"
+// (wordPressScriptInPath) does not stay open, because PHP runs the first script, for example
+// /wp-admin/options.php/wp-admin/admin-ajax.php runs options.php. The flag "s" lets ".*" also
+// match a new line, for example %0a in /wp-admin/options.php/%0a/wp-admin/admin-ajax.php. The password form of a
+// post (wp-login.php?action=postpass) is not open, so the visitors from other addresses
+// cannot open a post with a password.
+var (
+	wordPressAdminPaths   = []string{"*/wp-admin", "*/wp-admin/*", "*/wp-login.php*"}
+	wordPressAdminOpen    = []string{"*/wp-admin/admin-ajax.php", "*/wp-admin/admin-post.php"}
+	wordPressScriptInPath = `(?is)\.php.*\.php`
+)
 
 // ProtectedPath is a path with HTTP basic authentication.
 type ProtectedPath struct {
@@ -85,7 +107,7 @@ func (s *Security) active() bool {
 		return false
 	}
 	return s.firewallOn() || len(s.Allow) > 0 || len(s.Block) > 0 || len(s.ProtectedPaths) > 0 ||
-		(s.SignInLimit > 0 && len(s.SignInPaths) > 0)
+		(s.SignInLimit > 0 && len(s.SignInPaths) > 0) || len(s.AdminAllow) > 0
 }
 
 func (s *Security) firewallOn() bool {
@@ -124,6 +146,22 @@ func pathPatterns(paths []string) []string {
 	}
 	slices.Sort(out)
 	return slices.Compact(out)
+}
+
+// scriptPatterns gives the patterns of pathPatterns, and for a path of a PHP script also the
+// paths after it: PHP runs /wp-login.php for /wp-login.php/x (PATH_INFO), and FrankenPHP for
+// /wp-login.phpx (split_path .php). Thus the sign-in limit and a password-protected script
+// also apply to these paths.
+func scriptPatterns(paths []string) []string {
+	out := pathPatterns(paths)
+	for _, p := range out {
+		// Caddy and FrankenPHP compare the paths with no difference between the letter cases.
+		if strings.HasSuffix(strings.ToLower(p), ".php") && !strings.Contains(p, "*") {
+			out = append(out, p+"*")
+		}
+	}
+	slices.Sort(out)
+	return out
 }
 
 // FirewallDirectives gives the directives of the firewall for a mode and the rules that a
@@ -188,9 +226,15 @@ func securityRoutes(websiteID string, s *Security) []any {
 	if len(s.Allow) > 0 {
 		routes = append(routes, deny(map[string]any{"not": []any{map[string]any{"remote_ip": map[string]any{"ranges": s.Allow}}}}))
 	}
+	if len(s.AdminAllow) > 0 {
+		routes = append(routes, deny(map[string]any{"path": wordPressAdminPaths, "not": []any{
+			map[string]any{"path": wordPressAdminOpen, "not": []any{map[string]any{"path_regexp": map[string]any{"pattern": wordPressScriptInPath}}}},
+			map[string]any{"remote_ip": map[string]any{"ranges": s.AdminAllow}},
+		}}))
+	}
 	if s.SignInLimit > 0 && len(s.SignInPaths) > 0 {
 		routes = append(routes, map[string]any{
-			"match": []any{map[string]any{"method": []string{"POST"}, "path": pathPatterns(s.SignInPaths)}},
+			"match": []any{map[string]any{"method": []string{"POST"}, "path": scriptPatterns(s.SignInPaths)}},
 			"handle": []any{map[string]any{
 				"handler": "rate_limit",
 				// The rate limit module keeps the counters of a zone by its name, for all routes.
@@ -209,7 +253,7 @@ func securityRoutes(websiteID string, s *Security) []any {
 			accounts = append(accounts, map[string]any{"username": u.Name, "password": u.PasswordHash})
 		}
 		routes = append(routes, map[string]any{
-			"match": []any{map[string]any{"path": pathPatterns([]string{p.Path})}},
+			"match": []any{map[string]any{"path": scriptPatterns([]string{p.Path})}},
 			"handle": []any{map[string]any{
 				"handler": "authentication",
 				"providers": map[string]any{"http_basic": map[string]any{

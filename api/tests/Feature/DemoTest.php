@@ -13,12 +13,15 @@ use App\Models\Database;
 use App\Models\Image;
 use App\Models\MailDomain;
 use App\Models\Server;
+use App\Models\Setting;
 use App\Models\User;
 use App\Models\Website;
 use App\Providers\DemoServiceProvider;
 use App\Services\AgentClient;
 use App\Services\JobOutcome;
+use App\Services\PanelUpdates;
 use Database\Seeders\DemoSeeder;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
 
@@ -216,6 +219,29 @@ class DemoTest extends TestCase
         $this->assertSame(['podman'], array_column($server->fresh()->pending_updates, 'name'));
     }
 
+    /** G20: the demo agent runs each stage of an update of the panel, and the new agent reports. */
+    public function test_the_demo_agent_updates_the_panel(): void
+    {
+        $this->seed(DemoSeeder::class);
+        config(['cloudfactory.agent.latest_version' => DemoSeeder::AGENT]);
+        $this->signInAs('admin@example.com');
+        $release = $this->getJson('/api/v1/panel/update')->assertOk()->assertJsonPath('blocked', null)->json('release.version');
+
+        $jobId = $this->postJson('/api/v1/panel/update', ['version' => $release])->assertStatus(202)->json('job.id');
+        $actions = [];
+        while ($jobId !== null && count($actions) < 5) {
+            $job = $this->runJob($jobId);
+            $this->assertSame(JobState::Succeeded, $job->state);
+            $actions[] = $job->action->value;
+            $jobId = Setting::get(PanelUpdates::SETTING)['jobId'];
+            if ($jobId === $job->id) {
+                break;
+            }
+        }
+        $this->assertSame(['CheckPanelUpdate', 'BackupPanel', 'UpdateAgent', 'UpdatePanel'], $actions);
+        $this->getJson('/api/v1/panel/update')->assertJsonPath('update.state', 'done')->assertJsonPath('update.toVersion', $release);
+    }
+
     /**
      * The tests of the web panel use files with the answers of the API. This test fails when an
      * answer has a field that the files do not have, or the reverse. Then run
@@ -248,6 +274,56 @@ class DemoTest extends TestCase
             sort($sorted, SORT_STRING);
             $this->assertSame($sorted, $paths, 'Put the paths of Fixtures in alphabetical order.');
         }
+    }
+
+    /** The live view of the web panel asks for the new entries each 3 seconds. */
+    public function test_a_search_for_new_entries_gets_requests_of_the_last_second(): void
+    {
+        $this->seed(DemoSeeder::class);
+        $this->signInAs('owner@example.com');
+        $website = Website::where('name', 'api.acme.example.com')->firstOrFail();
+        $base = "/api/v1/websites/{$website->id}/logs";
+        $from = urlencode('2026-11-14T09:59:30Z');
+        // The entries of a search that have a time in a second, for example "2026-11-14T10:00:06".
+        $in = fn (string $second, string $path) => array_values(array_filter(
+            $this->getJson($path)->assertOk()->json('entries'),
+            fn (array $e) => str_starts_with($e['at'], $second),
+        ));
+        $now = fn (string $query) => $in('2026-11-14T10:00:06', "{$base}?{$query}");
+        $requests = fn (array $entries) => count(array_filter($entries, fn (array $e) => $e['source'] === 'access'));
+
+        Carbon::setTestNow(Carbon::parse('2026-11-14 10:00:07.250', 'UTC'));
+        $new = $now("from={$from}&limit=500");
+        $this->assertContains($requests($new), [1, 2]);
+        // Another search in the same second gets the same entries with the same times.
+        Carbon::setTestNow(Carbon::parse('2026-11-14 10:00:07.010', 'UTC'));
+        $this->assertSame($new, $now("from={$from}&limit=500"));
+        Carbon::setTestNow(Carbon::parse('2026-11-14 10:00:07.990', 'UTC'));
+        $this->assertSame($new, $now("from={$from}&limit=500"));
+
+        // The other searches do not get them, and the fixtures do not change.
+        $this->assertSame([], $now('limit=500'));
+        $this->assertSame([], $now('from='.urlencode('2026-11-14T09:00:00Z').'&limit=500'));
+        $this->assertSame([], $now("from={$from}&limit=500&summary=1"));
+        $early = urlencode('2026-11-14T09:40:00Z');
+        $next = $this->getJson("{$base}?from={$early}&limit=1&summary=1")->assertOk()->json('next');
+        $this->assertSame([], $now("from={$early}&limit=500&cursor={$next}"));
+
+        // The filters apply to them, and the next second has different requests.
+        $this->assertSame([], $now("from={$from}&limit=500&q=".urlencode('"no such text"')));
+        Carbon::setTestNow(Carbon::parse('2026-11-14 10:00:10.900', 'UTC'));
+        $later = $in('2026-11-14T10:00:09', "{$base}?from={$from}&limit=500");
+        $this->assertContains($requests($later), [1, 2]);
+        $this->assertNotEquals(array_column($new, 'access'), array_column($later, 'access'));
+
+        // The server log gets them too. It has a sample entry in the same second.
+        $this->signInAs('admin@example.com');
+        $server = Server::where('name', 'web-1')->firstOrFail();
+        $log = "/api/v1/servers/{$server->id}/access-log";
+        $plain = $in('2026-11-14T10:00:09', "{$log}?limit=500");
+        $live = $in('2026-11-14T10:00:09', "{$log}?from={$from}&limit=500");
+        $this->assertContains(count(array_filter($live, fn (array $e) => ! in_array($e, $plain, true))), [1, 2]);
+        $this->assertCount(count($plain), array_filter($plain, fn (array $e) => in_array($e, $live, true)));
     }
 
     public function test_the_demo_agent_has_files_logs_cron_jobs_and_deploys(): void

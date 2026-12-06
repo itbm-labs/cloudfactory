@@ -11,7 +11,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * FR-206: WordPress in the document root of a website. The agent reports the versions of
  * WordPress, of the plugins and of the themes, and the available updates.
  */
-#[Fillable(['website_id', 'database_id', 'status', 'version', 'core_minor', 'core_latest', 'plugins', 'themes', 'site_url', 'admin_user',
+#[Fillable(['website_id', 'database_id', 'status', 'version', 'core_minor', 'core_latest', 'plugins', 'themes', 'users', 'debug', 'site_url', 'admin_user',
     'checked_at', 'auto_checked_at', 'auto_update_core', 'auto_update_plugins', 'auto_update_themes', 'last_update', 'restore_point', 'error', 'pending_install'])]
 class WordPressSite extends Model
 {
@@ -40,6 +40,8 @@ class WordPressSite extends Model
         return [
             'plugins' => 'array',
             'themes' => 'array',
+            'users' => 'array',
+            'debug' => 'boolean',
             'last_update' => 'array',
             'restore_point' => 'array',
             'pending_install' => 'encrypted:array',

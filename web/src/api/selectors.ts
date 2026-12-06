@@ -1,6 +1,6 @@
 // Values that the UI derives from the state.
 
-import type { AttentionItem, RuntimeImage, SearchResult, Server, State, Website } from "./types";
+import type { AttentionItem, RuntimeImage, SearchResult, Server, State, UnappliedLimit, Website } from "./types";
 import { daysUntil, longDate } from "../lib/format";
 
 export const imageOf = (s: State, w: Website): RuntimeImage | undefined => s.images.find((i) => i.id === w.runtime.imageId);
@@ -58,12 +58,27 @@ export function contextCustomers(s: State) {
   return s.customers.filter((c) => inContext(s, c.id));
 }
 
+/**
+ * True when the server of the website does not apply the limit now (audit item U4). The agent
+ * reports only a limit above 0, and a files limit of 0 is the limit from the disk limit. Thus a
+ * limit that becomes 0 has no note before the next report.
+ */
+export function limitNotApplied(w: Pick<Website, "limits" | "limitsNotApplied">, limit: UnappliedLimit): boolean {
+  const value = limit === "inodes" ? w.limits.inodes || w.limits.diskBytes : w.limits[limit];
+  return !!value && !!w.limitsNotApplied?.includes(limit);
+}
+
 export function attention(s: State): AttentionItem[] {
   const items: AttentionItem[] = [];
   for (const w of visibleWebsites(s)) {
     // The first problem of a website that the panel could not make is that it has no container.
     if (w.status === "failed") {
       items.push({ id: `failed-${w.id}`, tone: "warning", subject: w.name, text: "was not made. Look at the cause, and try again.", action: "Open website", href: `/websites/${w.id}` });
+    }
+  }
+  for (const w of visibleWebsites(s)) {
+    if (w.bandwidthBlocked) {
+      items.push({ id: `bandwidth-${w.id}`, tone: "warning", subject: w.name, text: "used its bandwidth for this month. Visitors see a page that says that the website is not available.", action: "See usage", href: `/websites/${w.id}/usage` });
     }
   }
   for (const w of visibleWebsites(s)) {
@@ -99,7 +114,7 @@ export function accountUsage(s: State) {
     memoryBytes: { used: sum((w) => w.use.memoryBytes), limit: sum((w) => w.limits.memoryBytes) },
     diskBytes: { used: sum((w) => w.use.diskBytes), limit: sum((w) => w.limits.diskBytes) },
     /** The number of websites on a server that does not apply the disk limit. */
-    diskLimitNotApplied: sites.filter((w) => w.diskLimitApplied === false).length,
+    diskLimitNotApplied: sites.filter((w) => limitNotApplied(w, "diskBytes")).length,
   };
 }
 

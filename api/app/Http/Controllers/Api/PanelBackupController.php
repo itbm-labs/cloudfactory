@@ -8,6 +8,7 @@ use App\Models\PanelSnapshot;
 use App\Services\Audit;
 use App\Services\Backups\PanelBackups;
 use App\Services\JobDispatcher;
+use App\Services\PanelUpdates;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
@@ -38,6 +39,10 @@ class PanelBackupController extends Controller
         }
         if (PanelBackups::busy()) {
             throw ValidationException::withMessages(['target' => 'A backup of the panel is in progress. Wait until it is complete.']);
+        }
+        // G20: the update of the panel makes its own backup, and then stops the panel.
+        if (PanelUpdates::active()) {
+            throw ValidationException::withMessages(['target' => 'The panel updates itself. Wait until the update is complete.']);
         }
         $job = PanelBackups::start($this->jobs, 'manual', 'Back up the panel');
         Audit::record($request, 'Backed up the panel', BackupController::panelRepository());

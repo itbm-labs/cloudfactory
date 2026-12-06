@@ -22,8 +22,9 @@ import (
 )
 
 // The protection of a website in the edge proxy: the firewall, the IP address rules, the
-// password-protected paths and the sign-in limit (caddy/security.go). The panel adds the
-// current value to each job with the website. SetWebsiteSecurity changes only the edge route.
+// password-protected paths, the sign-in limit and the allow list of the administration of
+// WordPress (caddy/security.go). The panel adds the current value to each job with the
+// website. SetWebsiteSecurity changes only the edge route.
 
 // opEdgeFirewallEvents reads the firewall log of the edge proxy.
 const opEdgeFirewallEvents = "edge.firewallEvents"
@@ -65,7 +66,7 @@ func checkSecurity(s *agentv1.WebsiteSecurity) error {
 	}
 	paths(s.GetFirewallSkipPaths(), validate.MaxFirewallSkipPaths, "paths that the firewall does not examine")
 	paths(s.GetSignInPaths(), validate.MaxSignInPaths, "sign-in paths")
-	for _, list := range [][]string{s.GetAllow(), s.GetBlock()} {
+	for _, list := range [][]string{s.GetAllow(), s.GetBlock(), s.GetAdminAllow()} {
 		if len(list) > validate.MaxIpRules {
 			errs = append(errs, fmt.Errorf("a list of IP addresses can have %d values", validate.MaxIpRules))
 		}
@@ -131,6 +132,7 @@ func edgeSecurity(s *agentv1.WebsiteSecurity) *caddy.Security {
 		Block:             ranges(s.GetBlock()),
 		SignInLimit:       int(s.GetSignInLimit()),
 		SignInPaths:       s.GetSignInPaths(),
+		AdminAllow:        ranges(s.GetAdminAllow()),
 	}
 	for _, id := range s.GetFirewallExclusions() {
 		out.FirewallExclusions = append(out.FirewallExclusions, int(id))

@@ -5,6 +5,7 @@ This directory has the input rules that the panel API (PHP) and the agent (Go) s
 | File                 | Contents                                                       |
 | -------------------- | -------------------------------------------------------------- |
 | `input-rules.json`   | The rules. This file is the only source of the rules.          |
+| `dns-record-vectors.json` | Valid and invalid DNS records that one rule cannot check, for example the SvcParams of an HTTPS record. The tests of the two components run them. Refer to [docs/dns.md](../docs/dns.md#record-types). |
 | `input-vectors.json` | Valid and invalid examples for each rule. The tests of the two components run them. |
 | `pack-vectors.json`  | Valid and invalid changes to the example pack manifest. The tests of the two components run them. Refer to [docs/packs.md](../docs/packs.md#test-cases). |
 

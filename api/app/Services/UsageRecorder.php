@@ -29,9 +29,21 @@ use Throwable;
  *
  * FR-603: the mail report of an agent gives the size of each mailbox (checkMailboxes). A
  * mailbox alert opens at 90% of the size of the mailbox and becomes critical at 98%.
+ *
+ * The report also gives the limits that the server does not apply to each website now
+ * ("limitsNotApplied"), and the traffic of the month can start or end the bandwidth block of a
+ * website (BandwidthBlocks).
  */
 class UsageRecorder
 {
+    /** The limits that a server can fail to apply to a website, in the order of the API. */
+    public const NOT_APPLIED_LIMITS = [
+        'diskBytes',
+        'diskIoBytesPerSecond',
+        'diskIops',
+        'inodes',
+    ];
+
     /** The lengths of the buckets, in minutes. */
     public const FINE = 5;
 
@@ -50,6 +62,8 @@ class UsageRecorder
     public const AVERAGE_MINUTES = 30;
 
     public const AVERAGE_SAMPLES = 5;
+
+    public function __construct(private BandwidthBlocks $blocks) {}
 
     /** @return array{warningPercent: int, criticalPercent: int} */
     public static function settings(): array
@@ -97,12 +111,21 @@ class UsageRecorder
                 'out' => max(0, (int) ($use['bytesOut'] ?? 0)),
             ]);
             // The traffic of the calendar month, for the bandwidth limit.
-            if ($website->bandwidth_month !== $month) {
-                $website->forceFill(['bandwidth_month' => $month, 'bandwidth_bytes' => $traffic])->saveQuietly();
+            $newMonth = $website->bandwidth_month !== $month;
+            if ($newMonth) {
+                $website->forceFill(['bandwidth_month' => $month, 'bandwidth_bytes' => $traffic]);
             } elseif ($traffic > 0) {
                 Website::whereKey($website->id)->increment('bandwidth_bytes', $traffic);
                 $website->bandwidth_bytes += $traffic;
+                $website->syncOriginalAttribute('bandwidth_bytes');
             }
+            if (array_key_exists('limitsNotApplied', $use)) {
+                $website->limits_not_applied = self::limitsNotApplied($use['limitsNotApplied']);
+            }
+            if ($website->isDirty()) {
+                $website->saveQuietly();
+            }
+            $this->blocks->sync($website, $now, $newMonth);
         }
         if (is_array($data['usage'] ?? null)) {
             $u = $data['usage'];
@@ -128,6 +151,19 @@ class UsageRecorder
         }
         $this->add($rows, $now);
         $this->checkLimits($server, $websites->all(), $databaseServers->all(), $data, $now);
+    }
+
+    /**
+     * The limits of a report that the server does not apply, sorted and with no duplicates. The
+     * panel ignores a value that it does not know. No value (null) is an empty list.
+     *
+     * @return list<string>
+     */
+    public static function limitsNotApplied(mixed $reported): array
+    {
+        $reported = is_array($reported) ? $reported : [];
+
+        return array_values(array_filter(self::NOT_APPLIED_LIMITS, fn (string $limit) => in_array($limit, $reported, true)));
     }
 
     /** @param array{cpu: float, memory: float, disk: float, processes: int, in: int, out: int} $v */

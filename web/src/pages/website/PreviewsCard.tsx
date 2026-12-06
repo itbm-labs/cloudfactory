@@ -118,7 +118,11 @@ export function PreviewsCard({ website, source }: { website: Website; source: Gi
                 <tr><th scope="row">Variables</th><td>{settings.copyEnvironment ? "The previews get the environment variables and the build secrets of this website." : "The previews do not get the environment variables and the build secrets of this website."}</td></tr>
               </tbody>
             </table>
-            {source.trigger === "webhook" ? (
+            {source.github ? (
+              <p className="muted small" style={{ marginTop: 14 }}>
+                GitHub sends the pull request events to the panel through the GitHub App. The panel writes the address and the state of each preview in one comment on the pull request. The panel ignores a pull request from a fork.
+              </p>
+            ) : source.trigger === "webhook" ? (
               <p className="muted small" style={{ marginTop: 14 }}>
                 On your Git host, also send the pull request events (merge request events on GitLab) to the webhook in <strong>Access to the repository</strong>. The panel ignores a pull request from a fork.
               </p>
@@ -127,7 +131,7 @@ export function PreviewsCard({ website, source }: { website: Website; source: Gi
                 On your Git host, send the pull request events (merge request events on GitLab) to this webhook address, with this secret. The panel ignores a pull request from a fork.
               </p>
             )}
-            {source.trigger !== "webhook" && source.webhookUrl && source.webhookSecret && (
+            {!source.github && source.trigger !== "webhook" && source.webhookUrl && source.webhookSecret && (
               <>
                 <div className="label-like" aria-hidden="true">Address</div>
                 <CopyField value={source.webhookUrl} label="Webhook address" />
@@ -186,6 +190,7 @@ function PreviewRow({ preview: p, busy, onRemove }: { preview: Preview; busy: bo
       <td>
         <strong>#{p.number}</strong> {p.url ? <External href={p.url}>{title}</External> : title}
         <span className="cell-sub"><code>{p.branch}</code></span>
+        {p.commentUrl && <span className="cell-sub"><External href={p.commentUrl}>Comment on GitHub</External></span>}
       </td>
       <td>
         {p.websiteId && p.name ? (

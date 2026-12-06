@@ -1,0 +1,136 @@
+{
+    "request": "GET /projects",
+    "status": 200,
+    "body": {
+        "data": [
+            {
+                "id": "01m7cqzs80e97cx40000000002",
+                "customerId": "01m7cqzs80h56kh10000000004",
+                "name": "Dashboard",
+                "description": "The Next.js dashboard for the staff.",
+                "environment": [],
+                "secretReferences": [],
+                "environments": [
+                    {
+                        "id": "01m7cqzs80j8yk2j0000000004",
+                        "name": "production",
+                        "environment": [],
+                        "secretReferences": [],
+                        "websites": [
+                            {
+                                "id": "01m7cqzs80jjfnwd000000000d",
+                                "name": "dashboard.acme.example.com",
+                                "kind": "public",
+                                "status": "running"
+                            }
+                        ],
+                        "databaseServers": []
+                    }
+                ],
+                "createdAt": "2026-11-14T10:00:00+00:00",
+                "updatedAt": "2026-11-14T10:00:00+00:00"
+            },
+            {
+                "id": "01m7cqzs80e97cx40000000001",
+                "customerId": "01m7cqzs80h56kh10000000004",
+                "name": "Shop",
+                "description": "The online shop, its API and its workers.",
+                "environment": [
+                    "MAIL_FROM_ADDRESS",
+                    "SENTRY_DSN"
+                ],
+                "secretReferences": [],
+                "environments": [
+                    {
+                        "id": "01m7cqzs80j8yk2j0000000001",
+                        "name": "production",
+                        "environment": [
+                            "APP_ENV",
+                            "LOG_LEVEL"
+                        ],
+                        "secretReferences": [
+                            {
+                                "name": "STRIPE_SECRET",
+                                "accountId": "01m7cqzs80qy8avq0000000002",
+                                "accountName": "Acme Doppler",
+                                "kind": "doppler",
+                                "path": "shop/prd",
+                                "key": "STRIPE_SECRET_KEY"
+                            }
+                        ],
+                        "websites": [
+                            {
+                                "id": "01m7cqzs80jjfnwd0000000003",
+                                "name": "api.acme.example.com",
+                                "kind": "public",
+                                "status": "running"
+                            },
+                            {
+                                "id": "01m7cqzs80jjfnwd000000000b",
+                                "name": "orders-1c16.internal",
+                                "kind": "private",
+                                "status": "running"
+                            },
+                            {
+                                "id": "01m7cqzs80jjfnwd000000000c",
+                                "name": "queue-00b1.internal",
+                                "kind": "worker",
+                                "status": "running"
+                            },
+                            {
+                                "id": "01m7cqzs80jjfnwd0000000002",
+                                "name": "shop.acme.example.com",
+                                "kind": "public",
+                                "status": "running"
+                            }
+                        ],
+                        "databaseServers": [
+                            {
+                                "id": "01m7cqzs80df38970000000001",
+                                "name": "mariadb-1",
+                                "engine": "mariadb",
+                                "status": "running"
+                            },
+                            {
+                                "id": "01m7cqzs80df38970000000002",
+                                "name": "valkey-1",
+                                "engine": "valkey",
+                                "status": "running"
+                            }
+                        ]
+                    },
+                    {
+                        "id": "01m7cqzs80j8yk2j0000000002",
+                        "name": "staging",
+                        "environment": [
+                            "APP_ENV",
+                            "LOG_LEVEL"
+                        ],
+                        "secretReferences": [],
+                        "websites": [
+                            {
+                                "id": "01m7cqzs80jjfnwd0000000004",
+                                "name": "storefront.acme.example.com",
+                                "kind": "public",
+                                "status": "running"
+                            }
+                        ],
+                        "databaseServers": []
+                    },
+                    {
+                        "id": "01m7cqzs80j8yk2j0000000003",
+                        "name": "preview",
+                        "environment": [
+                            "APP_ENV"
+                        ],
+                        "secretReferences": [],
+                        "websites": [],
+                        "databaseServers": []
+                    }
+                ],
+                "createdAt": "2026-11-14T10:00:00+00:00",
+                "updatedAt": "2026-11-14T10:00:00+00:00"
+            }
+        ]
+    }
+}

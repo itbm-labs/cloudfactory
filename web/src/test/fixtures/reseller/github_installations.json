@@ -1,0 +1,11 @@
+{
+    "request": "GET /github/installations",
+    "status": 200,
+    "body": {
+        "app": {
+            "name": "Cloudfactory Demo",
+            "slug": "cloudfactory-demo"
+        },
+        "data": []
+    }
+}

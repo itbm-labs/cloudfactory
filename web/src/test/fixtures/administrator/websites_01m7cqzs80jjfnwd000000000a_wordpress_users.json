@@ -1,0 +1,18 @@
+{
+    "request": "GET /websites/01m7cqzs80jjfnwd000000000a/wordpress/users",
+    "status": 200,
+    "body": {
+        "data": [
+            {
+                "id": 1,
+                "login": "lawson",
+                "email": "admin@lawson.example.org",
+                "displayName": "Lawson",
+                "roles": [
+                    "administrator"
+                ]
+            }
+        ],
+        "checkedAt": "2026-10-04T10:00:00+00:00"
+    }
+}

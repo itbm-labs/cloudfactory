@@ -24,7 +24,7 @@ const acme = customerId("owner", "Acme Ltd");
 const books = customerId("reseller", "Harbour Books");
 
 const anExport = (over: Partial<AccountExport>): AccountExport => ({
-  id: "E1", customerId: acme, customerName: "Acme Ltd", state: "ready", files: true, databases: true,
+  id: "E1", customerId: acme, customerName: "Acme Ltd", backup: null, state: "ready", files: true, databases: true,
   parts: { complete: 12, total: 12 }, receivedBytes: 6318, sizeBytes: 61952, warnings: [], error: null, createdBy: "Olu Owner",
   createdAt: "2026-11-20T16:40:00+00:00", finishedAt: "2026-11-20T16:43:00+00:00", expiresAt: "2026-11-27T16:43:00+00:00", ...over,
 });

@@ -62,6 +62,7 @@
                 "value": "203.0.113.20",
                 "ttl": 300,
                 "priority": null,
+                "proxied": null,
                 "managed": "website"
             },
             {
@@ -71,15 +72,17 @@
                 "value": "2001:db8:20::1",
                 "ttl": 300,
                 "priority": null,
+                "proxied": null,
                 "managed": "website"
             },
             {
-                "id": "01m7cqzs8007vyeq000000001j",
+                "id": "01m7cqzs8007vyeq000000001m",
                 "name": "@",
                 "type": "MX",
                 "value": "mail.cornerbakery.example.org",
                 "ttl": 3600,
                 "priority": 10,
+                "proxied": null,
                 "managed": null
             },
             {
@@ -89,6 +92,7 @@
                 "value": "ns1.northwind.example.com",
                 "ttl": 3600,
                 "priority": null,
+                "proxied": null,
                 "managed": "ns"
             },
             {
@@ -98,6 +102,7 @@
                 "value": "ns2.northwind.example.com",
                 "ttl": 3600,
                 "priority": null,
+                "proxied": null,
                 "managed": "ns"
             },
             {
@@ -107,15 +112,17 @@
                 "value": "ns3.backup-dns.example",
                 "ttl": 3600,
                 "priority": null,
+                "proxied": null,
                 "managed": "ns"
             },
             {
-                "id": "01m7cqzs8007vyeq000000001k",
+                "id": "01m7cqzs8007vyeq000000001n",
                 "name": "mail",
                 "type": "A",
                 "value": "198.51.100.80",
                 "ttl": 3600,
                 "priority": null,
+                "proxied": null,
                 "managed": null
             }
         ]

@@ -4,6 +4,24 @@
     "body": {
         "data": [
             {
+                "key": "apps",
+                "kind": "limit",
+                "label": "Websites with an app",
+                "description": "The number of websites of a customer with an app from an app pack, for example Joomla. WordPress does not count. 0: the customer cannot install an app.",
+                "default": 0,
+                "unit": "count",
+                "max": 1000
+            },
+            {
+                "key": "backupsPerDay",
+                "kind": "limit",
+                "label": "Backups each day",
+                "description": "The number of scheduled backups of each website each day: 1, 2, 3, 4, 6, 8, 12 or 24.",
+                "default": 1,
+                "unit": "count",
+                "max": 24
+            },
+            {
                 "key": "container_images",
                 "kind": "switch",
                 "label": "Own container images",
@@ -32,11 +50,29 @@
                 "default": true
             },
             {
+                "key": "log_forwarders",
+                "kind": "limit",
+                "label": "Log forwarders",
+                "description": "The number of log forwarders of each website. 0 turns log forwarding off.",
+                "default": 3,
+                "unit": "count",
+                "max": 10
+            },
+            {
                 "key": "page_cache",
                 "kind": "switch",
                 "label": "Page cache",
                 "description": "A website can keep its pages in the page cache of the edge proxy.",
                 "default": true
+            },
+            {
+                "key": "php_workers",
+                "kind": "limit",
+                "label": "PHP workers",
+                "description": "The largest number of PHP requests that a website runs at the same time. A website can set a smaller number.",
+                "default": 10,
+                "unit": "count",
+                "max": 256
             },
             {
                 "key": "self_restore",
@@ -53,10 +89,35 @@
                 "default": true
             },
             {
+                "key": "storage_buckets",
+                "kind": "limit",
+                "label": "S3 buckets",
+                "description": "The number of S3 buckets of the customer. 0 turns S3 storage off.",
+                "default": 0,
+                "unit": "count",
+                "max": 1000
+            },
+            {
+                "key": "storage_bytes",
+                "kind": "limit",
+                "label": "S3 storage",
+                "description": "The disk space for all S3 buckets of the customer.",
+                "default": 10737418240,
+                "unit": "bytes",
+                "max": 1125899906842624
+            },
+            {
                 "key": "terminal",
                 "kind": "switch",
                 "label": "Web terminal and commands",
                 "description": "The users can open a shell and run commands in the container of a website.",
+                "default": true
+            },
+            {
+                "key": "visitor_stats",
+                "kind": "switch",
+                "label": "Visitor statistics",
+                "description": "The users can turn on the visitor statistics of a website: page views, visitors, pages, referrers and countries.",
                 "default": true
             },
             {

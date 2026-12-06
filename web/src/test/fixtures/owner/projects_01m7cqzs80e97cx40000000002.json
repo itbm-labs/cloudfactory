@@ -1,0 +1,31 @@
+{
+    "request": "GET /projects/01m7cqzs80e97cx40000000002",
+    "status": 200,
+    "body": {
+        "id": "01m7cqzs80e97cx40000000002",
+        "customerId": "01m7cqzs80h56kh10000000004",
+        "name": "Dashboard",
+        "description": "The Next.js dashboard for the staff.",
+        "environment": [],
+        "secretReferences": [],
+        "environments": [
+            {
+                "id": "01m7cqzs80j8yk2j0000000004",
+                "name": "production",
+                "environment": [],
+                "secretReferences": [],
+                "websites": [
+                    {
+                        "id": "01m7cqzs80jjfnwd000000000d",
+                        "name": "dashboard.acme.example.com",
+                        "kind": "public",
+                        "status": "running"
+                    }
+                ],
+                "databaseServers": []
+            }
+        ],
+        "createdAt": "2026-11-14T10:00:00+00:00",
+        "updatedAt": "2026-11-14T10:00:00+00:00"
+    }
+}

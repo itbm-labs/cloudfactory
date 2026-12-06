@@ -5,7 +5,10 @@
 // of the panel, for the types that the panel manages. Records of other types stay, and so do the
 // NS records of the domain itself. DigitalOcean has no DNSSEC.
 
-/** The record types that the panel manages. The plugin does not change records of other types. */
+/**
+ * The record types that the plugin manages: the "types" of the provider in plugin.json. The plugin
+ * does not change records of other types. DigitalOcean does not take all the types of the panel.
+ */
 export const TYPES = ["A", "AAAA", "CNAME", "MX", "TXT", "SRV", "CAA", "NS"];
 
 /** The name servers of DigitalOcean. Each domain has them. */

@@ -16,6 +16,7 @@ use App\Models\User;
 use App\Models\Website;
 use App\Models\WordPressCommand;
 use App\Models\WordPressSite;
+use App\Plans\WordPressDefaults;
 use App\Validation\Input;
 use App\Validation\InputRules;
 use Illuminate\Support\Carbon;
@@ -34,7 +35,7 @@ final class WordPress
     public const FEATURE = 'wordpress';
 
     /** The WordPress actions of the agent. */
-    public const ACTIONS = [AgentAction::InstallWordPress, AgentAction::CheckWordPress, AgentAction::UpdateWordPress, AgentAction::RestoreWordPress, AgentAction::RunWpCli, AgentAction::StageWordPress];
+    public const ACTIONS = [AgentAction::InstallWordPress, AgentAction::CheckWordPress, AgentAction::ConfigureWordPress, AgentAction::UpdateWordPress, AgentAction::RestoreWordPress, AgentAction::RunWpCli, AgentAction::StageWordPress];
 
     /** The health check after an update: most answers of the site in 60 seconds are not server errors. */
     public const HEALTH_CHECK = ['status' => 0, 'maxErrorRate' => 0.1, 'seconds' => 60];
@@ -59,6 +60,9 @@ final class WordPress
         if ($website->gitSource()->exists()) {
             throw ValidationException::withMessages([$field => 'This website gets its files from a Git repository. Install WordPress on a website with no deploys.']);
         }
+        if ($app = $website->app) {
+            throw ValidationException::withMessages([$field => "This website has the app {$app->name}. Install WordPress on a different website."]);
+        }
         if (! $website->server->hasAgentFeature(self::FEATURE)) {
             throw ValidationException::withMessages([$field => "The agent on the server {$website->server->name} cannot install WordPress. Update the agent of the server, then try again."]);
         }
@@ -68,6 +72,7 @@ final class WordPress
      * Makes the database and the user of a new WordPress site, and the record of the site with
      * the install request. The install request has the passwords: it is encrypted, and the
      * panel removes it when it sends the install job. The caller runs this in a transaction.
+     * The site also gets the plugins and the theme of the plan of the website (WordPressDefaults).
      *
      * @param  array{title: string, adminUser: string, adminEmail: string, locale?: string|null, plugins?: list<string>}  $input
      * @return array{0: WordPressSite, 1: string} The site and the password of the administrator.
@@ -102,7 +107,7 @@ final class WordPress
             'adminPassword' => $password,
             'locale' => $input['locale'] ?? 'en_GB',
             'url' => "https://{$website->name}",
-            'plugins' => array_values($input['plugins'] ?? []),
+            ...self::withDefaults($website, $input['plugins'] ?? []),
         ];
         $site = WordPressSite::updateOrCreate(['website_id' => $website->id], [
             'database_id' => $database->id,
@@ -113,6 +118,21 @@ final class WordPress
         ]);
 
         return [$site, $password];
+    }
+
+    /**
+     * The plugins of an install: the plugins of the plan first, then the plugins of the request,
+     * each one time. With the theme of the plan.
+     *
+     * @param  list<string>  $plugins
+     * @return array{plugins: list<string>, theme?: string}
+     */
+    private static function withDefaults(Website $website, array $plugins): array
+    {
+        $defaults = WordPressDefaults::of($website->plan);
+
+        return ['plugins' => array_values(array_unique([...$defaults['plugins'], ...$plugins]))]
+            + ($defaults['theme'] !== null ? ['theme' => $defaults['theme']] : []);
     }
 
     /**
@@ -407,24 +427,37 @@ final class WordPress
             AgentAction::StageWordPress => $site && ($succeeded
                 ? self::apply($site, $result['wordpress'] ?? [], ['status' => WordPressSite::READY, 'error' => null])
                 : $site->update(['status' => WordPressSite::READY, 'error' => 'The panel did not change the site address of the copy: '.JobResource::publicError($job)])),
+            AgentAction::ConfigureWordPress => WordPressTools::jobFinished($job, $site, $succeeded, $result),
             default => null,
         };
     }
 
     /**
-     * The text of the plugins that did not install with WordPress, or null. WordPress works
-     * without them, so the install succeeds and the site shows the text.
+     * The text of the plugins and of the theme of the plan that did not install with WordPress,
+     * or null. WordPress works without them, so the install succeeds and the site shows the text.
+     * The theme comes first. Each plugin error gets a part of the space, so that the text names
+     * each plugin.
      *
      * @param  array<string, mixed>  $result
      */
     private static function pluginErrors(array $result): ?string
     {
         $errors = array_values(array_filter((array) ($result['pluginErrors'] ?? []), 'is_string'));
-        if ($errors === []) {
+        $theme = is_string($result['themeError'] ?? null) && $result['themeError'] !== '' ? $result['themeError'] : null;
+        if ($errors === [] && $theme === null) {
             return null;
         }
+        $text = $theme === null ? [] : ['WordPress is installed, but the theme of the plan did not install or did not load. Activate a theme on the WordPress tab. '.rtrim(Str::limit($theme, 500, ''), '.').'.'];
+        if ($errors !== []) {
+            $errors = array_slice($errors, 0, InputRules::MAX_WORDPRESS_DEFAULTS + InputRules::MAX_WORDPRESS_PLUGINS);
+            $one = count($errors) === 1;
+            // Each error gets a part of 4000 characters, so that the text names each plugin.
+            $each = min(300, intdiv(4000, count($errors)) - 2);
+            $text[] = ($theme === null ? 'WordPress is installed, but '.($one ? 'a plugin' : 'some plugins') : ($one ? 'A plugin' : 'Some plugins')).' did not install. Install '.($one ? 'it' : 'them').' on the WordPress tab. '
+                .implode(' ', array_map(fn (string $e) => rtrim(Str::limit($e, $each, ''), '.').'.', $errors));
+        }
 
-        return Str::limit('WordPress is installed, but '.(count($errors) === 1 ? 'a plugin' : 'some plugins').' did not install. Install '.(count($errors) === 1 ? 'it' : 'them').' on the WordPress tab. '.implode(' ', array_map(fn (string $e) => rtrim(Str::limit($e, 300, ''), '.').'.', array_slice($errors, 0, InputRules::MAX_WORDPRESS_PLUGINS))), 2000, '');
+        return implode(' ', $text);
     }
 
     /**
@@ -559,7 +592,7 @@ final class WordPress
      * @param  array<string, mixed>  $inventory
      * @param  array<string, mixed>  $changes
      */
-    private static function apply(WordPressSite $site, mixed $inventory, array $changes = []): bool
+    public static function apply(WordPressSite $site, mixed $inventory, array $changes = []): bool
     {
         if (is_array($inventory) && is_string($inventory['version'] ?? null)) {
             $changes += [
@@ -568,6 +601,9 @@ final class WordPress
                 'core_latest' => is_string($inventory['coreLatest'] ?? null) ? Str::limit($inventory['coreLatest'], 40, '') : null,
                 'plugins' => self::items($inventory['plugins'] ?? []),
                 'themes' => self::items($inventory['themes'] ?? []),
+                // An agent that could not read the users gives no list. The panel keeps the last list.
+                ...(array_key_exists('users', $inventory) ? ['users' => WordPressTools::users($inventory['users'])] : []),
+                'debug' => is_bool($inventory['debug'] ?? null) ? $inventory['debug'] : null,
                 'site_url' => is_string($inventory['siteUrl'] ?? null) ? Str::limit($inventory['siteUrl'], 300, '') : null,
                 'checked_at' => self::time($inventory['checkedAt'] ?? null) ?? now(),
             ];
@@ -663,6 +699,7 @@ final class WordPress
             'databaseId' => $site->database_id,
             'plugins' => $site->plugins ?? [],
             'themes' => $site->themes ?? [],
+            'debug' => $site->debug,
             'checkedAt' => $site->checked_at?->toIso8601String(),
             'autoUpdates' => ['core' => $site->auto_update_core, 'plugins' => $site->auto_update_plugins, 'themes' => $site->auto_update_themes],
             'lastUpdate' => $site->last_update,

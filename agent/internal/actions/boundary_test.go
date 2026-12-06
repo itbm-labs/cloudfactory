@@ -90,6 +90,8 @@ func TestTheRootHelperRunsTheCommandsOfThePolicy(t *testing.T) {
 		// A website user can run each program.
 		"runuser -u acme_x7k2 -- sh -c id",
 		"runuser -u acme_x7k2 -- env XDG_RUNTIME_DIR=/run/user/20001 podman run --rm registry.example/acme/app:1",
+		// The log forwarding reads the log of the containers as the website user.
+		"runuser -u acme_x7k2 -- " + root.agentBinary() + " log-follow " + root.logFile("acme_x7k2"),
 		// The user of a database server: a database client in the container of that server,
 		// and the images of this agent version.
 		serverPodman + "exec -i " + mariaName + " mariadb --batch",
@@ -201,6 +203,11 @@ func TestTheRootHelperRefusesCommandsOutsideThePolicy(t *testing.T) {
 		"runuser -u admin_ab12 -- id",
 		"runuser -u ghost_ab12 -- id",
 		"runuser -u acme_x7k2 id",
+		// The reader of the log forwarding runs only as a website user, not as the worker or
+		// as a service user that can read more files.
+		"runuser -u cf-agent -- " + root.agentBinary() + " log-follow " + filepath.Join(root.DataDir, "logship", websiteID+".json"),
+		"runuser -u cf-edge -- " + root.agentBinary() + " log-follow /var/lib/cloudfactory/caddy-admin/admin.sock",
+		"runuser -u root -- " + root.agentBinary() + " log-follow /etc/shadow",
 		"runuser -l acme_x7k2 -c id",
 		"runuser --user=root -- id",
 		"runuser -u acme_x7k2 -g root -- id",
@@ -577,6 +584,14 @@ func TestTheRootHelperRefusesValuesOutsideTheLimits(t *testing.T) {
 		"database access for an administrator":   {opDBAccess, accessIn{Elements: []accessElement{{UID: 1000, Number: 1, Port: 3306}}}},
 		"database access to the SSH port":        {opDBAccess, accessIn{Elements: []accessElement{{UID: 20001, Number: 1, Port: 22}}}},
 		"database access outside the network":    {opDBAccess, accessIn{Elements: []accessElement{{UID: 20001, Number: 1 << 20, Port: 3306}}}},
+
+		"a bucket of a storage instance with a path": {opStorageBucket, storageBucketIn{ID: "../..", Bucket: "photos"}},
+		"a bucket name with a second command":        {opStorageBucket, storageBucketIn{ID: storageKey1, Bucket: "photos;s3.bucket.delete"}},
+		"a bucket name in upper case":                {opStorageBucket, storageBucketIn{ID: storageKey1, Bucket: "Photos"}},
+		"the keys of a storage instance with a path": {opStorageKeys, storageKeysIn{ID: "../.."}},
+		"a key with no secret key":                   {opStorageKeys, storageKeysIn{ID: storageKey1, Keys: []s3Key{{ID: storageKey1, AccessKey: storageAccessKey}}}},
+		"a key with the admin action":                {opStorageKeys, storageKeysIn{ID: storageKey1, Keys: []s3Key{storageTestKey(storageGrant{Bucket: "photos", Access: "admin"})}}},
+		"a key for all buckets":                      {opStorageKeys, storageKeysIn{ID: storageKey1, Keys: []s3Key{storageTestKey(storageGrant{Bucket: "*", Access: "read"})}}},
 
 		"a php.ini with a path":              {opSiteIni, iniIn{User: "acme_x7k2", Suffix: "/../../x", Content: "a=b\n"}},
 		"a php.ini of root":                  {opSiteIni, iniIn{User: "root", Content: "a=b\n"}},

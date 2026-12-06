@@ -183,7 +183,12 @@ func (f *fakeValkey) answer(args []string, user *string, db *int) string {
 	case "ACL LIST":
 		lines := []string{"user default on #0000 ~* &* +@all"}
 		for _, name := range slices.Sorted(mapKeysOf(f.rules)) {
-			lines = append(lines, "user "+name+" on #1111 "+strings.Join(f.rules[name], " "))
+			// A password from a hash (G15) shows its hash. The others show a fixed hash.
+			hash := "#1111"
+			if p := f.passwords[name]; strings.HasPrefix(p, "#") {
+				hash = p
+			}
+			lines = append(lines, "user "+name+" on "+hash+" "+strings.Join(f.rules[name], " "))
 		}
 		out := fmt.Sprintf("*%d\r\n", len(lines))
 		for _, l := range lines {
@@ -201,6 +206,8 @@ func (f *fakeValkey) answer(args []string, user *string, db *int) string {
 				delete(f.passwords, name)
 			case strings.HasPrefix(rule, ">"):
 				f.passwords[name] = rule[1:]
+			case strings.HasPrefix(rule, "#"):
+				f.passwords[name] = rule
 			case rule == "on":
 			default:
 				f.rules[name] = append(f.rules[name], rule)

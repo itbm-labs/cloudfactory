@@ -48,10 +48,14 @@ func packVersions(images any) string {
 	return strings.Join(versions, ", ")
 }
 
-// packRuntime gives the lines of the runtime or the database engine of a pack. A cf-runtime/1
-// pack has a type and commands. A cf-php/1 pack adds versions of PHP to a built-in PHP runtime.
-// A database pack (cf-database/1) adds an engine with its port and its data directory.
+// packRuntime gives the lines of the runtime, the database engine or the app of a pack. A
+// cf-runtime/1 pack has a type and commands. A cf-php/1 pack adds versions of PHP to a built-in
+// PHP runtime. A database pack (cf-database/1) adds an engine with its port and its data
+// directory. An app pack (cf-app/1) adds an app with its runtimes, files and commands.
 func packRuntime(p map[string]any) string {
+	if app, ok := p["app"].(map[string]any); ok {
+		return packApp(app)
+	}
 	if db, ok := p["database"].(map[string]any); ok {
 		line := fmt.Sprintf("Database:      %s, port %s, data in %s\n", cell(db["contract"]), cell(db["port"]), cell(db["dataDir"]))
 		if db["firstPort"] != nil {
@@ -65,6 +69,50 @@ func packRuntime(p map[string]any) string {
 	}
 	return fmt.Sprintf("Runtime:       %s, type %s\nStart command: %s\nInstall:       %s\n",
 		cell(rt["contract"]), cell(rt["type"]), cell(rt["defaultCommand"]), cell(rt["defaultInstall"]))
+}
+
+// packApp gives the lines of the app of an app pack: what the agent downloads and runs when a
+// customer installs the app.
+func packApp(app map[string]any) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "App:           %s, version %s\n", cell(app["contract"]), cell(app["version"]))
+	runtimes, _ := app["runtimes"].([]any)
+	for _, x := range runtimes {
+		r, _ := x.(map[string]any)
+		fmt.Fprintf(&b, "Runtime:       %s %s\n", cell(r["runtime"]), packList(r["versions"]))
+	}
+	databases, _ := app["databases"].([]any)
+	engines := make([]string, 0, len(databases))
+	for _, x := range databases {
+		d, _ := x.(map[string]any)
+		engines = append(engines, cell(d["engine"]))
+	}
+	fmt.Fprintf(&b, "Databases:     %s\n", strings.Join(engines, ", "))
+	archives, _ := app["archives"].([]any)
+	for _, x := range archives {
+		ar, _ := x.(map[string]any)
+		fmt.Fprintf(&b, "Download:      %s  sha256 %s  to %s\n", cell(ar["url"]), cell(ar["sha256"]), cell(ar["path"]))
+	}
+	for _, step := range []struct{ key, label string }{{"build", "Build:         "}, {"setup", "Set up:        "}, {"backup", "Backup:        "}, {"restore", "Restore:       "}} {
+		list, _ := app[step.key].([]any)
+		for _, c := range list {
+			fmt.Fprintf(&b, "%s%s\n", step.label, cell(c))
+		}
+	}
+	if app["start"] != nil {
+		fmt.Fprintf(&b, "Start command: %s\n", cell(app["start"]))
+	}
+	return b.String()
+}
+
+// packList gives a list of strings: "24, 22".
+func packList(v any) string {
+	list, _ := v.([]any)
+	out := make([]string, 0, len(list))
+	for _, x := range list {
+		out = append(out, cell(x))
+	}
+	return strings.Join(out, ", ")
 }
 
 func (a *app) printPack(p map[string]any) error {

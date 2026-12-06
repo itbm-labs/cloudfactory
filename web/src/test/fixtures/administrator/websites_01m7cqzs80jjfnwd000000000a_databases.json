@@ -13,7 +13,8 @@
                 "port": 3306,
                 "sizeBytes": 92274688,
                 "number": null,
-                "keys": null
+                "keys": null,
+                "extensions": []
             }
         ],
         "users": [
@@ -59,6 +60,7 @@
                 },
                 "databases": 1,
                 "maxDatabases": 5,
+                "project": null,
                 "createdAt": "2026-11-14T10:00:00+00:00",
                 "remote": false
             }

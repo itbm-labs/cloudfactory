@@ -553,6 +553,72 @@ func TestSetDiskQuotaWithAnInodeLimit(t *testing.T) {
 	}
 }
 
+// The files limit of a website with a disk image is a user quota in the image, with no block
+// limits: the size of the image is the disk limit.
+func TestSetInodeQuota(t *testing.T) {
+	h, f := fakeHost(t, true)
+	image := "/srv/cloudfactory/sites/acme_x7k2"
+	if err := h.SetInodeQuota(context.Background(), "acme_x7k2", image, 10<<30, 100000); err != nil {
+		t.Fatal(err)
+	}
+	// 0 inodes is the limit from the disk limit.
+	if err := h.SetInodeQuota(context.Background(), "acme_x7k2", image, 10<<30, 0); err != nil {
+		t.Fatal(err)
+	}
+	// No disk limit and no inode limit: no limit.
+	if err := h.SetInodeQuota(context.Background(), "acme_x7k2", image, 0, 0); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		"setquota --user acme_x7k2 0 0 95000 100000 " + image,
+		"setquota --user acme_x7k2 0 0 2490368 2621440 " + image,
+		"setquota --user acme_x7k2 0 0 0 0 " + image,
+	}
+	if !slices.Equal(f.Calls, want) {
+		t.Errorf("calls = %q, want %q", f.Calls, want)
+	}
+	if err := h.SetInodeQuota(context.Background(), "root", image, 10<<30, 0); err == nil {
+		t.Error("an inode quota for root")
+	}
+}
+
+// The I/O limit of cgroup v2 needs the disk of the file system of the websites. findmnt gives
+// a btrfs subvolume after the device, and lsblk needs the device only.
+func TestBlockDevice(t *testing.T) {
+	for _, c := range []struct{ source, parent, want, err string }{
+		{source: "/dev/vda1", parent: "vda", want: "/dev/vda"},
+		{source: "/dev/sda2[/@]", parent: "sda", want: "/dev/sda"},
+		{source: "/dev/nvme0n1p3[/@home/sites]", parent: "nvme0n1", want: "/dev/nvme0n1"},
+		{source: "/dev/mapper/vg-sites", want: "/dev/mapper/vg-sites"},
+		{source: "/dev/mapper/vg-root[/@]", want: "/dev/mapper/vg-root"},
+		// A whole disk has no parent.
+		{source: "/dev/vdb", want: "/dev/vdb"},
+		// ZFS and a container host have no block device.
+		{source: "rpool/data/sites", err: "not on a block device"},
+		{source: "overlay", err: "not on a block device"},
+	} {
+		h, f := fakeHost(t, true)
+		device, _, _ := strings.Cut(c.source, "[")
+		f.Rules = []execx.Rule{
+			{Prefix: "findmnt --noheadings --output SOURCE --target /srv/sites", Output: c.source + "\n"},
+			{Prefix: "lsblk --noheadings --nodeps --output PKNAME " + device, Output: c.parent + "\n"},
+		}
+		got, err := h.BlockDevice(context.Background(), "/srv/sites")
+		if c.err != "" {
+			if err == nil || !strings.Contains(err.Error(), c.err) {
+				t.Errorf("%s: %q, %v", c.source, got, err)
+			}
+			continue
+		}
+		if err != nil || got != c.want {
+			t.Errorf("%s: %q, %v, want %q", c.source, got, err, c.want)
+		}
+		if slices.ContainsFunc(f.Calls, func(call string) bool { return strings.Contains(call, "[") }) {
+			t.Errorf("%s: a command with the subvolume: %q", c.source, f.Calls)
+		}
+	}
+}
+
 func TestQuotaUse(t *testing.T) {
 	h, f := fakeHost(t, true)
 	// A test has no file system with user quotas, so the function of the kernel is a fake.

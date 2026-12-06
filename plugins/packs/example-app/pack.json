@@ -1,0 +1,57 @@
+{
+  "contract": "cf-pack/3",
+  "kind": "app",
+  "slug": "example-app",
+  "name": "Example app",
+  "version": "1.0.0",
+  "publisher": "Example Packs Ltd",
+  "description": "An example app for Node.js with a PostgreSQL database or SQLite. The panel installs it in a new website.",
+  "app": {
+    "contract": "cf-app/1",
+    "version": "1.0.0",
+    "runtimes": [
+      { "runtime": "node", "versions": ["24", "22"] }
+    ],
+    "databases": [
+      {
+        "engine": "postgresql",
+        "environment": {
+          "DATABASE_URL": "postgres://{database.user}:{database.password}@{database.host}:{database.port}/{database.name}"
+        }
+      },
+      {
+        "engine": "none",
+        "environment": {
+          "DATABASE_URL": "sqlite:data/app.db"
+        }
+      }
+    ],
+    "fields": ["adminEmail", "timezone"],
+    "secrets": ["session"],
+    "minMemory": "512",
+    "minDisk": "1024",
+    "archives": [
+      {
+        "url": "https://example.com/example-app-1.0.0.tar.gz",
+        "sha256": "0000000000000000000000000000000000000000000000000000000000000100",
+        "strip": "1"
+      }
+    ],
+    "build": ["npm ci --omit=dev --no-audit --no-fund"],
+    "start": "exec node server.js",
+    "environment": {
+      "APP_URL": "{url}",
+      "APP_SECRET": "{secret}",
+      "SESSION_SECRET": "{secret.session}",
+      "TZ": "{timezone}",
+      "DATABASE_ENGINE": "{database.engine}"
+    },
+    "setup": ["node setup.js"],
+    "backup": ["node backup.js"],
+    "restore": ["node restore.js"],
+    "adminPath": "/admin/",
+    "health": "/health",
+    "healthContains": "\"status\":\"ok\"",
+    "startTimeout": "120"
+  }
+}

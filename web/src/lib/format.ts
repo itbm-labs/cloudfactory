@@ -54,6 +54,14 @@ export function longDate(iso: string): string {
   return new Date(iso).toLocaleDateString(LOCALE, { day: "numeric", month: "long", year: "numeric" });
 }
 
+/**
+ * The first day of the next calendar month in UTC, for example "1 December 2026". The date has
+ * non-breaking spaces, so that a line does not break in the date.
+ */
+export function nextMonthUtc(now = new Date()): string {
+  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1)).toLocaleDateString(LOCALE, { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" }).replace(/\s/g, "\u00a0");
+}
+
 export function shortDate(iso: string): string {
   return new Date(iso).toLocaleDateString(LOCALE, { day: "numeric", month: "short", year: "numeric" });
 }

@@ -32,6 +32,7 @@
                 },
                 "databases": 1,
                 "maxDatabases": 50,
+                "project": null,
                 "createdAt": "2026-11-14T10:00:00+00:00",
                 "remote": true
             }

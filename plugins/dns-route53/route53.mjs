@@ -6,12 +6,24 @@
 // The panel keeps the records. "sync" makes the record sets in the public hosted zone the same as
 // the records of the panel, for the types that the panel manages. Route 53 applies each change
 // batch in one transaction. These record sets stay: the types that the panel does not have, the
-// SOA record, the NS records of the zone itself, alias records and record sets with a routing
-// policy (a SetIdentifier).
+// SOA record, the NS records of the zone itself, alias records, record sets with a routing
+// policy (a SetIdentifier), and HTTPS and SVCB record sets with a SvcParam that the panel does
+// not take.
 import { createHash, createHmac, randomUUID } from "node:crypto";
 
-/** The record types that the panel manages. The plugin does not change record sets of other types. */
-export const TYPES = ["A", "AAAA", "CNAME", "MX", "TXT", "SRV", "CAA", "NS"];
+/**
+ * The record types that the plugin manages: the "types" of the provider in plugin.json. The plugin
+ * does not change record sets of other types.
+ */
+export const TYPES = ["A", "AAAA", "CNAME", "HTTPS", "SVCB", "MX", "TXT", "SRV", "CAA", "TLSA", "NS", "DS"];
+
+/**
+ * The largest SvcPriority of an HTTPS or SVCB record in Route 53, and the longest value of a
+ * record. The panel refuses a record above them ("maxPriority" and "maxValueLength" in
+ * plugin.json). The plugin checks them again, because a TXT value becomes longer in Route 53.
+ */
+export const MAX_SVC_PRIORITY = 32767;
+export const MAX_VALUE_LENGTH = 4000;
 
 const NS = "https://route53.amazonaws.com/doc/2013-04-01/";
 /** The limits of one change batch. An UPSERT counts two times. */
@@ -203,6 +215,42 @@ export function unquoteTxt(content) {
 /** A host name in the form of the panel. Route 53 makes each host name absolute, with or without the dot. */
 const host = (v) => String(v ?? "").toLowerCase().replace(/\.$/, "");
 
+/** The SvcParam keys of the panel, in the order of their numbers (RFC 9460). */
+const SVC_KEYS = ["mandatory", "alpn", "no-default-alpn", "port", "ipv4hint", "ech", "ipv6hint"];
+
+/** The place of a SvcParam key in the order of the panel. A key that the panel does not have comes last. */
+const svcOrder = (key) => (SVC_KEYS.includes(key) ? SVC_KEYS.indexOf(key) : SVC_KEYS.length);
+
+/**
+ * True when an HTTPS or SVCB record in the form of the panel has a SvcParam key that the panel
+ * does not take, for example dohpath (RFC 9461). The panel cannot keep such a record, thus the
+ * plugin does not change it.
+ */
+export const otherParams = (r) => ["HTTPS", "SVCB"].includes(r.type) && r.value.split(" ").slice(1).some((p) => !SVC_KEYS.includes(p.split("=")[0]));
+
+/**
+ * SvcParams in the form of the panel: no quotation marks, and the keys and the list of
+ * "mandatory" in the order of their numbers.
+ */
+export function svcParams(text) {
+  return [...String(text ?? "").matchAll(/([^\s=]+)(?:=(?:"([^"]*)"|(\S*)))?/g)]
+    .map(([, key, quoted, plain]) => {
+      let value = quoted ?? plain;
+      if (key === "mandatory" && value !== undefined) value = value.split(",").sort((a, b) => svcOrder(a) - svcOrder(b)).join(",");
+      if (key === "ipv6hint" && value !== undefined) value = value.toLowerCase();
+      return { key, value };
+    })
+    .sort((a, b) => svcOrder(a.key) - svcOrder(b.key))
+    .map(({ key, value }) => (value === undefined ? key : `${key}=${value}`))
+    .join(" ");
+}
+
+/** The words of a DS or TLSA record: the three numbers, and the hex data in one part. */
+const hexData = (parts, upper) => {
+  const data = parts.slice(3).join("");
+  return `${parts.slice(0, 3).join(" ")} ${upper ? data.toUpperCase() : data.toLowerCase()}`;
+};
+
 /** The name of a record set in the form of the panel, or null when the name is not in the zone. */
 export function relative(zone, fqdn) {
   const n = decodeName(fqdn).replace(/\.$/, "");
@@ -233,6 +281,17 @@ export function toPanel(name, type, ttl, value) {
       const m = /^(\d+)\s+(\S+)\s+"?(.*?)"?$/.exec(String(value).trim());
       return { ...base, value: m ? `${m[1]} ${m[2].toLowerCase()} "${m[3]}"` : String(value) };
     }
+    case "HTTPS":
+    case "SVCB": {
+      // "priority target params". The target "." is the name of the record itself.
+      const target = parts[1] === "." ? "." : host(parts[1]);
+      const params = svcParams(String(value).trim().replace(/^\S+\s+\S+/, ""));
+      return { ...base, value: params ? `${target} ${params}` : target, priority: Number(parts[0]) };
+    }
+    case "DS":
+      return { ...base, value: hexData(parts, true) };
+    case "TLSA":
+      return { ...base, value: hexData(parts, false) };
     default:
       // A, and the types that the panel does not have (the panel shows them as skipped).
       return { ...base, value: String(value) };
@@ -253,6 +312,11 @@ export function toRoute53(r) {
     }
     case "TXT":
       return quoteTxt(r.value);
+    case "HTTPS":
+    case "SVCB": {
+      const [target, ...params] = r.value.split(" ");
+      return [r.priority, target === "." ? "." : `${target}.`, ...params].join(" ");
+    }
     default:
       return r.value;
   }
@@ -280,8 +344,8 @@ export function readSet(zone, node) {
 /** True when the record set is the SOA record or the NS records of the zone itself. */
 const reserved = (s) => s.type === "SOA" || (s.type === "NS" && s.name === "@");
 
-/** The key of one value for the compare. */
-const valueKey = (r) => `${r.type === "TXT" ? r.value : r.value.toLowerCase()} ${r.priority ?? ""}`;
+/** The key of one value for the compare. The text of TXT and the SvcParams (for example ech) keep their case. */
+const valueKey = (r) => `${["TXT", "HTTPS", "SVCB"].includes(r.type) ? r.value : r.value.toLowerCase()} ${r.priority ?? ""}`;
 
 /** The XML of a record set to make. */
 const setXml = (s) =>
@@ -298,12 +362,19 @@ const change = (action, xml, values) => ({ action, xml, count: Math.max(1, value
 export function plan(zone, desired, existing) {
   const want = new Map();
   for (const r of desired) {
+    if (["HTTPS", "SVCB"].includes(r.type) && r.priority > MAX_SVC_PRIORITY) {
+      throw new ProviderError(`Route 53 takes a priority from 0 to ${MAX_SVC_PRIORITY} for ${r.type} records. Change the priority of the ${r.type} record of ${r.name} in the panel.`, 422);
+    }
+    const value = toRoute53(r);
+    if (value.length > MAX_VALUE_LENGTH) {
+      throw new ProviderError(`Route 53 takes a value of at most ${MAX_VALUE_LENGTH} characters. The ${r.type} record of ${r.name} has ${value.length} in Route 53. Change the record in the panel.`, 422);
+    }
     const id = `${absolute(zone, r.name)}/${r.type}`;
     const set = want.get(id) ?? { name: absolute(zone, r.name), type: r.type, ttl: r.ttl, records: [], keys: new Set() };
     set.ttl = Math.min(set.ttl, r.ttl);
     if (!set.keys.has(valueKey(r))) {
       set.keys.add(valueKey(r));
-      set.records.push(toRoute53(r));
+      set.records.push(value);
     }
     want.set(id, set);
   }
@@ -317,6 +388,12 @@ export function plan(zone, desired, existing) {
     if (s.foreign) {
       if (target) {
         throw new ProviderError(`The record set ${s.name} ${s.type} in Route 53 is an alias or has a routing policy, and the panel does not change it. Remove it in Route 53, or remove the ${s.type} records of ${s.name} in the panel.`, 422);
+      }
+      continue;
+    }
+    if (s.values.some((v) => otherParams(toPanel(s.name, s.type, s.ttl, v)))) {
+      if (target) {
+        throw new ProviderError(`The ${s.type} record set ${s.name} in Route 53 has a parameter that the panel does not take, for example dohpath, and the panel does not change it. Remove it in Route 53, or remove the ${s.type} records of ${s.name} in the panel.`, 422);
       }
       continue;
     }

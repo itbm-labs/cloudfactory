@@ -1,0 +1,7 @@
+{
+    "request": "GET /deleted-websites",
+    "status": 200,
+    "body": {
+        "data": []
+    }
+}

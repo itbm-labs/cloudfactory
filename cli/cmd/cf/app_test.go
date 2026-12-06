@@ -382,7 +382,7 @@ func pagedPanel(t *testing.T) (*httptest.Server, *[]string) {
 		case r.URL.Path == "/api/v1/backup-policy/repository-password":
 			w.Write([]byte(`{"repositories":[{"serverId":"S1","server":"web-1","repository":"s3:host/bucket/servers/S1","password":"pass-one"},{"serverId":"S2","server":"web-2","repository":"s3:host/bucket/servers/S2","password":"pass-two"}]}`))
 		case r.URL.Path == "/api/v1/backup-policy" && r.Method == http.MethodGet:
-			w.Write([]byte(`{"daily":7,"weekly":4,"monthly":6,"time":"03:00","target":"s3:old/path","credentialNames":[]}`))
+			w.Write([]byte(`{"daily":7,"weekly":4,"monthly":6,"hourly":24,"time":"03:00","target":"s3:old/path","credentialNames":[]}`))
 		case r.URL.Path == "/api/v1/backup-policy" && r.Method == http.MethodPut:
 			b, _ := io.ReadAll(r.Body)
 			calls = append(calls, string(b))
@@ -482,7 +482,7 @@ func TestBackupCredentialsComeFromTheEnvironment(t *testing.T) {
 		t.Fatal(err)
 	}
 	body := (*calls)[len(*calls)-1]
-	for _, want := range []string{`"AWS_SECRET_ACCESS_KEY":"secret-value"`, `"daily":14`, `"target":"s3:s3.amazonaws.com/b/p"`, `"weekly":4`} {
+	for _, want := range []string{`"AWS_SECRET_ACCESS_KEY":"secret-value"`, `"daily":14`, `"target":"s3:s3.amazonaws.com/b/p"`, `"weekly":4`, `"hourly":24`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("body %s does not have %s", body, want)
 		}

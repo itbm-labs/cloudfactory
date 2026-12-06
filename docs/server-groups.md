@@ -28,8 +28,10 @@ When a customer or a reseller makes a website, the panel does these steps:
 4. In each tier, it puts the servers in the order of the policy. The policy is the policy of the
    group of the plan, or the default policy for a plan with no group.
 5. It selects the first server that can run the image of the website. The image of a pack goes
-   only to a server whose agent loaded the pack. If no server can run the image, the panel
-   selects the first server, and then refuses the website with the cause.
+   only to a server whose agent loaded the pack. For a website with an app, it first tries the
+   servers whose agent can install apps and has the version of the app pack that the panel has.
+   If no server can run the image, the panel selects the first server, and then refuses the
+   website with the cause.
 
 A plan with a group never gets a server outside its group. If no server of the group is a
 candidate, the panel refuses the new website. An administrator sees this message: "No server in

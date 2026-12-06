@@ -21,8 +21,9 @@ use App\Services\JobDispatcher;
  * or the storage key cannot read the panel backups.
  *
  * The nightly job makes a scheduled backup (RunBackups), the installer makes a backup before
- * an update ("cf-agent panel backup --kind update"), and an administrator can make one at any
- * time. "cf-agent panel restore" puts a backup back (docs/installation.md).
+ * an update ("cf-agent panel backup --kind update"), an update from the panel makes one
+ * (App\Services\PanelUpdates), and an administrator can make one at any time.
+ * "cf-agent panel restore" puts a backup back (docs/installation.md).
  */
 final class PanelBackups
 {

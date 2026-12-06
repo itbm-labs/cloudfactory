@@ -26,16 +26,34 @@ var panelServices = []string{"cf-panel-api.service", "cf-panel-queue.service", "
 // It is safe to run it again: it keeps the database and its password, and it starts a service
 // again only when its unit changed.
 func (d *Deps) InstallPanel(ctx context.Context, p quadlet.Panel) error {
+	return d.installPanel(ctx, p, true)
+}
+
+// installPanel is InstallPanel. With pullAlways false, it pulls only an image that is not on
+// the server: the update of the panel pulled and checked the images before (panelupdate.go),
+// and a rollback must work when the registry does not answer.
+func (d *Deps) installPanel(ctx context.Context, p quadlet.Panel, pullAlways bool) error {
 	// The signature policy of Podman refuses an image with no valid signature (FR-1101).
-	for _, image := range []string{p.Registry + "/postgresql:" + p.Version, p.Registry + "/panel-api:" + p.Version, p.Registry + "/panel-web:" + p.Version} {
+	for _, image := range panelImageRefs(p.Registry, p.Version) {
+		if !pullAlways {
+			if _, err := d.Host.Podman(ctx, PanelUser, "image", "exists", image); err == nil {
+				continue
+			}
+		}
 		if _, err := d.Host.Podman(ctx, PanelUser, "pull", "--quiet", image); err != nil {
 			return err
 		}
 	}
-	// Only the user of the panel can open the data. The entry point of the image sets the
-	// owner in the container, so a directory that exists keeps its owner (makeDataDir).
-	if err := d.makeDataDir(ctx, p.PanelDatabaseDir(), PanelUser); err != nil {
-		return err
+	if pullAlways {
+		// Only the user of the panel can open the data. The entry point of the image sets the
+		// owner in the container, so a directory that exists keeps its owner (makeDataDir).
+		if err := d.makeDataDir(ctx, p.PanelDatabaseDir(), PanelUser); err != nil {
+			return err
+		}
+	} else if info, err := os.Lstat(p.PanelDatabaseDir()); err != nil || !info.IsDir() {
+		// An update keeps the data of the panel. With no data directory, the new release
+		// starts with an empty database.
+		return errors.Join(err, fmt.Errorf("the data directory of the panel database %s is not a directory", p.PanelDatabaseDir()))
 	}
 	password, err := d.panelDatabasePassword(ctx, p.PanelDatabaseEnv())
 	if err != nil {
@@ -177,7 +195,7 @@ func panelEmail(email string) error {
 
 // PanelDomain reads the domain of the panel from the settings file that the installer wrote.
 func PanelDomain(envFile string) (string, error) {
-	b, err := os.ReadFile(envFile)
+	b, err := readNoFollow(envFile)
 	if err != nil {
 		return "", err
 	}

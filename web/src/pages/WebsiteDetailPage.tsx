@@ -1,15 +1,17 @@
-import { ArrowUpRight, ShieldCheck } from "lucide-react";
+import { AlertTriangle, ArrowUpRight, ShieldCheck } from "lucide-react";
 import { useEffect } from "react";
 import { Link, useParams } from "react-router-dom";
 import { useAction, useStore } from "../api/hooks";
-import { backupsReady, imageOf, runtimeLabel, supportEnds, tagOf, updateReady } from "../api/selectors";
+import { backupsReady, imageOf, limitNotApplied, runtimeLabel, supportEnds, tagOf, updateReady } from "../api/selectors";
 import { retryWebsite, setPower, backupNow, showWebsite } from "../api/store";
-import type { Website } from "../api/types";
+import type { UnappliedLimit, Website } from "../api/types";
+import { BreakAfterDots } from "../components/BreakAfterDots";
 import { Topbar } from "../components/Layout";
 import { UsagePanel, WebsiteAlertSummary } from "../components/UsageCharts";
 import { WebsiteMenu } from "../components/WebsiteMenu";
 import { Card, Empty, FormError, JobError, JobRow, Live, Meter, Status, Tabs, TerraformBadge, TerraformNotice } from "../components/ui";
-import { bytes, longDate, percent, ratio, relativeTime } from "../lib/format";
+import { AppCard } from "../features/AppInstall";
+import { bytes, longDate, nextMonthUtc, percent, ratio, relativeTime } from "../lib/format";
 import { certificateUntil, DISK_LIMIT_NOT_APPLIED, jobActive, WEBSITE_KIND, WEBSITE_STATUS } from "../lib/labels";
 import { AccessTab, SshCard } from "./website/AccessTab";
 import { BackupsTab } from "./website/BackupsTab";
@@ -25,6 +27,7 @@ import { RuntimeTab } from "./website/RuntimeTab";
 import { MalwareScanCard } from "./website/MalwareScanCard";
 import { SecurityTab } from "./website/SecurityTab";
 import { SettingsTab } from "./website/SettingsTab";
+import { StatisticsTab } from "./website/StatisticsTab";
 import { canHaveWordPress, WordPressTab } from "./website/WordPressTab";
 import { UptimeCard, UptimeTab } from "./website/UptimeTab";
 import { PluginActionsCard } from "../components/PluginActions";
@@ -32,6 +35,7 @@ import { PluginActionsCard } from "../components/PluginActions";
 const TABS = [
   ["overview", "Overview"],
   ["usage", "Usage"],
+  ["statistics", "Statistics"],
   ["uptime", "Uptime"],
   ["domains", "Domains"],
   ["runtime", "Runtime"],
@@ -50,7 +54,12 @@ const TABS = [
 ] as const;
 
 /** The tabs of a website with domains. A private website and a worker get no requests from the internet. */
-const PUBLIC_ONLY: string[] = ["cache", "domains", "uptime"];
+const PUBLIC_ONLY: string[] = [
+  "cache",
+  "domains",
+  "statistics",
+  "uptime",
+];
 
 function UpdateBanner({ website }: { website: Website }) {
   const state = useStore();
@@ -120,37 +129,57 @@ export function ResourcesCard({ website }: { website: Website }) {
   const state = useStore();
   const plan = state.plans.find((p) => p.id === website.planId);
   const { use, limits } = website;
-  // Audit item U4: a disk limit that the server does not apply must not look like a limit that it applies.
-  const diskNote = website.diskLimitApplied === false ? DISK_LIMIT_NOT_APPLIED : undefined;
-  const rows: [string, string, number, string?][] = [
+  // Audit item U4: a limit that the server does not apply must not look like a limit that it applies.
+  const notApplied = (limit: UnappliedLimit) => (limitNotApplied(website, limit) ? DISK_LIMIT_NOT_APPLIED : undefined);
+  const rows: [string, string, number | undefined, string?][] = [
     ["CPU", `${percent(use.cpuPercent)} of ${limits.vcpus} vCPU`, use.cpuPercent / 100],
     ["Memory", `${bytes(use.memoryBytes)} of ${bytes(limits.memoryBytes)}`, ratio(use.memoryBytes, limits.memoryBytes)],
-    ["Disk", `${bytes(use.diskBytes)} of ${bytes(limits.diskBytes)}`, ratio(use.diskBytes, limits.diskBytes), diskNote],
+    ["Disk", `${bytes(use.diskBytes)} of ${bytes(limits.diskBytes)}`, ratio(use.diskBytes, limits.diskBytes), notApplied("diskBytes")],
     ["Processes", `${use.processes} of ${limits.processes}`, ratio(use.processes, limits.processes)],
-    ["Disk I/O", `${bytes(use.diskIoBytesPerSecond)}/s of ${bytes(limits.diskIoBytesPerSecond)}/s`, ratio(use.diskIoBytesPerSecond, limits.diskIoBytesPerSecond)],
+    ["Disk I/O", `${bytes(use.diskIoBytesPerSecond)}/s of ${bytes(limits.diskIoBytesPerSecond)}/s`, ratio(use.diskIoBytesPerSecond, limits.diskIoBytesPerSecond), notApplied("diskIoBytesPerSecond")],
+    // The report of the agent has no use for these two limits: the rows have no meter.
+    ["Disk operations", limits.diskIops ? `${limits.diskIops.toLocaleString("en-GB")} each second` : "No limit", undefined, notApplied("diskIops")],
+    ["Files", limits.inodes ? limits.inodes.toLocaleString("en-GB") : "1 for each 4 KB of disk space", undefined, notApplied("inodes")],
   ];
   // The bandwidth limit is for a calendar month. A plan with no bandwidth limit shows no meter.
   if (limits.bandwidthBytes) rows.push(["Bandwidth this month", `${bytes(website.bandwidthBytes)} of ${bytes(limits.bandwidthBytes)}`, ratio(website.bandwidthBytes, limits.bandwidthBytes)]);
+  const admin = state.session.user.role === "administrator";
   return (
     <Card title="Resources" actions={<Link to={`/websites/${website.id}/usage`}>See graphs</Link>}>
       <div className="card-body">
         {rows.map(([label, text, value, note]) => (
           <div className="resource" key={label}>
             <div className="row"><span>{label}</span><span>{text}</span></div>
-            <Meter value={value} label={note ? `${label}: ${text}. ${note}` : `${label}: ${text}`} tone={value >= 0.9 ? "danger" : value >= 0.75 ? "warning" : undefined} />
-            {note && (
-              <p className="note-warning" style={{ marginTop: 6 }}>
-                {note}
-                {state.session.user.role === "administrator" && <>. <Link to={`/servers/${website.serverId}`}>See the server</Link></>}
-              </p>
-            )}
+            {value !== undefined && <Meter value={value} label={note ? `${label}: ${text}. ${note}` : `${label}: ${text}`} tone={value >= 0.9 ? "danger" : value >= 0.75 ? "warning" : undefined} />}
+            {note && <p className="note-warning" style={{ marginTop: value === undefined ? 0 : 6 }}>{note}</p>}
           </div>
         ))}
+        {/* One link for all notes: the page of the server gives the cause and the fix. */}
+        {admin && rows.some((r) => r[3]) && <p className="small" style={{ marginTop: 16 }}><Link to={`/servers/${website.serverId}`}>See the server</Link> for the cause and the fix.</p>}
         <p className="muted small" style={{ marginTop: 16 }}>
           Limits come from the {plan?.name} plan. {state.session.user.role === "owner" ? "Only your provider can change the plan." : <Link to={`/websites/${website.id}/settings`}>Change plan</Link>}
         </p>
       </div>
     </Card>
+  );
+}
+
+/**
+ * The edge proxy blocks the visitors of a website that used its bandwidth for the calendar
+ * month (docs/plans.md). The container of the website continues to operate.
+ */
+function BandwidthBlockNotice({ website }: { website: Website }) {
+  const owner = useStore().session.user.role === "owner";
+  return (
+    <div className="alert alert-warning usage-alert mt" role="status" style={{ marginBottom: 20 }}>
+      <AlertTriangle size={18} aria-hidden="true" />
+      <p>
+        <strong>This website has used its bandwidth for this month.</strong>{" "}
+        Visitors see a page that says that the website is not available. The block ends on {nextMonthUtc()} (UTC), or when the bandwidth limit becomes larger.
+        SFTP, cron jobs, deploys and the panel continue to operate.{" "}
+        {owner ? "To get more bandwidth, ask your provider for a larger plan." : <>To end the block now, <Link to={`/websites/${website.id}/settings`}>select a plan</Link> with a larger bandwidth limit.</>}
+      </p>
+    </div>
   );
 }
 
@@ -235,6 +264,7 @@ function Overview({ website }: { website: Website }) {
       <WebsiteAlertSummary websiteId={website.id} />
       <div className="detail-grid">
         <div className="stack">
+          {website.app && <AppCard website={website} app={website.app} />}
           <RuntimeCard website={website} />
           <ResourcesCard website={website} />
         </div>
@@ -314,11 +344,12 @@ export function WebsiteDetailPage() {
         <div className="detail-header">
           <div>
             <div className="detail-title">
-              <h1>{website.name}</h1>
+              <h1><BreakAfterDots name={website.name} /></h1>
               <span className={`status-pill status-${status.tone}`}><Status tone={status.tone}>{status.label}</Status></span>
               {website.kind !== "public" && <span className="tag">{WEBSITE_KIND[website.kind]}</span>}
               {website.previewOf && <span className="tag">Preview</span>}
               {website.maintenance && <span className="badge badge-warning">Maintenance mode</span>}
+              {website.bandwidthBlocked && <span className="badge badge-warning">Traffic blocked</span>}
               {website.managedByTerraform && <TerraformBadge />}
             </div>
             <p className="detail-meta">
@@ -343,6 +374,7 @@ export function WebsiteDetailPage() {
             <p>This website moves to the server {state.servers.find((s) => s.id === website.movingToServerId)?.name ?? "that the administrator selected"} now. It does not operate while its files move, and it accepts no change until the move is complete.</p>
           </div>
         )}
+        {website.bandwidthBlocked && <BandwidthBlockNotice website={website} />}
         <Tabs label="Website sections" current={tab} items={TABS.filter(([tabId]) => (website.kind === "public" || !PUBLIC_ONLY.includes(tabId)) && (tabId !== "wordpress" || canHaveWordPress(website))).map(([tabId, label]) => ({ id: tabId, label, href: tabId === "overview" ? `/websites/${website.id}` : `/websites/${website.id}/${tabId}` }))} />
         {website.managedByTerraform && tab !== "overview" && <div style={{ marginBottom: 20 }}><TerraformNotice resource="this website" /></div>}
         {tab === "overview" && <Overview website={website} />}
@@ -352,6 +384,11 @@ export function WebsiteDetailPage() {
           </Empty>
         ))}
         {tab === "usage" && <UsagePanel key={website.id} subject="website" id={website.id} />}
+        {tab === "statistics" && (website.kind === "public" ? <StatisticsTab key={website.id} website={website} /> : (
+          <Empty title="No visitor statistics">
+            <p>A {WEBSITE_KIND[website.kind].toLowerCase()} gets no requests from the internet, so it has no visitor statistics.</p>
+          </Empty>
+        ))}
         {tab === "uptime" && (website.kind === "public" ? <UptimeTab key={website.id} website={website} /> : (
           <Empty title="No uptime checks">
             <p>A {WEBSITE_KIND[website.kind].toLowerCase()} has no public address, so the panel cannot check it.</p>

@@ -33,6 +33,12 @@ const exportChunkTimeout = 5 * time.Minute
 // agent sends again after an error of the connection does not go into the part two times, and
 // a job that runs again after a restart of the agent sends the part again from the start.
 func (c *Client) UploadExportPart(ctx context.Context, partID string, r io.Reader) (int64, string, error) {
+	return c.uploadPieces(ctx, "/api/agent/v1/export-parts/"+partID, r)
+}
+
+// uploadPieces sends the content of r to a PUT route of the panel in pieces, as
+// UploadExportPart describes.
+func (c *Client) uploadPieces(ctx context.Context, path string, r io.Reader) (int64, string, error) {
 	h := sha256.New()
 	buf := make([]byte, ExportChunk)
 	var offset int64
@@ -45,7 +51,7 @@ func (c *Client) UploadExportPart(ctx context.Context, partID string, r io.Reade
 		// A part with no bytes also needs one request, so that the panel has the part.
 		if n > 0 || offset == 0 {
 			h.Write(buf[:n])
-			if err := c.putExportChunk(ctx, partID, offset, buf[:n]); err != nil {
+			if err := c.putExportChunk(ctx, path, offset, buf[:n]); err != nil {
 				return 0, "", err
 			}
 			offset += int64(n)
@@ -57,7 +63,7 @@ func (c *Client) UploadExportPart(ctx context.Context, partID string, r io.Reade
 }
 
 // putExportChunk sends one piece, and tries again when the panel is not available.
-func (c *Client) putExportChunk(ctx context.Context, partID string, offset int64, chunk []byte) error {
+func (c *Client) putExportChunk(ctx context.Context, path string, offset int64, chunk []byte) error {
 	var last error
 	for attempt := 0; attempt <= c.Retries; attempt++ {
 		if attempt > 0 {
@@ -67,7 +73,7 @@ func (c *Client) putExportChunk(ctx context.Context, partID string, offset int64
 			case <-time.After(c.Backoff * time.Duration(1<<(attempt-1))):
 			}
 		}
-		retry, err := c.putExportChunkOnce(ctx, partID, offset, chunk)
+		retry, err := c.putExportChunkOnce(ctx, path, offset, chunk)
 		if err == nil {
 			return nil
 		}
@@ -79,10 +85,9 @@ func (c *Client) putExportChunk(ctx context.Context, partID string, offset int64
 	return last
 }
 
-func (c *Client) putExportChunkOnce(ctx context.Context, partID string, offset int64, chunk []byte) (retry bool, err error) {
+func (c *Client) putExportChunkOnce(ctx context.Context, path string, offset int64, chunk []byte) (retry bool, err error) {
 	ctx, cancel := context.WithTimeout(ctx, exportChunkTimeout)
 	defer cancel()
-	path := "/api/agent/v1/export-parts/" + partID
 	req, err := http.NewRequestWithContext(ctx, http.MethodPut, c.BaseURL+path+"?offset="+strconv.FormatInt(offset, 10), bytes.NewReader(chunk))
 	if err != nil {
 		return false, err

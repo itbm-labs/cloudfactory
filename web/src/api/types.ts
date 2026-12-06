@@ -2,7 +2,11 @@
 // live.ts maps the answers of the API to these types.
 
 import type { ThemeChoice } from "../lib/theme";
+import type { WebsiteApp } from "./apps";
+import type { GitSourceGitHub } from "./github";
 import type { InterfacePreferences } from "./interface";
+import type { DatabaseServerProject, WebsiteProject } from "./projects";
+import type { SecretRef } from "./secrets";
 
 export type Role = "administrator" | "reseller" | "owner";
 
@@ -76,6 +80,10 @@ export interface Runtime {
   workerMode: boolean;
   extensions: string[];
   phpIni: Record<string, string>;
+  /** The number of PHP workers of the website. Null means the limit of the plan (php_workers). */
+  phpWorkers?: number | null;
+  /** The PHP worker limit of the plan of the website. Null for a website that is not PHP and for a background worker. */
+  phpWorkersLimit?: number | null;
   /** The previous image, kept so that the owner can go back in one action (FR-303). */
   previous?: { imageId: string; phpVersion?: PhpVersion; tag: string };
   /** The directory in /app that the web server serves. "." is /app. The default is "public". */
@@ -184,6 +192,9 @@ export interface Limits {
   bandwidthBytes?: number;
 }
 
+/** A limit that a server can fail to apply to a website. The agent reports it (docs/plans.md). */
+export type UnappliedLimit = "diskBytes" | "diskIoBytesPerSecond" | "diskIops" | "inodes";
+
 export interface ResourceUse {
   cpuPercent: number;
   memoryBytes: number;
@@ -207,6 +218,8 @@ export interface Website {
   id: string;
   name: string;
   application: string;
+  /** The app of an app pack that the panel installed in the website (docs/apps.md). */
+  app?: WebsiteApp;
   customerId: string;
   serverId: string;
   /** The server that receives the website, while the status is "moving". */
@@ -227,20 +240,27 @@ export interface Website {
   installCommand: string | null;
   /** The names of the environment variables. The API never gives the values. */
   environment: string[];
+  /** The project and the environment of the website, with the names of the variables that it gets from them. */
+  project?: WebsiteProject | null;
   createdAt: string;
   status: WebsiteStatus;
   runtime: Runtime;
   planId: string;
   limits: Limits;
   /**
-   * False when the server of the website does not apply the disk limit of each website: its
-   * file system has no user quotas, and a website has no disk image. No value when the server
+   * The limits that the server of the website does not apply now, from the last report of the
+   * agent (docs/plans.md). Empty when the server applies all limits. No value when the server
    * did not report it.
    */
-  diskLimitApplied?: boolean;
+  limitsNotApplied?: UnappliedLimit[];
   use: ResourceUse;
   /** The traffic of the website in the current calendar month (UTC), in and out. */
   bandwidthBytes: number;
+  /**
+   * True when the website used its bandwidth limit for the current calendar month (UTC). The
+   * edge proxy then gives a page to the visitors that says that the website is not available.
+   */
+  bandwidthBlocked: boolean;
   /** True when the edge proxy gives the maintenance page to the visitors (docs/edge.md). */
   maintenance: boolean;
   domains: Domain[];
@@ -393,7 +413,8 @@ export interface RuntimeImage {
 
 export type ServerRole = "web" | "database" | "email" | "dns" | "backup" | "storage";
 
-export type ServerState = "healthy" | "updating" | "agent_update" | "degraded" | "offline" | "rebooting" | "joining";
+/** "lost": an administrator recovered the server onto different servers (G04). Its agent cannot report again. */
+export type ServerState = "healthy" | "updating" | "agent_update" | "degraded" | "offline" | "rebooting" | "joining" | "lost";
 
 export type HostUpdatePolicy = "security" | "all" | "manual";
 
@@ -470,7 +491,7 @@ export interface Server {
   addresses: string[];
 }
 
-export type DnsRecordType = "A" | "AAAA" | "CNAME" | "MX" | "TXT" | "SRV" | "CAA" | "NS";
+export type DnsRecordType = "A" | "AAAA" | "CNAME" | "HTTPS" | "SVCB" | "MX" | "TXT" | "SRV" | "CAA" | "TLSA" | "NS" | "DS";
 
 export interface DnsRecord {
   id: string;
@@ -480,8 +501,10 @@ export interface DnsRecord {
   value: string;
   /** In seconds. */
   ttl: number;
-  /** Only an MX or an SRV record has a priority. */
+  /** Only a record of a type in DNS_PRIORITY_TYPES (lib/labels) has a priority. */
   priority?: number;
+  /** The proxy of the DNS provider, for example Cloudflare. Only for an A, AAAA or CNAME record of a zone at a provider with a proxy. */
+  proxied?: boolean;
   /** A record that the panel made: a name server of the zone, the address of a website, or a TXT record of the DNS validation of a certificate while the order runs. */
   managed?: "ns" | "website" | "acme";
 }
@@ -614,6 +637,10 @@ export interface DnsZoneProvider {
   accountName: string;
   /** The name of the provider, for example Cloudflare. */
   name: string;
+  /** The record types that the provider takes. The zone can have only records of these types. */
+  types: DnsRecordType[];
+  /** True when the provider has a proxy for A, AAAA and CNAME records, for example Cloudflare. */
+  proxy: boolean;
   /** The last change at the provider. */
   state: "ok" | "pending" | "failed";
   error?: string;
@@ -636,6 +663,8 @@ export interface DnsProvider {
   /** True when the provider can sign the zones. */
   dnssec: boolean;
   types: DnsRecordType[];
+  /** True when the provider has a proxy for A, AAAA and CNAME records. */
+  proxy: boolean;
   credentials: { id: string; label: string; secret: boolean; optional: boolean; hint: string }[];
 }
 
@@ -654,6 +683,7 @@ export interface DnsAccount {
   account?: string;
   dnssec: boolean;
   types: DnsRecordType[];
+  proxy: boolean;
   /** The values of the fields that are not secret. A secret field is null. */
   credentials: Record<string, string | null>;
   /** The zones that use the account. */
@@ -729,6 +759,8 @@ export interface MailDomain {
   dnsCheckedAt?: string;
   mailboxes: number;
   aliases: number;
+  /** The local part of the address that gets the mail for each address that does not exist, for example "info". Null: no catch-all address. */
+  catchAll: string | null;
 }
 
 export interface Mailbox {
@@ -932,6 +964,8 @@ export interface DatabaseServer {
   databases: number;
   /** The number of databases that the plan of the database server allows. */
   maxDatabases: number;
+  /** The project and the environment of the database server. */
+  project?: DatabaseServerProject | null;
   createdAt: string;
 }
 
@@ -947,6 +981,8 @@ export interface Database {
   /** The host name and the port that the app of the website connects to. */
   host?: string;
   port?: number;
+  /** PostgreSQL only: the extensions that the agent made in the database (docs/databases.md). */
+  extensions?: string[];
   /** Valkey only: the database number that the app selects. It is not known until the job that makes the database is complete. */
   number?: number;
   /** Valkey only: the number of keys, from the last report of the server. */
@@ -996,6 +1032,8 @@ export interface BackupPolicy {
   daily: number;
   weekly: number;
   monthly: number;
+  /** G18: the hours in which the panel keeps each scheduled backup of a website with more than one backup each day. */
+  hourly?: number;
   time: string;
   target: string;
   /** The restic environment variables. The panel sends them and never reads them back. */
@@ -1082,6 +1120,14 @@ export interface Plan {
   serverGroupId?: string | null;
   /** The value of each feature of the plan (api/planFeatures.ts), by the key of the feature. */
   features: Record<string, boolean | number>;
+  /** The plugins and the theme of each new WordPress site of the plan (docs/wordpress.md#defaults-of-a-plan). */
+  wordpressDefaults?: PlanWordPressDefaults;
+}
+
+/** Slugs from WordPress.org. A null theme: the WordPress default theme. */
+export interface PlanWordPressDefaults {
+  plugins: string[];
+  theme: string | null;
 }
 
 /**
@@ -1218,6 +1264,8 @@ export interface AccountExport {
   id: string;
   customerId: string;
   customerName: string | null;
+  /** G18: the snapshot of the download of a backup, or null for an export of the account. */
+  backup: { websiteId: string; websiteName: string | null; snapshotId: string; createdAt: string | null } | null;
   /** running: the servers send the parts. ready: the user can download the archive. */
   state: "running" | "ready" | "failed";
   files: boolean;
@@ -1385,6 +1433,8 @@ export interface State {
   dnsProviders: DnsProvider[];
   /** The secondary DNS servers of the panel. Only an administrator has them. */
   dnsSecondaries?: DnsSecondaries;
+  /** The number of records of the DNS template that a new zone of each customer gets, by the ID of the customer. A customer with no template is not in it. */
+  dnsTemplateRecords: Record<string, number>;
   /** The DNS zones of the customers that the user can see. */
   dnsZones: DnsZone[];
   /** The account exports that the user can see. A token with no exports scope sees none. */
@@ -1552,6 +1602,8 @@ export interface WebsiteSecurity {
   ipRules: { allow: string[]; block: string[] };
   protectedPaths: { path: string; users: { name: string }[] }[];
   signInLimit: { requestsPerMinute: number; paths: string[] };
+  /** With addresses, only these addresses open /wp-admin and /wp-login.php. */
+  wordpressAdmin: { allow: string[] };
 }
 
 /** A change of the protection. Each part replaces the part that the website has. */
@@ -1561,6 +1613,7 @@ export interface WebsiteSecurityChange {
   /** A user with no password keeps the password that the same user of the same path has. */
   protectedPaths?: { path: string; users: { name: string; password?: string | null }[] }[];
   signInLimit?: { requestsPerMinute: number; paths?: string[] };
+  wordpressAdmin?: { allow: string[] };
 }
 
 /** A request that the firewall blocked or detected. */
@@ -1665,6 +1718,8 @@ export interface WordPressSite {
   databaseId: string | null;
   plugins: WordPressItem[];
   themes: WordPressItem[];
+  /** WP_DEBUG in wp-config.php at the last check, or null when the panel does not know it. */
+  debug: boolean | null;
   checkedAt: string | null;
   autoUpdates: WordPressAutoUpdates;
   lastUpdate: WordPressUpdate | null;
@@ -1698,6 +1753,8 @@ export interface WordPressState {
   commands: WpCliCommand[];
   /** The ID of the open WordPress job of the website, or null. */
   busy: string | null;
+  /** The plugins and the theme that the plan of the website gives to a new install. */
+  planDefaults?: PlanWordPressDefaults;
 }
 
 /** One entry of the command log of a website: a command that a user ran with "Run a command". */
@@ -1776,6 +1833,8 @@ export type DeployTrigger = "manual" | "webhook" | "schedule";
 
 export interface GitSource {
   repository: string;
+  /** The GitHub account and the repository of a source that deploys with the GitHub App, or null. */
+  github: GitSourceGitHub | null;
   branch: string;
   /** The directory in the repository that the web server serves. */
   webDirectory: string;
@@ -1788,15 +1847,17 @@ export interface GitSource {
   buildCommands: string[];
   /** A command that changes the database. It runs before the switch. */
   migrationCommand: string | null;
-  /** The public key that gives read access to the repository. */
-  deployKey: string;
-  /** Only a token that can change websites gets the address and the secret. */
+  /** The public key that gives read access to the repository. Null for a source with a GitHub account. */
+  deployKey: string | null;
+  /** Only a token that can change websites gets the address and the secret. Null for a source with a GitHub account. */
   webhookUrl: string | null;
   webhookSecret: string | null;
   /** True when a push came during a deploy. The panel deploys it next. */
   deployQueued: boolean;
   /** The names of the secrets. The API does not give the values. */
   secrets: string[];
+  /** The secrets whose values are in a secret manager. */
+  secretReferences: SecretRef[];
 }
 
 export interface Release {
@@ -1852,6 +1913,8 @@ export interface Preview {
   /** The head branch of the pull request. */
   branch: string;
   url: string | null;
+  /** The comment of the panel on the pull request on GitHub, or null. */
+  commentUrl: string | null;
   /** The preview website. Null when the panel could not make it: "error" has the cause. */
   websiteId: string | null;
   name: string | null;
@@ -2116,6 +2179,49 @@ export interface PackImage {
  */
 export interface PackDatabase { contract: string; port: number; dataDir: string; firstPort: number; lastPort: number; databaseServers: number }
 
+/**
+ * The app of an app pack (cf-pack/3, cf-app/1), with the defaults of the contract. The panel
+ * installs the app in a new website with a built-in runtime. The first runtime, version and
+ * database are the defaults.
+ */
+export interface PackApp {
+  contract: string;
+  version: string;
+  runtimes: { runtime: "frankenphp" | "apache-php-fpm" | "node" | "python"; versions: string[] }[];
+  /**
+   * The engines that the customer can select, the first is the default. An engine is "mariadb",
+   * "postgresql", "none" or the name of a database pack. [{ engine: "none" }] when the app has
+   * no database.
+   */
+  databases: { engine: string; environment: Record<string, string> }[];
+  fields: ("title" | "adminUser" | "adminEmail" | "locale" | "timezone")[];
+  /** The names of more secrets. Each one gives the placeholder {secret.NAME}. */
+  secrets: string[];
+  /** The smallest memory limit and disk limit of the website in MiB. */
+  minMemory: string | null;
+  minDisk: string | null;
+  /** Null for Node.js and Python. */
+  documentRoot: string | null;
+  phpExtensions: string[];
+  archives: { url: string; sha256: string; path: string; strip: string }[];
+  build: string[];
+  /** The start command of a Node.js or Python website. Null for PHP. */
+  start: string | null;
+  /** The environment variables of the website. A value can have placeholders, for example {url}. */
+  environment: Record<string, string>;
+  setup: string[];
+  cron: { schedule: string; command: string }[];
+  /** The commands before each backup of the files, and after each restore of the files. */
+  backup: string[];
+  restore: string[];
+  adminPath: string;
+  health: string;
+  /** A text that the answer of the health check must contain. */
+  healthContains: string | null;
+  /** The longest wait in seconds for the health check after a start. */
+  startTimeout: string;
+}
+
 /** The state of a pack on a web server: the server loaded it, waits for it, or failed to load it. */
 export interface PackServer { id: string; name: string; version: string | null; state: "installed" | "pending" | "failing" }
 
@@ -2128,12 +2234,15 @@ export interface Pack {
   description: string | null;
   signed: boolean;
   signedBy: PackSigner | null;
-  /** runtime: the pack adds a website runtime. database: the pack adds a database engine. */
-  kind: "runtime" | "database";
-  /** The keys are empty for a database pack. */
+  /** runtime: the pack adds a website runtime. database: the pack adds a database engine. app: the pack adds an app. */
+  kind: "runtime" | "database" | "app";
+  /** The keys are empty for a database pack and an app pack. */
   runtime: PackRuntime;
-  /** Null for a runtime pack. */
+  /** Null for a runtime pack and an app pack. */
   database: PackDatabase | null;
+  /** Null for a runtime pack and a database pack. */
+  app: PackApp | null;
+  /** An app pack has no images. */
   images: PackImage[];
   servers: PackServer[];
   installedBy: string | null;
@@ -2144,7 +2253,7 @@ export interface Pack {
 /** A manifest as the panel reads it, before an install. */
 export interface PackManifest {
   contract: string;
-  kind: "runtime" | "database";
+  kind: "runtime" | "database" | "app";
   slug: string;
   name: string;
   version: string;
@@ -2152,5 +2261,6 @@ export interface PackManifest {
   description: string;
   runtime: PackRuntime;
   database: { contract: string; port: number; dataDir: string } | null;
+  app: PackApp | null;
   images: { version: string; ref: string; repository: string; tag: string; digest: string; supportEndsAt: string | null }[];
 }

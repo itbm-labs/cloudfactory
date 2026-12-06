@@ -4,8 +4,10 @@ import { Link } from "react-router-dom";
 import { useStore } from "../api/hooks";
 import { accountUsage, attention, failedServices, runtimeLabel, supportEnds, updateReady, visibleWebsites } from "../api/selectors";
 import type { RuntimeKind, State, Website } from "../api/types";
+import { BreakAfterDots } from "../components/BreakAfterDots";
 import { Topbar } from "../components/Layout";
 import { WebsiteMenu } from "../components/WebsiteMenu";
+import { DeletedWebsitesCard } from "../features/RecentlyDeleted";
 import { Card, JobRow, Live, Meter, PageHeader, Status, TerraformBadge } from "../components/ui";
 import { bytes, percent, ratio, relativeTime, shortAgo, shortDate } from "../lib/format";
 import { WEBSITE_KIND, certificateText, DISK_LIMIT_NOT_APPLIED_ALL, jobActive, RUNTIME_KIND, WEBSITE_STATUS } from "../lib/labels";
@@ -50,6 +52,18 @@ function UsageCards() {
   );
 }
 
+/**
+ * The edge proxy blocks the visitors of the website: it used its bandwidth for this month. The
+ * badge can take two lines, so that the table stays as wide as the page.
+ */
+function BandwidthBlockBadge() {
+  return (
+    <span style={{ display: "block", marginTop: 6 }}>
+      <span className="badge badge-warning" style={{ whiteSpace: "normal" }}>Traffic blocked<span className="visually-hidden">: the website used its bandwidth for this month</span></span>
+    </span>
+  );
+}
+
 function WebsitesTable({ sites }: { sites: Website[] }) {
   const state = useStore();
   return (
@@ -89,6 +103,7 @@ function WebsitesTable({ sites }: { sites: Website[] }) {
                 <td>
                   <Status tone={status.tone}>{status.label}</Status>
                   {w.status === "moving" && <span className="cell-sub">To {state.servers.find((s) => s.id === w.movingToServerId)?.name ?? "a different server"}</span>}
+                  {w.bandwidthBlocked && <BandwidthBlockBadge />}
                 </td>
                 <td className="muted" style={{ minWidth: 150, maxWidth: 170 }}>{w.status === "failed" || w.domains.length === 0 ? "–" : certificateText(w.domains.find((d) => d.kind === "primary") ?? w.domains[0])}</td>
                 {/* One column for the two values: with a column for each, the table was wider than the page. */}
@@ -126,7 +141,7 @@ function WebsiteCards({ sites }: { sites: Website[] }) {
           <li key={w.id}>
             <Link to={`/websites/${w.id}`}>
               <span>
-                <span className="cell-title">{w.name}</span>
+                <span className="cell-title"><BreakAfterDots name={w.name} /></span>
                 <span className="cell-sub">{w.application}</span>
                 <span className="site-runtime" style={{ display: "block" }}>
                   <span className="tag">{runtimeLabel(state, w)}</span>
@@ -134,6 +149,7 @@ function WebsiteCards({ sites }: { sites: Website[] }) {
               </span>
               <span style={{ textAlign: "right" }}>
                 <Status tone={status.tone}>{status.label}</Status>
+                {w.bandwidthBlocked && <BandwidthBlockBadge />}
                 {updateReady(state, w) && <span style={{ display: "block", marginTop: 6 }}><span className="badge badge-warning">Update ready</span></span>}
               </span>
             </Link>
@@ -148,13 +164,24 @@ function WebsiteList() {
   const state = useStore();
   const [filter, setFilter] = useState<Filter>("all");
   const [runtime, setRuntime] = useState<RuntimeKind | "any">("any");
+  const [project, setProject] = useState("all");
   const [page, setPage] = useState(0);
 
   const all = visibleWebsites(state);
+  // The projects of the websites in the list, by name. Two customers can have a project with the
+  // same name, so the name includes the customer when the list has the websites of more than one
+  // customer.
+  const showCustomer = new Set(all.map((w) => w.customerId)).size > 1;
+  const projectName = (name: string, customerId: string) =>
+    showCustomer ? `${name} of ${state.customers.find((c) => c.id === customerId)?.name ?? "Removed customer"}` : name;
+  const projects = [...new Map(all.flatMap((w) => (w.project ? [[w.project.id, projectName(w.project.name, w.customerId)] as const] : []))).entries()].sort((a, b) => a[1].localeCompare(b[1]));
+  // A project with no website in the list now stops the filter, for example after the removal of
+  // its last website. The select then shows "All projects", and the list shows all websites.
+  if (project !== "all" && !projects.some(([id]) => id === project)) setProject("all");
   const filtered = useMemo(() => {
     const test = FILTERS.find((f) => f.id === filter)!.test;
-    return all.filter((w) => test(state, w) && (runtime === "any" || w.runtime.kind === runtime));
-  }, [state, all, filter, runtime]);
+    return all.filter((w) => test(state, w) && (runtime === "any" || w.runtime.kind === runtime) && (project === "all" || w.project?.id === project));
+  }, [state, all, filter, runtime, project]);
   const pages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const current = Math.min(page, pages - 1);
   const shown = filtered.slice(current * PAGE_SIZE, (current + 1) * PAGE_SIZE);
@@ -193,6 +220,15 @@ function WebsiteList() {
               <option key={id} value={id}>{label}</option>
             ))}
           </select>
+          {projects.length > 0 && (
+            <>
+              <label className="visually-hidden" htmlFor="project-filter">Project</label>
+              <select id="project-filter" className="select" value={project} onChange={(e) => { setProject(e.target.value); setPage(0); }}>
+                <option value="all">All projects</option>
+                {projects.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+              </select>
+            </>
+          )}
         </div>
       }
     >
@@ -299,6 +335,7 @@ export function WebsitesPage() {
         <PageHeader title={role === "owner" ? "My websites" : "Websites"} description="Each website runs in its own container, as its own Unix user, with its own limits." />
         <UsageCards />
         <WebsiteList />
+        <DeletedWebsitesCard />
         <div className="two-col">
           <Activity />
           <NeedsAttention />

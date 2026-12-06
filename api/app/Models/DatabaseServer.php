@@ -108,6 +108,12 @@ class DatabaseServer extends Model
         return $this->belongsTo(Plan::class);
     }
 
+    /** The environment of a project that the database server is in (docs/projects.md), or null. */
+    public function projectEnvironment(): BelongsTo
+    {
+        return $this->belongsTo(ProjectEnvironment::class);
+    }
+
     public function databases(): HasMany
     {
         return $this->hasMany(Database::class);

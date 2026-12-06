@@ -12,7 +12,7 @@ use Illuminate\Database\Eloquent\Model;
  * migration command. "health_error" has the error of a failed health check after the switch
  * of such a deploy: the website kept the release (FR-1009).
  */
-#[Fillable(['website_id', 'ref', 'commit', 'message', 'state', 'live', 'migration', 'duration_seconds', 'document_root', 'trigger', 'agent_job_id', 'error', 'health_error'])]
+#[Fillable(['website_id', 'ref', 'commit', 'message', 'state', 'live', 'migration', 'duration_seconds', 'document_root', 'trigger', 'agent_job_id', 'error', 'health_error', 'github_status_commit', 'github_deployment_id'])]
 class Release extends Model
 {
     use HasUlids;
@@ -33,6 +33,6 @@ class Release extends Model
 
     protected function casts(): array
     {
-        return ['live' => 'boolean', 'migration' => 'boolean'];
+        return ['live' => 'boolean', 'migration' => 'boolean', 'github_deployment_id' => 'integer'];
     }
 }

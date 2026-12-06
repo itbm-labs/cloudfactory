@@ -7,6 +7,7 @@
                 "id": "01m7a9a2v0jga0080000000003",
                 "customerId": "01m7cqzs80h56kh10000000003",
                 "customerName": "Harbour Books",
+                "backup": null,
                 "state": "ready",
                 "files": true,
                 "databases": true,

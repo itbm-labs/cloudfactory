@@ -142,7 +142,9 @@ The product specification, section 6.4, gives the requirements.
 - A preview does not get the environment variables and the build secrets of the website,
   unless the user turns on this setting. The code of a pull request can read them, so the
   hint in the panel tells the user to keep live credentials out of the previews. A preview
-  does not run the migration command.
+  does not run the migration command. A preview in the environment `preview` of a project gets
+  the shared variables of the project and of that environment, also when this setting is off
+  (refer to [projects.md](projects.md#staging-copies-and-previews)).
 - The domain of the previews must be in a verified domain of the customer, or in a DNS zone
   of the customer in the panel. A customer thus cannot take a name of a different customer
   with a preview.
@@ -166,6 +168,84 @@ The product specification, section 6.4, gives the requirements.
 - The search of the container log runs as the website user, with the same limits as the file
   manager. The agent removes the control characters from each entry (finding G5-09), and the
   CLI removes them again before it writes to a terminal.
+- The visitor statistics are off by default. When they are on, the agent keeps no IP address
+  and no full user agent: it keeps the path with no query, the host of the referrer, the
+  country, the family of the browser and the name of a robot. The hash of a visitor uses a
+  random salt of the day. The salt is in a file of mode `0600`, and the agent deletes it at
+  the end of the day. The agent deletes the statistics of a website when they go off or when
+  the website goes. Refer to [visitor-statistics.md](visitor-statistics.md#privacy).
+
+## The GitHub App
+
+The GitHub App is optional. With no app, the panel makes no request to GitHub. Refer to
+[github-app.md](github-app.md).
+
+- The private key, the client secret and the webhook secret of the app are encrypted with
+  `APP_KEY` in the database. No answer of the API, no job, no log line and no error message has
+  these secrets, an installation token or a GitHub user token.
+- Only an administrator with `platform:write` makes, changes or removes the app. The state value
+  of the manifest flow is random (43 characters). It is for one use, for 10 minutes, and for the
+  administrator who started the flow. The panel converts the code from GitHub with
+  `POST https://api.github.com/app-manifests/{code}/conversions`.
+- A new private key must be an RSA key of 2048 bits or more, and GitHub must accept it for the
+  same app (`GET https://api.github.com/app`). An error message never has a part of the key.
+- A customer can use a GitHub account only after the panel verified that the GitHub user who
+  connected it controls the account. The app asks for the user authorisation during the
+  installation, so GitHub gives a user authorisation code with the installation. The panel gets
+  a user token with the code, and does these checks:
+  - The installation is in `GET https://api.github.com/user/installations` of the user. GitHub
+    lists an installation when the user can access one of its repositories, so this check is
+    not sufficient.
+  - A user account: the GitHub user is the account (`GET https://api.github.com/user`).
+  - An organisation: the user has admin access to each repository of the installation. The
+    list `GET https://api.github.com/user/installations/{id}/repositories` must have each
+    repository of the installation (the total of
+    `GET https://api.github.com/installation/repositories`), and each repository must have
+    `admin`. The panel does not connect a suspended installation of an organisation, or one with
+    more than 1000 repositories.
+
+  Then the panel revokes the user token. It does not keep the token. Thus a forged
+  `installation_id` in the setup callback gives no access to the repositories of a different
+  GitHub account. A collaborator on one repository of an organisation cannot connect the other
+  repositories of the organisation.
+- The state value of a connection is random (43 characters). It is for one use, for 10 minutes,
+  for the user who started the connection, and for the customer. The panel examines again that
+  the user can see the customer and that the customer is not suspended.
+- One GitHub account belongs to one customer in the panel (`github_installations.installation_id`
+  is unique). A customer never sees or uses a GitHub account or a repository of a different
+  customer: the routes give 404, and a Git source accepts only a GitHub account of the customer
+  of the website. A token of a deploy, a branch check or the feedback is also refused when the
+  GitHub account and the website have different customers. A team member with a list of
+  websites cannot use the routes of the GitHub accounts, and cannot set or change the GitHub
+  account or the repository of a Git source.
+- The panel gets a new installation token for a deploy when it sends the job to the agent, not
+  when it makes the job. The token can only read the contents of the one repository
+  (`contents: read`), and stops after one hour. The job in the database and the job in the queue
+  do not have it. The panel examines each token that GitHub gives, and does not use a token with
+  more permissions or more repositories than it asked for.
+- The agent gives the token to Git in a read-only file in the build container of the step "Get
+  the code", not in the address, the command line or the environment. The agent removes the file
+  after the fetch. The build commands and the migration command never get the token.
+- The tokens of the commit status, the deployment and the comment are limited to the one
+  repository and to `statuses: write`, `deployments: write` or `pull_requests: write`. The panel
+  keeps them encrypted with `APP_KEY` in the cache, for a maximum of 55 minutes. A queued job of
+  the feedback has only IDs.
+- The webhook of the app accepts only a correct `X-Hub-Signature-256` of the webhook secret of
+  the app. The panel compares in constant time (`hash_equals`). It finds the Git sources by the
+  installation, the full name of the repository and the ID of the repository, never only by a
+  name. It ignores the events of an installation that no customer connected, and it never makes
+  an installation from an event. The events "deleted" and "suspend" of `installation` turn off
+  the installation. The panel ignores a delivery that it got already. If an error stops an
+  event, the panel forgets its delivery, so that **Redeliver** on GitHub can send the event
+  again.
+- The panel calls only `https://api.github.com` and `https://github.com`, with a time limit of
+  10 seconds, and follows no redirect. It never calls an address from an answer of GitHub. It
+  encodes each value in a path.
+- A log line about GitHub has the path template, the status and the request ID of GitHub. It
+  does not have a body, a header, a token, a key, a JWT or a code.
+- The comment on a pull request has only values of the panel, not the title or the branch name
+  of the pull request.
+- The demonstration mode makes no request to GitHub.
 
 ## WordPress
 
@@ -201,6 +281,24 @@ The product specification, section 6.4, gives the requirements.
 - WordPress does not update itself: the panel writes `AUTOMATIC_UPDATER_DISABLED` to
   `wp-config.php`. The panel does each update with a restore point and a health check, in
   the maintenance window of the server or when a user starts it.
+- A sign-in link of WordPress works one time, for 5 minutes from when the agent writes it.
+  The link always uses `https`, and the host is the name or a verified domain of the
+  website. The panel does not keep the token of the link. The site keeps only the SHA-256
+  hash of the token, and the must-use plugin `cloudfactory-sign-in.php` removes it at the
+  first sign-in. The job of the link is not in
+  the history of WP-CLI commands. A user with access to the website can sign in as each user
+  of the site. This gives the user no new rights: the user can change the code of the site.
+- A new password of a WordPress user goes to WP-CLI on standard input. The API gives it one
+  time, and the panel removes it from the job when the job ends.
+- The debug mode never sets `WP_DEBUG_LOG` to `true`, because each visitor can read
+  `wp-content/debug.log`. It sets `WP_DEBUG_DISPLAY` and `WP_DEBUG_LOG` to `false` before
+  `WP_DEBUG`, so the visitors never see the errors.
+- The access list of wp-admin is a rule of the edge proxy, not of WordPress. Thus a plugin
+  with an error cannot open wp-admin. The rule also covers the paths after a PHP file, for
+  example `/wp-login.php/x`, because PHP runs the first PHP file in the path. Refer to
+  [wordpress.md](wordpress.md#access-to-wp-admin).
+- The sign-in limit and the password-protected paths also cover the paths after a PHP file
+  in the list, for example `/xmlrpc.php/x`.
 - A token needs the scope `websites:write` for WordPress, and also `databases:write` to
   install WordPress, because the install makes a database. For a suspended customer, the
   panel refuses each WordPress change.
@@ -335,8 +433,29 @@ The product specification, section 6.4, gives the requirements.
   embedded IAM API on the S3 port, WebDAV, SFTP, the Iceberg endpoint and the Lance endpoint
   are off.
 - A new storage instance has no S3 key. SeaweedFS refuses each request with no key of the
-  identity file, also a request with no signature. Root owns the identity file, and only the
-  group of the Unix user of the storage instance can read it.
+  identity file `s3.json`, also a request with no signature. Root owns the identity file and
+  its directory. Only the group of the Unix user of the storage instance can read them, so
+  SeaweedFS can read the keys but cannot change them.
+- The panel keeps each secret key of an S3 key encrypted with `APP_KEY`. It shows the secret
+  key one time only: in the answer to the request that makes the key. The list and the details
+  of a key show only the access key ID.
+- The job that the panel keeps does not have the secret keys. The panel adds the current keys
+  only when it sends the job to the agent.
+- The worker of the agent gives the keys to the root helper on its socket, not on a command
+  line. The root helper examines each key and each grant, and writes `s3.json` itself. The
+  commands of `weed shell` go on its standard input.
+- No key has the S3 action `Admin`. A key cannot make or remove a bucket, and it cannot change
+  the ACLs or the policy of a bucket. Thus a key cannot make a bucket or an object public. Each
+  action of a key applies only to the buckets of its grants. The IAM API is off, so a key
+  cannot make keys.
+- The panel accepts a grant only for a bucket in the storage instance of the key.
+- The automatic creation of buckets is off (`-s3.autoCreateBucket=false`). An upload to a
+  bucket that does not exist does not make the bucket. Only the panel makes buckets, so each
+  bucket name is unique on all storage servers.
+- The route of the edge proxy sends each request to a storage instance by its path only. The
+  route does not keep the customers apart. The storage instance keeps them apart: it has only
+  the keys of its own customer. Thus a request with a key of a different customer gets the
+  status 403. Refer to [storage.md](storage.md#the-edge-proxy).
 - The Unix user of a storage instance has a UID from 10000 to 19999. The firewall refuses each
   new connection of these users, so SeaweedFS cannot open a connection to the internet, to a
   private network or to a service of the server.
@@ -589,7 +708,7 @@ not trust it:
   not available"). The proxy does not connect to the port of the stopped website, and the
   page shows no data of the server.
 - The edge proxy can protect a website with a firewall, IP address rules, password-protected
-  paths and a sign-in limit. Refer to
+  paths, a sign-in limit and an access list of wp-admin. Refer to
   [architecture.md](architecture.md#protection-of-a-website).
 - The API never gives the password hashes of the protected paths. The audit log records each
   change of the protection with the parts that changed, but not the addresses or the
@@ -615,6 +734,11 @@ not trust it:
   only (`__Host-`). The agent sends the browser only to a path on the same host after the
   sign-in. The panel keeps the key encrypted and never gives it in the API. A new key signs out
   all users. Refer to [edge.md](edge.md#panel-users-only).
+- The static copy of a WordPress site has no PHP. The edge proxy alone sets the header that
+  selects the copy, and gives an empty value to each other request, so a visitor cannot select
+  the copy or WordPress. The web servers of the images give no `.php` file from the copy. A
+  user of the panel opens WordPress with the access cookie of the panel-only mode. Refer to
+  [edge.md](edge.md#static-copy).
 
 ## Malware scan
 
@@ -714,9 +838,28 @@ These rules apply to the three lists:
   (`s3-<id>`) from the ID, the customer, the port and the limits of the storage instance. The
   worker cannot give a path, the text of the unit or the identity file. Refer to
   [Storage](#storage).
+- For the buckets and the keys of a storage instance, the worker gives the ID of the storage
+  instance, a bucket name and the keys (`storage.bucket` and `storage.keys`). The root helper
+  examines the bucket name, each key and each grant. It makes the commands of `weed shell`
+  and the identity file itself. It runs `weed shell` only as the Unix user of the storage
+  instance, in its own container.
 - The root helper examines the signature and the version of a new agent release again. It
   installs a release only when the signed manifest has the line `rootHelper=1`. Thus the
   worker cannot install a release that has no root helper.
+- On the panel server, the root helper updates the panel only to the version of its own agent
+  release (G20). The worker gives only the version, the ID of the job and a flag to put back
+  the previous agent binary. The root helper makes the image names from the registry of its
+  settings, and the signature policy of Podman refuses an image that the release key did not
+  sign. Before it stops the panel, it compares the migrations of the release again, because
+  the worker can skip that step. It writes the units of the panel from its own settings, and
+  it keeps the copy of the panel database in its data directory. The worker cannot give the
+  text of a unit, a path or a database command.
+- The root helper puts back the previous agent binary for a failed update of the panel only
+  when the panel has a different version from the agent, and the previous binary is there.
+  This is the same binary that systemd puts back when the agent stops five times. It does not
+  start to put back a copy of the panel database that is older than 3 hours. It continues a
+  rollback that stopped, for example with the agent, only in the first hour after the start of
+  the rollback. A worker thus cannot stop a rollback and continue it much later.
 - The service goes back to the previous agent binary when the agent stops five times in
   five minutes. After the update from a release with no root helper, the root helper
   removes that previous binary when the worker has operated for 10 minutes. Thus a person
@@ -737,6 +880,8 @@ The worker can read these files of the agent:
   agent.
 - The TLS key of the agent in `/var/lib/cloudfactory/pki/` (mode `0640`, group `cf-agent`).
 - The records of the jobs in `/var/lib/cloudfactory/jobs/`. The worker owns this directory.
+- The archives and the progress files of the app installs in `/var/lib/cloudfactory/apps/`.
+  The worker owns this directory (mode `0700`).
 
 A person who controls the worker cannot do these things:
 
@@ -812,23 +957,46 @@ each row of each table.
 | Secret | How the panel keeps it |
 | --- | --- |
 | Credentials of the backup storage, for example the S3 keys: the shared key, and the key of each server | Encrypted with `APP_KEY`. The API does not show them again. The panel sends the key of a server only to that server. |
+| Private key, client secret and webhook secret of the GitHub App | Encrypted with `APP_KEY`. The API does not show them. |
+| Installation tokens of the GitHub App | A token of a deploy goes only into the request to the agent. The other tokens are encrypted with `APP_KEY` in the cache (the table `cache` by default), for a maximum of 55 minutes. |
+| GitHub user tokens of a connection | Not kept. The panel revokes the token after the check. |
 | Credentials of server provider accounts | Encrypted with `APP_KEY`. The API never gives a secret back. Only the plugin of the provider gets them, in a signed request. |
 | restic repository passwords, one for each server | Encrypted with `APP_KEY`. The panel sends a password only to its server. Only an administrator can show the passwords, and the audit log records each view. |
 | TOTP secret of a user | Encrypted with `APP_KEY`. A secret that is not set up yet is encrypted in the cache. |
 | Job data, which can hold database passwords for the agent | Encrypted with `APP_KEY`. The panel removes the passwords when the job is complete. |
+| The secrets of an app, and the passwords of an install until the panel sends the install job | Encrypted with `APP_KEY`. |
 | Sessions, if the panel keeps one | Encrypted with `APP_KEY` (`SESSION_ENCRYPT`). |
 | User passwords | Bcrypt hash. |
 | Sign-in and API tokens | SHA-256 hash. The panel shows a token one time only. |
 | Agent tokens and join tokens | SHA-256 hash. |
 | Database passwords | Not kept. The panel shows a new password one time only. |
+| Secret keys of the S3 keys of the customers | Encrypted with `APP_KEY`. The panel shows a secret key one time only, and sends it only to the storage server of the key. |
 | SFTP | No passwords. SFTP accepts SSH keys only. The panel keeps the public keys. The SFTP container keeps its own host keys in `/var/lib/cloudfactory/sftp-host-keys` (mode `0700`). |
+
+The shared variables of a project and of its environments are encrypted with `APP_KEY`, as the
+environment variables of a website are. The API gives their names only, never the values. A job
+in the database does not have them: the panel adds the variables of the project, of the
+environment and of the website to the job when it sends the job to the agent. Each person with
+access to a website of the project can read the shared variables in its container, so a team
+member with a list of websites cannot use projects. Refer to [projects.md](projects.md).
+
+The credentials of a secret manager account are encrypted with `APP_KEY`. The API gives only
+the names of the credentials, never the values (`api/tests/Feature/SecretManagerTest.php`). The
+panel keeps no value of a variable that comes from a secret manager. It reads the value when
+it sends a job to the agent, so the value is not in the database, not in `agent_jobs.payload`,
+not in the log, not in the audit log and not in an account export. The panel connects only to
+a public address of a secret manager, with no redirects and a time limit. Only an
+administrator can set an address in a private network. A new address needs the credentials
+again, so the panel never sends the credentials that it keeps to a different host. Refer to
+[secret-managers.md](secret-managers.md#security).
 
 These secrets are files, not rows in the database. Each file has mode 0600 or is in a
 directory with mode 0700:
 
 - `APP_KEY` in `/var/lib/cloudfactory/panel/panel.env`. Anyone with this key can decrypt the
   secrets above. Keep a copy of this file in a safe place. If you lose it, you must enter
-  the backup credentials again, and users must set up TOTP again.
+  the backup credentials again, users must set up TOTP again, and the customers must remove
+  their S3 keys and make new keys.
 - The private key of the panel for mutual TLS, in `/var/lib/cloudfactory/panel/pki/panel.key`.
 - The private key of the panel CA, in `/var/lib/cloudfactory/caddy/caddy/pki/authorities/cloudfactory/`.
 
@@ -860,8 +1028,8 @@ directory with mode 0700:
   - A link works one time only, for 60 minutes. A new link stops the earlier link. The panel
     sends one link in each minute for one user, and accepts 5 requests in each minute from one
     address.
-  - The panel keeps a copy of each email in **Sent emails**, and an administrator or the
-    reseller of the user can read it. The copy has a placeholder in the place of the link. The
+  - The panel keeps a copy of each email in **Sent notifications**, and an administrator or
+    the reseller of the user can read it. The copy has a placeholder in the place of the link. The
     queue has the link encrypted with `APP_KEY`. Thus nobody can send the email again: the
     user asks for a new link.
   - A new password signs out all sessions of the user, deletes the API tokens of the user, and
@@ -1060,7 +1228,8 @@ Obey these rules:
   session of the user also has. A plugin does not give a member more access than its team
   role.
 - The settings that apply to all customers need the scope `platform`: the plans, the default
-  brand, the backup policy, the secondary DNS servers and the single sign-on providers.
+  brand and its DNS template, the backup policy, the secondary DNS servers and the single
+  sign-on providers.
 - A request that shows a secret needs the write scope, also when the request is a `GET`: the
   password of the backup repository (`platform:write`), the TSIG key of a secondary DNS server
   (`platform:write`) and the TSIG key of the zone transfers (`dns:write`).
@@ -1100,8 +1269,9 @@ list. An empty list gives no website.
 Such a member:
 
 - Gets only the scopes of the websites, the databases, the backups and the tokens.
-- Uses only the routes of its own user (`me`, `auth`, `tokens`) and the routes of its websites
-  (`websites/{id}/...`). The API gives 404 for a different website.
+- Uses only the routes of its own user (`me`, `auth`, `tokens`), its personal notification
+  channels (`notification-channels`) and the routes of its websites (`websites/{id}/...`). The
+  API gives 404 for a different website. The member does not see the channels of the account.
 - Reads only these lists: the websites, the jobs, the uptime checks, the uptime incidents and
   the usage alerts of its websites, the runtime images, the database engines and the database
   servers.
@@ -1112,7 +1282,7 @@ Such a member:
 - Gets 403 for all other routes, also for the routes that a later change adds
   (`api/app/Http/Middleware/EnsureWebsiteList.php`). The rule applies to the API tokens of the
   member too.
-- Gets only the emails about its websites (`Notifier::usersOf`).
+- Gets only the emails and the channel messages about its websites (`Notifier::usersOf`).
 
 A change between all websites and a list deletes the sessions and the API tokens of the member,
 because the scopes change. A change of the websites in the list applies at the next request.
@@ -1246,8 +1416,60 @@ session and go back to your own session.
   would go over the network with no encryption. An `http://` address is permitted only for
   the same computer (`localhost` or a loopback address).
 - `cf logout` deletes the session in the panel, then removes the token from the computer.
+- `cf mcp` gives the API to an AI tool. It offers only the tools of the scopes of the token,
+  and only read tools without `--allow-writes`. A path argument must be an ID, so that a model
+  cannot change the route of a request. The model does not get the webhook address and the
+  webhook secret of the deploys. Content that the model reads can contain prompt injection, so
+  use a token with only read scopes. Refer to [mcp.md](mcp.md#safety).
 - `cf NAME` runs `cf-NAME` from the `PATH` only when `cf` has no command `NAME`, so a plugin
   cannot replace a command of `cf`. The program gets the token of your sign-in.
+
+## Chat and webhook channels
+
+Each user, each account and the panel can send the notifications to Slack, Microsoft Teams,
+Discord, Telegram or a webhook ([notification-channels.md](notification-channels.md)). Owners
+and resellers give the addresses, so the panel uses a strict outbound mode for each channel,
+also for a channel of the panel:
+
+- **Allowed hosts.** Slack accepts only `hooks.slack.com`, Teams only the Workflows hosts
+  (`*.logic.azure.com` and `*.api.powerplatform.com`), and Discord only its own hosts. The
+  panel makes the Telegram address on `api.telegram.org` from the bot token. A webhook needs a
+  public host name or a public IP address. The panel refuses names such as `localhost`,
+  `*.local` and `*.internal`. The address needs HTTPS and has no user name or password.
+- **Checked and pinned addresses.** The panel resolves the host one time for each message. It
+  refuses the message when one address is not public: private, loopback, link-local (with
+  `169.254.77.1` and the cloud metadata service), shared (100.64.0.0/10), unique local
+  (fc00::/7), multicast, reserved, or an IPv4 address in an IPv6 form. It connects only to the
+  checked address (`CURLOPT_RESOLVE`), so a DNS answer that changes has no effect.
+- **No redirects, short requests.** The panel uses HTTPS only, does not follow a redirect,
+  stops after 10 seconds and reads 16 KB of the answer at most.
+- **Secrets.** The URL, the bot token and the webhook secret are encrypted at rest
+  (`encrypted:array`). The API shows only a hint of the address, for example
+  `hooks.slack.com/…/a1B2`, and the webhook secret one time only. An error, the audit log and
+  the logs have the host name at most, never the path or the token.
+- **No DNS oracle.** An error about an address that is not public has the host name only, not
+  the address that the host resolves to. Thus an owner cannot find the addresses of the
+  internal hosts of the panel network.
+- **Events.** No channel gets `password.reset`. Only a personal channel gets the sign-in
+  events, because they are about the sign-in of one user. Only that user and the
+  administrators see a `signin.new_device` message, because it has the IP address of the
+  sign-in. A channel of an account gets only the events of the users of that account. A member
+  with a list of websites has only personal channels.
+- **No disguised links.** A customer sets some values of a message, for example the keyword of
+  an uptime check. Slack gets the text with `&`, `<` and `>` escaped. Discord gets the
+  Markdown characters escaped, except in an address. Teams gets a zero-width space between `]`
+  and `(`. Thus a value cannot make a link with a different text in a channel of the panel or
+  of a reseller.
+- **Signature.** A webhook has an HMAC-SHA256 signature with a secret of 40 random characters
+  and a time, as the webhooks of the plugins.
+- **Limits.** Each user, each account and the panel can have 10 channels. Each channel gets 20
+  messages of one event in one hour at most. A support session cannot change a personal
+  channel.
+- **Own queue.** The owner of a channel chooses the address, and an address can answer slowly.
+  The messages use the queue `notifications`. The queue worker takes a message from it only
+  when the queue `default` is empty, so the jobs to the agents and the emails do not wait for
+  a channel. After 5 failed messages in a row, the panel stops the messages to the channel
+  until a test message succeeds.
 
 ## Plugins
 
@@ -1327,9 +1549,10 @@ What the boundary does not protect:
 
 ## Packs
 
-A pack adds a website runtime or a database engine ([packs.md](packs.md)). A pack is data:
-names, usual commands, a port, a data directory and images with digests. The panel and the
-agent never run a program that a manifest names.
+A pack adds a website runtime, a database engine or an app ([packs.md](packs.md)). A pack is
+data: names, usual commands, a port, a data directory, images with digests, and for an app,
+archives with hashes and commands. The panel and the agent never run a program of a manifest on
+the host. They run the commands of an app only in the containers of the website.
 
 - **Approval.** Only an administrator installs, updates or removes a pack, adds a trusted key
   or turns on the developer mode for packs. An install, an update and the developer mode need
@@ -1362,6 +1585,17 @@ agent never run a program that a manifest names.
   `/cf/manage` of the image, with `podman exec` in that container. It puts in the input only
   names and passwords that it checked. The password of the administrator of the engine is in
   a file that only root and the Unix user of the database server can read.
+- **Apps.** The agent takes the app from the pack that it checked. It refuses an install job
+  when the hash of the manifest is different. It downloads an archive only from a public
+  address with HTTPS, with no proxy, and checks the SHA-256 hash that the signature covers. The
+  worker keeps the archives in `/var/lib/cloudfactory/apps/`, which the website user cannot
+  open. The Unix user of the website unpacks the archives, in a unit with the limits of the
+  website. The unpack writes no more than the disk limit of the website, also on a server with
+  no disk quotas. The commands of the app run in a build container or in the container of the
+  website, with the isolation of each website. The passwords and the secrets of the install go
+  to the commands in a file of mode `0600`, not on a command line. The panel keeps them
+  encrypted, and removes the passwords from the job when the job ends. Refer to
+  [The app contract cf-app/1](packs.md#the-app-contract-cf-app1).
 - **Ports.** Each database pack gets its own block of host ports. The agent publishes a port
   only on the private address of the customer, and the host firewall lets only the websites
   of the customer connect to it.
@@ -1377,6 +1611,9 @@ Known limits:
 - The image of a database pack has all the data of its database servers. A publisher that you
   do not trust can read or change that data. Install only the database packs of publishers
   that you trust.
+- The commands of an app have the rights of the website. They can connect to the internet and
+  to the database servers of the customer, and can download code that the signature does not
+  cover. Install only the app packs of publishers that you trust.
 - A person who gets the private key of a publisher can sign a new version of its packs. Do
   not install a new version until the publisher has a new key. To stop trusting the old key,
   remove its packs, then remove the key.
@@ -1737,6 +1974,10 @@ These items stay open in release 0.1:
   `disk-quotas` or `database-disk-limits` as a part of the server that is off, with the
   number of these websites or database servers. To give them a limit, turn on the user
   quotas.
+- **Servers with no disk I/O limits.** When the agent does not find the disk of the websites,
+  for example on ZFS, a website with a directory gets no disk I/O and disk operations limits.
+  Such a website can use all of the disk speed of the server, and the other websites become
+  slow. The panel shows `disk-io-limits` as a part of the server that is off.
 - **Home directory of a website with a disk image.** The disk image limits the files of the
   website. It does not limit the home directory of the website user, which has the files of
   Podman, the log file of the website (10 MB at most) and, for a custom image, the copy of

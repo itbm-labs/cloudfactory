@@ -3,8 +3,10 @@ import { useStore } from "../api/hooks";
 import { Topbar } from "../components/Layout";
 import { Card, Empty, Meter, PageHeader, Status, TableWrap } from "../components/ui";
 import { AccountExportsPanel } from "../features/AccountExports";
+import { GitHubAccountsCard } from "../features/GitHubApp";
 import { PlanFeatureList } from "../features/PlanFeatureFields";
 import { bytes, longDate, ratio } from "../lib/format";
+import { SecretManagersCard } from "./SecretManagers";
 
 /**
  * Audit item U1: the account of a website owner or a reseller. It shows the plan, how much of
@@ -120,6 +122,8 @@ export function AccountPage() {
             <p className="muted small">Each user sees all the websites of this account. To turn on two-step sign-in for your own user, open <Link to="/settings">Settings</Link>.</p>
           </div>
         </Card>
+        <div className="mt"><SecretManagersCard /></div>
+        <GitHubAccountsCard customerId={customer.id} />
         <div className="mt"><AccountExportsPanel customerId={customer.id} customerName={customer.name} /></div>
       </main>
     </>

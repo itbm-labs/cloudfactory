@@ -3,7 +3,8 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it } from "vitest";
 import { App } from "../App";
-import { CHUNK_BYTES, uploadArchive } from "../api/imports";
+import { uploadArchive } from "../api/imports";
+import { CHUNK_BYTES } from "../api/uploads";
 import { NAVIGATION, canOpen } from "../lib/roles";
 import { fixture, reset, signedIn } from "../test/panelApi";
 

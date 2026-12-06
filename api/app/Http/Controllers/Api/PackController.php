@@ -8,6 +8,7 @@ use App\Models\Pack;
 use App\Models\Setting;
 use App\Services\Audit;
 use App\Services\DatabaseEngines;
+use App\Services\Packs\AppManifest;
 use App\Services\Packs\PackManifest;
 use App\Services\Packs\Packs;
 use App\Validation\InputRules;
@@ -46,7 +47,7 @@ class PackController extends Controller
         $installed = Pack::where('slug', $spec['slug'])->first();
 
         return response()->json([
-            'manifest' => $spec,
+            'manifest' => [...$spec, 'app' => AppManifest::forApi($spec['app'])],
             'signedBy' => $signer ? ['name' => $signer['name'], 'fingerprint' => $signer['key']?->fingerprint, 'release' => $signer['key'] === null] : null,
             'installed' => $installed ? ['id' => $installed->id, 'version' => $installed->version] : null,
             'developerMode' => Packs::developerMode(),
@@ -162,6 +163,9 @@ class PackController extends Controller
                 ...$spec['database'], 'firstPort' => $p->database_port, 'lastPort' => $p->database_port + DatabaseEngines::PORTS - 1,
                 'databaseServers' => (int) $servers->sum(),
             ] : null,
+            // The app of an app pack, as the manifest gives it with the defaults. Null for the
+            // other kinds.
+            'app' => AppManifest::forApi($spec['app']),
             'images' => $images,
             'servers' => Packs::serverStates($p),
             'installedBy' => $p->user?->name,

@@ -66,7 +66,7 @@ class MailLogs
                 continue;
             }
             // The panel does not wait for a member that does not answer.
-            if ($cluster && $server->state === 'offline') {
+            if ($cluster && in_array($server->state, Server::DOWN, true)) {
                 $missing[] = $server->id;
 
                 continue;

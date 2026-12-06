@@ -83,10 +83,16 @@ class Server extends Model
      * The parts of a server that it can operate without. An agent of an earlier release does
      * not send "optional", so the panel also knows them by name.
      */
-    public const OPTIONAL_SERVICES = ['disk-quotas', 'database-disk-limits'];
+    public const OPTIONAL_SERVICES = ['disk-quotas', 'disk-io-limits', 'database-disk-limits'];
 
     /** The states of a server that can do work: a degraded server has a part that does not run. */
     public const WORKING = ['healthy', 'degraded'];
+
+    /**
+     * The states of a server that does not answer. G04: a lost server does not come back. Its
+     * parts are on different servers (ServerRecoveries).
+     */
+    public const DOWN = ['offline', 'lost'];
 
     /**
      * True when the server applies the disk limit of a website, and false when it does not. Null
@@ -192,10 +198,11 @@ class Server extends Model
         return in_array($runtime, $this->agent_runtimes ?? ['frankenphp', 'apache-php-fpm', 'node', 'python', 'custom'], true);
     }
 
-    /** True when the agent of the server reports the pack, in any version. */
-    public function hasPack(string $slug): bool
+    /** True when the agent of the server reports the pack. With a version, the agent must report that version. */
+    public function hasPack(string $slug, ?string $version = null): bool
     {
-        return collect($this->agent_packs ?? [])->contains(fn ($p) => is_array($p) && ($p['slug'] ?? null) === $slug);
+        return collect($this->agent_packs ?? [])->contains(fn ($p) => is_array($p) && ($p['slug'] ?? null) === $slug
+            && ($version === null || ($p['version'] ?? null) === $version));
     }
 
     /**

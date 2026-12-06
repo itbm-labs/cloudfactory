@@ -174,7 +174,10 @@ func (d *Deps) UpdateAgent(req *agentv1.UpdateAgentRequest) (jobs.Job, error) {
 			// The restart waits for all jobs, and the agent port is closed in that time. A
 			// backup can take hours, and the server then had no agent for hours
 			// (adversarial review, finding G1-06).
-			if d.OtherJobs != nil && d.OtherJobs() > 1 {
+			if err := d.refuseWhileRestarting(); err != nil {
+				return err
+			}
+			if d.OtherJobs != nil && d.OtherJobs(req.GetJobId()) > 0 {
 				return errors.New("the server runs other jobs now, for example a backup. Update the agent when they are complete")
 			}
 			rel, err = d.Updater.Fetch(ctx, req.GetVersion(), d.Arch)
@@ -283,6 +286,8 @@ func (d *Deps) ConfigureHost(req *agentv1.ConfigureHostRequest) (jobs.Job, error
 			// The mail server and the webmail also get the new settings (adversarial review,
 			// finding G6-10). A server with no mail does nothing here.
 			errs = append(errs, d.RefreshMail(ctx))
+			// The storage instances (docs/storage.md). A server with no storage does nothing here.
+			errs = append(errs, d.RefreshStorage(ctx))
 			return errors.Join(errs...)
 		}},
 	}}, nil

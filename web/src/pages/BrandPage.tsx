@@ -1,6 +1,6 @@
-// White label. A reseller sets its brand, its panel domain, its name server host names and its
-// mail host name on this page. The administrator sets the default brand in Settings, with the
-// same form (BrandForm).
+// White label. A reseller sets its brand, its panel domain, its name server host names, its
+// mail host name and its DNS template on this page. The administrator sets the default brand and
+// the default DNS template in Settings, with the same forms (BrandForm, DnsTemplateCard).
 
 import { useEffect, useState } from "react";
 import { useAction, useStore } from "../api/hooks";
@@ -13,6 +13,7 @@ import { EdgePagesCard } from "../features/EdgePages";
 import { longDate, relativeTime } from "../lib/format";
 import { THEME_CHOICES, type Scheme, type ThemeChoice } from "../lib/theme";
 import { LANGUAGES } from "../i18n";
+import { DnsTemplateCard } from "./DnsTemplateCard";
 import { CopyField } from "./website/AccessTab";
 
 /** The largest logo, as the API checks it. */
@@ -151,7 +152,7 @@ export function BrandForm({ saved, fallback, onSave, description }: {
             </div>
           </div>
         </div>
-        <div className="btn-group" style={{ marginTop: 16 }}>
+        <div className="btn-group" style={{ marginTop: 16, alignItems: "center" }}>
           <button type="submit" className="btn btn-primary" disabled={busy || logoError !== null || (contrast !== null && contrast < 4.5)}>{busy ? "Saving…" : "Save"}</button>
           {done && <span role="status" className="muted">Saved.</span>}
         </div>
@@ -186,6 +187,7 @@ export function DefaultBrandSettings() {
         description="The administrators and the customers of the panel see this brand. Each reseller can set its own brand: its customers see only the brand of the reseller."
         onSave={async (change) => { setSaved(await saveDefaultBrand(change)); return { ok: true }; }}
       />
+      <DnsTemplateCard scope="default" />
       <EdgePagesCard />
     </div>
   );
@@ -220,6 +222,7 @@ function ResellerBrand({ reseller }: { reseller: Customer }) {
       <PanelDomainCard reseller={reseller} />
       {(reseller.brandStatus?.panelNameServers.length ?? 0) > 0 && <NameServersCard reseller={reseller} />}
       <MailHostCard reseller={reseller} />
+      <DnsTemplateCard scope="reseller" />
       <EdgePagesCard />
     </div>
   );

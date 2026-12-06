@@ -12,6 +12,7 @@ use App\Models\Import;
 use App\Models\Server;
 use App\Services\Audit;
 use App\Services\Imports\Description;
+use App\Services\Imports\PartUpload;
 use App\Services\Imports\Planner;
 use App\Services\Imports\Runner;
 use App\Services\JobDispatcher;
@@ -34,9 +35,6 @@ use Illuminate\Validation\ValidationException;
  */
 class ImportController extends Controller
 {
-    /** The largest part of an upload. A PHP server accepts it with its usual settings. */
-    public const CHUNK_BYTES = 4 * 1024 ** 2;
-
     public function __construct(private Runner $runner, private JobDispatcher $jobs) {}
 
     public function index(Request $request): JsonResponse
@@ -116,29 +114,13 @@ class ImportController extends Controller
     {
         $import = Import::findOrFail($id);
         abort_if($import->source !== Import::UPLOAD || $import->status !== Import::UPLOADING, 409, 'This import does not wait for a file.');
-        $offset = filter_var($request->query('offset'), FILTER_VALIDATE_INT);
-        if ($offset === false || $offset < 0) {
-            throw ValidationException::withMessages(['offset' => 'Give the offset of the part.']);
-        }
+        $offset = PartUpload::offset($request);
         $result = DB::transaction(function () use ($import, $request, $offset) {
             $import = Import::lockForUpdate()->findOrFail($import->id);
-            if ($offset !== $import->received_bytes) {
-                return response()->json(['message' => "The panel has {$import->received_bytes} bytes of the file. Send the part from that offset.", 'receivedBytes' => $import->received_bytes], 409);
+            $conflict = PartUpload::write($request, $offset, $import, Storage::disk('local')->path($import->archivePath()), 'archive');
+            if ($conflict) {
+                return $conflict;
             }
-            $disk = Storage::disk('local');
-            $disk->makeDirectory(dirname($import->archivePath()));
-            $in = $request->getContent(true);
-            $out = fopen($disk->path($import->archivePath()), $offset === 0 ? 'wb' : 'ab');
-            $written = stream_copy_to_stream($in, $out, self::CHUNK_BYTES + 1);
-            fclose($out);
-            if ($written === false || $written === 0 || $written > self::CHUNK_BYTES || $import->received_bytes + $written > $import->size_bytes) {
-                // The file goes back to the size before this part.
-                $h = fopen($disk->path($import->archivePath()), 'rb+');
-                ftruncate($h, $import->received_bytes);
-                fclose($h);
-                throw ValidationException::withMessages(['archive' => 'Send a part of 1 byte to '.self::size(self::CHUNK_BYTES).', and no more than the size of the file.']);
-            }
-            $import->update(['received_bytes' => $import->received_bytes + $written]);
             $job = null;
             if ($import->received_bytes === $import->size_bytes) {
                 $import->update(['status' => Import::FETCHING]);

@@ -8,15 +8,19 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+
+	"github.com/itbm/cloudfactory/cli/internal/client"
 )
 
-// notifications: the email notifications of the user, and the emails that the panel sent.
+// notifications: the email notifications of the user, the emails that the panel sent, and the
+// chat and webhook channels.
 func (a *app) notifications(ctx context.Context, sub string, args []string) error {
 	switch sub {
 	case "", "list", "ls":
 		fs := flag.NewFlagSet("list", flag.ContinueOnError)
-		state := fs.String("state", "", "only the emails in this state: queued, sent, failed or skipped")
-		event := fs.String("event", "", "only the emails of this event, for example job.failed")
+		state := fs.String("state", "", "only the messages in this state: queued, sent, failed or skipped")
+		event := fs.String("event", "", "only the messages of this event, for example job.failed")
+		via := fs.String("via", "", "only the emails (email), or only the messages to the chat and webhook channels (channel)")
 		limit := limitFlags(fs)
 		if err := fs.Parse(args); err != nil {
 			return err
@@ -28,9 +32,26 @@ func (a *app) notifications(ctx context.Context, sub string, args []string) erro
 		if *event != "" {
 			q.Set("event", *event)
 		}
-		return a.listLimit(ctx, "/notifications", q, []string{"createdAt", "event", "recipient", "subject", "state", "error", "id"}, limit())
+		if *via != "" {
+			q.Set("via", *via)
+		}
+		rows, total, err := client.Pages[map[string]any](ctx, a.api, "/notifications", q, limit())
+		if err != nil {
+			return err
+		}
+		if a.json {
+			return a.printJSON(rows)
+		}
+		for _, r := range rows {
+			r["via"] = deliveryVia(r)
+		}
+		a.table(rows, []string{"createdAt", "event", "via", "recipient", "subject", "state", "error", "id"})
+		if total > len(rows) {
+			fmt.Fprintf(a.out, "Showing %d of %d. Add --all to see all.\n", len(rows), total)
+		}
+		return nil
 	case "get", "show":
-		if err := need(args, 1, "an email ID"); err != nil {
+		if err := need(args, 1, "a message ID"); err != nil {
 			return err
 		}
 		var d map[string]any
@@ -40,7 +61,7 @@ func (a *app) notifications(ctx context.Context, sub string, args []string) erro
 		if a.json {
 			return a.printJSON(d)
 		}
-		fmt.Fprintf(a.out, "To:       %v\nSubject:  %v\nEvent:    %v\nState:    %v (%v tries)\n", d["recipient"], d["subject"], d["label"], d["state"], d["attempts"])
+		fmt.Fprintf(a.out, "To:       %v\nVia:      %v\nSubject:  %v\nEvent:    %v\nState:    %v (%v tries)\n", d["recipient"], deliveryVia(d), d["subject"], d["label"], d["state"], d["attempts"])
 		if d["error"] != nil {
 			fmt.Fprintf(a.out, "Error:    %v\n", d["error"])
 		}
@@ -55,6 +76,8 @@ func (a *app) notifications(ctx context.Context, sub string, args []string) erro
 		}
 		fmt.Fprintln(a.out, "The email is in the queue again.")
 		return nil
+	case "channels", "channel":
+		return a.notificationChannels(ctx, args)
 	case "preferences", "prefs":
 		var r struct {
 			Data []map[string]any `json:"data"`
@@ -80,6 +103,16 @@ func (a *app) notifications(ctx context.Context, sub string, args []string) erro
 		return a.printPreferences(r.Data)
 	}
 	return fmt.Errorf("unknown command: notifications %s", sub)
+}
+
+// deliveryVia is "email" for an email, or the type of the channel of a message, for example "slack".
+func deliveryVia(d map[string]any) string {
+	if c, ok := d["channel"].(map[string]any); ok {
+		if t, ok := c["type"].(string); ok && t != "" {
+			return t
+		}
+	}
+	return "email"
 }
 
 func (a *app) printPreferences(rows []map[string]any) error {

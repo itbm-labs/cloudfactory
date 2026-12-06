@@ -9,7 +9,7 @@ The plugin uses the contract `cf-dns-provider/1`. Refer to
 
 | File | Function |
 | ---- | -------- |
-| `plugin.json` | The manifest. It has the provider `cloudflare` and its credentials. |
+| `plugin.json` | The manifest. It has the provider `cloudflare`, its proxy (`"proxy": true`) and its credentials. |
 | `server.mjs` | The server. It checks the signature of each request and refuses a request that it received before. |
 | `cloudflare.mjs` | The operations `verify`, `records`, `sync` and `remove` with the Cloudflare API. |
 | `test/` | The tests. Run `node --test test/*.test.mjs`. |
@@ -18,15 +18,30 @@ The plugin needs Node.js 22. It has no dependencies.
 
 ## What the plugin changes at Cloudflare
 
-- The plugin changes only the record types of the panel: A, AAAA, CNAME, MX, TXT, SRV, CAA
-  and NS. Records of other types, for example HTTPS, do not change.
+- The plugin changes only the record types in `types` of `plugin.json`: all the record types
+  of the panel. Records of other types, for example SSHFP, do not change.
+- The plugin sends SRV, CAA, DS, TLSA, HTTPS and SVCB records as data fields (`data`).
+  Cloudflare shows the SvcParams of an HTTPS or SVCB record in quotation marks, for example
+  `alpn="h3,h2"`. The panel keeps them with no quotation marks.
 - The NS records of the zone itself do not change. Cloudflare keeps them.
-- A record that stays the same keeps its proxy setting. A changed record of the same name and
-  type also keeps it.
+- The panel is the source of the proxy setting of each A, AAAA and CNAME record. The plugin
+  sends `proxied` with each of these records. When someone changes the proxy setting at
+  Cloudflare, the next sync changes it back to the setting of the panel.
+- A proxied record gets the TTL `1` (automatic) at Cloudflare. The panel keeps its own TTL for
+  the record, and uses it again when the proxy is off. The compare does not see a difference
+  between the two TTLs, so a sync with no changes does not change a proxied record.
+- When the value of a record changes, the plugin changes the record of the same name and type
+  at Cloudflare. Thus the record keeps its comment.
+- An HTTPS or SVCB record with a parameter that the panel does not take, for example
+  `dohpath`, does not change. The records of the panel with the same name and type go next to
+  it.
 - The plugin sends the changes with the batch endpoint of Cloudflare, in parts of 200 changes.
   Each part is one transaction at Cloudflare.
 - A TTL that is longer than one day becomes one day, because Cloudflare does not accept more.
   The TTL "automatic" of Cloudflare is 300 seconds in the panel.
+- The operation `records` gives `proxied` for each A, AAAA and CNAME record. When a zone moves
+  to Cloudflare, the panel keeps the proxy setting of each record that it copies. When the zone
+  has the record already, or the record is for a website, the panel only turns the proxy on.
 - When the zone is not at Cloudflare and the account has an account ID, the plugin adds the
   zone. Without an account ID, add the zone at Cloudflare first.
 - When DNSSEC is on in the panel, the plugin turns on DNSSEC at Cloudflare and gives the DS

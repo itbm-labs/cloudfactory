@@ -10,11 +10,12 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 /**
- * A pack (docs/packs.md): a signed manifest from a publisher that adds a website runtime or a
- * database engine to Cloudfactory. The panel keeps the exact bytes of the manifest, because
- * each agent checks the signature again. Each version of the runtime of a runtime pack is an
- * image of the pack. A database pack has no images for websites: each database server of its
- * engine has one version of the pack.
+ * A pack (docs/packs.md): a signed manifest from a publisher that adds a website runtime, a
+ * database engine or an app to Cloudfactory. The panel keeps the exact bytes of the manifest,
+ * because each agent checks the signature again. Each version of the runtime of a runtime pack
+ * is an image of the pack. A database pack has no images for websites: each database server of
+ * its engine has one version of the pack. An app pack has no images: the app uses the runtime
+ * images of the panel.
  */
 #[Fillable(['slug', 'name', 'version', 'publisher', 'description', 'kind', 'database_port', 'manifest', 'signature', 'public_key', 'plugin_key_id', 'signer', 'user_id'])]
 class Pack extends Model
@@ -33,6 +34,12 @@ class Pack extends Model
     public function isDatabase(): bool
     {
         return $this->kind === PackManifest::KIND_DATABASE;
+    }
+
+    /** True when the pack adds an app. */
+    public function isApp(): bool
+    {
+        return $this->kind === PackManifest::KIND_APP;
     }
 
     /** The database servers of the engine of a database pack. */

@@ -26,8 +26,13 @@ class MailClusters
 {
     /** The mail actions that each member of a cluster can do: the members share their data. */
     private const SHARED = [
-        AgentAction::SetMailDomain, AgentAction::DeleteMailDomain, AgentAction::SetMailbox,
-        AgentAction::DeleteMailbox, AgentAction::SetMailAlias, AgentAction::DeleteMailAlias,
+        AgentAction::SetMailDomain,
+        AgentAction::SetMailDomainPolicy,
+        AgentAction::DeleteMailDomain,
+        AgentAction::SetMailbox,
+        AgentAction::DeleteMailbox,
+        AgentAction::SetMailAlias,
+        AgentAction::DeleteMailAlias,
     ];
 
     public function __construct(private JobDispatcher $jobs) {}
@@ -198,11 +203,11 @@ class MailClusters
      */
     public static function member(Server $server): Server
     {
-        if ($server->mail_cluster_id === null || $server->state !== 'offline') {
+        if ($server->mail_cluster_id === null || ! in_array($server->state, Server::DOWN, true)) {
             return $server;
         }
 
-        return Server::where('mail_cluster_id', $server->mail_cluster_id)->where('state', '!=', 'offline')->where('mail_status', 'running')->orderBy('name')->first() ?? $server;
+        return Server::where('mail_cluster_id', $server->mail_cluster_id)->whereNotIn('state', Server::DOWN)->where('mail_status', 'running')->orderBy('name')->first() ?? $server;
     }
 
     /** A private network for a new cluster that no other cluster has: 10.77.N.0/24. */

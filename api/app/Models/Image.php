@@ -109,6 +109,17 @@ class Image extends Model
     }
 
     /**
+     * True for an image with the ionCube loader (the plan extension "ioncube"): only the built-in
+     * Apache and PHP-FPM images have it. FrankenPHP turns off the Zend signal handling, which the
+     * loader for PHP with threads needs. The images of a pack (cf-php/1) and custom images can
+     * have no loader.
+     */
+    public function hasIonCube(): bool
+    {
+        return $this->family === 'apache-php-fpm' && $this->pack_id === null && ! $this->custom && $this->customer_id === null;
+    }
+
+    /**
      * True for a Node.js or Python image, or an image of a pack of a new runtime: the container
      * runs the start command of the website.
      */

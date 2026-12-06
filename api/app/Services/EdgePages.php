@@ -15,7 +15,9 @@ use App\Validation\Input;
  * - "maintenance": the page of the maintenance mode;
  * - "suspended": the page of a website of a suspended customer;
  * - "stopped": the page of a website that its owner stopped;
- * - "newWebsite": the first page of a new PHP website, before the owner uploads the files.
+ * - "newWebsite": the first page of a new PHP website, before the owner uploads the files;
+ * - "bandwidth": the page of a website with a bandwidth block (BandwidthBlocks). It has the brand
+ *   of the customer and the built-in texts (BANDWIDTH): a brand cannot change them.
  *
  * The panel makes each page with the brand of the customer: the name, the colour, the support
  * email and the panel domain (Branding), and a title and a message for each page. The default
@@ -46,6 +48,12 @@ final class EdgePages
             'title' => 'This website is ready',
             'message' => 'Upload your files with SFTP or the file manager to replace this page.',
         ],
+    ];
+
+    /** The texts of the bandwidth page. They agree with the built-in page of the agent (caddy.BandwidthPage). */
+    public const BANDWIDTH = [
+        'title' => 'This website is not available',
+        'message' => 'The website has used the traffic of its hosting plan for this month.',
     ];
 
     /** The setting with the texts of the default brand. A reseller keeps its texts in customers.edge_pages. */
@@ -140,7 +148,7 @@ final class EdgePages
     public static function render(string $page, ?Customer $customer, array $text = [], ?string $message = null): string
     {
         $reseller = Branding::resellerOf($customer);
-        $saved = self::text($reseller, $page);
+        $saved = $page === 'bandwidth' ? self::BANDWIDTH : self::text($reseller, $page);
         $title = ($text['title'] ?? null) ?: $saved['title'];
         $body = $message ?: (($text['message'] ?? null) ?: $saved['message']);
         $brand = Branding::forCustomer($customer);
@@ -156,7 +164,7 @@ final class EdgePages
         }
         $contact = $email ? ' or email <a href="mailto:'.$e($email).'">'.$e($email).'</a>' : '';
         $footer = match ($page) {
-            'suspended', 'stopped' => '<p>Are you the owner of this website? <a href="'.$e($panel).'">Sign in to '.$e($name).'</a>'.$contact.'.</p>',
+            'suspended', 'stopped', 'bandwidth' => '<p>Are you the owner of this website? <a href="'.$e($panel).'">Sign in to '.$e($name).'</a>'.$contact.'.</p>',
             'newWebsite' => '<p>Hosted by '.$e($name).'. The owner manages this website at <a href="'.$e($panel).'">'.$e(preg_replace('#^https://#', '', $panel)).'</a>.</p>',
             default => '',
         };
@@ -193,6 +201,12 @@ final class EdgePages
         $suspended = $website->stopped_by_suspension || ($website->customer?->isSuspended() ?? false);
 
         return self::render($suspended ? 'suspended' : 'stopped', $website->customer);
+    }
+
+    /** The page of a website with a bandwidth block. */
+    public static function bandwidthPage(Website $website): string
+    {
+        return self::render('bandwidth', $website->customer);
     }
 
     /** The maintenance page of a website, with the message of the website when it has one. */
@@ -234,9 +248,10 @@ final class EdgePages
     }
 
     /**
-     * Sends the new pages to the websites of a brand that show one now: the stopped websites
-     * and the websites in maintenance mode. The other websites get the new pages with their next
-     * job. Null is the default brand: the customers with no reseller. Gives the number of jobs.
+     * Sends the new pages to the websites of a brand that show one now: the stopped websites,
+     * the websites in maintenance mode and the websites with a bandwidth block. The other
+     * websites get the new pages with their next job. Null is the default brand: the customers
+     * with no reseller. Gives the number of jobs.
      */
     public static function reapply(?Customer $reseller, JobDispatcher $jobs): int
     {
@@ -247,7 +262,7 @@ final class EdgePages
         $websites = Website::with(['server', 'customer'])->whereIn('customer_id', $customers)->whereNotNull('server_id')
             ->whereIn('status', [WebsiteStatus::Stopped, WebsiteStatus::Running])->orderBy('id')->get();
         foreach ($websites as $website) {
-            $shows = $website->status === WebsiteStatus::Stopped || WebsiteEdge::maintenanceOn($website);
+            $shows = $website->status === WebsiteStatus::Stopped || WebsiteEdge::maintenanceOn($website) || $website->bandwidth_blocked;
             if (! $shows || ! $website->isPublic() || ! $website->server || $count >= self::REAPPLY_LIMIT) {
                 continue;
             }

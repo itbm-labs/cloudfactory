@@ -205,6 +205,7 @@ class DnsAccountController extends Controller
             'account' => $a->account,
             'dnssec' => (bool) ($definition['dnssec'] ?? false),
             'types' => $definition['types'] ?? [],
+            'proxy' => (bool) ($definition['proxy'] ?? false),
             // The values of the fields that are not secret. A secret field is null.
             'credentials' => $owner ? (object) collect($definition['credentials'] ?? [])
                 ->mapWithKeys(fn (array $f) => [$f['id'] => $f['secret'] ? null : ($a->credentials[$f['id']] ?? null)])->all() : (object) [],
@@ -224,6 +225,7 @@ class DnsAccountController extends Controller
             'name' => $p['name'],
             'dnssec' => $p['dnssec'],
             'types' => $p['types'],
+            'proxy' => (bool) ($p['proxy'] ?? false),
             'credentials' => $p['credentials'],
         ];
     }

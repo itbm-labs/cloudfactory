@@ -1,14 +1,16 @@
 syntax = "proto3";
 
 // The settings of a website in the edge proxy that are not its protection (docs/edge.md):
-// the maintenance mode, the page of a stopped website, the page cache and the panel-only mode.
+// the maintenance mode, the page of a stopped website, the page of a bandwidth block, the page
+// cache and the panel-only mode.
 package cloudfactory.agent.v1;
 
 option go_package = "github.com/itbm/cloudfactory/agent/gen/cloudfactory/agent/v1;agentv1";
 
 // The settings of a website in the edge proxy. The panel adds the current value each time that
 // it sends a job with the website, as for the protection (WebsiteSecurity). No value means the
-// defaults: no maintenance mode, and the built-in page for a stopped website.
+// defaults: no maintenance mode, and the built-in pages for a stopped website and for a
+// bandwidth block.
 message WebsiteEdge {
   // The maintenance mode. No value: the website is not in maintenance mode.
   WebsiteMaintenance maintenance = 1;
@@ -17,6 +19,10 @@ message WebsiteEdge {
   // suspended customer, and one page for a website that its owner stopped. Empty: the built-in
   // page.
   string stopped_page = 2;
+  // The page that the edge proxy gives for each request while the website has a bandwidth block
+  // (bandwidth.proto), with the status 503. It is HTML. The panel makes it with the brand of the
+  // customer, and sends it only while the website has a block. Empty: the built-in page.
+  string bandwidth_page = 5;
   // The page cache. No value: the edge proxy keeps no page of the website.
   WebsiteCache cache = 3;
   // The panel-only mode. No value: all visitors can open the website.
@@ -25,13 +31,19 @@ message WebsiteEdge {
 
 // The panel-only mode of a website (docs/edge.md#panel-users-only). The edge proxy lets a request
 // through only with the access cookie of the website. The agent gives the cookie for a one-time
-// ticket that the panel signs with the key. A panel-only website has no page cache.
+// ticket that the panel signs with the key. A panel-only website has no page cache. With
+// static_copy, the same cookie lets the users of the panel open the website behind its static
+// copy.
 message WebsiteAccess {
   // The secret of the tickets and the cookies, 32 bytes. A new key signs out all users.
   bytes key = 1;
   // The page of the panel that gives a ticket, with https. The edge proxy sends a visitor with
   // no cookie there, with the address of the request in the parameter "to".
   string sign_in_url = 2;
+  // True: a visitor with no access cookie gets the static copy of the website
+  // (docs/edge.md#static-copy), not the redirect to the panel. A user with the cookie gets the
+  // website. The website can have a page cache.
+  bool static_copy = 3;
 }
 
 // The page cache of a website (docs/edge.md#page-cache). The edge proxy keeps the answers of the
@@ -61,6 +73,18 @@ message SetWebsiteEdgeRequest {
   string unix_user = 3;
   // The panel adds the current value each time that it sends the job.
   WebsiteEdge edge = 4;
+}
+
+// PublishStaticCopyRequest makes the static copy of a WordPress site with the plugin Staatic
+// (docs/edge.md#static-copy). The agent installs the plugin when necessary, crawls the website
+// in its container, writes the copy to /app/static-copy, and purges the page cache.
+message PublishStaticCopyRequest {
+  string job_id = 1;
+  string website_id = 2;
+  string unix_user = 3;
+  // The address of the copy, with https and a slash at the end, for example
+  // "https://example.com/". The links of the copy go to it.
+  string destination_url = 4;
 }
 
 // Removes the pages of a website from the page cache. For WordPress, the agent also writes the

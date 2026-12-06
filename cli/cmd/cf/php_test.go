@@ -31,3 +31,23 @@ func TestRuntimeIniSettingsListsTheSettings(t *testing.T) {
 		}
 	}
 }
+
+func TestRuntimeSetPHPWorkers(t *testing.T) {
+	srv, calls := envPanel(t)
+	defer srv.Close()
+	a, _ := testApp(srv)
+	for _, args := range [][]string{
+		{"runtime", "set", "app.example", "--php-workers", "4"},
+		{"runtime", "set", "app.example", "--php-workers", "plan"},
+	} {
+		if err := a.dispatch(context.Background(), args); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if (*calls)[0] != `PUT /api/v1/websites/W1/runtime {"phpWorkers":4}` || (*calls)[1] != `PUT /api/v1/websites/W1/runtime {"phpWorkers":null}` {
+		t.Errorf("calls: %q", *calls)
+	}
+	if err := a.dispatch(context.Background(), []string{"runtime", "set", "app.example", "--php-workers", "0"}); err == nil {
+		t.Error("accepted 0 workers")
+	}
+}

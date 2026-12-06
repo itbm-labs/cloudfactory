@@ -220,7 +220,7 @@ export function Tabs({ items, current, onSelect, label }: { items: TabItem[]; cu
 }
 
 /** A button that asks for confirmation before a change that cannot be undone. */
-export function ConfirmButton({ children, title, message, confirm, onConfirm, className = "btn", danger = true, disabled = false }: {
+export function ConfirmButton({ children, title, message, confirm, onConfirm, className = "btn", danger = true, disabled = false, label }: {
   children: ReactNode;
   title: string;
   message: ReactNode;
@@ -229,6 +229,8 @@ export function ConfirmButton({ children, title, message, confirm, onConfirm, cl
   className?: string;
   danger?: boolean;
   disabled?: boolean;
+  /** The accessible name of the button, when its text is not enough, for example in a table row. */
+  label?: string;
 }) {
   const [open, setOpen] = useState(false);
   // Adversarial review, findings W1-12 and W2-07: the user sees when the change failed. Before,
@@ -247,7 +249,7 @@ export function ConfirmButton({ children, title, message, confirm, onConfirm, cl
   };
   return (
     <>
-      <button type="button" className={className} disabled={disabled} onClick={() => setOpen(true)}>{children}</button>
+      <button type="button" className={className} aria-label={label} disabled={disabled} onClick={() => setOpen(true)}>{children}</button>
       {open && (
         <Modal
           title={title}

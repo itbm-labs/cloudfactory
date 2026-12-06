@@ -303,6 +303,18 @@ func renderRecord(zone string, r dnsRecord) (string, error) {
 			return "", err
 		}
 		data = r.Value + "."
+	case "DS":
+		// A DS record is for a delegation. The DS record of the zone itself goes to the
+		// registry, and Knot refuses one at the apex. The panel also makes sure that the name
+		// has NS records. The agent does not check this again: Knot loads a DS record with no
+		// NS record, and a job with many zones must not fail for one record of one zone.
+		if r.Name == "@" || strings.HasPrefix(r.Name, "*") {
+			return "", errors.New("a DS record has the name of a delegation, not @ or a wildcard")
+		}
+		if err := validate.DNSDs(r.Value); err != nil {
+			return "", err
+		}
+		data = r.Value
 	case "MX":
 		if err := validate.DNSHost(r.Value); err != nil {
 			return "", err
@@ -313,8 +325,23 @@ func renderRecord(zone string, r dnsRecord) (string, error) {
 			return "", err
 		}
 		data = fmt.Sprintf("%d %s.", r.Priority, r.Value)
+	case "HTTPS", "SVCB":
+		if err := validate.DNSServiceBinding(r.Priority, r.Value); err != nil {
+			return "", err
+		}
+		// The target "." is the name of the record. A host name gets its dot.
+		target, params, _ := strings.Cut(r.Value, " ")
+		if target != "." {
+			target += "."
+		}
+		data = strings.TrimSpace(fmt.Sprintf("%d %s %s", r.Priority, target, params))
 	case "CAA":
 		if err := validate.DNSCaa(r.Value); err != nil {
+			return "", err
+		}
+		data = r.Value
+	case "TLSA":
+		if err := errors.Join(validate.DNSTlsaName(r.Name), validate.DNSTlsa(r.Value)); err != nil {
 			return "", err
 		}
 		data = r.Value

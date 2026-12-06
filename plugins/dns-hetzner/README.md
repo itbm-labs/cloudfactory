@@ -18,9 +18,12 @@ The plugin needs Node.js 22. It has no dependencies.
 
 ## What the plugin changes at Hetzner
 
-- The plugin changes only the record types of the panel: A, AAAA, CNAME, MX, TXT, SRV, CAA
-  and NS. Record sets of other types do not change.
+- The plugin changes only the record types in `types` of `plugin.json`: all the record types
+  of the panel. Record sets of other types do not change.
 - The SOA record and the NS records of the zone itself do not change. Hetzner keeps them.
+- An HTTPS or SVCB record set with a parameter that the panel does not take, for example
+  `dohpath`, does not change. The panel cannot have records with the same name and type: the
+  sync fails until you remove the record set at Hetzner or the records in the panel.
 - Hetzner keeps one TTL for each record set (a name and a type). When the records of a set
   have different TTLs in the panel, the set gets the shortest TTL.
 - When the zone is not at Hetzner, the plugin adds it as a primary zone. A secondary zone at

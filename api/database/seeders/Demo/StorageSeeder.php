@@ -3,12 +3,17 @@
 namespace Database\Seeders\Demo;
 
 use App\Enums\ServerRole;
+use App\Models\StorageBucket;
 use App\Models\StorageInstance;
+use App\Models\StorageKey;
+use App\Plans\PlanFeatures;
+use App\Services\Storage\StorageKeys;
 use App\Services\Storage\StorageServers;
 
 /**
  * Storage (docs/storage.md). web-2 also has the storage role, with an S3 endpoint. Acme Ltd and
- * Harbour Books have a storage instance on it.
+ * Harbour Books have a storage instance on it, with buckets and keys. The Business plan and the
+ * Agency plan permit S3 storage.
  */
 class StorageSeeder extends AreaSeeder
 {
@@ -18,6 +23,10 @@ class StorageSeeder extends AreaSeeder
 
     public function run(): void
     {
+        foreach (['Business' => [5, 25], 'Agency' => [20, 100]] as $name => [$buckets, $gb]) {
+            $plan = $this->plan($name);
+            $plan->update(['features' => PlanFeatures::merge(['storage_buckets' => $buckets, 'storage_bytes' => $gb * self::GB], $plan->features ?? [])]);
+        }
         $server = $this->server('web-2');
         $server->update([
             'roles' => [...$server->roles, ServerRole::Storage->value],
@@ -25,13 +34,34 @@ class StorageSeeder extends AreaSeeder
             'storage_hostname' => 's3.panel.example',
             'storage_status' => 'running',
         ]);
-        StorageInstance::create([
+        $acme = StorageInstance::create([
             'customer_id' => $this->customer('it@acme.example.com')->id, 'server_id' => $server->id, 'port' => StorageInstance::FIRST_PORT,
             'limits' => ['vcpus' => 1.0, 'memoryBytes' => 512 * self::MB, 'diskBytes' => 20 * self::GB], 'status' => StorageInstance::RUNNING,
         ]);
-        StorageInstance::create([
+        $books = StorageInstance::create([
             'customer_id' => $this->customer('it@harbourbooks.example.net')->id, 'server_id' => $server->id, 'port' => StorageInstance::FIRST_PORT + 1,
             'limits' => ['vcpus' => 0.5, 'memoryBytes' => 256 * self::MB, 'diskBytes' => 5 * self::GB], 'status' => StorageInstance::RUNNING,
         ]);
+
+        $media = $this->bucket($acme, 'acme-media');
+        $backups = $this->bucket($acme, 'acme-backups');
+        $covers = $this->bucket($books, 'harbour-books-covers');
+        $this->key($acme, 'Shop uploads', [$media->id => 'write']);
+        $this->key($acme, 'Nightly backups', [$backups->id => 'write', $media->id => 'read']);
+        $this->key($books, 'Cover images', [$covers->id => 'write']);
+    }
+
+    private function bucket(StorageInstance $instance, string $name): StorageBucket
+    {
+        return StorageBucket::create([
+            'customer_id' => $instance->customer_id, 'storage_instance_id' => $instance->id, 'name' => $name, 'status' => StorageBucket::READY,
+        ]);
+    }
+
+    /** @param  array<string, string>  $grants  The access level for each bucket ID. */
+    private function key(StorageInstance $instance, string $name, array $grants): void
+    {
+        [$key] = StorageKeys::make($instance, $name, $grants);
+        $key->update(['status' => StorageKey::ACTIVE]);
     }
 }

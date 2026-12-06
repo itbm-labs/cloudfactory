@@ -1,0 +1,332 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Enums\AgentAction;
+use App\Enums\JobState;
+use App\Enums\Role;
+use App\Jobs\SendJobToAgent;
+use App\Models\AgentJob;
+use App\Models\CronJob;
+use App\Models\Customer;
+use App\Models\Database;
+use App\Models\DatabaseServer;
+use App\Models\DatabaseUser;
+use App\Models\MailAlias;
+use App\Models\Mailbox;
+use App\Models\MailboxSnapshot;
+use App\Models\MailDomain;
+use App\Models\MeshTunnel;
+use App\Models\Server;
+use App\Models\ServerRecovery;
+use App\Models\Setting;
+use App\Models\Snapshot;
+use App\Models\Website;
+use App\Services\AgentClient;
+use App\Services\Dns\Zones;
+use App\Services\JobDispatcher;
+use App\Services\JobOutcome;
+use App\Services\ServerRecoveries;
+use Illuminate\Support\Facades\Http;
+use Tests\TestCase;
+
+/** G04: the recovery of a lost server onto different servers from the newest backups. */
+class ServerRecoveryTest extends TestCase
+{
+    private const MARIA_HASH = '*6BB4837EB74329105EE4568DDA7DC67ED2CA2AD9';
+
+    private Customer $customer;
+
+    private Server $lost;
+
+    private Server $target;
+
+    private Server $mail;
+
+    private Website $website;
+
+    private Website $other;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        Setting::put('backup_policy', ['daily' => 7, 'weekly' => 4, 'monthly' => 6, 'time' => '03:00', 'target' => 's3:s3.example.com/bucket']);
+    }
+
+    private function finish(string $jobId, JobState $state = JobState::Succeeded, array $result = []): AgentJob
+    {
+        $job = AgentJob::findOrFail($jobId);
+        app(JobOutcome::class)->finish($job, $state, $state === JobState::Failed ? 'failed' : null, $result);
+
+        return $job->fresh();
+    }
+
+    /** Finishes each open job of an action, and gives the jobs. */
+    private function finishAll(AgentAction $action, JobState $state = JobState::Succeeded, array $result = []): array
+    {
+        $jobs = AgentJob::where(['action' => $action->value])->whereIn('state', ['queued', 'running'])->orderBy('created_at')->get();
+        $this->assertNotEmpty($jobs, "no open {$action->value} job");
+
+        return $jobs->map(fn (AgentJob $j) => $this->finish($j->id, $state, $result))->all();
+    }
+
+    /** @return list<string> the actions of the open jobs */
+    private function open(): array
+    {
+        return AgentJob::whereIn('state', ['queued', 'running'])->orderBy('action')->pluck('action')->map(fn ($a) => $a->value)->all();
+    }
+
+    /**
+     * A lost server with a website, two database servers, a mail domain and their backups. The
+     * second database server has a database of a website on a different server.
+     */
+    private function lostServer(): void
+    {
+        $this->customer = $this->customer();
+        $this->lost = $this->server(['name' => 'web-1', 'roles' => ['web', 'email'], 'state' => 'offline', 'mail_hostname' => 'mail.web-1.example', 'mail_status' => 'running', 'agent_token_hash' => hash('sha256', 'cfa_old')]);
+        $this->target = $this->server(['name' => 'web-2', 'certificate_pem' => 'x', 'certificate_fingerprint' => str_repeat('ab', 32)]);
+        $this->mail = $this->server(['name' => 'mail-2', 'roles' => ['email'], 'mail_hostname' => 'mail.mail-2.example', 'mail_status' => 'running']);
+        $image = $this->image();
+        $this->website = $this->website($this->customer, $this->lost, $image, 'acme.example', ['sftp_enabled' => true, 'sftp_keys' => ['ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl owner']]);
+        $this->other = $this->website($this->customer, $this->server(['name' => 'web-3']), $image, 'blog.example');
+        $user = $this->website->unix_user;
+        $blogUser = $this->other->unix_user;
+
+        $maria = $this->databaseServerOf($this->website);
+        $postgres = $this->databaseServerOf($this->other, 'postgresql', ['server_id' => $this->lost->id]);
+        $shop = Database::create(['website_id' => $this->website->id, 'engine' => 'mariadb', 'name' => "{$user}_shop", 'database_server_id' => $maria->id]);
+        $shopUser = DatabaseUser::create(['website_id' => $this->website->id, 'engine' => 'mariadb', 'name' => "{$user}_shop", 'access' => 'website', 'database_server_id' => $maria->id]);
+        $shopUser->databases()->attach($shop->id, ['privileges' => 'readwrite']);
+        $blog = Database::create(['website_id' => $this->other->id, 'engine' => 'postgresql', 'name' => "{$blogUser}_blog", 'database_server_id' => $postgres->id]);
+        $blogDbUser = DatabaseUser::create(['website_id' => $this->other->id, 'engine' => 'postgresql', 'name' => "{$blogUser}_blog", 'access' => 'website', 'database_server_id' => $postgres->id]);
+        $blogDbUser->databases()->attach($blog->id, ['privileges' => 'readwrite']);
+        CronJob::create(['website_id' => $this->website->id, 'schedule' => '*/5 * * * *', 'command' => 'php artisan schedule:run', 'enabled' => true]);
+
+        Snapshot::create(['website_id' => $this->website->id, 'kind' => 'scheduled', 'restic_id' => 'aaa11111', 'server_id' => $this->lost->id, 'part' => Snapshot::WEBSITE,
+            'databases' => ["mariadb:{$user}_shop"], 'dump_hashes' => ["mariadb:{$user}_shop" => str_repeat('a', 64)], 'user_hashes' => ["mariadb:{$user}_shop" => self::MARIA_HASH]]);
+        Snapshot::create(['website_id' => $this->other->id, 'kind' => 'scheduled-databases', 'restic_id' => 'bbb22222', 'server_id' => $this->lost->id, 'part' => Snapshot::DATABASES,
+            'databases' => ["postgresql:{$blogUser}_blog"], 'dump_hashes' => ["postgresql:{$blogUser}_blog" => str_repeat('b', 64)]]);
+        Snapshot::query()->update(['created_at' => now()->subHours(5)]);
+
+        $domain = MailDomain::create(['customer_id' => $this->customer->id, 'name' => 'acme.example', 'server_id' => $this->lost->id, 'status' => MailDomain::ACTIVE, 'records' => []]);
+        $info = Mailbox::create(['customer_id' => $this->customer->id, 'mail_domain_id' => $domain->id, 'local_part' => 'info', 'quota_bytes' => 2 * 1024 ** 3, 'status' => MailDomain::ACTIVE,
+            'encryption' => true, 'public_key' => 'PUBLIC KEY', 'private_key' => 'PRIVATE KEY', 'key_password_current' => true]);
+        Mailbox::create(['customer_id' => $this->customer->id, 'mail_domain_id' => $domain->id, 'local_part' => 'press', 'quota_bytes' => 1024 ** 3, 'status' => MailDomain::ACTIVE]);
+        MailAlias::create(['customer_id' => $this->customer->id, 'mail_domain_id' => $domain->id, 'local_part' => 'sales', 'kind' => 'alias', 'destinations' => ['info@acme.example'], 'status' => MailDomain::ACTIVE]);
+        MailboxSnapshot::create(['mailbox_id' => $info->id, 'address' => 'info@acme.example', 'server_id' => $this->lost->id, 'kind' => 'scheduled',
+            'restic_id' => str_repeat('ab', 32), 'size_bytes' => 2048, 'messages' => 12]);
+    }
+
+    public function test_an_administrator_recovers_a_lost_server_onto_other_servers(): void
+    {
+        $this->lostServer();
+        $this->actingWith($this->user());
+        $user = $this->website->unix_user;
+        $blogUser = $this->other->unix_user;
+        // The lost server is a name server and has a tunnel.
+        $this->lost->update(['roles' => ['web', 'email', 'dns'], 'dns' => true, 'dns_name' => 'ns2.hosting.example']);
+        $this->dnsServer('ns1.hosting.example');
+        MeshTunnel::create(['server_a_id' => $this->lost->id, 'server_b_id' => $this->target->id, 'preshared_key' => base64_encode(random_bytes(32)), 'pinned' => true]);
+        // A job that waited for the lost server.
+        $waiting = app(JobDispatcher::class)->dispatch($this->lost, AgentAction::SetCronJobs, ['websiteId' => $this->website->id, 'cronJobs' => []], 'Change the cron jobs', $this->website);
+
+        $this->getJson("/api/v1/servers/{$this->lost->id}/recovery")->assertOk()
+            ->assertJsonPath('recovery', null)
+            ->assertJsonPath('plan.websites.0.name', 'acme.example')
+            ->assertJsonPath('plan.websites.0.backupAt', Snapshot::where('restic_id', 'aaa11111')->sole()->created_at->toIso8601String())
+            ->assertJsonPath('plan.databaseServers.*.name', ['mariadb-1', 'postgresql-1'])
+            ->assertJsonPath('plan.mailDomains.0.mailboxes', 2)
+            ->assertJsonPath('plan.mailCluster', false);
+
+        $response = $this->postJson("/api/v1/servers/{$this->lost->id}/recovery", ['serverId' => $this->target->id, 'mailServerId' => $this->mail->id])->assertAccepted()
+            ->assertJsonPath('recovery.state', 'running')
+            ->assertJsonPath('recovery.step', 'databaseServers')
+            ->assertJsonPath('recovery.targetServerName', 'web-2')
+            ->assertJsonPath('recovery.mailServerName', 'mail-2')
+            ->assertJsonPath('recovery.websites', 1)
+            ->assertJsonPath('recovery.mailboxes', 2)
+            ->assertJsonPath('mailboxPasswords.*.address', ['info@acme.example', 'press@acme.example']);
+        $passwords = collect($response->json('mailboxPasswords'))->pluck('password', 'address');
+        $this->assertSame(20, strlen($passwords['info@acme.example']));
+        $this->assertDatabaseHas('audit_entries', ['action' => 'Started recovery of lost server', 'target' => 'web-1 to web-2, mail to mail-2']);
+
+        // The fence: the agent of the lost server cannot report, and its open jobs failed.
+        $this->lost->refresh();
+        $this->assertSame('lost', $this->lost->state);
+        $this->assertNull($this->lost->agent_token_hash);
+        $this->assertSame(JobState::Failed, $waiting->fresh()->state);
+        $this->assertSame(['ns1.hosting.example'], Zones::nameServers());
+        $this->assertFalse(MeshTunnel::exists());
+        // The records are on the new servers.
+        $this->assertSame([$this->target->id, 'starting'], [$this->website->fresh()->server_id, $this->website->fresh()->status->value]);
+        $this->assertSame([$this->target->id], DatabaseServer::distinct()->pluck('server_id')->all());
+        $this->assertSame([$this->mail->id, MailDomain::PENDING], [MailDomain::sole()->server_id, MailDomain::sole()->status]);
+        $info = Mailbox::where('local_part', 'info')->sole();
+        $this->assertSame(MailDomain::PENDING, $info->status);
+        // The private key keeps the password from before the recovery.
+        $this->assertFalse((bool) $info->key_password_current);
+
+        // 1. The database servers.
+        $this->assertSame(['SetDatabaseServer', 'SetDatabaseServer'], $this->open());
+        $jobs = $this->finishAll(AgentAction::SetDatabaseServer);
+        $this->assertSame($this->target->id, $jobs[0]->server_id);
+        $this->assertTrue($jobs[0]->payload['create']);
+        $this->assertSame(DatabaseServer::RUNNING, DatabaseServer::first()->status);
+        // 2. The website.
+        [$create] = $this->finishAll(AgentAction::CreateWebsite);
+        $this->assertSame('Recover website acme.example', $create->title);
+        $this->assertSame('running', $this->website->fresh()->status->value);
+        // 3. The databases, 4. the users with the hash from the backup, or a new password.
+        $this->assertCount(2, $this->finishAll(AgentAction::CreateDatabase));
+        // The panel removes the passwords from a job that ended: read the jobs first.
+        $users = AgentJob::where('action', AgentAction::SetDatabaseUser->value)->get()->keyBy(fn ($j) => $j->payload['name']);
+        $this->assertSame(self::MARIA_HASH, $users["{$user}_shop"]->payload['passwordHash']);
+        $this->assertSame([['database' => "{$user}_shop", 'privileges' => 'readwrite']], $users["{$user}_shop"]->payload['grants']);
+        $this->assertArrayNotHasKey('password', $users["{$user}_shop"]->payload);
+        $this->assertArrayHasKey('password', $users["{$blogUser}_blog"]->payload);
+        $this->finishAll(AgentAction::SetDatabaseUser);
+
+        // 5. The data from the repository of the lost server.
+        $restores = collect(AgentJob::where('action', AgentAction::Restore->value)->get())->keyBy(fn ($j) => $j->payload['scope']);
+        $this->assertSame('s3:s3.example.com/bucket/servers/'.$this->lost->id, $restores['website']->payload['target']);
+        $this->assertSame($this->lost->id, $restores['website']->payload[ServerRecoveries::REPOSITORY]);
+        $this->assertSame([['engine' => 'mariadb', 'name' => "{$user}_shop", 'dumpSha256' => str_repeat('a', 64), 'databaseServer' => Database::where('engine', 'mariadb')->sole()->database_server_id]], $restores['website']->payload['databases']);
+        $this->assertSame(["postgresql:{$blogUser}_blog", 'bbb22222', $this->target->id], [$restores['database']->payload['item'], $restores['database']->payload['snapshotId'], $restores['database']->server_id]);
+        // The agent of the new server gets the password of the repository of the lost server.
+        $sent = null;
+        Http::fake(function ($request) use (&$sent) {
+            $sent = (array) $request->data()['credentials'];
+
+            return Http::response(['jobId' => 'x']);
+        });
+        app(AgentClient::class)->send(AgentJob::with('server')->findOrFail($restores['website']->id));
+        $this->assertSame($this->lost->backupPassword(), $sent['RESTIC_PASSWORD']);
+        $this->assertNotSame($this->target->backupPassword(), $sent['RESTIC_PASSWORD']);
+        $this->finishAll(AgentAction::Restore);
+
+        // 6. The settings.
+        $this->assertSame(['SetCronJobs', 'SetSftp'], $this->open());
+        $this->finishAll(AgentAction::SetCronJobs);
+        $this->finishAll(AgentAction::SetSftp);
+        // 7. The mail domain, 8. the mailboxes with the new passwords and the alias.
+        [$domain] = $this->finishAll(AgentAction::SetMailDomain);
+        $this->assertSame($this->mail->id, $domain->server_id);
+        $this->assertSame(['SetMailAlias', 'SetMailbox', 'SetMailbox'], $this->open());
+        $mailboxes = collect(AgentJob::where('action', AgentAction::SetMailbox->value)->get())->keyBy(fn ($j) => $j->payload['localPart']);
+        $this->assertTrue(password_verify($passwords['info@acme.example'], $mailboxes['info']->payload['passwordHash']));
+        $this->assertSame('PUBLIC KEY', $mailboxes['info']->payload['publicKey']);
+        $this->finishAll(AgentAction::SetMailbox);
+        $this->finishAll(AgentAction::SetMailAlias);
+        $this->assertSame([MailDomain::ACTIVE], Mailbox::distinct()->pluck('status')->all());
+        // 9. The messages. The mailbox with no backup gets a note.
+        [$messages] = $this->finishAll(AgentAction::RestoreMailbox);
+        $this->assertSame([$this->mail->id, 's3:s3.example.com/bucket/servers/'.$this->lost->id], [$messages->server_id, $messages->payload['target']]);
+
+        $recovery = ServerRecovery::sole();
+        $this->assertSame(ServerRecovery::COMPLETE, $recovery->state);
+        $this->assertNotNull($recovery->finished_at);
+        // The panel does not keep the password hashes.
+        $this->assertSame([null, null], array_values($recovery->plan['mailboxes']));
+        $this->assertSame([], $this->open());
+        $this->getJson("/api/v1/servers/{$this->lost->id}/recovery")->assertOk()
+            ->assertJsonPath('plan', null)
+            ->assertJsonPath('recovery.state', 'complete')
+            ->assertJsonPath('recovery.notes', [
+                "The backup has no password hash of the database user {$blogUser}_blog. The user has a new password: set its password again in Databases.",
+                'The lost server has no backup of the mailbox press@acme.example. The mailbox is empty.',
+            ]);
+        // The lost server goes from the panel only when it has no parts.
+        $this->deleteJson("/api/v1/servers/{$this->lost->id}")->assertNoContent();
+    }
+
+    public function test_a_job_that_fails_stops_the_recovery_and_try_again_sends_it(): void
+    {
+        $this->lostServer();
+        $this->actingWith($this->user());
+        $this->postJson("/api/v1/servers/{$this->lost->id}/recovery", ['serverId' => $this->target->id, 'mailServerId' => $this->mail->id])->assertAccepted();
+        $this->finishAll(AgentAction::SetDatabaseServer);
+        $this->finishAll(AgentAction::CreateWebsite);
+        [$first, $second] = AgentJob::where('action', AgentAction::CreateDatabase->value)->orderBy('created_at')->get()->all();
+        $this->finish($first->id, JobState::Failed);
+        $this->finish($second->id);
+
+        $this->getJson("/api/v1/servers/{$this->lost->id}/recovery")
+            ->assertJsonPath('recovery.state', 'failed')
+            ->assertJsonPath('recovery.step', 'databases')
+            ->assertJsonPath('recovery.error', "{$first->title}: failed");
+        // The database stays in the panel, and the lost server stays too.
+        $this->assertSame(2, Database::count());
+        $this->deleteJson("/api/v1/servers/{$this->lost->id}")->assertUnprocessable()->assertJsonPath('errors.server.0', 'The panel recovers the parts of this server. Wait until the recovery is complete.');
+
+        $this->postJson("/api/v1/servers/{$this->lost->id}/recovery/retry")->assertAccepted()->assertJsonPath('recovery.state', 'running');
+        $this->assertDatabaseHas('audit_entries', ['action' => 'Retried recovery of lost server', 'target' => 'web-1']);
+        $again = AgentJob::where('action', AgentAction::CreateDatabase->value)->whereIn('state', ['queued'])->sole();
+        $this->assertSame($first->payload['name'], $again->payload['name']);
+        $this->finish($again->id);
+        $this->assertSame(['SetDatabaseUser', 'SetDatabaseUser'], $this->open());
+        // Only a recovery that failed starts again.
+        $this->postJson("/api/v1/servers/{$this->lost->id}/recovery/retry")->assertUnprocessable();
+    }
+
+    public function test_a_server_with_no_mail_needs_no_mail_server(): void
+    {
+        $lost = $this->server(['name' => 'web-1', 'state' => 'offline']);
+        $target = $this->server(['name' => 'web-2']);
+        $website = $this->website($this->customer(), $lost, $this->image());
+        $this->actingWith($this->user());
+
+        $this->postJson("/api/v1/servers/{$lost->id}/recovery", ['serverId' => $target->id])->assertAccepted()
+            ->assertJsonPath('recovery.step', 'websites')
+            ->assertJsonPath('recovery.mailServerId', null)
+            ->assertJsonPath('mailboxPasswords', []);
+        $this->finishAll(AgentAction::CreateWebsite);
+        // The website has no backup: no restore, and a note.
+        $this->assertSame(ServerRecovery::COMPLETE, ServerRecovery::sole()->state);
+        $this->assertSame(['The lost server has no backup of the files of acme.example. The website has no files.'], ServerRecovery::sole()->notes);
+        $this->assertSame($target->id, $website->fresh()->server_id);
+    }
+
+    public function test_the_panel_checks_the_servers_before_a_recovery(): void
+    {
+        $this->lostServer();
+        $url = "/api/v1/servers/{$this->lost->id}/recovery";
+        $body = ['serverId' => $this->target->id, 'mailServerId' => $this->mail->id];
+        $this->actingWith($this->user(Role::Owner, $this->customer));
+        $this->postJson($url, $body)->assertForbidden();
+        $this->actingWith($this->user());
+
+        $this->lost->update(['state' => 'healthy']);
+        $this->postJson($url, $body)->assertUnprocessable()->assertJsonPath('errors.server.0', 'Only a server that is offline can be lost. When the server reports again, it is not lost.');
+        $this->lost->update(['state' => 'offline']);
+        $this->postJson($url, ['serverId' => $this->lost->id] + $body)->assertUnprocessable()->assertJsonValidationErrors('serverId');
+        $this->postJson($url, ['serverId' => $this->mail->id] + $body)->assertUnprocessable()->assertJsonValidationErrors('serverId');
+        $this->postJson($url, ['serverId' => 'nothing'] + $body)->assertUnprocessable()->assertJsonValidationErrors('serverId');
+        $this->postJson($url, ['serverId' => $this->target->id])->assertUnprocessable()->assertJsonPath('errors.mailServerId.0', 'This server has mail domains. Select a different server with email that is healthy.');
+        $this->website->update(['moving_to_server_id' => $this->target->id]);
+        $this->postJson($url, $body)->assertUnprocessable()->assertJsonPath('errors.server.0', 'A website or a database server moves from this server. Wait until the move fails, then try again.');
+        $this->website->update(['moving_to_server_id' => null]);
+        Setting::put('backup_policy', ['daily' => 7, 'weekly' => 4, 'monthly' => 6, 'time' => '03:00']);
+        $this->postJson($url, $body)->assertUnprocessable()->assertJsonValidationErrors('target');
+        Setting::put('backup_policy', ['daily' => 7, 'weekly' => 4, 'monthly' => 6, 'time' => '03:00', 'target' => 's3:s3.example.com/bucket']);
+
+        // A check that failed changes nothing.
+        $this->assertSame('offline', $this->lost->fresh()->state);
+        $this->assertSame($this->lost->id, $this->website->fresh()->server_id);
+        $this->assertFalse(ServerRecovery::exists());
+
+        $this->postJson($url, $body)->assertAccepted();
+        $this->postJson($url, $body)->assertUnprocessable()->assertJsonPath('errors.server.0', 'A recovery of this server started.');
+    }
+
+    public function test_the_panel_does_not_send_a_job_to_a_lost_server(): void
+    {
+        $lost = $this->server(['state' => 'lost', 'roles' => ['email'], 'mail_status' => 'running']);
+        $job = app(JobDispatcher::class)->dispatch($lost, AgentAction::Reboot, [], 'Reboot');
+        Http::fake();
+        (new SendJobToAgent($job->id))->handle(app(AgentClient::class));
+        Http::assertNothingSent();
+        $this->assertSame(JobState::Queued, $job->fresh()->state);
+        // Only a job of a recovery reads the repository of a different server.
+        $this->assertNull(ServerRecoveries::repositoryOf($job->forceFill(['payload' => [ServerRecoveries::REPOSITORY => $lost->id]])));
+    }
+}

@@ -1,0 +1,35 @@
+{
+    "request": "GET /mail/domains/01m7cqzs80bccfqj0000000001/sender-rules",
+    "status": 200,
+    "body": {
+        "data": [
+            {
+                "id": "01m7cqzs80q6k0dg0000000002",
+                "mailDomainId": "01m7cqzs80bccfqj0000000001",
+                "mailboxId": null,
+                "address": "@acme.example.com",
+                "sender": "@partner.example.net",
+                "action": "allow",
+                "createdAt": "2026-10-20T10:00:00+00:00"
+            },
+            {
+                "id": "01m7cqzs80q6k0dg0000000001",
+                "mailDomainId": "01m7cqzs80bccfqj0000000001",
+                "mailboxId": null,
+                "address": "@acme.example.com",
+                "sender": "@spam.example",
+                "action": "block",
+                "createdAt": "2026-10-05T10:00:00+00:00"
+            },
+            {
+                "id": "01m7cqzs80q6k0dg0000000003",
+                "mailDomainId": "01m7cqzs80bccfqj0000000001",
+                "mailboxId": "01m7cqzs80ytymcv0000000001",
+                "address": "info@acme.example.com",
+                "sender": "news@shop.example",
+                "action": "block",
+                "createdAt": "2026-11-08T10:00:00+00:00"
+            }
+        ]
+    }
+}

@@ -1,0 +1,13 @@
+{
+    "request": "GET /websites/01m7cqzs80jjfnwd000000000d/backup-settings",
+    "status": 200,
+    "body": {
+        "enabled": true,
+        "excludes": [],
+        "backupsPerDay": 2,
+        "times": [
+            "03:00",
+            "15:00"
+        ]
+    }
+}

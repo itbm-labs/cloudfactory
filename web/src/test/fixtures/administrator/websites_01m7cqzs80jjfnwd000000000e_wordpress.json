@@ -4,6 +4,10 @@
     "body": {
         "wordpress": null,
         "commands": [],
-        "busy": null
+        "busy": null,
+        "planDefaults": {
+            "plugins": [],
+            "theme": null
+        }
     }
 }

@@ -35,8 +35,16 @@ return new class extends Migration
             $table->timestamp('finished_at')->nullable();
             // The panel removes the archive at this time.
             $table->timestamp('expires_at')->nullable();
+            // A download of a backup (App\Services\Backups\BackupDownloads) is an export of
+            // one website from one snapshot. The panel keeps the downloads of a website apart
+            // from the exports of the account: each has its own number of archives
+            // (exports.keep). They are not foreign keys: a download stays until it expires,
+            // also when the retention removes the snapshot.
+            $table->string('website_id', 26)->nullable();
+            $table->string('snapshot_id', 26)->nullable();
             $table->timestamps();
             $table->index(['customer_id', 'created_at']);
+            $table->index(['website_id', 'created_at']);
         });
 
         Schema::create('account_export_parts', function (Blueprint $table) {

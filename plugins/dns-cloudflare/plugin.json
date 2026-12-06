@@ -12,6 +12,8 @@
       "name": "Cloudflare",
       "path": "/dns/cloudflare",
       "dnssec": true,
+      "proxy": true,
+      "types": ["A", "AAAA", "CNAME", "HTTPS", "SVCB", "MX", "TXT", "SRV", "CAA", "TLSA", "NS", "DS"],
       "credentials": [
         {
           "id": "apiToken",

@@ -10,6 +10,9 @@
     "cronWeekdays": "(\\*|[0-7](-[0-7])?)(/[1-9][0-9]?)?(,(\\*|[0-7](-[0-7])?)(/[1-9][0-9]?)?)*",
     "directory": "[A-Za-z0-9_-][A-Za-z0-9._-]{0,99}",
     "dnsLabel": "(_[a-z0-9]([a-z0-9-]{0,60}[a-z0-9])?|[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)",
+    "forwardHost": "(([A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?\\.)+[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?|\\[[0-9A-Fa-f:.]{2,45}\\])",
+    "forwardPath": "[A-Za-z0-9._~!$&'()*+,;=:@%-]",
+    "forwardPort": "([1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5])",
     "gitHost": "[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?(:[0-9]{1,5})?",
     "gitPath": "[A-Za-z0-9_][A-Za-z0-9._~/-]{0,199}",
     "hexGroup": "[0-9a-f]{1,4}",
@@ -22,6 +25,115 @@
     "shortNumber": "(0|[1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5])"
   },
   "rules": {
+    "appAdminUser": {
+      "what": "user name of an administrator",
+      "doc": "The user name of the first administrator of an app (cf-app/1). It has 3 to 60 letters, digits, dots, underscores and hyphens. The first character is a letter or a digit. It is not \"admin\" or \"administrator\" in any case, because attackers try these names first.",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{2,59}$",
+      "not": ["^(?i:admin|administrator)$"],
+      "message": "Use 3 to 60 letters, digits, dots, underscores and hyphens. Start with a letter or a digit. Do not use admin or administrator."
+    },
+    "appArchiveUrl": {
+      "what": "address of an archive",
+      "go": "AppArchiveURL",
+      "doc": "The HTTPS address of an archive of an app pack (cf-app/1). The host is a DNS name in lower case, not an IP address. The address has no port, no user name, no password and no fragment. A % starts an escape of two hexadecimal digits.",
+      "pattern": "^https://({label}\\.)+[a-z]([a-z0-9-]{0,61}[a-z0-9])?(/([A-Za-z0-9._~!$&'()*+,;=:@/?-]|%[0-9A-Fa-f]{2})*)?$",
+      "maxLength": 1000,
+      "message": "Enter an HTTPS address of up to 1000 characters with a DNS name in lower case, for example https://example.com/app-1.0.tar.gz. Do not use an IP address, a port, a user name, a password or a fragment."
+    },
+    "appCronSchedule": {
+      "what": "cron schedule of an app",
+      "doc": "The schedule of a cron job of an app pack (cf-app/1), with the fields of cronSchedule. The job runs at most one time in 5 minutes: the minute is one number, or a step of 5, 6, 10, 12, 15, 20 or 30.",
+      "pattern": "^([0-5]?[0-9]|\\*/(5|6|10|12|15|20|30)) {cronHours} {cronDays} {cronMonths} {cronWeekdays}$",
+      "maxLength": 200,
+      "message": "Enter 5 fields: minute, hour, day of the month, month and day of the week. The minute is one number or a step of 5, 6, 10, 12, 15, 20 or 30, for example */5 * * * * or 0 3 * * 1."
+    },
+    "appDirectory": {
+      "what": "directory of an app",
+      "doc": "A directory in /app for the files of an app pack (cf-app/1), for example \"public\". \".\" is /app. It has at most 8 parts. A part does not start with a dot.",
+      "pattern": "^(\\.|{directory}(/{directory}){0,7})$",
+      "maxLength": 200,
+      "message": "Enter a directory in /app, for example public. Use letters, digits, dots, underscores and hyphens, and at most 8 parts. A part cannot start with a dot."
+    },
+    "appDisk": {
+      "what": "disk space of an app",
+      "doc": "The smallest disk limit of a website for an app pack (cf-app/1), in MiB, for example \"2048\".",
+      "pattern": "^[1-9][0-9]{1,6}$",
+      "message": "Enter a number of MiB from 10 to 9999999, for example 2048."
+    },
+    "appEnvName": {
+      "what": "name of an environment variable of an app",
+      "doc": "The name of an environment variable of an app pack (cf-app/1). It obeys envName. It also cannot be a name that changes the loader, the PHP settings, Node.js, Python, the proxy, the certificates, Git, npm or Composer, because the website keeps the variable and the customer cannot see its value.",
+      "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,63}$",
+      "not": ["^(PORT|HOST|HOME|PATH|PWD|SERVER_NAME)$", "^(CF|FRANKENPHP|CADDY|XDG|APACHE)_", "^(PHPRC|PHP_INI_SCAN_DIR|NODE_OPTIONS|NODE_PATH|NODE_TLS_REJECT_UNAUTHORIZED|NODE_EXTRA_CA_CERTS)$", "^(LD|SSL_CERT|GIT|COMPOSER)_", "^PYTHON", "(?i:_proxy$|^npm_config_)"],
+      "message": "Use 1 to 64 letters, digits and underscores. Do not start with a digit. Do not use a name of the agent, of the loader, of PHP, Node.js, Python, Git, npm or Composer, or a proxy or certificate name."
+    },
+    "appEnvValue": {
+      "what": "value of an environment variable of an app",
+      "doc": "The value of an environment variable of an app pack (cf-app/1), before the panel replaces the placeholders. It is on one line. It can be empty. With at most 8 placeholders, the value after the replacement obeys envValue.",
+      "pattern": "^[^\\x00\\n\\r]*$",
+      "maxLength": 1024,
+      "empty": true,
+      "message": "Enter a value of up to 1024 characters on one line."
+    },
+    "appHealthText": {
+      "what": "text of a health check",
+      "doc": "A text that the answer of the health check of an app (cf-app/1) must contain, for example \"ok\". It is on one line and has no control characters.",
+      "pattern": "^[^\\x00-\\x1f\\x7f]+$",
+      "maxLength": 100,
+      "message": "Enter a text of 1 to 100 characters on one line."
+    },
+    "appLocale": {
+      "what": "language of an app",
+      "doc": "The language of an app (cf-app/1): a language code in lower case and an optional country code in capitals, for example en_GB or de.",
+      "pattern": "^[a-z]{2,3}(_[A-Z]{2})?$",
+      "message": "Enter a language code such as en_GB or de."
+    },
+    "appMemory": {
+      "what": "memory of an app",
+      "doc": "The smallest memory limit of a website for an app pack (cf-app/1), in MiB, for example \"512\".",
+      "pattern": "^[1-9][0-9]{1,5}$",
+      "message": "Enter a number of MiB from 10 to 999999, for example 512."
+    },
+    "appSecretName": {
+      "what": "name of a secret of an app",
+      "doc": "The name of one more secret of an app pack (cf-app/1), for example \"jwt\". It gives the placeholder {secret.jwt} and the variable CF_APP_SECRET_JWT.",
+      "pattern": "^[a-z]{1,16}$",
+      "message": "Use 1 to 16 lower-case letters."
+    },
+    "appStartTimeout": {
+      "what": "start time of an app",
+      "doc": "The longest time in seconds that the agent waits for the health check of an app (cf-app/1) after a start: 30 to 900.",
+      "pattern": "^([3-9][0-9]|[1-8][0-9]{2}|900)$",
+      "message": "Enter a number of seconds from 30 to 900."
+    },
+    "appStrip": {
+      "what": "number of directories",
+      "doc": "The number of directories that the agent removes from the start of each name in an archive of an app pack (cf-app/1).",
+      "pattern": "^[0-3]$",
+      "message": "Enter a number from 0 to 3."
+    },
+    "appTimezone": {
+      "what": "time zone of an app",
+      "doc": "The time zone of an app (cf-app/1), as a name of the tz database, for example Europe/London or UTC.",
+      "pattern": "^(UTC|[A-Z][A-Za-z_-]+(/[A-Za-z0-9_+-]+){1,2})$",
+      "maxLength": 64,
+      "message": "Enter a time zone such as Europe/London or UTC."
+    },
+    "appTitle": {
+      "what": "title of an app",
+      "doc": "The title of the site of an app (cf-app/1). It is on one line, has no control characters and does not start with -. The panel and the agent also refuse the Unicode control characters, U+2028, U+2029 and the bidirectional controls.",
+      "pattern": "^[^\\x00-\\x1f\\x7f-][^\\x00-\\x1f\\x7f]*$",
+      "maxLength": 100,
+      "message": "Enter a title of 1 to 100 characters on one line. Do not start with -."
+    },
+    "appUrlPath": {
+      "what": "path of an app",
+      "doc": "A path of an app pack (cf-app/1), for example \"/status.php\" or \"/administrator/\". The path has no empty part, no \".\" part and no \"..\" part.",
+      "pattern": "^/([A-Za-z0-9._~@:+,=-]+(/[A-Za-z0-9._~@:+,=-]+)*/?)?$",
+      "not": ["/\\.\\.?(/|$)"],
+      "maxLength": 200,
+      "message": "Enter a path that starts with /, for example /status.php or /admin/. Use letters, digits and . _ ~ @ : + , = -. Do not use \"//\", \".\" or \"..\" parts."
+    },
     "autoresponderSubject": {
       "what": "subject of the autoresponder",
       "doc": "The subject of the answer of an autoresponder. It is on one line and has no control characters. An empty subject is permitted: the mail server then uses \"Auto:\" and the subject of the message.",
@@ -96,6 +208,13 @@
       "echo": false,
       "message": "Use 16 to 64 letters and digits."
     },
+    "databasePasswordHash": {
+      "what": "database password hash",
+      "doc": "The password hash of a database user from a backup: mysql_native_password for MariaDB, SCRAM-SHA-256 for PostgreSQL, or SHA-256 in hexadecimal for Valkey. The agent reads it during a backup. The panel gives it back to the agent when it makes the user again.",
+      "pattern": "^(\\*[0-9A-F]{40}|SCRAM-SHA-256\\$[0-9]{1,7}:[A-Za-z0-9+/]{4,88}={0,2}\\$[A-Za-z0-9+/]{43}=:[A-Za-z0-9+/]{43}=|[0-9a-f]{64})$",
+      "echo": false,
+      "message": "Enter a password hash from a backup."
+    },
     "digest": {
       "what": "digest",
       "doc": "The digest of an image. An empty digest is permitted.",
@@ -109,6 +228,13 @@
       "doc": "The value of a CAA record: the flags (0 or 128), the tag and a text in quotation marks. The text has no quotation mark and no backslash.",
       "pattern": "^(0|128) (issue|issuewild|iodef) \"[ !#-\\[\\]-~]{0,255}\"$",
       "message": "Enter the flags, the tag and the value in quotation marks, for example: 0 issue \"letsencrypt.org\"."
+    },
+    "dnsDs": {
+      "what": "DS value",
+      "go": "DNSDs",
+      "doc": "The value of a DS record of a delegation: the key tag, the algorithm, the digest type and the digest. The algorithm is 8, 10, 13, 14, 15 or 16. The digest type is 2 (SHA-256, 64 hexadecimal digits) or 4 (SHA-384, 96 hexadecimal digits). The digest is in upper case, as in the DS record that the panel gives for a zone with DNSSEC. The rule refuses SHA-1 (digest type 1) and the older algorithms.",
+      "pattern": "^{shortNumber} (8|10|13|14|15|16) (2 [0-9A-F]{64}|4 [0-9A-F]{96})$",
+      "message": "Enter the key tag, the algorithm, the digest type and the digest, for example: 12345 13 2 and 64 hexadecimal digits. The algorithm is 8, 10, 13, 14, 15 or 16. The digest type is 2 (SHA-256) or 4 (SHA-384)."
     },
     "dnsHost": {
       "what": "DNS host name",
@@ -135,6 +261,32 @@
       "not": ["\\.[0-9]+$"],
       "maxLength": 270,
       "message": "Enter the weight, the port and the host name, for example: 5 5060 sip.example.com."
+    },
+    "dnsSvcb": {
+      "what": "HTTPS or SVCB value",
+      "go": "DNSSvcb",
+      "doc": "The value of an HTTPS or SVCB record after the priority: the target and the SvcParams (RFC 9460). The target is \".\" (the name of the record) or a full host name in lower case with no dot at the end. The keys are mandatory, alpn, no-default-alpn, port, ipv4hint, ech and ipv6hint. A list has commas, and the value has no quotation marks and no backslashes. In the list of alpn, each ID before the last ID has 2 or more characters, because Knot DNS cannot load a list with a shorter ID there. The pattern checks the form. The panel and the agent also check that each key is in the value one time, that mandatory names only other keys of the value, that no-default-alpn comes with alpn, that each ipv6hint address is valid, and that the priority 0 has no SvcParams (schema/dns-record-vectors.json).",
+      "pattern": "^(\\.|({dnsLabel}\\.)+{label})( (mandatory=(alpn|no-default-alpn|port|ipv4hint|ech|ipv6hint)(,(alpn|no-default-alpn|port|ipv4hint|ech|ipv6hint))*|alpn=([a-z0-9._/-]{2,255},)*[a-z0-9._/-]{1,255}|no-default-alpn|port={shortNumber}|ipv4hint={octet}(\\.{octet}){3}(,{octet}(\\.{octet}){3})*|ech=([A-Za-z0-9+/]{4})*([A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=|[A-Za-z0-9+/]{4})|ipv6hint=[0-9a-f:]{2,39}(,[0-9a-f:]{2,39})*))*$",
+      "not": ["^[^ ]*\\.[0-9]+( |$)"],
+      "maxLength": 2048,
+      "message": "Enter the target and the parameters, for example: . alpn=h3,h2 or svc.example.net port=8443. The parameters are mandatory, alpn, no-default-alpn, port, ipv4hint, ech and ipv6hint. Write a list with commas, and do not use quotation marks."
+    },
+    "dnsTlsa": {
+      "what": "TLSA value",
+      "go": "DNSTlsa",
+      "doc": "The value of a TLSA record (RFC 6698): the certificate usage (0 to 3), the selector (0 or 1), the matching type (0 to 2) and the data in hexadecimal, in lower case. The data has 64 digits for the matching type 1 (SHA-256), 128 digits for the matching type 2 (SHA-512), and an even number of digits, at most 4096, for the matching type 0 (the full certificate or public key).",
+      "pattern": "^[0-3] [01] (0 ([0-9a-f]{2})+|1 [0-9a-f]{64}|2 [0-9a-f]{128})$",
+      "maxLength": 4102,
+      "echo": false,
+      "message": "Enter the usage (0 to 3), the selector (0 or 1), the matching type (0 to 2) and the data in hexadecimal, for example: 3 1 1 and 64 hexadecimal digits. The data has 64 digits for the matching type 1, 128 digits for the type 2, and at most 4096 digits for the type 0."
+    },
+    "dnsTlsaName": {
+      "what": "TLSA record name",
+      "go": "DNSTlsaName",
+      "doc": "The name of a TLSA record in its zone: a port label and a protocol label, then the name of the host, for example \"_443._tcp\" for the zone itself or \"_25._tcp.mail\" (RFC 6698, section 3). The protocol is tcp, udp or sctp.",
+      "pattern": "^_{shortNumber}\\._(tcp|udp|sctp)(\\.{dnsLabel})*$",
+      "maxLength": 200,
+      "message": "Start the name with the port and the protocol, for example _443._tcp for the domain itself or _25._tcp.mail for a mail server. The protocol is tcp, udp or sctp."
     },
     "dnsTxt": {
       "what": "TXT value",
@@ -316,6 +468,62 @@
       "echo": false,
       "message": "Use the value next of an earlier search."
     },
+    "logForwardHeader": {
+      "what": "header name",
+      "doc": "The name of the HTTP header with the credential of an HTTP log intake, for example \"Authorization\". It is an HTTP token. The headers that HTTP itself uses are not available.",
+      "pattern": "^[A-Za-z0-9!#$%&'*+.^_`|~-]+$",
+      "not": ["^(?i:host|connection|content-(length|type|encoding)|transfer-encoding|te|trailer|upgrade|expect|keep-alive|proxy-.*)$"],
+      "maxLength": 64,
+      "message": "Enter a header name of up to 64 letters, digits and the signs ! # $ % & ' * + . ^ _ ` | ~ -, for example Authorization. Host, Content-Type and the other headers of HTTP are not available."
+    },
+    "logForwardHttpUrl": {
+      "what": "address of the HTTP log intake",
+      "go": "LogForwardHTTPURL",
+      "doc": "The address of an HTTP log intake. The agent sends the entries to it as NDJSON with POST. It uses HTTPS. It has no user name and no password: the credential is in a header. The host is a DNS name or a public IP address (the agent and the panel check the address).",
+      "pattern": "^https://{forwardHost}(:{forwardPort})?(/{forwardPath}*)*(\\?({forwardPath}|[/?])*)?$",
+      "not": ["/\\.\\.?(/|\\?|$)"],
+      "maxLength": 500,
+      "message": "Enter an HTTPS address with no user name or password, for example https://api.axiom.co/v1/datasets/web/ingest."
+    },
+    "logForwardLokiUrl": {
+      "what": "address of the Loki push API",
+      "go": "LogForwardLokiURL",
+      "doc": "The address of the push API of Grafana Loki. It uses HTTPS, and its path ends with \"/loki/api/v1/push\". It has no user name and no password. The host is a DNS name or a public IP address (the agent and the panel check the address).",
+      "pattern": "^https://{forwardHost}(:{forwardPort})?(/{forwardPath}+)*/loki/api/v1/push$",
+      "not": ["/\\.\\.?/"],
+      "maxLength": 500,
+      "message": "Enter an HTTPS address that ends with /loki/api/v1/push, for example https://logs-prod-012.grafana.net/loki/api/v1/push."
+    },
+    "logForwardSecret": {
+      "what": "credential of a log forwarder",
+      "doc": "A password, a token or the value of a header of a log forwarder. It has only printable ASCII characters, on one line.",
+      "pattern": "^[\\x20-\\x7e]+$",
+      "maxLength": 4096,
+      "echo": false,
+      "message": "Enter 1 to 4096 characters on one line: letters, digits, spaces and the signs of a US keyboard."
+    },
+    "logForwardSyslogUrl": {
+      "what": "address of the syslog server",
+      "go": "LogForwardSyslogURL",
+      "doc": "The address of a syslog server that receives syslog over TLS (RFC 5425): \"syslog+tls://host:port\". The port is necessary. The host is a DNS name or a public IP address (the agent and the panel check the address).",
+      "pattern": "^syslog\\+tls://{forwardHost}:{forwardPort}$",
+      "maxLength": 300,
+      "message": "Enter an address such as syslog+tls://logs.example.com:6514. The agent uses TLS only, and the port is necessary."
+    },
+    "logForwardTenant": {
+      "what": "Loki tenant",
+      "doc": "The tenant of a Loki server (the header X-Scope-OrgID). A Loki server with more than one tenant needs it.",
+      "pattern": "^[A-Za-z0-9!._*'()|-]+$",
+      "maxLength": 150,
+      "message": "Enter up to 150 letters, digits and the signs ! . _ * ' ( ) | -."
+    },
+    "logForwardUser": {
+      "what": "user name of a log forwarder",
+      "doc": "The user name of HTTP basic authentication of a Loki server, for example the number of the user of Grafana Cloud. It has printable ASCII characters, with no space and no colon.",
+      "pattern": "^[!-9;-~]+$",
+      "maxLength": 200,
+      "message": "Enter up to 200 letters, digits and signs, with no space and no colon."
+    },
     "logSearch": {
       "what": "search text of the logs",
       "doc": "The words of a search in the logs of a website. It is on one line and has no control characters. A word that starts with \"-\" must not be in an entry, and words in double quotation marks are one word.",
@@ -344,6 +552,14 @@
       "pattern": "^(\\$2[aby]\\$(0[4-9]|[12][0-9]|3[01])\\$[./A-Za-z0-9]{53}|\\$6\\$(rounds=[0-9]{4,9}\\$)?[./A-Za-z0-9]{1,16}\\$[./A-Za-z0-9]{86}|\\$5\\$(rounds=[0-9]{4,9}\\$)?[./A-Za-z0-9]{1,16}\\$[./A-Za-z0-9]{43}|\\$1\\$[./A-Za-z0-9]{1,8}\\$[./A-Za-z0-9]{22})$",
       "echo": false,
       "message": "Enter a bcrypt, SHA-512-crypt, SHA-256-crypt or MD5-crypt hash."
+    },
+    "mailSender": {
+      "what": "sender",
+      "doc": "The sender of a sender rule of a mail domain: a mail address in lower case, or an @ sign and a domain for all addresses of that domain.",
+      "pattern": "^([a-z0-9]([a-z0-9._+-]{0,62}[a-z0-9])?)?@({label}\\.)+{label}$",
+      "not": ["\\.\\.", "\\.[0-9]+$"],
+      "maxLength": 254,
+      "message": "Enter a mail address, or an @ sign and a domain, in lower-case letters. For example news@example.com or @example.com."
     },
     "packDataDir": {
       "what": "data directory of a database pack",
@@ -490,6 +706,26 @@
       "echo": false,
       "message": "Paste a private SSH key with no passphrase. It starts with -----BEGIN OPENSSH PRIVATE KEY-----."
     },
+    "storageAccessKey": {
+      "what": "access key ID of a storage key",
+      "doc": "The access key ID of an S3 key of a storage instance. The panel makes it: 20 capital letters and digits.",
+      "pattern": "^[A-Z0-9]{20}$",
+      "message": "Use 20 capital letters and digits."
+    },
+    "storageBucket": {
+      "what": "bucket name",
+      "doc": "The name of an S3 bucket of a storage instance, for example \"acme-photos\". The names are unique in the panel, because the edge proxy of a storage server finds the storage instance from the name. A name has no dots, so that a later version can give each bucket a host name with a wildcard certificate. SeaweedFS uses the names filemeta, healthz, readyz and status.",
+      "pattern": "^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$",
+      "not": ["^xn--", "^sthree-", "-s3alias$", "--ol-s3$", "--x-s3$", "--table-s3$", "^(filemeta|healthz|readyz|status)$"],
+      "message": "Use 3 to 63 lower-case letters, digits and \"-\". Start and end with a letter or a digit. Do not use the names filemeta, healthz, readyz and status."
+    },
+    "storageSecretKey": {
+      "what": "secret key of a storage key",
+      "doc": "The secret access key of an S3 key of a storage instance. The panel makes it: 40 letters and digits.",
+      "pattern": "^[A-Za-z0-9]{40}$",
+      "echo": false,
+      "message": "Use 40 letters and digits."
+    },
     "timeZone": {
       "what": "time zone",
       "doc": "The name of a time zone, for example Europe/London. The panel also finds the name in the list of time zones of PHP.",
@@ -526,12 +762,26 @@
       "maxLength": 32,
       "message": "Enter a version, for example 0.1.0."
     },
+    "websiteName": {
+      "what": "website name",
+      "doc": "The name of a website: its first domain, or the short name of a website with no domain, for example a background worker.",
+      "pattern": "^({label}\\.)*{label}$",
+      "maxLength": 253,
+      "message": "Enter the name of the website."
+    },
     "wordpressLocale": {
       "what": "language",
       "doc": "The language of a WordPress site, as a WordPress locale, for example en_GB or de_DE_formal.",
       "pattern": "^[a-z]{2,3}(_[A-Z]{2})?(_[a-z0-9]+)?$",
       "maxLength": 20,
       "message": "Enter a WordPress locale, for example en_GB."
+    },
+    "wordpressPackageUrl": {
+      "what": "plugin or theme address",
+      "doc": "The address of the ZIP file of a WordPress plugin or theme that is not in the directory of wordpress.org: https:// and a host name, with no user name, no password and no space. WP-CLI downloads the file in the container of the website.",
+      "pattern": "^https://{hostName}(:[0-9]{1,5})?/[A-Za-z0-9._~!$&'()*+,;=:@%/?-]*$",
+      "maxLength": 1000,
+      "message": "Enter the https:// address of a ZIP file, for example https://example.com/plugin.zip."
     },
     "wordpressSlug": {
       "what": "plugin or theme",
@@ -565,9 +815,29 @@
     }
   },
   "sets": {
+    "appDatabases": {
+      "doc": "The built-in database engines of an app pack (cf-app/1). \"none\" is an app that keeps its data in its files, for example with SQLite. An app can also name the engine of a database pack.",
+      "values": ["mariadb", "postgresql", "none"]
+    },
+    "appFields": {
+      "doc": "The values that the panel can ask a customer for when it installs an app (cf-app/1).",
+      "values": ["title", "adminUser", "adminEmail", "locale", "timezone"]
+    },
+    "appPhpExtensions": {
+      "doc": "The PHP extensions that an app pack (cf-app/1) can ask for: the extensions that a plan can turn on (cf-php/1).",
+      "values": ["intl", "gd", "zip", "exif", "bcmath", "mysqli", "pdo_mysql", "pdo_pgsql", "redis", "imagick", "soap"]
+    },
+    "appPlaceholders": {
+      "doc": "The placeholders of the environment variables of an app pack (cf-app/1). The panel replaces each one when it makes the website. {secret.NAME} is a placeholder too, for each name in secrets.",
+      "values": ["url", "domain", "secret", "locale", "timezone", "database.engine", "database.host", "database.port", "database.name", "database.user", "database.password"]
+    },
+    "appRuntimes": {
+      "doc": "The built-in runtimes that an app pack (cf-app/1) can use.",
+      "values": ["frankenphp", "apache-php-fpm", "node", "python"]
+    },
     "dnsRecordTypes": {
       "doc": "The types of DNS record that a user can make.",
-      "values": ["A", "AAAA", "CNAME", "MX", "TXT", "SRV", "CAA", "NS"]
+      "values": ["A", "AAAA", "CNAME", "HTTPS", "SVCB", "MX", "TXT", "SRV", "CAA", "TLSA", "NS", "DS"]
     },
     "iniBooleans": {
       "doc": "The values of a php.ini setting that is on or off.",
@@ -580,6 +850,27 @@
     "phpRuntimes": {
       "doc": "The built-in PHP runtimes. A PHP pack (cf-php/1) adds versions of PHP to one of them.",
       "values": ["frankenphp", "apache-php-fpm"]
+    },
+    "postgresExtensions": {
+      "doc": "The PostgreSQL extensions that a user can turn on for a database. The PostgreSQL image (images/postgresql) has each of them.",
+      "values": [
+        "btree_gin",
+        "btree_gist",
+        "citext",
+        "fuzzystrmatch",
+        "hstore",
+        "ltree",
+        "pg_trgm",
+        "pgcrypto",
+        "postgis",
+        "unaccent",
+        "uuid-ossp",
+        "vector"
+      ]
+    },
+    "reservedAppNames": {
+      "doc": "The names that an app pack cannot have, because the panel installs these apps itself.",
+      "values": ["wordpress", "woocommerce"]
     },
     "reservedDatabaseNames": {
       "doc": "Names that the database servers use (CF-01).",
@@ -603,6 +894,62 @@
     }
   },
   "limits": {
+    "appArchiveBytes": {
+      "doc": "The largest size of all the archives of an app pack (cf-app/1) together, in bytes: 1 GiB.",
+      "value": 1073741824
+    },
+    "appArchiveEntries": {
+      "doc": "The largest number of files, directories and links in all the archives of an app pack (cf-app/1) together.",
+      "value": 200000
+    },
+    "appArchives": {
+      "doc": "The largest number of archives of an app pack (cf-app/1).",
+      "value": 4
+    },
+    "appCommandSeconds": {
+      "doc": "The longest time in seconds of one build command or setup command of an app pack (cf-app/1).",
+      "value": 1200
+    },
+    "appCommands": {
+      "doc": "The largest number of build commands, and of setup commands, of an app pack (cf-app/1).",
+      "value": 10
+    },
+    "appCronJobs": {
+      "doc": "The largest number of cron jobs of an app pack (cf-app/1).",
+      "value": 5
+    },
+    "appEngines": {
+      "doc": "The largest number of database engines of an app pack (cf-app/1).",
+      "value": 4
+    },
+    "appEnvPlaceholders": {
+      "doc": "The largest number of placeholders in one value of an environment variable of an app pack (cf-app/1).",
+      "value": 8
+    },
+    "appEnvironment": {
+      "doc": "The largest number of environment variables of an app pack (cf-app/1), with the variables of the database engine.",
+      "value": 30
+    },
+    "appHookCommands": {
+      "doc": "The largest number of backup commands, and of restore commands, of an app pack (cf-app/1).",
+      "value": 5
+    },
+    "appInstallMinutes": {
+      "doc": "The longest time in minutes of the install of an app (cf-app/1), with the downloads and the commands.",
+      "value": 120
+    },
+    "appRuntimeVersions": {
+      "doc": "The largest number of versions of one runtime of an app pack (cf-app/1).",
+      "value": 10
+    },
+    "appSecrets": {
+      "doc": "The largest number of named secrets of an app pack (cf-app/1).",
+      "value": 8
+    },
+    "appUnpackedBytes": {
+      "doc": "The largest size of the files of all the archives of an app pack (cf-app/1) after the agent unpacks them, in bytes: 4 GiB.",
+      "value": 4294967296
+    },
     "archivePaths": {
       "doc": "The largest number of files and directories that the file manager puts in one new archive.",
       "value": 2000
@@ -709,6 +1056,10 @@
       "doc": "The largest number of status codes or of methods in a search in the logs.",
       "value": 10
     },
+    "logForwarders": {
+      "doc": "The largest number of log forwarders of a website.",
+      "value": 10
+    },
     "lowCacheTtl": {
       "doc": "The shortest time in seconds that the page cache keeps a page of a website.",
       "value": 60,
@@ -739,6 +1090,10 @@
       "doc": "The largest number of users of one password-protected path.",
       "value": 10
     },
+    "phpWorkers": {
+      "doc": "The largest number of PHP workers of a website: the PHP-FPM processes or the FrankenPHP threads.",
+      "value": 256
+    },
     "protectedPaths": {
       "doc": "The largest number of password-protected paths of a website.",
       "value": 20
@@ -751,9 +1106,25 @@
       "doc": "The largest number of sign-in paths of a website.",
       "value": 20
     },
-    "wordpressPlugins": {
-      "doc": "The largest number of plugins that the agent installs with a new WordPress site.",
+    "storageKeyGrants": {
+      "doc": "The largest number of grants of one S3 key: one grant for each bucket of a customer (the largest value of the plan limit storage_buckets).",
+      "value": 1000
+    },
+    "storageKeys": {
+      "doc": "The largest number of S3 keys of one storage instance.",
+      "value": 100
+    },
+    "wordpressDefaults": {
+      "doc": "The largest number of plugins that a plan installs in each new WordPress site, before the plugins of the install request.",
       "value": 10
+    },
+    "wordpressPlugins": {
+      "doc": "The largest number of plugins of the request to install a new WordPress site.",
+      "value": 10
+    },
+    "wordpressSteps": {
+      "doc": "The largest number of WP-CLI commands in one change of a WordPress site.",
+      "value": 50
     },
     "wordpressUpdates": {
       "doc": "The largest number of plugins or themes in one update of a WordPress site.",

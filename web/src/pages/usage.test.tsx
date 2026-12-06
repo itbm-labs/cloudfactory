@@ -28,6 +28,10 @@ describe("the usage graphs and the usage alerts", () => {
     await waitFor(() => expect(within(main).getByRole("heading", { name: "Traffic" })).toBeTruthy());
     for (const name of ["CPU", "Memory", "Disk"]) expect(within(main).getByRole("heading", { name })).toBeTruthy();
     expect(main.textContent).toContain("12 GB of 500 GB");
+    // The server of the website does not apply its disk limit (audit item U4).
+    const chart = (name: string) => within(main).getByRole("heading", { name }).closest(".usage-chart")!.textContent;
+    expect(chart("Disk")).toContain("Not applied on this server");
+    expect(chart("Memory")).not.toContain("Not applied on this server");
     // Each graph tells its last value to a screen reader.
     expect(within(main).getByRole("group", { name: /^Memory\. Last value 512 MB/ })).toBeTruthy();
     fireEvent.click(within(main).getByRole("button", { name: "30 days" }));

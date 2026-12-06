@@ -1,0 +1,170 @@
+{
+    "request": "GET /notification-channels",
+    "status": 200,
+    "body": {
+        "data": [
+            {
+                "id": "01m7cqzs80k09pgk0000000003",
+                "scope": "account",
+                "type": "teams",
+                "name": "Northwind support",
+                "events": [
+                    "job.failed",
+                    "backup.failed",
+                    "account.suspended",
+                    "usage.alert",
+                    "deploy.attention"
+                ],
+                "enabled": true,
+                "target": "default4a7b1c2d.environment.api.powerplatform.com/…/Nw42",
+                "lastError": null,
+                "lastSentAt": "2026-11-13T10:00:00+00:00",
+                "createdAt": "2026-10-15T10:00:00+00:00",
+                "canEdit": true
+            }
+        ],
+        "scopes": [
+            {
+                "scope": "personal",
+                "events": [
+                    {
+                        "event": "job.failed",
+                        "label": "Failed jobs",
+                        "description": "A change to a website, a database or a server did not complete."
+                    },
+                    {
+                        "event": "backup.failed",
+                        "label": "Failed backups",
+                        "description": "A backup of a website did not complete."
+                    },
+                    {
+                        "event": "certificate.expiring",
+                        "label": "Certificates that expire soon",
+                        "description": "The TLS certificate of a domain expires in 14 days or less, or the panel could not get one."
+                    },
+                    {
+                        "event": "account.suspended",
+                        "label": "Account suspended",
+                        "description": "The account is suspended, and its websites are stopped."
+                    },
+                    {
+                        "event": "account.restored",
+                        "label": "Suspension lifted",
+                        "description": "The suspension of the account is lifted."
+                    },
+                    {
+                        "event": "signin.new_device",
+                        "label": "Sign-in from a new device",
+                        "description": "Someone signed in to your user from a device or browser that the panel does not know."
+                    },
+                    {
+                        "event": "signin.support",
+                        "label": "Support session",
+                        "description": "A member of the support team signed in to the panel as you."
+                    },
+                    {
+                        "event": "usage.alert",
+                        "label": "Usage alerts",
+                        "description": "A website, a database server or a mailbox uses almost all of its limit."
+                    },
+                    {
+                        "event": "website.bandwidth_blocked",
+                        "label": "Websites blocked at the bandwidth limit",
+                        "description": "A website used its bandwidth for the month. Visitors cannot open the website until the block ends."
+                    },
+                    {
+                        "event": "website.bandwidth_unblocked",
+                        "label": "Bandwidth blocks that ended",
+                        "description": "The bandwidth block of a website ended. Visitors can open the website again."
+                    },
+                    {
+                        "event": "deploy.attention",
+                        "label": "Deploys that need attention",
+                        "description": "A deploy ran a database migration, and then the website failed its health check. The panel did not go back to the previous release."
+                    },
+                    {
+                        "event": "uptime.down",
+                        "label": "Websites that are down",
+                        "description": "An uptime check of a website failed a number of times in a row."
+                    },
+                    {
+                        "event": "uptime.up",
+                        "label": "Websites that are up again",
+                        "description": "A website that was down answers its uptime check again."
+                    },
+                    {
+                        "event": "malware.found",
+                        "label": "Malware found",
+                        "description": "A malware scan found infected files in a website."
+                    }
+                ]
+            },
+            {
+                "scope": "account",
+                "events": [
+                    {
+                        "event": "job.failed",
+                        "label": "Failed jobs",
+                        "description": "A change to a website, a database or a server did not complete."
+                    },
+                    {
+                        "event": "backup.failed",
+                        "label": "Failed backups",
+                        "description": "A backup of a website did not complete."
+                    },
+                    {
+                        "event": "certificate.expiring",
+                        "label": "Certificates that expire soon",
+                        "description": "The TLS certificate of a domain expires in 14 days or less, or the panel could not get one."
+                    },
+                    {
+                        "event": "account.suspended",
+                        "label": "Account suspended",
+                        "description": "The account is suspended, and its websites are stopped."
+                    },
+                    {
+                        "event": "account.restored",
+                        "label": "Suspension lifted",
+                        "description": "The suspension of the account is lifted."
+                    },
+                    {
+                        "event": "usage.alert",
+                        "label": "Usage alerts",
+                        "description": "A website, a database server or a mailbox uses almost all of its limit."
+                    },
+                    {
+                        "event": "website.bandwidth_blocked",
+                        "label": "Websites blocked at the bandwidth limit",
+                        "description": "A website used its bandwidth for the month. Visitors cannot open the website until the block ends."
+                    },
+                    {
+                        "event": "website.bandwidth_unblocked",
+                        "label": "Bandwidth blocks that ended",
+                        "description": "The bandwidth block of a website ended. Visitors can open the website again."
+                    },
+                    {
+                        "event": "deploy.attention",
+                        "label": "Deploys that need attention",
+                        "description": "A deploy ran a database migration, and then the website failed its health check. The panel did not go back to the previous release."
+                    },
+                    {
+                        "event": "uptime.down",
+                        "label": "Websites that are down",
+                        "description": "An uptime check of a website failed a number of times in a row."
+                    },
+                    {
+                        "event": "uptime.up",
+                        "label": "Websites that are up again",
+                        "description": "A website that was down answers its uptime check again."
+                    },
+                    {
+                        "event": "malware.found",
+                        "label": "Malware found",
+                        "description": "A malware scan found infected files in a website."
+                    }
+                ]
+            }
+        ],
+        "limit": 10
+    }
+}

@@ -46,7 +46,17 @@ class PlanSwitchesTest extends TestCase
         // A new feature is off by default: own container images (ContainerImageTest).
         $keys = collect($this->getJson('/api/v1/plan-features')->assertOk()->json('data'))->where('kind', 'switch')->where('key', '!=', 'container_images');
 
-        $this->assertSame(['dns', 'email', 'git_deploys', 'page_cache', 'self_restore', 'staging', 'terminal', 'wordpress'], $keys->pluck('key')->all());
+        $this->assertSame([
+            'dns',
+            'email',
+            'git_deploys',
+            'page_cache',
+            'self_restore',
+            'staging',
+            'terminal',
+            'visitor_stats',
+            'wordpress',
+        ], $keys->pluck('key')->all());
         $this->assertTrue($keys->every(fn (array $f) => $f['default'] === true));
         $plan = $this->plan();
         foreach ($keys->pluck('key') as $key) {

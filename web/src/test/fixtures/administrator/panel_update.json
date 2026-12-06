@@ -1,0 +1,27 @@
+{
+    "request": "GET /panel/update",
+    "status": 200,
+    "body": {
+        "currentVersion": "0.1.9",
+        "release": {
+            "version": "0.2.0",
+            "checkedAt": "2026-11-14T05:00:00+00:00",
+            "error": null
+        },
+        "update": {
+            "id": "01KA0J6Q8M3F5Z7X9C2B4D6E8G",
+            "fromVersion": "0.1.8",
+            "toVersion": "0.1.9",
+            "state": "done",
+            "stage": "panel",
+            "jobId": null,
+            "skipBackup": false,
+            "agentReplaced": true,
+            "error": null,
+            "startedAt": "2026-11-10T14:18:00+00:00",
+            "finishedAt": "2026-11-10T14:27:00+00:00"
+        },
+        "backupUnavailable": null,
+        "blocked": null
+    }
+}

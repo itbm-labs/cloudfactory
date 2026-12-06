@@ -60,6 +60,20 @@
                 "required": false
             },
             {
+                "event": "website.bandwidth_blocked",
+                "label": "Websites blocked at the bandwidth limit",
+                "description": "A website used its bandwidth for the month. Visitors cannot open the website until the block ends.",
+                "email": true,
+                "required": false
+            },
+            {
+                "event": "website.bandwidth_unblocked",
+                "label": "Bandwidth blocks that ended",
+                "description": "The bandwidth block of a website ended. Visitors can open the website again.",
+                "email": true,
+                "required": false
+            },
+            {
                 "event": "deploy.attention",
                 "label": "Deploys that need attention",
                 "description": "A deploy ran a database migration, and then the website failed its health check. The panel did not go back to the previous release.",

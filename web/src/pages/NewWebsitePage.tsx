@@ -1,5 +1,6 @@
-import { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { useEffect, useState } from "react";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { appImageIds, appInstallInput, emptyAppValues, listApps, type AppAdmin } from "../api/apps";
 import { useAction, useLoad, useStore } from "../api/hooks";
 import { plansUnder } from "../api/resellerPlans";
 import { ApiError, createWebsite, makeCustomer } from "../api/store";
@@ -9,6 +10,8 @@ import { listServerGroups } from "../api/serverGroups";
 import type { RuntimeImage, WebsiteKind } from "../api/types";
 import { Topbar } from "../components/Layout";
 import { Card, Field, FormError, PageHeader } from "../components/ui";
+import { AppAdminCredentials, AppInstallCard, PACK_APP } from "../features/AppInstall";
+import { planDefaultsText } from "../features/PlanWordPressFields";
 import { bytes } from "../lib/format";
 import { AdminCredentials, emptyInstall, WordPressFields } from "./website/WordPressTab";
 import { PHP_FAMILIES } from "../lib/labels";
@@ -102,19 +105,40 @@ export function NewWebsitePage() {
   const runtimes = state.images.filter((i) => ["frankenphp", "apache-php-fpm", "node", "python", "custom", "edge"].includes(i.family) || (i.pack && !i.custom));
   const webServers = state.servers.filter((s) => s.roles.includes("web"));
   const [name, setName] = useState("");
-  const [kind, setKind] = useState<WebsiteKind>("public");
+  const [chosenKind, setKind] = useState<WebsiteKind>("public");
   const [command, setCommand] = useState("");
-  const [application, setApplication] = useState("WordPress");
+  // The Apps page opens the page with the app of a pack, for example "?app=joomla".
+  const [params] = useSearchParams();
+  const [application, setApplication] = useState(() => (params.get("app") ? `${PACK_APP}${params.get("app")}` : "WordPress"));
+  // An app of a pack needs a public website. This is also true while the catalogue loads, so
+  // that a different kind cannot stay selected when the app comes from the address.
+  const packApplication = application.startsWith(PACK_APP);
+  const kind: WebsiteKind = packApplication ? "public" : chosenKind;
+  const catalogue = useLoad(() => listApps(), []);
+  const apps = catalogue.data?.apps.filter((a) => a.available) ?? [];
+  const appPack = apps.find((a) => `${PACK_APP}${a.slug}` === application);
+  // The page sends no website before it has the app of the address.
+  const waitingForApp = packApplication && !appPack;
+  const [appValues, setAppValues] = useState(emptyAppValues);
+  // An app that the panel does not have, or that is not available: the usual application.
+  const unknownApp = application.startsWith(PACK_APP) && !appPack && !catalogue.loading;
+  useEffect(() => {
+    if (unknownApp) setApplication("WordPress");
+  }, [unknownApp]);
   const platform = state.session.contextId === "platform";
   // CF-07: only an administrator can select the plan here. Other users get the plan of the account.
   const choosePlan = platform || state.session.user.role === "administrator";
-  const [imageId, setImageId] = useState(() => defaultImage(runtimes, "frankenphp"));
+  const [pickedImageId, setImageId] = useState(() => defaultImage(runtimes, "frankenphp"));
+  // An app of a pack has its own runtimes and versions. The first is the default.
+  const appImages = appPack ? appImageIds(appPack) : [];
+  const imageId = appPack && !appImages.includes(pickedImageId) ? appImages[0] ?? "" : pickedImageId;
   const image = runtimes.find((i) => i.id === imageId);
   // The selected image is an own image of the customer when it is not in the runtimes. This is also true when the runtimes do not load.
-  const own = imageId !== "" && !image;
-  const groups = runtimeGroups(runtimes);
+  const own = !appPack && imageId !== "" && !image;
+  const groups = runtimeGroups(appPack ? runtimes.filter((i) => appImages.includes(i.id)) : runtimes);
   const group = groups.find((g) => g.images.some((i) => i.id === imageId));
-  const app = isAppImage(image);
+  // The app of a pack gives its own commands.
+  const app = isAppImage(image) && !appPack;
   // The commands of a Node.js or Python website. Null: the preset of the application or the default of the image.
   const [appCommand, setAppCommand] = useState<string | null>(null);
   const [install, setInstall] = useState<string | null>(null);
@@ -145,6 +169,7 @@ export function NewWebsitePage() {
   const [installWordPress, setInstallWordPress] = useState(true);
   const [wordpress, setWordpress] = useState(emptyInstall);
   const [created, setCreated] = useState<{ websiteId: string; admin: WordPressAdmin } | null>(null);
+  const [appCreated, setAppCreated] = useState<{ websiteId: string; name: string; admin: AppAdmin } | null>(null);
   const action = useAction(async () => {
     let owner = customerId;
     if (newCustomer) {
@@ -159,17 +184,20 @@ export function NewWebsitePage() {
       setCustomerId(owner);
     }
     return createWebsite({
-      name, application, imageId, planId, serverId, customerId: owner, kind, command: app ? startValue : command, installCommand: app ? installValue : undefined, app,
+      name, application: appPack?.name ?? application, imageId, planId, serverId, customerId: owner, kind, command: app ? startValue : command, installCommand: app ? installValue : undefined, app,
       wordpress: canInstall && installWordPress ? { ...wordpress, plugins: WORDPRESS_PLUGINS[application] } : undefined,
+      appInstall: appPack ? appInstallInput(appPack, appValues) : undefined,
     });
   });
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (waitingForApp) return;
     const result = await action.run();
     if (!result.ok) return;
-    // The API gives the password of the WordPress administrator one time.
+    // The API gives the password of the WordPress administrator, or of the administrator of the app, one time.
     if (result.value.wordpress) setCreated({ websiteId: result.value.websiteId, admin: result.value.wordpress });
+    else if (result.value.app?.admin && appPack) setAppCreated({ websiteId: result.value.websiteId, name: appPack.name, admin: result.value.app.admin });
     else navigate(`/websites/${result.value.websiteId}`);
   };
 
@@ -192,7 +220,7 @@ export function NewWebsitePage() {
                 <legend>Type</legend>
                 {KINDS.map((k) => (
                   <label key={k.id} className="radio-card">
-                    <input type="radio" name="kind" value={k.id} checked={kind === k.id} onChange={() => setKind(k.id)} />
+                    <input type="radio" name="kind" value={k.id} checked={kind === k.id} onChange={() => setKind(k.id)} disabled={packApplication && k.id !== "public"} />
                     <span>
                       <strong>{k.title}</strong>
                       <span>{k.text}</span>
@@ -215,15 +243,24 @@ export function NewWebsitePage() {
                   {(p) => <input {...p} className="input mono" value={command} onChange={(e) => setCommand(e.target.value)} placeholder="php artisan queue:work" autoComplete="off" autoCapitalize="none" spellCheck={false} />}
                 </Field>
               )}
-              <Field label="Application">
+              <Field label="Application" hint={packApplication ? "An app needs a public website." : undefined} error={err["app.pack"]}>
                 {(p) => (
                   <select {...p} className="select" value={application} onChange={(e) => {
+                    const entry = apps.find((a) => `${PACK_APP}${a.slug}` === e.target.value);
                     setApplication(e.target.value);
-                    setImageId(defaultImage(runtimes, FAMILY[e.target.value] ?? "frankenphp"));
+                    setImageId(entry ? appImageIds(entry)[0] ?? "" : defaultImage(runtimes, FAMILY[e.target.value] ?? "frankenphp"));
+                    if (entry) setKind("public");
                     setAppCommand(null);
                     setInstall(null);
                   }}>
                     {APPLICATIONS.map((a) => <option key={a}>{a}</option>)}
+                    {apps.length > 0 && (
+                      <optgroup label="Apps from packs">
+                        {apps.map((a) => <option key={a.slug} value={`${PACK_APP}${a.slug}`}>{a.name}</option>)}
+                      </optgroup>
+                    )}
+                    {/* The catalogue loads: the app of the address has no option yet. */}
+                    {application.startsWith(PACK_APP) && !appPack && <option value={application}>Loading the apps…</option>}
                   </select>
                 )}
               </Field>
@@ -279,7 +316,8 @@ export function NewWebsitePage() {
                   </fieldset>
                 )}
               </div>
-              <OwnImageChoices customerId={customerId} imageId={imageId} onSelect={setImageId} />
+              {!appPack && <OwnImageChoices customerId={customerId} imageId={imageId} onSelect={setImageId} />}
+              {err.imageId && <p className="field-error" role="alert">{err.imageId}</p>}
               {image?.supportEndsAt && <p className="hint" style={{ marginTop: 10 }}>Security support for {image.name} ends in {new Date(image.supportEndsAt).toLocaleDateString("en-GB", { month: "long", year: "numeric" })}.</p>}
               {image?.pack && PHP_FAMILIES.includes(image.family) && <p className="hint">This version of PHP comes from the pack {image.pack.name}. Use it to move a website that needs it, then change to a newer version.</p>}
               {app && (
@@ -295,6 +333,7 @@ export function NewWebsitePage() {
               <p className="hint" style={{ marginTop: 10 }}>{own ? "The panel does not check the signature of an own image, and does not scan it." : "Each image is signed and scanned."} The container runs in gVisor.</p>
             </div>
           </Card>
+          {appPack && <AppInstallCard app={appPack} value={appValues} onChange={setAppValues} errors={err} />}
           {canInstall && (
             <Card title="WordPress">
               <div className="card-body">
@@ -304,7 +343,7 @@ export function NewWebsitePage() {
                 </label>
                 <p className="hint" style={{ marginBottom: installWordPress ? 14 : 0 }}>
                   {installWordPress
-                    ? <>The panel makes a MariaDB database and a user, and installs the latest WordPress{application === "WooCommerce" ? " with the WooCommerce plugin" : ""}. Then it updates WordPress with a restore point and a health check.</>
+                    ? <>The panel makes a MariaDB database and a user, and installs the latest WordPress{application === "WooCommerce" ? " with the WooCommerce plugin" : ""}. {planDefaultsText(state.plans.find((p) => p.id === planId)?.wordpressDefaults)} Then it updates WordPress with a restore point and a health check.</>
                     : "Upload WordPress with SFTP. Then select Find WordPress on the WordPress tab."}
                 </p>
                 {installWordPress && <WordPressFields value={wordpress} onChange={setWordpress} errors={err} prefix="wordpress." />}
@@ -350,10 +389,11 @@ export function NewWebsitePage() {
           </Card>
           <div className="btn-group" style={{ marginTop: 24, justifyContent: "flex-end" }}>
             <Link className="btn" to="/websites">Cancel</Link>
-            <button type="submit" className="btn btn-primary" disabled={action.busy}>{kind === "worker" ? "Create worker" : "Create website"}</button>
+            <button type="submit" className="btn btn-primary" disabled={action.busy || waitingForApp}>{kind === "worker" ? "Create worker" : "Create website"}</button>
           </div>
         </form>
         {created && <AdminCredentials admin={created.admin} closeLabel="Open the website" onClose={() => navigate(`/websites/${created.websiteId}/wordpress`)} />}
+        {appCreated && <AppAdminCredentials name={appCreated.name} admin={appCreated.admin} onClose={() => navigate(`/websites/${appCreated.websiteId}`)} />}
       </main>
     </>
   );

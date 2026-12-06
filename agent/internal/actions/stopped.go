@@ -11,10 +11,12 @@ import (
 // edgeSite gives the edge routes of a site that the state knows, with the domains of w. A
 // stopped website gets a page with status 503 in place of the route to its container, which
 // does not operate (audit item U10). Before, a visitor of a stopped website, for example of a
-// suspended customer, got an empty answer with status 502.
+// suspended customer, got an empty answer with status 502. A website with a bandwidth block
+// gets the bandwidth page (bandwidth.go).
 func (d *Deps) edgeSite(s *Site, w *agentv1.Website) caddy.Site {
 	out := d.site(w, s.Port)
 	out.Stopped = s.Stopped
+	out.BandwidthBlocked = s.BandwidthBlocked
 	return out
 }
 

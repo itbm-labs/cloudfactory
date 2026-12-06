@@ -10,9 +10,11 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 /**
  * One record of a DNS zone. "name" is the name in the zone, without the name of the zone:
  * "@" is the zone itself. "value" has the form of its type, for example an address for an A
- * record. An MX record and an SRV record also have a priority.
+ * record (docs/dns.md). A record of a type of Records::WITH_PRIORITY, for example MX, also
+ * has a priority. An A, AAAA or CNAME record of a zone at a provider with a proxy, for example
+ * Cloudflare, has the setting of the proxy ("proxied", refer to App\Services\Dns\Proxy).
  */
-#[Fillable(['dns_zone_id', 'name', 'type', 'ttl', 'value', 'priority', 'managed'])]
+#[Fillable(['dns_zone_id', 'name', 'type', 'ttl', 'value', 'priority', 'proxied', 'managed'])]
 class DnsRecord extends Model
 {
     use HasUlids;
@@ -31,7 +33,7 @@ class DnsRecord extends Model
 
     protected function casts(): array
     {
-        return ['ttl' => 'integer', 'priority' => 'integer'];
+        return ['ttl' => 'integer', 'priority' => 'integer', 'proxied' => 'boolean'];
     }
 
     public function zone(): BelongsTo

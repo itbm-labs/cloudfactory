@@ -5,9 +5,13 @@ namespace App\Http\Resources;
 use App\Models\Certificate;
 use App\Models\Domain;
 use App\Models\Website;
+use App\Plans\Features\PhpWorkers;
+use App\Services\Apps\Apps;
 use App\Services\Certificates\Certificates;
 use App\Services\ContainerImages;
 use App\Services\Networks;
+use App\Services\Projects\Projects;
+use App\Services\UsageRecorder;
 use App\Services\WebsiteEdge;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
@@ -23,6 +27,8 @@ class WebsiteResource extends JsonResource
             'id' => $this->id,
             'name' => $this->name,
             'application' => $this->application,
+            // The app of an app pack, with the state of its install, or null.
+            'app' => Apps::forWebsite($this->resource),
             'customerId' => $this->customer_id,
             'serverId' => $this->server_id,
             // The server that receives the website, while the status is "moving".
@@ -41,6 +47,9 @@ class WebsiteResource extends JsonResource
             'installCommand' => $image->isApp() ? $this->install_command : null,
             // The names of the environment variables. The API never gives the values.
             'environment' => array_keys($this->variables()),
+            // The project and the environment of the website (docs/projects.md), with the names
+            // of the variables that the website gets from them. Null: the website is in no project.
+            'project' => Projects::memberOf($this->resource),
             'status' => $this->status->value,
             // True when the edge proxy gives the maintenance page to the visitors (App\Services\WebsiteEdge).
             'maintenance' => WebsiteEdge::maintenanceOn($this->resource),
@@ -61,19 +70,28 @@ class WebsiteResource extends JsonResource
                 'workerMode' => $this->worker_mode,
                 'extensions' => $this->extensions,
                 'phpIni' => (object) $this->php_ini,
+                // The number of PHP workers that the website sets. Null means the limit of the plan.
+                'phpWorkers' => $this->php_workers,
+                // The PHP worker limit of the plan of the website. Null for a website that is not
+                // PHP and for a background worker. The panel cannot always read the plan: an owner
+                // sees only the plan of the customer, and a website can have a different plan.
+                'phpWorkersLimit' => $image->isPhp() && ! $this->isWorker() ? PhpWorkers::limitOf($this->plan) : null,
                 'previousImageId' => $this->previous_image_id,
                 'documentRoot' => $this->document_root ?? ($image->isApp() ? '.' : 'public'),
                 'supportEndsAt' => $image->support_ends_at?->toDateString(),
             ],
             'updateReady' => $this->updateReady(),
             'limits' => $this->limits,
-            // Audit item U4: false when the server of the website does not apply the disk limit of
-            // each website: its file system has no user quotas, and a website has no disk image.
-            // Null when the server did not report it.
-            'diskLimitApplied' => $this->server?->appliesDiskLimits(),
+            // The limits that the server of the website does not apply now, from the last report
+            // of the agent (UsageRecorder::NOT_APPLIED_LIMITS). Null when the agent did not report
+            // the website yet.
+            'limitsNotApplied' => $this->limits_not_applied === null ? null : UsageRecorder::limitsNotApplied($this->limits_not_applied),
             'usage' => $this->usage,
             // The traffic of the website in the current calendar month, in bytes in and out.
             'bandwidthBytes' => $this->bandwidth_month === now()->utc()->format('Y-m') ? (int) $this->bandwidth_bytes : 0,
+            // True while the edge proxy blocks the visitors, because the traffic of the month
+            // reached the bandwidth limit (App\Services\BandwidthBlocks).
+            'bandwidthBlocked' => (bool) $this->bandwidth_blocked,
             'domains' => $this->whenLoaded('domains', function () {
                 $certificates = Certificates::ofWebsite($this->resource);
 

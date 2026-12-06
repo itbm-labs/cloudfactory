@@ -134,7 +134,7 @@ func (d *Deps) ensureDisk(ctx context.Context, s dbServer, bytes int64) error {
 			}
 			return d.makeDiskDir(ctx, dir, user)
 		}
-		if err := d.makeDisk(ctx, image, user, bytes); err != nil {
+		if err := d.makeDisk(ctx, d.loopDisk(s), bytes); err != nil {
 			return err
 		}
 	} else if err != nil {

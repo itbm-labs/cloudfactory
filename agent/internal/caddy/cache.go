@@ -68,10 +68,11 @@ const HookWebsiteHeader = "X-Cloudfactory-Website"
 const PurgeTokenHeader = "X-Cloudfactory-Purge"
 
 // cacheBypassCookies are the cookies of a visitor who signed in, has a cart or wrote a comment
-// in WordPress, WooCommerce or Easy Digital Downloads. The pages for such a visitor are not the
-// same for all visitors, and the key of an entry has no cookies. Thus the edge proxy sends each
-// request with one of these cookies to the website.
-const cacheBypassCookies = `(^|;\s*)(wordpress_logged_in_|wordpress_sec_|wp-postpass_|comment_author_|woocommerce_items_in_cart|woocommerce_cart_hash|wp_woocommerce_session_|edd_items_in_cart)`
+// in WordPress, WooCommerce or Easy Digital Downloads, and the access cookie of a panel user
+// (static.go). The pages for such a visitor are not the same for all visitors, and the key of an
+// entry has no cookies. Thus the edge proxy sends each request with one of these cookies to the
+// website.
+const cacheBypassCookies = `(^|;\s*)(__Host-cf-access=|wordpress_logged_in_|wordpress_sec_|wp-postpass_|comment_author_|woocommerce_items_in_cart|woocommerce_cart_hash|wp_woocommerce_session_|edd_items_in_cart)`
 
 // cacheBypassPaths go to the website at all times: the administration, the sign-in, the API,
 // the cart and the account pages of WordPress and WooCommerce, and the ACME and other

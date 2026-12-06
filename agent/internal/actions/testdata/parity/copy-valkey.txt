@@ -162,6 +162,8 @@ valkey> ACL SAVE
   Label=io.cloudfactory.website=01JBQ3Z5K8N6T4W2X9Y7R5P3M1
   Environment=SERVER_NAME=:8080
   Environment=CF_DOCUMENT_ROOT=/app/public
+  Environment=CF_PHP_WORKERS=10
+  Environment=CF_PHP_THREADS=10
   NoNewPrivileges=true
   DropCapability=all
   ReadOnly=true

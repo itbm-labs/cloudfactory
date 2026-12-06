@@ -1,0 +1,26 @@
+{
+    "request": "GET /storage-keys",
+    "status": 200,
+    "body": {
+        "data": [
+            {
+                "id": "01m7cqzs80yt73zs0000000003",
+                "name": "Cover images",
+                "customerId": "01m7cqzs80h56kh10000000003",
+                "storageInstanceId": "01m7cqzs8093r7v60000000002",
+                "endpoint": "https://s3.panel.example",
+                "region": "us-east-1",
+                "accessKey": "CFNG3UC1PDMJAICJHXSV",
+                "status": "active",
+                "grants": [
+                    {
+                        "bucketId": "01m7cqzs809p1hc20000000003",
+                        "bucketName": "harbour-books-covers",
+                        "access": "write"
+                    }
+                ],
+                "createdAt": "2026-11-14T10:00:00+00:00"
+            }
+        ]
+    }
+}

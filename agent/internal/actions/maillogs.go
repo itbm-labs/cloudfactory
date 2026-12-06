@@ -79,6 +79,7 @@ func (d *Deps) SearchMailLogs(ctx context.Context, req *agentv1.SearchMailLogsRe
 			return nil, fmt.Errorf("the agent cannot read the aliases and forwarders of the mail server: %w", err)
 		}
 		q.Forwarded = mailForwarded(destinations, q.Domains)
+		q.CatchAll = mailCatchAll(destinations, q.Domains)
 	}
 	read := func(ctx context.Context, since, until int64, n int) (maillogs.Batch, error) {
 		return d.mailJournal(ctx, mailJournalIn{Since: since, Until: until, Lines: n})
@@ -101,12 +102,28 @@ func (d *Deps) SearchMailLogs(ctx context.Context, req *agentv1.SearchMailLogsRe
 	return out, nil
 }
 
-// mailForwarded gives the destinations of the aliases and the forwarders of the domains that
-// are not in domains (maillogs.Query.Forwarded).
+// mailForwarded gives the destinations of the aliases, the forwarders and the catch-all
+// addresses of the domains that are not in domains (maillogs.Query.Forwarded).
 func mailForwarded(destinations map[string][]string, domains []string) map[string]bool {
 	out := map[string]bool{}
 	for address, list := range destinations {
 		if at := strings.LastIndexByte(address, '@'); at >= 0 && slices.Contains(domains, address[at+1:]) {
+			continue
+		}
+		for _, d := range list {
+			out[d] = true
+		}
+	}
+	return out
+}
+
+// mailCatchAll gives the catch-all addresses of the domains that are not in domains
+// (maillogs.Query.CatchAll). The catch-all address of a domain is the destination of "@" and
+// the domain.
+func mailCatchAll(destinations map[string][]string, domains []string) map[string]bool {
+	out := map[string]bool{}
+	for address, list := range destinations {
+		if domain, ok := strings.CutPrefix(address, "@"); !ok || slices.Contains(domains, domain) {
 			continue
 		}
 		for _, d := range list {

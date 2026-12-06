@@ -1,0 +1,27 @@
+syntax = "proto3";
+
+// The bandwidth block of a website: the panel blocks the public web traffic of a website that
+// used the bandwidth of its plan in the calendar month.
+package cloudfactory.agent.v1;
+
+import "cloudfactory/agent/v1/edge.proto";
+
+option go_package = "github.com/itbm/cloudfactory/agent/gen/cloudfactory/agent/v1;agentv1";
+
+// Sets the bandwidth block of a website. While the block is on, the edge proxy answers each
+// request for the domains of the website with the status 503 and a page that tells the visitor
+// that the website used the traffic of its hosting plan for this month. The container of the
+// website continues to operate, so SFTP, the cron jobs, the terminal and the deploys operate.
+// The agent keeps the value with the website: the block stays after a restart of the agent or
+// of the server. A stopped website gets the page of a stopped website.
+message BandwidthBlockRequest {
+  string job_id = 1;
+  string website_id = 2;
+  string unix_user = 3;
+  // true blocks the web traffic of the website. false ends the block.
+  bool blocked = 4;
+  // The settings of the website in the edge proxy. The panel adds the current value each time
+  // that it sends the job, so that a block gets the bandwidth page with the brand of the
+  // customer (WebsiteEdge.bandwidth_page).
+  WebsiteEdge edge = 5;
+}

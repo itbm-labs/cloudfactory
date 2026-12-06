@@ -29,6 +29,7 @@
                     "update": "1.3"
                 }
             ],
+            "debug": false,
             "checkedAt": "2026-10-04T10:00:00+00:00",
             "autoUpdates": {
                 "core": "off",
@@ -40,6 +41,10 @@
             "error": null
         },
         "commands": [],
-        "busy": null
+        "busy": null,
+        "planDefaults": {
+            "plugins": [],
+            "theme": null
+        }
     }
 }

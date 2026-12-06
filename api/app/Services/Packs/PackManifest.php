@@ -7,8 +7,8 @@ use App\Validation\InputRules;
 use Illuminate\Validation\ValidationException;
 
 /**
- * The manifest of a pack (pack.json, docs/packs.md). The contracts "cf-pack/1" and
- * "cf-pack/2" are stable: the panel and the agent read the same keys with the same rules
+ * The manifest of a pack (pack.json, docs/packs.md). The contracts "cf-pack/1", "cf-pack/2"
+ * and "cf-pack/3" are stable: the panel and the agent read the same keys with the same rules
  * (agent/internal/packs). A key that the contract does not have is an error, except a key that
  * starts with "x-", so that the panel never ignores a key of a later contract.
  *
@@ -19,7 +19,13 @@ use Illuminate\Validation\ValidationException;
  * cf-pack/2 has the keys of cf-pack/1 and the kind "database". A database pack has the object
  * "database" (cf-database/1) in the place of "runtime", and adds a database engine.
  *
+ * cf-pack/3 has the keys of cf-pack/2 and the kind "app". An app pack has the object "app"
+ * (cf-app/1, AppManifest) and no runtime, no database and no images: the panel installs the
+ * app in a new website with a built-in runtime.
+ *
  * The panel reads the manifest only as data. It never runs a program that a manifest names.
+ * The commands of an app pack run only in a container of a website, when the panel installs
+ * the app.
  */
 class PackManifest
 {
@@ -28,6 +34,9 @@ class PackManifest
 
     /** The second version of the manifest format: cf-pack/1 and the kind "database". */
     public const CONTRACT_2 = 'cf-pack/2';
+
+    /** The third version of the manifest format: cf-pack/2 and the kind "app". */
+    public const CONTRACT_3 = 'cf-pack/3';
 
     /**
      * The version of the contract between the agent and the image of a database pack: the
@@ -51,6 +60,12 @@ class PackManifest
     /** A pack that adds a database engine (cf-pack/2). */
     public const KIND_DATABASE = 'database';
 
+    /** A pack that adds an app that the panel installs in a new website (cf-pack/3). */
+    public const KIND_APP = 'app';
+
+    /** The largest number of levels of objects and lists in a manifest. The agent has the same limit. */
+    public const MAX_DEPTH = 16;
+
     /** The only runtime type of cf-runtime/1: the image runs the start command of the website. */
     public const TYPE_APP = 'app';
 
@@ -72,6 +87,7 @@ class PackManifest
      * @return array{contract: string, kind: string, slug: string, name: string, version: string, publisher: string, description: string,
      *     runtime: array{contract: string, type: string, defaultCommand: string, defaultInstall: string, family: string},
      *     database: ?array{contract: string, port: int, dataDir: string},
+     *     app: ?array<string, mixed>,
      *     images: list<array{version: string, ref: string, repository: string, tag: string, digest: string, supportEndsAt: ?string}>}
      *
      * @throws ValidationException
@@ -81,23 +97,31 @@ class PackManifest
         if (strlen($raw) > InputRules::MAX_PACK_MANIFEST_BYTES) {
             self::fail(sprintf('The manifest has %d bytes. The limit is %d.', strlen($raw), InputRules::MAX_PACK_MANIFEST_BYTES));
         }
-        $decoded = json_decode($raw, false, 16);
-        // The contract gives the keys of the manifest. cf-pack/2 adds the key database.
-        $two = is_object($decoded) && ($decoded->contract ?? null) === self::CONTRACT_2;
-        $top = self::object($decoded, 'The manifest', $two ? [...self::TOP, 'database'] : self::TOP);
+        $decoded = json_decode($raw, false, self::MAX_DEPTH + 1);
+        // The contract gives the keys of the manifest. cf-pack/2 adds the key database, and
+        // cf-pack/3 adds the key app.
+        $contract = is_object($decoded) ? ($decoded->contract ?? null) : null;
+        $top = self::object($decoded, 'The manifest', match ($contract) {
+            self::CONTRACT_2 => [...self::TOP, 'database'],
+            self::CONTRACT_3 => [...self::TOP, 'database', 'app'],
+            default => self::TOP,
+        });
         $errors = [];
         $m = [];
         foreach (['contract', 'kind', 'slug', 'name', 'version', 'publisher', 'description'] as $key) {
             $m[$key] = self::string($top, $key, $key, $errors);
         }
-        if ($m['contract'] !== self::CONTRACT && $m['contract'] !== self::CONTRACT_2) {
-            self::fail("The contract \"{$m['contract']}\" is not known. This panel reads \"".self::CONTRACT.'" and "'.self::CONTRACT_2.'".');
+        if (! in_array($m['contract'], [self::CONTRACT, self::CONTRACT_2, self::CONTRACT_3], true)) {
+            self::fail("The contract \"{$m['contract']}\" is not known. This panel reads \"".self::CONTRACT.'", "'.self::CONTRACT_2.'" and "'.self::CONTRACT_3.'".');
         }
         if ($m['kind'] === self::KIND_DATABASE && $m['contract'] === self::CONTRACT) {
-            self::fail('A database pack needs the contract "'.self::CONTRACT_2.'".');
+            self::fail('A database pack needs the contract "'.self::CONTRACT_2.'" or "'.self::CONTRACT_3.'".');
         }
-        if ($m['kind'] !== self::KIND_RUNTIME && $m['kind'] !== self::KIND_DATABASE) {
-            self::fail("The kind \"{$m['kind']}\" is not known. Use \"".self::KIND_RUNTIME.'" or "'.self::KIND_DATABASE.'".');
+        if ($m['kind'] === self::KIND_APP && $m['contract'] !== self::CONTRACT_3) {
+            self::fail('An app pack needs the contract "'.self::CONTRACT_3.'".');
+        }
+        if (! in_array($m['kind'], [self::KIND_RUNTIME, self::KIND_DATABASE, self::KIND_APP], true)) {
+            self::fail("The kind \"{$m['kind']}\" is not known. Use \"".self::KIND_RUNTIME.'", "'.self::KIND_DATABASE.'" or "'.self::KIND_APP.'".');
         }
         $database = $m['kind'] === self::KIND_DATABASE;
         if (! Input::valid('packSlug', $m['slug'])) {
@@ -111,9 +135,36 @@ class PackManifest
         self::text('name', $m['name'], 1, 60, $errors);
         self::text('publisher', $m['publisher'], 1, 100, $errors);
         self::text('description', $m['description'], 0, 500, $errors);
+        if (property_exists($top, 'app') && $m['kind'] !== self::KIND_APP) {
+            $errors[] = "A {$m['kind']} pack cannot have the key app.";
+        }
 
         $m['runtime'] = ['contract' => '', 'type' => '', 'defaultCommand' => '', 'defaultInstall' => '', 'family' => ''];
         $m['database'] = null;
+        $m['app'] = null;
+        $m['images'] = [];
+        if ($m['kind'] === self::KIND_APP) {
+            // An app uses the runtime images of the panel. It has no runtime, no engine and no
+            // images of its own.
+            foreach (['runtime', 'database', 'images'] as $key) {
+                if (property_exists($top, $key)) {
+                    $errors[] = "An app pack cannot have the key {$key}.";
+                }
+            }
+            if (in_array($m['slug'], InputRules::RESERVED_APP_NAMES, true)) {
+                $errors[] = "The pack name \"{$m['slug']}\" is the name of an app of the panel.";
+            }
+            if (! property_exists($top, 'app')) {
+                $errors[] = 'An app pack needs the key app.';
+            } else {
+                $m['app'] = AppManifest::parse($top->app, $errors);
+            }
+            if ($errors !== []) {
+                throw ValidationException::withMessages(['manifest' => $errors]);
+            }
+
+            return $m;
+        }
         if ($database) {
             if (property_exists($top, 'runtime')) {
                 $errors[] = 'A database pack cannot have the key runtime.';
@@ -155,7 +206,6 @@ class PackManifest
         $php = $m['runtime']['contract'] === self::PHP_CONTRACT;
 
         $images = $top->images ?? null;
-        $m['images'] = [];
         if (! is_array($images)) {
             $errors[] = 'images must be a list.';
             $images = [];
@@ -225,6 +275,12 @@ class PackManifest
     public static function isDatabase(array $spec): bool
     {
         return ($spec['kind'] ?? null) === self::KIND_DATABASE && is_array($spec['database'] ?? null);
+    }
+
+    /** True when the pack adds an app (cf-pack/3, cf-app/1). */
+    public static function isApp(array $spec): bool
+    {
+        return ($spec['kind'] ?? null) === self::KIND_APP && is_array($spec['app'] ?? null);
     }
 
     /**

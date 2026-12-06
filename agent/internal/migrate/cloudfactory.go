@@ -408,7 +408,7 @@ func (c *cfExport) account() (Account, error) {
 }
 
 // cfRecordTypes are the record types that a zone of an import can have.
-var cfRecordTypes = []string{"A", "AAAA", "CAA", "CNAME", "MX", "NS", "SRV", "TXT"}
+var cfRecordTypes = []string{"A", "AAAA", "CAA", "CNAME", "DS", "HTTPS", "MX", "NS", "SRV", "SVCB", "TLSA", "TXT"}
 
 // cfZone gives the zone file of the records that the user made, as the panel writes it
 // (ZoneText). A record with a character that can start a new line is not in the file.
@@ -428,6 +428,17 @@ func cfZone(zone string, records []cfRecord) string {
 				p = *r.Priority
 			}
 			data = strconv.Itoa(p) + " " + strings.TrimSuffix(r.Value, ".") + "."
+		case "HTTPS", "SVCB":
+			// "target params": the target "." is the name of the record.
+			p := 0
+			if r.Priority != nil {
+				p = *r.Priority
+			}
+			target, params, _ := strings.Cut(r.Value, " ")
+			if target != "." {
+				target = strings.TrimSuffix(target, ".") + "."
+			}
+			data = strings.TrimSpace(strconv.Itoa(p) + " " + target + " " + params)
 		case "TXT":
 			data = quoteTXT(r.Value)
 		default:

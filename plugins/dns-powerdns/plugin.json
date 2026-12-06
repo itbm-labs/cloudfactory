@@ -12,6 +12,7 @@
       "name": "PowerDNS",
       "path": "/dns/powerdns",
       "dnssec": true,
+      "types": ["A", "AAAA", "CNAME", "HTTPS", "SVCB", "MX", "TXT", "SRV", "CAA", "TLSA", "NS", "DS"],
       "credentials": [
         {
           "id": "apiUrl",

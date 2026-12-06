@@ -58,11 +58,12 @@ func TestReplacePortChangesEachRuleForPort25(t *testing.T) {
 // TestRealServer uses a Stalwart container. It runs only with CF_TEST_STALWART, the address
 // of the management API, and CF_TEST_STALWART_PASSWORD, the password of the administrator.
 // CF_TEST_STALWART_SPAM_RULES is the path of the rules of the spam filter in the container.
-// For example:
+// CF_TEST_STALWART_SMTP is the address of the SMTP port 2025 of the container: the test then
+// sends mail to the server, as a different mail server does. For example:
 //
 //	curl -LO https://github.com/stalwartlabs/spam-filter/releases/download/v3.0.4/spam-filter-rules.json.gz
-//	docker run -d -e STALWART_RECOVERY_ADMIN=admin:secret -p 18080:8080 -v $PWD/spam-filter-rules.json.gz:/rules.json.gz:ro stalwartlabs/stalwart:v1.1
-//	CF_TEST_STALWART=http://127.0.0.1:18080 CF_TEST_STALWART_PASSWORD=secret CF_TEST_STALWART_SPAM_RULES=/rules.json.gz go test ./internal/stalwart/
+//	docker run -d -e STALWART_RECOVERY_ADMIN=admin:secret -p 18080:8080 -p 12025:2025 -v $PWD/spam-filter-rules.json.gz:/rules.json.gz:ro stalwartlabs/stalwart:v1.1
+//	CF_TEST_STALWART=http://127.0.0.1:18080 CF_TEST_STALWART_PASSWORD=secret CF_TEST_STALWART_SPAM_RULES=/rules.json.gz CF_TEST_STALWART_SMTP=127.0.0.1:12025 go test ./internal/stalwart/
 func TestRealServer(t *testing.T) {
 	url := os.Getenv("CF_TEST_STALWART")
 	if url == "" {
@@ -188,6 +189,7 @@ func TestRealServer(t *testing.T) {
 	}
 	testAutoresponder(ctx, t, c, domain)
 	testMailboxBackup(ctx, t, c, domain)
+	testPolicy(ctx, t, c, domain)
 	for _, destinations := range [][]string{{"info@" + domain}, {"info@" + domain, "ann@elsewhere.example.net"}} {
 		if err := c.SetAddress(ctx, domain, "team", destinations); err != nil {
 			t.Fatal(err)
@@ -215,6 +217,9 @@ func TestRealServer(t *testing.T) {
 		if err := c.DeleteDomain(ctx, domain); err != nil {
 			t.Fatal(err)
 		}
+	}
+	if got := senderKeys(ctx, t, c, domain); len(got) != 0 {
+		t.Fatalf("the sender rules of the domain stay: %v", got)
 	}
 	if keys, err := c.get(ctx, "x:DkimSignature", nil, "domainId"); err != nil || len(keys) != 2 {
 		// The 2 keys of the host name stay.

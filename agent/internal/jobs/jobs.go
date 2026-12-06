@@ -37,8 +37,14 @@ type Job struct {
 	Result func() map[string]any
 	// OnFailure runs when a step fails, for example to go back to the previous container.
 	OnFailure func(ctx context.Context)
+	// ResultOnFailure is true when the panel also gets the result of a failed job, after
+	// OnFailure, for example the output of the commands that ran before the failure.
+	ResultOnFailure bool
 	// After runs when the panel has the result, for example to restart the agent.
 	After func()
+	// AfterFailure runs after the report of a failure, for example to restart the agent with
+	// the previous binary after a rollback (G20).
+	AfterFailure func()
 	// StartAt is the first step to run. Resume uses it after a reboot.
 	StartAt int
 	// Long is true for a job that can take hours, for example a backup, a restore or a copy
@@ -133,6 +139,7 @@ func (r *Runner) Submit(job Job) (duplicate bool, err error) {
 }
 
 // Resume continues a job that stopped, for example at a reboot. It does not check the record.
+// The job waits for the jobs with the same key, as a job from the panel does.
 func (r *Runner) Resume(job Job) {
 	r.mu.Lock()
 	if r.known == nil {
@@ -140,8 +147,25 @@ func (r *Runner) Resume(job Job) {
 		r.locks = map[string]*sync.Mutex{}
 	}
 	r.known[job.ID] = true
+	lock := r.locks[job.Key]
+	if lock == nil {
+		lock = &sync.Mutex{}
+		r.locks[job.Key] = lock
+	}
 	r.mu.Unlock()
-	r.start(job, &sync.Mutex{})
+	r.start(job, lock)
+}
+
+// Finished gives the state of a job that has a final record on disk: "succeeded" or
+// "failed". It gives "" for a job with no final record.
+func (r *Runner) Finished(id string) string {
+	if validate.ID(id) != nil {
+		return ""
+	}
+	if rec, err := r.load(id); err == nil && (rec.State == "succeeded" || rec.State == "failed") {
+		return rec.State
+	}
+	return ""
 }
 
 // forget removes the mark of a job that does not run.
@@ -156,6 +180,17 @@ func (r *Runner) Running() int {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return len(r.known)
+}
+
+// RunningExcept gives the number of jobs that run or wait now, apart from the job id.
+func (r *Runner) RunningExcept(id string) int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	n := len(r.known)
+	if r.known[id] {
+		n--
+	}
+	return n
 }
 
 func (r *Runner) start(job Job, lock *sync.Mutex) {
@@ -208,6 +243,12 @@ func (r *Runner) run(job Job) {
 			r.forget(job.ID)
 		}
 		r.report(context.WithoutCancel(ctx), job.ID, panel.Event{State: "failed", Step: rec.Step, Error: rec.Error})
+		if job.AfterFailure != nil {
+			func() {
+				defer func() { _ = recover() }()
+				job.AfterFailure()
+			}()
+		}
 	}()
 	for i, step := range job.Steps {
 		if i < job.StartAt {
@@ -230,12 +271,18 @@ func (r *Runner) run(job Job) {
 				job.OnFailure(context.WithoutCancel(ctx))
 			}
 			rec.State, rec.Error, rec.Finished = "failed", cutError(fmt.Sprintf("%s: %v", step.Name, err)), time.Now()
+			if job.ResultOnFailure && job.Result != nil {
+				rec.Result = job.Result()
+			}
 			// The record on disk answers a second try of a finished job. The mark in memory
 			// stays only when the record is not on disk.
 			if r.saveOrLog(log, rec) {
 				r.forget(job.ID)
 			}
-			r.report(context.WithoutCancel(ctx), job.ID, panel.Event{State: "failed", Step: i, Error: rec.Error})
+			r.report(context.WithoutCancel(ctx), job.ID, panel.Event{State: "failed", Step: i, Error: rec.Error, Result: rec.Result})
+			if job.AfterFailure != nil {
+				job.AfterFailure()
+			}
 			return
 		}
 	}

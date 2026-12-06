@@ -31,7 +31,7 @@ describe("a member with a list of websites", () => {
     render(<MemoryRouter initialEntries={["/settings/notifications"]}><App /></MemoryRouter>);
 
     expect(await screen.findByRole("switch", { name: "Email for Failed jobs" })).toBeTruthy();
-    expect(screen.queryByText("Emails to your account")).toBeNull();
+    expect(screen.queryByText("Notifications to your account")).toBeNull();
   });
 
   it("does not open the page of the account without the scope customers", () => {

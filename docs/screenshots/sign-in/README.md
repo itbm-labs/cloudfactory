@@ -44,7 +44,7 @@ A link works one time only, for 60 minutes.
 
 ### reset-7-sent-email-copy
 
-An administrator or the reseller of the user can read the copy of the email in **Sent emails**.
+An administrator or the reseller of the user can read the copy of the email in **Sent notifications**.
 The copy has a placeholder in the place of the link, and nobody can send it again.
 
 ![reset-7-sent-email-copy](reset-7-sent-email-copy.png)

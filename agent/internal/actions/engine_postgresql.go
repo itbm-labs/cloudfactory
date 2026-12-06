@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/itbm/cloudfactory/agent/internal/panel"
@@ -187,16 +188,39 @@ func (pgDriver) removeSQL(string) string { return "" }
 
 func (pgDriver) closeSQL(user string) string { return pgCloseSQL(user) }
 
+// dumpArgs gives a dump with no extension of pgSuperuserExtensions. The user of a restore
+// cannot make such an extension, change its comment or load its configuration table, so
+// restoreDump makes these extensions as the superuser first.
 func (pgDriver) dumpArgs(name string) []string {
-	return []string{"pg_dump", "--username=postgres", "--format=custom", "--no-owner", "--no-privileges", name}
+	return pgDumpArgs(name, "custom", pgSuperuserExtensions)
+}
+
+// archiveDumpArgs gives a dump with all extensions, for an account export.
+func (pgDriver) archiveDumpArgs(name string) []string { return pgDumpArgs(name, "custom", nil) }
+
+// pgDumpArgs gives a pg_dump command with no owners and no privileges. format is "custom" or
+// "plain" (a database export, dbdump.go).
+func pgDumpArgs(name, format string, exclude []string) []string {
+	args := []string{"pg_dump", "--username=postgres", "--format=" + format, "--no-owner", "--no-privileges"}
+	for _, e := range exclude {
+		args = append(args, "--exclude-extension="+e)
+	}
+	return append(args, name)
 }
 
 func (pgDriver) dumpFilter() func(io.Reader) io.Reader { return nil }
 
+// restoreAccount gives a temporary role with the role of the database. The SQL of an imported
+// dump runs as this role: it can leave the role of the database, change the password of the
+// temporary role and make objects that the temporary role owns. Then DROP ROLE fails, and the
+// role stays with a password that the dump chose (review of the database dumps, round 3). So
+// drop first takes the sign-in and the password from the role and closes its sessions. Then
+// the role of the database gets the objects of the role, and DROP ROLE removes it.
 func (pgDriver) restoreAccount(name, pass string) (user, create, drop, passwordEnv string) {
 	user = "cfrestore_" + randomHex(8)
 	create = fmt.Sprintf("CREATE ROLE \"%[1]s\" LOGIN PASSWORD '%[2]s';\nGRANT \"%[3]s\" TO \"%[1]s\";\n", user, pass, pgRole(name, "readwrite"))
-	drop = fmt.Sprintf("DROP ROLE IF EXISTS \"%s\";\n", user)
+	drop = fmt.Sprintf("ALTER ROLE \"%s\" NOLOGIN PASSWORD NULL;\n", user) + pgCloseSQL(user) + pgDisownSQL(user, name) +
+		fmt.Sprintf("DROP ROLE IF EXISTS \"%s\";\n", user)
 	return user, create, drop, "PGPASSWORD"
 }
 
@@ -222,4 +246,43 @@ GRANT USAGE ON SCHEMA public TO "%[1]s:ro";
 ALTER DEFAULT PRIVILEGES FOR ROLE "%[1]s:rw" IN SCHEMA public GRANT SELECT ON TABLES TO "%[1]s:ro";
 ALTER DEFAULT PRIVILEGES FOR ROLE "%[1]s:rw" IN SCHEMA public GRANT SELECT ON SEQUENCES TO "%[1]s:ro";
 `, name)
+}
+
+// pgSuperuserExtensions are the extensions of the set postgresExtensions that only a superuser
+// can make. The image (images/postgresql) does not mark them as trusted. The website can make
+// the other extensions of the set itself, because the role "<database>:rw" owns the database.
+var pgSuperuserExtensions = []string{"postgis", "vector"}
+
+// extensionsSQL makes and removes the extensions in one transaction. The superuser makes each
+// extension of pgSuperuserExtensions. The role "<database>:rw" makes the trusted extensions,
+// as the website can: then the role owns them, and the user of a restore can make them again
+// from a dump. DROP EXTENSION has no CASCADE, so an extension that objects use stays.
+func (pgDriver) extensionsSQL(name string, add, remove []string) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "\\connect \"%s\"\nBEGIN;\n", name)
+	for _, e := range remove {
+		fmt.Fprintf(&b, "DROP EXTENSION IF EXISTS \"%s\";\n", e)
+	}
+	var trusted []string
+	for _, e := range add {
+		if slices.Contains(pgSuperuserExtensions, e) {
+			fmt.Fprintf(&b, "CREATE EXTENSION IF NOT EXISTS \"%s\" WITH SCHEMA public;\n", e)
+		} else {
+			trusted = append(trusted, e)
+		}
+	}
+	if len(trusted) > 0 {
+		fmt.Fprintf(&b, "SET LOCAL ROLE \"%s:rw\";\n", name)
+		for _, e := range trusted {
+			fmt.Fprintf(&b, "CREATE EXTENSION IF NOT EXISTS \"%s\" WITH SCHEMA public;\n", e)
+		}
+		b.WriteString("RESET ROLE;\n")
+	}
+	b.WriteString("COMMIT;\n")
+	return b.String()
+}
+
+// dumpExtensionsSQL gives the extensions of pgSuperuserExtensions in the database.
+func (pgDriver) dumpExtensionsSQL(name string) string {
+	return fmt.Sprintf("\\connect \"%s\"\nSELECT extname FROM pg_extension WHERE extname IN ('%s') ORDER BY extname;\n", name, strings.Join(pgSuperuserExtensions, "', '"))
 }

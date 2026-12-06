@@ -37,7 +37,7 @@ enum TeamRole: string
             self::Manager => 'Sees and changes all. Adds and removes team members.',
             self::Support => 'Helps the customers: changes their websites, email, DNS, databases, backups and users. Does not change the settings of the panel, the servers or the team.',
             self::Operator => 'Changes the servers, the storage and the images. Reads the customers and their websites.',
-            self::Collaborator => 'Changes the websites, the databases and the backups. Reads the DNS and the email. Does not see the users or the team.',
+            self::Collaborator => 'Changes the websites, the databases and the backups. Reads the DNS, the email and the storage. Does not see the users or the team.',
             self::Viewer => 'Reads all. Changes nothing.',
         };
     }

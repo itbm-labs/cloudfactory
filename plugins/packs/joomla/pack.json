@@ -1,0 +1,42 @@
+{
+  "contract": "cf-pack/3",
+  "kind": "app",
+  "slug": "joomla",
+  "name": "Joomla",
+  "version": "1.0.0",
+  "publisher": "Cloudfactory",
+  "description": "Joomla, a content management system, with a MariaDB or PostgreSQL database. The panel installs Joomla and makes the first administrator.",
+  "app": {
+    "contract": "cf-app/1",
+    "version": "6.2.2",
+    "runtimes": [
+      { "runtime": "frankenphp", "versions": ["8.4", "8.5"] },
+      { "runtime": "apache-php-fpm", "versions": ["8.4", "8.5"] }
+    ],
+    "databases": [
+      { "engine": "mariadb" },
+      { "engine": "postgresql" }
+    ],
+    "fields": ["title", "adminUser", "adminEmail"],
+    "minMemory": "256",
+    "minDisk": "1024",
+    "documentRoot": "public",
+    "phpExtensions": ["gd", "intl", "mysqli", "pdo_pgsql", "zip"],
+    "archives": [
+      {
+        "url": "https://downloads.joomla.org/cms/joomla6/6-2-2/Joomla_6-2-2-Stable-Full_Package.tar.gz",
+        "sha256": "b8987dfdef77427af23f5133670d847411f922fceefac24154a191905fb32283"
+      }
+    ],
+    "setup": [
+      "case \"$CF_DB_ENGINE\" in postgresql) t=pgsql ;; *) t=mysqli ;; esac; php installation/joomla.php install -n --site-name=\"$CF_APP_TITLE\" --admin-user=\"$CF_ADMIN_USER\" --admin-username=\"$CF_ADMIN_USER\" --admin-password=\"$CF_ADMIN_PASSWORD\" --admin-email=\"$CF_ADMIN_EMAIL\" --db-type=\"$t\" --db-host=\"$CF_DB_HOST:$CF_DB_PORT\" --db-user=\"$CF_DB_USER\" --db-pass=\"$CF_DB_PASSWORD\" --db-name=\"$CF_DB_NAME\" --public-folder=public"
+    ],
+    "cron": [
+      { "schedule": "*/15 * * * *", "command": "php cli/joomla.php scheduler:run --all || test $? -eq 125" }
+    ],
+    "adminPath": "/administrator/",
+    "health": "/",
+    "healthContains": "Joomla! - Open Source Content Management",
+    "startTimeout": "120"
+  }
+}

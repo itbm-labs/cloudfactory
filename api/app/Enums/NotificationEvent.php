@@ -16,6 +16,8 @@ enum NotificationEvent: string
     case NewDeviceSignIn = 'signin.new_device';
     case SupportSignIn = 'signin.support';
     case UsageAlert = 'usage.alert';
+    case BandwidthBlocked = 'website.bandwidth_blocked';
+    case BandwidthUnblocked = 'website.bandwidth_unblocked';
     case ServerOffline = 'server.offline';
     case DeployNeedsAttention = 'deploy.attention';
     case UptimeDown = 'uptime.down';
@@ -34,6 +36,8 @@ enum NotificationEvent: string
             self::NewDeviceSignIn => 'Sign-in from a new device',
             self::SupportSignIn => 'Support session',
             self::UsageAlert => 'Usage alerts',
+            self::BandwidthBlocked => 'Websites blocked at the bandwidth limit',
+            self::BandwidthUnblocked => 'Bandwidth blocks that ended',
             self::ServerOffline => 'Servers that are offline',
             self::DeployNeedsAttention => 'Deploys that need attention',
             self::UptimeDown => 'Websites that are down',
@@ -54,6 +58,8 @@ enum NotificationEvent: string
             self::NewDeviceSignIn => 'Someone signed in to your user from a device or browser that the panel does not know.',
             self::SupportSignIn => 'A member of the support team signed in to the panel as you.',
             self::UsageAlert => 'A website, a database server or a mailbox uses almost all of its limit.',
+            self::BandwidthBlocked => 'A website used its bandwidth for the month. Visitors cannot open the website until the block ends.',
+            self::BandwidthUnblocked => 'The bandwidth block of a website ended. Visitors can open the website again.',
             self::ServerOffline => 'A server did not report to the panel for 5 minutes.',
             self::DeployNeedsAttention => 'A deploy ran a database migration, and then the website failed its health check. The panel did not go back to the previous release.',
             self::UptimeDown => 'An uptime check of a website failed a number of times in a row.',
@@ -146,6 +152,8 @@ enum NotificationEvent: string
             self::NewDeviceSignIn => ['device' => 'Firefox on Linux', 'ip' => '203.0.113.7', 'time' => '15 Nov 2026 09:41 UTC'],
             self::SupportSignIn => ['reason' => 'The customer asked why the contact form of shop.example.com sends no email.', 'minutes' => '60', 'time' => '15 Nov 2026 10:05 UTC'],
             self::UsageAlert => ['account' => 'Acme Ltd', 'resource' => 'Disk', 'website' => 'shop.example.com', 'subject' => 'website shop.example.com', 'used' => '9.1 GB', 'limit' => '10 GB', 'percent' => '91', 'level' => 'warning'],
+            self::BandwidthBlocked => ['website' => 'shop.example.com', 'websiteId' => '01jbq3z5k8n6t4w2x9y7r5p3q9', 'month' => 'November 2026', 'used' => '100 GB', 'limit' => '100 GB', 'until' => '1 December 2026'],
+            self::BandwidthUnblocked => ['website' => 'shop.example.com', 'websiteId' => '01jbq3z5k8n6t4w2x9y7r5p3q9', 'reason' => 'A new month started.'],
             self::ServerOffline => ['server' => 'web-2', 'lastSeen' => '15 Nov 2026 02:55 UTC'],
             self::DeployNeedsAttention => ['website' => 'api.example.com', 'branch' => 'main', 'commit' => '4f9a1c2', 'message' => 'Add the invoice table', 'error' => 'the health check failed after the switch: 9 of 30 checks failed.', 'time' => '15 Nov 2026 14:20 UTC', 'websiteId' => '01jbq3z5k8n6t4w2x9y7r5p3q9'],
             self::UptimeDown => ['website' => 'shop.example.com', 'url' => 'https://shop.example.com/', 'error' => 'HTTP status 503.', 'since' => '15 Nov 2026 03:12 UTC'],
@@ -179,6 +187,8 @@ enum NotificationEvent: string
             self::NewDeviceSignIn => 'New sign-in to {{brand}}',
             self::SupportSignIn => 'The support team of {{brand}} signed in as you',
             self::UsageAlert => '{{account}} uses {{percent}}% of its {{resource}} limit',
+            self::BandwidthBlocked => '{{website}} is not available: it used its bandwidth for {{month}}',
+            self::BandwidthUnblocked => '{{website}} is available again',
             self::ServerOffline => 'The server {{server}} is offline',
             self::DeployNeedsAttention => 'Examine {{website}}: the health check failed after a migration',
             self::UptimeDown => '{{website}} is down',
@@ -199,6 +209,8 @@ enum NotificationEvent: string
             self::NewDeviceSignIn => "Hello {{name}},\n\nSomeone signed in to your user on {{brand}} from a new device.\n\nDevice: {{device}}\nIP address: {{ip}}\nTime: {{time}}\n\nIf this was you, you need not do anything. If not, change your password now, and turn on the authenticator app:\n{{panelUrl}}/settings",
             self::SupportSignIn => "Hello {{name}},\n\nThe support team of {{brand}} signed in to the panel as you, to help you.\n\nReason: {{reason}}\nTime: {{time}}\n\nThe support session ends after {{minutes}} minutes. The audit log of your account shows each change of the session. A support session cannot change your password, your sign-in settings or your API tokens.\n\nTo end the session now, open the sessions in your settings:\n{{panelUrl}}/settings/sessions",
             self::UsageAlert => "Hello {{name}},\n\n{{account}} uses {{used}} of {{limit}} ({{percent}}%) of its {{resource}} limit.\nFor: {{subject}}\n\nWhen it uses all of the limit, changes can fail. A full mailbox refuses new mail. Remove data that you do not need, or ask for a larger limit:\n{{panelUrl}}/alerts",
+            self::BandwidthBlocked => "Hello {{name}},\n\nThe website {{website}} used its bandwidth for {{month}} ({{used}} of {{limit}}).\n\nVisitors now see a page that says that the website is not available. SFTP, the cron jobs, the deploys and the panel continue to operate.\n\nThe block ends on {{until}} (UTC), or when the bandwidth limit of the website becomes larger.\n\nOpen the panel to see the usage of the website:\n{{panelUrl}}/websites/{{websiteId}}/usage",
+            self::BandwidthUnblocked => "Hello {{name}},\n\nThe bandwidth block of the website {{website}} ended. {{reason}}\n\nVisitors can open the website again.\n\nOpen the panel to see the usage of the website:\n{{panelUrl}}/websites/{{websiteId}}/usage",
             self::ServerOffline => "Hello {{name}},\n\nThe server {{server}} did not report to the panel since {{lastSeen}}. The panel keeps its jobs until it reports again.\n\nMake sure that the server is on and that the agent service runs:\n{{panelUrl}}/servers",
             self::DeployNeedsAttention => "Hello {{name}},\n\nA deploy of {{website}} ran the migration command. After the switch, the website failed its health check:\n\n{{error}}\n\nBranch: {{branch}}\nCommit: {{commit}} {{message}}\nTime: {{time}}\n\nThe website serves the new release. The panel did not go back to the previous release, because the previous release possibly does not operate with the changed database.\n\nExamine the logs of the website, and push a correction. To go back, first restore the database from a backup, and then go back to an earlier release:\n{{panelUrl}}/websites/{{websiteId}}/deploys",
             self::UptimeDown => "Hello {{name}},\n\nThe uptime check of {{website}} fails since {{since}}.\n\nAddress: {{url}}\nError: {{error}}\n\nThe panel checks the address again, and sends an email when the website answers again. Open the panel to see the checks:\n{{panelUrl}}/uptime",

@@ -6,6 +6,7 @@ use App\Enums\NotificationEvent;
 use App\Enums\Role;
 use App\Http\Controllers\Controller;
 use App\Jobs\SendEmailNotification;
+use App\Models\NotificationChannel;
 use App\Models\NotificationDelivery;
 use App\Models\User;
 use App\Services\Audit;
@@ -59,10 +60,14 @@ class NotificationController extends Controller
         $data = $request->validate([
             'state' => ['nullable', Rule::in(['queued', 'sent', 'failed', 'skipped'])],
             'event' => ['nullable', Rule::enum(NotificationEvent::class)],
+            // An email, or a message to a chat or webhook channel.
+            'via' => ['nullable', Rule::in(['email', 'channel'])],
         ]);
         $page = self::visible($request)
+            ->with('channel')
             ->when($data['state'] ?? null, fn ($q, $s) => $q->where('state', $s))
             ->when($data['event'] ?? null, fn ($q, $e) => $q->where('event', $e))
+            ->when($data['via'] ?? null, fn ($q, $via) => $via === 'email' ? $q->whereNull('channel_id') : $q->whereNotNull('channel_id'))
             ->latest()
             ->orderByDesc('id')
             ->paginate(self::perPage($request, 50, 200));
@@ -88,6 +93,10 @@ class NotificationController extends Controller
     {
         $scope = MailServerController::scope($request);
         $delivery = self::visible($request)->findOrFail($id);
+        // A channel shows its own error and has a test message (NotificationChannelController).
+        if ($delivery->channel_id !== null) {
+            return response()->json(['message' => 'The panel does not send a message to a channel again. Correct the channel, then send a test message.'], 409);
+        }
         $reseller = $delivery->user ? Senders::brandOwner($delivery->user) : null;
         if ($scope && $reseller?->id !== $scope->id) {
             return response()->json(['message' => 'The panel sends this email. Only an administrator can send it again.'], 403);
@@ -113,7 +122,8 @@ class NotificationController extends Controller
 
     /**
      * The emails that the user can see. A sign-in email has the address of the person who
-     * signed in, so only that user and the administrators see it.
+     * signed in, so only that user and the administrators see it. The same rule applies to a
+     * message to a personal channel of the user.
      *
      * @return Builder<NotificationDelivery>
      */
@@ -126,7 +136,8 @@ class NotificationController extends Controller
         return NotificationDelivery::query()
             ->when($ids !== null, fn ($q) => $q
                 ->whereIn('customer_id', $ids)
-                ->where(fn ($q) => $q->where('event', '!=', NotificationEvent::NewDeviceSignIn->value)->orWhere('user_id', $user->id)));
+                ->where(fn ($q) => $q->where('event', '!=', NotificationEvent::NewDeviceSignIn->value)->orWhere('user_id', $user->id)
+                    ->orWhereIn('channel_id', NotificationChannel::where('user_id', $user->id)->select('id'))));
     }
 
     /** @return array<string, mixed> */
@@ -149,12 +160,15 @@ class NotificationController extends Controller
             'sentBy' => $d->sender_id ? 'reseller' : 'panel',
             'createdAt' => $d->created_at?->toIso8601String(),
             'sentAt' => $d->sent_at?->toIso8601String(),
+            // A message to a chat or webhook channel. Null for an email.
+            'channel' => $d->channel ? ['id' => $d->channel->id, 'type' => $d->channel->type, 'name' => $d->channel->name] : null,
         ];
     }
 
     private static function seesError(NotificationDelivery $d, User $viewer): bool
     {
-        return $viewer->isAdministrator() || $d->state === 'skipped'
+        // The error of a channel has no address and no token (StrictOutbound).
+        return $viewer->isAdministrator() || $d->state === 'skipped' || $d->channel_id !== null
             || ($d->sender_id !== null && $viewer->role === Role::Reseller && $viewer->customer_id === $d->sender_id);
     }
 }

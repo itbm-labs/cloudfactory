@@ -12,6 +12,7 @@ import (
 	"github.com/itbm/cloudfactory/agent/internal/gate"
 	"github.com/itbm/cloudfactory/agent/internal/host"
 	"github.com/itbm/cloudfactory/agent/internal/quadlet"
+	"github.com/itbm/cloudfactory/agent/internal/validate"
 )
 
 // The root work of the storage instances (docs/storage.md). The worker gives the ID of a
@@ -36,6 +37,8 @@ const (
 	opStorageStart  = "storage.start"
 	opStorageStop   = "storage.stop"
 	opStorageRemove = "storage.remove"
+	opStorageBucket = "storage.bucket"
+	opStorageKeys   = "storage.keys"
 )
 
 // storageIn is the input of the operations of a storage instance.
@@ -48,9 +51,11 @@ type storageIn struct {
 // storageImageName is the name of the SeaweedFS image of the agent (images/seaweedfs).
 const storageImageName = "seaweedfs"
 
-// storageEmptyIdentities is the identity file of a new storage instance: no key. SeaweedFS then
-// refuses each request, also a request with no signature.
-const storageEmptyIdentities = "{\"identities\": []}\n"
+// storageEmptyIdentities is the identity file of a new storage instance: no key. SeaweedFS
+// 4.55 refuses each request when it starts with an identity file that has no identity, also a
+// request with no signature (the start of NewIdentityAccessManagement in
+// weed/s3api/auth_credentials.go).
+var storageEmptyIdentities = storageIdentities(nil)
 
 func (d *Deps) storageRootOps() map[string]gate.Handler {
 	return map[string]gate.Handler{
@@ -72,6 +77,24 @@ func (d *Deps) storageRootOps() map[string]gate.Handler {
 				return err
 			}
 			return d.removeStorage(ctx, in.ID)
+		}),
+		opStorageBucket: none(func(ctx context.Context, in storageBucketIn) error {
+			if err := checkStorageIn(storageIn{ID: in.ID}, false); err != nil {
+				return err
+			}
+			if err := validate.StorageBucket(in.Bucket); err != nil {
+				return err
+			}
+			return d.storageBucket(ctx, in.ID, in.Bucket, in.Delete)
+		}),
+		opStorageKeys: none(func(ctx context.Context, in storageKeysIn) error {
+			if err := checkStorageIn(storageIn{ID: in.ID}, false); err != nil {
+				return err
+			}
+			if err := checkStorageKeys(in.Keys); err != nil {
+				return err
+			}
+			return d.setStorageKeys(ctx, in.ID, in.Keys)
 		}),
 	}
 }
@@ -158,7 +181,7 @@ func (d *Deps) prepareStorage(ctx context.Context, key string, r StorageRecord) 
 	if err := d.makeDataDir(ctx, d.storageDataDir(key), account); err != nil {
 		return err
 	}
-	if err := d.writeStorageIdentities(ctx, key); err != nil {
+	if _, err := d.writeStorageIdentities(ctx, key, storageEmptyIdentities, false); err != nil {
 		return err
 	}
 	image := d.storageImage()
@@ -194,25 +217,25 @@ func (d *Deps) prepareStorage(ctx context.Context, key string, r StorageRecord) 
 	return err
 }
 
-// writeStorageIdentities writes the identity file of a new storage instance. It does not change
-// the keys in the file of a storage instance that has one. Root owns the file and its directory,
-// and only the group of the user can read them: the process can read the keys, and cannot
-// change them.
-func (d *Deps) writeStorageIdentities(ctx context.Context, key string) error {
+// writeStorageIdentities writes the identity file of a storage instance. With replace false, it
+// writes only a file that does not exist: a start does not change the keys of a storage
+// instance. Root owns the file and its directory, and only the group of the user can read
+// them: the process can read the keys, and cannot change them.
+func (d *Deps) writeStorageIdentities(ctx context.Context, key, content string, replace bool) (changed bool, err error) {
 	path := filepath.Join(d.storageConfigDir(key), "s3.json")
-	if _, err := os.Lstat(path); os.IsNotExist(err) {
-		if _, err := host.WriteFile(path, storageEmptyIdentities, 0o600); err != nil {
-			return err
+	if _, err := os.Lstat(path); replace || os.IsNotExist(err) {
+		if changed, err = host.WriteFile(path, content, 0o600); err != nil {
+			return false, err
 		}
 	} else if err != nil {
-		return err
+		return false, err
 	}
-	// The file has its final mode only after it has its owner. Each start sets them again: a
+	// The file has its final mode only after it has its owner. Each write sets them again: a
 	// job that stopped after it wrote the file can leave the file with no owner and mode.
 	if _, err := d.Run.Run(ctx, "chown", "root:"+storageUser(key), path); err != nil {
-		return err
+		return false, err
 	}
-	return os.Chmod(path, 0o640)
+	return changed, os.Chmod(path, 0o640)
 }
 
 // stopStorage stops the container of a storage instance and removes its unit. It is safe to run
@@ -326,7 +349,7 @@ func (d *Deps) ensureStorageDisk(ctx context.Context, key string, bytes int64) e
 			}
 			return d.makeDiskDir(ctx, k.Dir, k.Group)
 		}
-		if err := d.makeDisk(ctx, k.Image, k.Group, bytes); err != nil {
+		if err := d.makeDisk(ctx, k, bytes); err != nil {
 			return err
 		}
 	} else if err != nil {

@@ -158,6 +158,13 @@ class AccountExportController extends Controller
             'id' => $e->id,
             'customerId' => $e->customer_id,
             'customerName' => $e->customer?->name,
+            // G18: the download of a backup (BackupDownloads), or null for an export of the account.
+            'backup' => $e->snapshot_id ? [
+                'websiteId' => $e->website_id,
+                'websiteName' => $e->description['source']['backup']['website'] ?? null,
+                'snapshotId' => $e->snapshot_id,
+                'createdAt' => $e->description['source']['backup']['createdAt'] ?? null,
+            ] : null,
             'state' => $e->state,
             'files' => $e->files,
             'databases' => $e->databases,

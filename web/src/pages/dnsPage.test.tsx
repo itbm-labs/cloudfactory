@@ -80,10 +80,69 @@ describe("the DNS page", () => {
     api.on("POST /dns-zones", () => [202, { zone: { ...(JSON.parse(JSON.stringify(zone("acme-outlet.example.com"))) as object), delegation: { state: "unknown", nameServers: [], checkedAt: null }, dnssec: { enabled: false, ds: null, dnskey: null } }, jobs: [] }]);
     fireEvent.click(screen.getByRole("button", { name: "New DNS zone" }));
     fireEvent.change(screen.getByLabelText("Domain"), { target: { value: " Acme-Outlet.example.com. " } });
+    const check = screen.getByLabelText("Add the records of the DNS template") as HTMLInputElement;
+    expect(check.checked).toBe(true);
+    // The hint describes the check box. It is not in a field, thus it has the classes of the other help texts.
+    const hint = document.getElementById(check.getAttribute("aria-describedby") ?? "");
+    expect(hint?.textContent).toContain("4 records, for example the mail records of the brand.");
+    expect(hint?.className).toBe("muted small");
     fireEvent.click(screen.getByRole("button", { name: "Create zone" }));
     await waitFor(() => expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("acme-outlet.example.com"));
-    expect(api.changes.at(-1)).toMatchObject({ method: "POST", path: "/dns-zones", body: { name: "acme-outlet.example.com" } });
+    expect(api.changes.at(-1)).toMatchObject({ method: "POST", path: "/dns-zones", body: { name: "acme-outlet.example.com", applyTemplate: true } });
     expect(id).toBeTruthy();
+  });
+
+  it("makes a zone without the DNS template", async () => {
+    const api = await open("owner", "/dns");
+    api.on("POST /dns-zones", () => [202, { zone: { ...(JSON.parse(JSON.stringify(zone("acme-outlet.example.com"))) as object), delegation: { state: "unknown", nameServers: [], checkedAt: null }, dnssec: { enabled: false, ds: null, dnskey: null } }, template: null, jobs: [] }]);
+    fireEvent.click(screen.getByRole("button", { name: "New DNS zone" }));
+    fireEvent.change(screen.getByLabelText("Domain"), { target: { value: "acme-outlet.example.com" } });
+    fireEvent.click(screen.getByLabelText("Add the records of the DNS template"));
+    fireEvent.click(screen.getByRole("button", { name: "Create zone" }));
+    await waitFor(() => expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("acme-outlet.example.com"));
+    expect(api.changes.at(-1)).toMatchObject({ method: "POST", path: "/dns-zones", body: { name: "acme-outlet.example.com", applyTemplate: false } });
+  });
+
+  it("shows an administrator the DNS template of the customer that the zone is for", async () => {
+    const api = await signedIn("administrator");
+    // The default template is empty. Only the customers of Northwind Agency get a template.
+    api.change<{ templateRecords: Record<string, number> }>("/dns-zones", (b) => {
+      const corner = getState().customers.find((c) => c.name === "Corner Bakery")!.id;
+      b.templateRecords = { [corner]: 5 };
+    });
+    const { refresh } = await import("../api/store");
+    await refresh();
+    render(<MemoryRouter initialEntries={["/dns"]}><App /></MemoryRouter>);
+    api.on("POST /dns-zones", () => [202, { zone: { ...(JSON.parse(JSON.stringify(zone("cornerbakery.example.org"))) as object), delegation: { state: "unknown", nameServers: [], checkedAt: null }, dnssec: { enabled: false, ds: null, dnskey: null } }, template: null, jobs: [] }]);
+    fireEvent.click(screen.getByRole("button", { name: "New DNS zone" }));
+    const dialog = screen.getByRole("dialog");
+    const customer = within(dialog).getByLabelText("Customer");
+    fireEvent.change(customer, { target: { value: getState().customers.find((c) => c.name === "Acme Ltd")!.id } });
+    expect(within(dialog).queryByLabelText("Add the records of the DNS template")).toBeNull();
+    fireEvent.change(customer, { target: { value: getState().customers.find((c) => c.name === "Corner Bakery")!.id } });
+    expect(dialog.textContent).toContain("5 records, for example the mail records of the brand.");
+    fireEvent.click(within(dialog).getByLabelText("Add the records of the DNS template"));
+    fireEvent.change(within(dialog).getByLabelText("Domain"), { target: { value: "cornerbakery.example.org" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Create zone" }));
+    await waitFor(() => expect(api.changes.at(-1)).toMatchObject({ method: "POST", path: "/dns-zones", body: { name: "cornerbakery.example.org", applyTemplate: false } }));
+  });
+
+  it("shows the records of the DNS template that the new zone did not get", async () => {
+    const api = await open("owner", "/dns");
+    const template = {
+      added: [{ line: 2, name: "@", type: "MX", value: "mail-1.panel.example", ttl: 3600, priority: 10, proxied: null }],
+      skipped: [{ line: 1, text: "www 3600 CNAME acme-outlet.example.com", code: "website", reason: "The panel made the address records of this name for a website on this panel. The website keeps them." }],
+    };
+    api.on("POST /dns-zones", () => [202, { zone: { ...(JSON.parse(JSON.stringify(zone("acme-outlet.example.com"))) as object), delegation: { state: "unknown", nameServers: [], checkedAt: null }, dnssec: { enabled: false, ds: null, dnskey: null } }, template, jobs: [] }]);
+    fireEvent.click(screen.getByRole("button", { name: "New DNS zone" }));
+    fireEvent.change(screen.getByLabelText("Domain"), { target: { value: "acme-outlet.example.com" } });
+    fireEvent.click(screen.getByRole("button", { name: "Create zone" }));
+    const dialog = await screen.findByRole("dialog", { name: "The DNS zone is ready" });
+    expect(within(dialog).getByRole("status").textContent).toBe("The zone got 1 record of the DNS template. The panel did not add 1 record of the template. You can add records to the zone yourself.");
+    const row = within(dialog).getByRole("row", { name: /www 3600 CNAME/ });
+    expect(row.textContent).toContain("The website keeps them.");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Open the zone" }));
+    await waitFor(() => expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("acme-outlet.example.com"));
   });
 
   it("shows the error of the API for a domain of a different customer", async () => {
@@ -150,6 +209,105 @@ describe("the page of a DNS zone", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(api.changes.at(-1)).toMatchObject({ method: "POST", path: `/dns-zones/${id}/records`, body: { type: "MX", name: "news", value: "mx3.mail.example", ttl: 3600, priority: 30 } });
     expect(screen.getByRole("main").textContent).toContain("mx3.mail.example");
+  });
+
+  it("shows the HTTPS and TLSA records, and adds an HTTPS record with the SvcPriority", async () => {
+    const api = await open("owner", () => `/dns/${zone("acme.example.com").id}`);
+    const id = zone("acme.example.com").id;
+    const main = screen.getByRole("main");
+    await waitFor(() => expect(main.textContent).toContain(". alpn=h3,h2"));
+    const https = within(main).getByText(". alpn=h3,h2").closest("tr")!;
+    expect(https.textContent).toContain("HTTPS");
+    expect(https.textContent).toContain("Priority 1");
+    const tlsa = within(main).getByText("_443._tcp").closest("tr")!;
+    expect(tlsa.textContent).toContain("TLSA");
+    expect(tlsa.textContent).toContain("3 1 1 2236bc74");
+    fireEvent.click(within(main).getByRole("button", { name: "TLSA" }));
+    expect(main.textContent).not.toContain(". alpn=h3,h2");
+
+    api.on(`POST /dns-zones/${id}/records`, (body) => {
+      const record = { id: "new", ...(body as object), managed: null };
+      api.change<{ records: unknown[] }>(`/dns-zones/${id}`, (z) => { z.records.push(record); });
+      return [202, { record, jobs: [job("j2")] }];
+    });
+    api.on("GET /jobs/j2", () => ({ data: job("j2") }));
+    fireEvent.click(screen.getByRole("button", { name: "Add record" }));
+    const dialog = screen.getByRole("dialog");
+    fireEvent.change(within(dialog).getByLabelText("Type"), { target: { value: "HTTPS" } });
+    fireEvent.change(within(dialog).getByLabelText("Name"), { target: { value: "cdn" } });
+    // The priority of an HTTPS record starts at 1. The priority 0 is the alias mode.
+    const priority = within(dialog).getByLabelText("Priority (SvcPriority)") as HTMLInputElement;
+    expect(priority.value).toBe("1");
+    expect(dialog.textContent).toContain("0 is the alias mode");
+    fireEvent.change(priority, { target: { value: "0" } });
+    fireEvent.change(within(dialog).getByLabelText("Target and parameters"), { target: { value: "cdn.provider.example" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Add record" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(api.changes.at(-1)).toMatchObject({ method: "POST", path: `/dns-zones/${id}/records`, body: { type: "HTTPS", name: "cdn", value: "cdn.provider.example", ttl: 3600, priority: 0 } });
+    fireEvent.click(within(main).getByRole("button", { name: "HTTPS" }));
+    expect(within(main).getByText("cdn.provider.example").closest("tr")!.textContent).toContain("Priority 0 (alias mode)");
+  });
+
+  it("offers only the record types of the DNS provider of the zone", async () => {
+    const api = await signedIn("owner");
+    const id = getState().dnsZones.find((z) => z.name === "acmeshop.example.com")!.id;
+    const types = ["A", "AAAA", "CNAME", "MX", "TXT", "SRV", "CAA", "NS"];
+    api.change<{ data: { name: string; provider: { types: string[] } | null }[] }>("/dns-zones", (b) => { b.data.find((z) => z.name === "acmeshop.example.com")!.provider!.types = types; });
+    api.change<{ provider: { types: string[] } }>(`/dns-zones/${id}`, (z) => { z.provider.types = types; });
+    const { refresh } = await import("../api/store");
+    await refresh();
+    render(<MemoryRouter initialEntries={[`/dns/${id}`]}><App /></MemoryRouter>);
+    await waitFor(() => expect(screen.getByRole("main").textContent).toContain("mx1.mail.example"));
+    fireEvent.click(screen.getByRole("button", { name: "Add record" }));
+    const dialog = screen.getByRole("dialog");
+    const options = within(within(dialog).getByLabelText("Type")).getAllByRole("option").map((o) => o.textContent);
+    expect(options).toEqual(types);
+    expect(dialog.textContent).toContain("Cloudflare does not take all the record types.");
+  });
+
+  it("shows the proxied records of a zone at Cloudflare, and turns on the proxy of a record", async () => {
+    const api = await open("owner", () => `/dns/${zone("acmeshop.example.com").id}`);
+    const id = zone("acmeshop.example.com").id;
+    const main = screen.getByRole("main");
+    await waitFor(() => expect(main.textContent).toContain("198.51.100.40"));
+    const apex = within(main).getByText("198.51.100.40").closest("tr")!;
+    expect(apex.textContent).toContain("Proxied");
+    expect(apex.textContent).toContain("Automatic5 minutes without the proxy");
+    const www = within(main).getByText("acmeshop.example.com", { selector: "code" }).closest("tr")!;
+    expect(www.textContent).not.toContain("Proxied");
+
+    // A record that cannot use the proxy has no switch.
+    fireEvent.click(screen.getByRole("button", { name: "Add record" }));
+    let dialog = screen.getByRole("dialog");
+    expect(within(dialog).getByRole("switch", { name: "Proxy through Cloudflare" }).getAttribute("aria-checked")).toBe("false");
+    fireEvent.change(within(dialog).getByLabelText("Type"), { target: { value: "MX" } });
+    expect(within(dialog).queryByRole("switch")).toBeNull();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+
+    api.on(`PATCH /dns-zones/${id}/records/*`, (body) => [202, { record: { id: "x", name: "www", type: "CNAME", value: "acmeshop.example.com", ttl: 300, priority: null, managed: null, ...(body as object) }, jobs: [job("j3")] }]);
+    api.on("GET /jobs/j3", () => ({ data: job("j3") }));
+    fireEvent.click(within(www).getByRole("button", { name: "Actions for the CNAME record www" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Change" }));
+    dialog = screen.getByRole("dialog");
+    fireEvent.click(within(dialog).getByRole("switch", { name: "Proxy through Cloudflare" }));
+    expect(dialog.textContent).toContain("Cloudflare uses an automatic TTL while the proxy is on.");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save record" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(api.changes.at(-1)).toMatchObject({ method: "PATCH", body: { name: "www", value: "acmeshop.example.com", ttl: 300, proxied: true } });
+  });
+
+  it("has no proxy switch in a zone on the DNS servers of the panel", async () => {
+    const api = await open("owner", () => `/dns/${zone("acme.example.com").id}`);
+    await waitFor(() => expect(screen.getByRole("main").textContent).toContain("mx1.mail.example"));
+    expect(screen.getByRole("main").textContent).not.toContain("Proxied");
+    fireEvent.click(screen.getByRole("button", { name: "Add record" }));
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).queryByRole("switch")).toBeNull();
+    fireEvent.change(within(dialog).getByLabelText("IPv4 address"), { target: { value: "203.0.113.20" } });
+    api.on(`POST /dns-zones/${zone("acme.example.com").id}/records`, () => [422, { message: "x", errors: { value: ["Stop here."] } }]);
+    fireEvent.click(within(dialog).getByRole("button", { name: "Add record" }));
+    await waitFor(() => expect(dialog.textContent).toContain("Stop here."));
+    expect(api.changes.at(-1)!.body).not.toHaveProperty("proxied");
   });
 
   it("shows the error of a field of a record", async () => {

@@ -3,10 +3,18 @@
 //
 // The panel keeps the records. "sync" makes the records at Cloudflare the same as the records
 // of the panel, for the types that the panel manages. Records of other types stay, and so do
-// the NS records of the zone itself. A record that stays the same keeps its proxy setting.
+// the NS records of the zone itself and the HTTPS and SVCB records with a SvcParam that the
+// panel does not take. The panel is also the source of the proxy setting of each A, AAAA and
+// CNAME record ("proxied").
 
-/** The record types that the panel manages. The plugin does not change records of other types. */
-export const TYPES = ["A", "AAAA", "CNAME", "MX", "TXT", "SRV", "CAA", "NS"];
+/**
+ * The record types that the plugin manages: the "types" of the provider in plugin.json. The plugin
+ * does not change records of other types.
+ */
+export const TYPES = ["A", "AAAA", "CNAME", "HTTPS", "SVCB", "MX", "TXT", "SRV", "CAA", "TLSA", "NS", "DS"];
+
+/** The record types that can go through the proxy of Cloudflare. */
+export const PROXY_TYPES = ["A", "AAAA", "CNAME"];
 
 /** The TTL of Cloudflare for "automatic" (1). Cloudflare uses 300 seconds for it. */
 const AUTO_TTL = 300;
@@ -104,6 +112,39 @@ export function unquoteTxt(content) {
   return out;
 }
 
+/** The SvcParam keys of the panel, in the order of their numbers (RFC 9460). */
+const SVC_KEYS = ["mandatory", "alpn", "no-default-alpn", "port", "ipv4hint", "ech", "ipv6hint"];
+
+/** The place of a SvcParam key in the order of the panel. A key that the panel does not have comes last. */
+const svcOrder = (key) => (SVC_KEYS.includes(key) ? SVC_KEYS.indexOf(key) : SVC_KEYS.length);
+
+/**
+ * True when an HTTPS or SVCB record in the form of the panel has a SvcParam key that the panel
+ * does not take, for example dohpath (RFC 9461). The panel cannot keep such a record, thus the
+ * plugin does not change it.
+ */
+export const otherParams = (r) => ["HTTPS", "SVCB"].includes(r.type) && r.value.split(" ").slice(1).some((p) => !SVC_KEYS.includes(p.split("=")[0]));
+
+/**
+ * SvcParams in the form of the panel: no quotation marks, and the keys and the list of
+ * "mandatory" in the order of their numbers.
+ */
+export function svcParams(text) {
+  return [...String(text ?? "").matchAll(/([^\s=]+)(?:=(?:"([^"]*)"|(\S*)))?/g)]
+    .map(([, key, quoted, plain]) => {
+      let value = quoted ?? plain;
+      if (key === "mandatory" && value !== undefined) value = value.split(",").sort((a, b) => svcOrder(a) - svcOrder(b)).join(",");
+      if (key === "ipv6hint" && value !== undefined) value = value.toLowerCase();
+      return { key, value };
+    })
+    .sort((a, b) => svcOrder(a.key) - svcOrder(b.key))
+    .map(({ key, value }) => (value === undefined ? key : `${key}=${value}`))
+    .join(" ");
+}
+
+/** SvcParams of the panel in the form that Cloudflare shows: each value in quotation marks. */
+const quoteParams = (params) => params.map((p) => p.replace(/^([^=]+)=(.*)$/, '$1="$2"')).join(" ");
+
 /** A record of Cloudflare in the form of the panel, or null for a record that the panel does not take. */
 export function toPanel(zone, r) {
   const name = relative(zone, r.name);
@@ -111,10 +152,11 @@ export function toPanel(zone, r) {
   const host = (v) => String(v ?? "").toLowerCase().replace(/\.$/, "");
   switch (r.type) {
     case "A":
-      return { name, type: r.type, ttl, value: r.content, priority: null };
+      return { name, type: r.type, ttl, value: r.content, priority: null, proxied: r.proxied === true };
     case "AAAA":
-      return { name, type: r.type, ttl, value: String(r.content).toLowerCase(), priority: null };
+      return { name, type: r.type, ttl, value: String(r.content).toLowerCase(), priority: null, proxied: r.proxied === true };
     case "CNAME":
+      return { name, type: r.type, ttl, value: host(r.content), priority: null, proxied: r.proxied === true };
     case "NS":
       return { name, type: r.type, ttl, value: host(r.content), priority: null };
     case "MX":
@@ -134,15 +176,48 @@ export function toPanel(zone, r) {
       const d = r.data;
       return { name, type: r.type, ttl, value: d ? `${d.flags} ${String(d.tag).toLowerCase()} "${d.value}"` : String(r.content), priority: null };
     }
+    case "HTTPS":
+    case "SVCB": {
+      // The data, or the content "priority target params". The target "." is the name of the record itself.
+      const parts = String(r.content ?? "").trim().split(/\s+/);
+      const d = r.data ?? { priority: parts[0], target: parts[1], value: String(r.content ?? "").trim().replace(/^\S+\s+\S+/, "") };
+      const target = d.target === "." ? "." : host(d.target);
+      const params = svcParams(d.value);
+      return { name, type: r.type, ttl, value: params ? `${target} ${params}` : target, priority: Number(d.priority) };
+    }
+    case "DS": {
+      const d = r.data ?? {};
+      const [tag, algorithm, digestType, ...digest] = String(r.content ?? "").trim().split(/\s+/);
+      const value = d.digest === undefined ? `${tag} ${algorithm} ${digestType} ${digest.join("")}` : `${d.key_tag} ${d.algorithm} ${d.digest_type} ${d.digest}`;
+      return { name, type: r.type, ttl, value: value.replace(/\S+$/, (x) => x.toUpperCase()), priority: null };
+    }
+    case "TLSA": {
+      const d = r.data ?? {};
+      const [usage, selector, matchingType, ...data] = String(r.content ?? "").trim().split(/\s+/);
+      const value = d.certificate === undefined ? `${usage} ${selector} ${matchingType} ${data.join("")}` : `${d.usage} ${d.selector} ${d.matching_type} ${d.certificate}`;
+      return { name, type: r.type, ttl, value: value.toLowerCase(), priority: null };
+    }
     default:
       // The panel does not have this type. The panel shows it as a skipped record.
       return { name, type: r.type, ttl, value: String(r.content ?? ""), priority: null };
   }
 }
 
-/** A record of the panel in the form of the Cloudflare API, with no "proxied" and no "id". */
+/** True when a record of the panel uses the proxy. A record with no "proxied" does not use it. */
+const proxied = (r) => PROXY_TYPES.includes(r.type) && r.proxied === true;
+
+/**
+ * The TTL of a record of the panel at Cloudflare. A proxied record has the automatic TTL (1): the
+ * panel keeps its own TTL for the time when the proxy is off.
+ */
+const ttlOf = (r) => (proxied(r) ? 1 : Math.min(MAX_TTL, Math.max(60, r.ttl)));
+
+/**
+ * A record of the panel in the form of the Cloudflare API, with no "id". An A, AAAA or CNAME
+ * record also has "proxied".
+ */
 export function toCloudflare(zone, r) {
-  const out = { type: r.type, name: absolute(zone, r.name), ttl: Math.min(MAX_TTL, Math.max(60, r.ttl)) };
+  const out = { type: r.type, name: absolute(zone, r.name), ttl: ttlOf(r), ...(PROXY_TYPES.includes(r.type) ? { proxied: proxied(r) } : {}) };
   switch (r.type) {
     case "MX":
       return { ...out, content: r.value, priority: r.priority };
@@ -156,22 +231,40 @@ export function toCloudflare(zone, r) {
       const m = /^(\d+) (\S+) "(.*)"$/.exec(r.value);
       return { ...out, data: { flags: Number(m?.[1] ?? 0), tag: m?.[2] ?? "issue", value: m?.[3] ?? "" } };
     }
+    case "HTTPS":
+    case "SVCB": {
+      const [target, ...params] = r.value.split(" ");
+      return { ...out, data: { priority: r.priority, target, value: quoteParams(params) } };
+    }
+    case "DS": {
+      const [tag, algorithm, digestType, digest] = r.value.split(" ");
+      return { ...out, data: { key_tag: Number(tag), algorithm: Number(algorithm), digest_type: Number(digestType), digest } };
+    }
+    case "TLSA": {
+      const [usage, selector, matchingType, certificate] = r.value.split(" ");
+      return { ...out, data: { usage: Number(usage), selector: Number(selector), matching_type: Number(matchingType), certificate } };
+    }
     default:
       return { ...out, content: r.value };
   }
 }
 
-/** The key of a record for the compare: the type, the name, the value and the priority. */
-const key = (r) => `${r.type} ${r.name} ${r.type === "TXT" ? r.value : r.value.toLowerCase()} ${r.priority ?? ""}`;
+/**
+ * The key of a record for the compare: the type, the name, the value and the priority. The text of
+ * TXT and the SvcParams (for example ech) keep their case.
+ */
+const key = (r) => `${r.type} ${r.name} ${["TXT", "HTTPS", "SVCB"].includes(r.type) ? r.value : r.value.toLowerCase()} ${r.priority ?? ""}`;
 
 /**
  * The changes that make the records of Cloudflare the same as the records of the panel. A
- * record of the panel with no record of the same key at Cloudflare changes a record of the
- * same name and type, when there is one, so that the record keeps its proxy setting and its
- * comment. The other records of Cloudflare go.
+ * record with the same key gets the TTL and the proxy setting of the panel. A record of the
+ * panel with no record of the same key at Cloudflare changes a record of the same name and
+ * type, when there is one, so that the record keeps its comment. The other records of
+ * Cloudflare go.
  */
 export function plan(zone, desired, existing) {
-  const managed = existing.filter((r) => TYPES.includes(r.type) && !(r.type === "NS" && relative(zone, r.name) === "@"));
+  // An HTTPS or SVCB record with a SvcParam that the panel does not take stays.
+  const managed = existing.filter((r) => TYPES.includes(r.type) && !(r.type === "NS" && relative(zone, r.name) === "@") && !otherParams(toPanel(zone, r)));
   const have = new Map();
   for (const r of managed) {
     const k = key(toPanel(zone, r));
@@ -188,18 +281,18 @@ export function plan(zone, desired, existing) {
       unmatched.push(want);
       continue;
     }
-    // A proxied record has the automatic TTL. Its TTL does not change.
-    const ttl = Math.min(MAX_TTL, Math.max(60, want.ttl));
-    if (!found.proxied && found.ttl !== ttl) patches.push({ id: found.id, ttl });
+    // A proxied record has the automatic TTL at Cloudflare, and the TTL of the panel in the panel.
+    const patch = {};
+    if (found.ttl !== ttlOf(want)) patch.ttl = ttlOf(want);
+    if (PROXY_TYPES.includes(want.type) && (found.proxied === true) !== proxied(want)) patch.proxied = proxied(want);
+    if (Object.keys(patch).length > 0) patches.push({ id: found.id, ...patch });
   }
   const left = [...have.values()].flat();
   for (const want of unmatched) {
     const i = left.findIndex((r) => r.type === want.type && relative(zone, r.name) === want.name);
     if (i >= 0) {
       const [old] = left.splice(i, 1);
-      const body = toCloudflare(zone, want);
-      // A proxied record keeps the proxy, and the automatic TTL.
-      patches.push(old.proxied ? { id: old.id, ...body, ttl: 1, proxied: true } : { id: old.id, ...body });
+      patches.push({ id: old.id, ...toCloudflare(zone, want) });
     } else {
       posts.push(toCloudflare(zone, want));
     }

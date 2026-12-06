@@ -31,7 +31,7 @@ describe("the email notifications", () => {
     fireEvent.click(failed);
     await waitFor(() => expect(api.changes.at(-1)).toEqual({ method: "PUT", path: "/me/notification-preferences", body: { events: { "job.failed": false } } }));
     // The emails of the account of the owner.
-    expect(await within(main).findByText("Emails to your account")).toBeTruthy();
+    expect(await within(main).findByText("Notifications to your account")).toBeTruthy();
     expect(main.textContent).toContain("Failed: Create database");
   });
 

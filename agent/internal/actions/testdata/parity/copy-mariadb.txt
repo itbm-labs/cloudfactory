@@ -36,13 +36,13 @@ $ runuser -u db-01jbq3z5k8n6t4w2x9y7r5p3d1 -- env XDG_RUNTIME_DIR=/run/user/1000
   | ALTER USER 'cfdefiner_RANDOM'@'localhost' IDENTIFIED BY 'HEX24' ACCOUNT UNLOCK;
   | GRANT ALL PRIVILEGES ON `staging\_ab12\_shop`.* TO 'cfdefiner_RANDOM'@'localhost';
 $ chown db-01jbq3z5k8n6t4w2x9y7r5p3d1 $DIR/secrets/env-RANDOM
-$ runuser -u db-01jbq3z5k8n6t4w2x9y7r5p3d1 -- env XDG_RUNTIME_DIR=/run/user/10001 podman exec -i --env-file $DIR/secrets/env-RANDOM cf-mariadb-01jbq3z5k8n6t4w2x9y7r5p3d1 mariadb --sandbox --user=cfdefiner_RANDOM --batch staging_ab12_shop
+$ runuser -u db-01jbq3z5k8n6t4w2x9y7r5p3d1 -- env XDG_RUNTIME_DIR=/run/user/10001 podman exec -i --env-file $DIR/secrets/env-RANDOM cf-mariadb-01jbq3z5k8n6t4w2x9y7r5p3d1 mariadb --sandbox --local-infile=0 --user=cfdefiner_RANDOM --batch staging_ab12_shop
   | SELECT 1;
 $ runuser -u db-01jbq3z5k8n6t4w2x9y7r5p3d1 -- env XDG_RUNTIME_DIR=/run/user/10001 podman exec -i cf-mariadb-01jbq3z5k8n6t4w2x9y7r5p3d1 mariadb --user=root --batch --skip-column-names
   | DROP DATABASE IF EXISTS `staging_ab12_shop`;
   | CREATE DATABASE `staging_ab12_shop` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 $ runuser -u db-01jbq3z5k8n6t4w2x9y7r5p3d1 -- env XDG_RUNTIME_DIR=/run/user/10001 podman exec cf-mariadb-01jbq3z5k8n6t4w2x9y7r5p3d1 mariadb-dump --user=root --single-transaction --routines --events acme_x7k2_shop
-$ runuser -u db-01jbq3z5k8n6t4w2x9y7r5p3d1 -- env XDG_RUNTIME_DIR=/run/user/10001 podman exec -i --env-file $DIR/secrets/env-RANDOM cf-mariadb-01jbq3z5k8n6t4w2x9y7r5p3d1 mariadb --sandbox --user=cfdefiner_RANDOM --batch staging_ab12_shop
+$ runuser -u db-01jbq3z5k8n6t4w2x9y7r5p3d1 -- env XDG_RUNTIME_DIR=/run/user/10001 podman exec -i --env-file $DIR/secrets/env-RANDOM cf-mariadb-01jbq3z5k8n6t4w2x9y7r5p3d1 mariadb --sandbox --local-infile=0 --user=cfdefiner_RANDOM --batch staging_ab12_shop
 $ runuser -u db-01jbq3z5k8n6t4w2x9y7r5p3d1 -- env XDG_RUNTIME_DIR=/run/user/10001 podman exec -i cf-mariadb-01jbq3z5k8n6t4w2x9y7r5p3d1 mariadb --user=root --batch --skip-column-names
   | ALTER USER IF EXISTS 'cfdefiner_RANDOM'@'localhost' IDENTIFIED BY 'HEX24' ACCOUNT LOCK;
 $ runuser -u db-01jbq3z5k8n6t4w2x9y7r5p3d1 -- env XDG_RUNTIME_DIR=/run/user/10001 podman exec -i cf-mariadb-01jbq3z5k8n6t4w2x9y7r5p3d1 mariadb --user=root --batch --skip-column-names
@@ -182,6 +182,8 @@ result port: 20000
   Label=io.cloudfactory.website=01JBQ3Z5K8N6T4W2X9Y7R5P3M1
   Environment=SERVER_NAME=:8080
   Environment=CF_DOCUMENT_ROOT=/app/public
+  Environment=CF_PHP_WORKERS=10
+  Environment=CF_PHP_THREADS=10
   NoNewPrivileges=true
   DropCapability=all
   ReadOnly=true
