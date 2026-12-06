@@ -22,10 +22,12 @@ use App\Services\JobDispatcher;
 use App\Services\Previews;
 use App\Services\Secrets\Secrets;
 use App\Services\SshKey;
+use App\Services\WebsiteTransfer;
 use App\Validation\Input;
 use App\Validation\InputRules;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
@@ -105,16 +107,22 @@ class DeployController extends Controller
             || $source->branch !== $values['branch'] || $source->trigger !== $values['trigger'])) {
             $values += ['checked_at' => null, 'check_error' => null, 'deploy_queued' => false, 'queued_commit' => null];
         }
-        if ($source) {
-            $source->update($values);
-        } else {
-            $key = SshKey::generate('cloudfactory-'.$website->unix_user);
-            $website->gitSource()->create($values + GitSource::newWebhook() + [
-                'public_key' => $key['public'],
-                'private_key' => $key['private'],
-                'secrets' => [],
-            ]);
-        }
+        DB::transaction(function () use ($website, $source, $values) {
+            // The checks above used the customer of the website, for example for its GitHub
+            // account. A transfer of the website can give it a different customer at the same
+            // time (WebsiteTransfer).
+            WebsiteTransfer::lockCustomerOf($website, 'repository');
+            if ($source) {
+                $source->update($values);
+            } else {
+                $key = SshKey::generate('cloudfactory-'.$website->unix_user);
+                $website->gitSource()->create($values + GitSource::newWebhook() + [
+                    'public_key' => $key['public'],
+                    'private_key' => $key['private'],
+                    'secrets' => [],
+                ]);
+            }
+        });
         Audit::record($request, $source ? 'Changed deploy settings' : 'Connected Git repository', $website->name, $website->customer_id);
 
         return response()->json(self::resource($request, $website->refresh()));

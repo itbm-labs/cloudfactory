@@ -1262,18 +1262,22 @@ paths:
         Only an administrator, or a reseller with the two customers below it. The account of
         the reseller is not below it. A move to a different server is
         `POST /v1/websites/{id}/move`. The website keeps its ID, its
-        server, its Unix user, its domains, its databases, its backups, its cron jobs and its
-        Git source.
+        server, its Unix user, its domains, its databases, its backups, its cron jobs, its
+        environment variables and its Git source.
 
 
         These go with the website: its staging copies and its previews, each database server
         that only these websites use, and the mail domains and the DNS zones with the name of a
         domain of the website or a name below one. A database server gets a free name and a
         free port of the new customer when the new customer uses its name or its port. Then
-        change the database host in the settings of the application. The SFTP keys go, and
-        SFTP goes off. A panel-only website gets a new access key. The website leaves the lists
-        of websites of the team members of the old customer. The certificates, the DNS accounts
-        and the container images stay with the old customer. The
+        change the database host in the settings of the application. The SFTP keys and the log
+        forwarders go, and SFTP goes off. A panel-only website gets a new access key. Each Git
+        source gets a new webhook address, webhook secret and deploy key. The website leaves
+        the lists of websites of the team members of the old customer. The websites and the
+        database servers leave the project of the old customer, and the websites lose its
+        shared variables. The deleted mailboxes of the mail domains go. The certificates, the
+        DNS accounts, the container images, the GitHub accounts, the secret manager accounts,
+        the S3 keys and the backup downloads stay with the old customer. The
         records of the website in a DNS zone that stays with the old customer become records
         of the old customer. When a job of the transfer fails, the next job of the website or
         of the database server sends the failed step again.
@@ -1285,7 +1289,9 @@ paths:
         mail domains or DNS zones. The response is 422 when: the new customer is the same
         customer, does not have the role owner or reseller, or is suspended; the old customer
         is suspended; the website is a staging copy or a preview; a website that goes runs a
-        container image of the old customer; the website, a database
+        container image of the old customer, deploys from a GitHub account, has a secret
+        reference, or has the access key ID of an S3 key of the old customer in a variable; a
+        restore of the website from the deleted websites is not complete; the website, a database
         server, a mail domain or a DNS zone changes now, or the panel removes it; a terminal
         session of the website, an import of the old customer, a sign-in of the database tool
         or a backup or a restore of a mailbox is in progress; a different website uses a

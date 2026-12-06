@@ -1315,7 +1315,8 @@ of a customer below it to a different customer below it, at all depths. The acco
 reseller is not below it. An owner cannot transfer a website.
 
 The website keeps its ID, its Unix user, its domains, its databases, its backups, its cron
-jobs, its Git source and its uptime checks. These go with the website:
+jobs, its Git source, its environment variables and its uptime checks. These go with the
+website:
 
 - Its staging copies and the previews of its pull requests.
 - Each database server of its databases. No other website can use the database server.
@@ -1328,15 +1329,29 @@ jobs, its Git source and its uptime checks. These go with the website:
 These do not go with the website:
 
 - The SFTP keys. SFTP goes off. The new customer adds its own keys.
+- The log forwarders. The agent stops them. The new customer adds its own log forwarders.
 - The access key of a panel-only website. The website gets a new key, and each user must
   sign in to the website again.
+- The webhook address, the webhook secret and the deploy key of each Git source. Each Git
+  source gets new ones. Deploys from the Git host do not operate until the new customer gives
+  them to the Git host.
 - The lists of websites of the team members of the old customer. The website is not in these
   lists after the transfer.
 - The certificates that the old customer uploaded, and the DNS accounts of the old customer.
 - The container images of the old customer. The panel refuses the transfer of a website that
   runs one.
+- The GitHub accounts of the old customer. The panel refuses the transfer of a website that
+  deploys from one.
+- The secret manager accounts of the old customer. The panel refuses the transfer of a website
+  with a secret reference.
+- The S3 keys of the old customer. The panel refuses the transfer of a website with the access
+  key ID of such a key in a variable.
 - The named networks of the old customer. The website and its database servers join the
   network `default` of the new customer.
+- The projects of the old customer. The website, its staging copies, its previews and its
+  database servers leave the project. The websites lose the shared variables of the project.
+- The deleted mailboxes of the mail domains. Nobody can restore them after the transfer.
+- The backup downloads of the old customer. The new customer makes new downloads.
 - The records of the website in a DNS zone that stays with the old customer. They become
   records of the old customer. The names continue to work, but the panel does not change
   these records again. The old customer changes or removes them.
@@ -1357,31 +1372,40 @@ Before you transfer a website:
 3. Change the runtime of each website that runs a container image of the old customer to an
    image of the panel. A container image stays with its customer. This also applies to the
    staging copies and the previews.
-4. Make sure that no other website uses a database server of the website.
-5. Move or remove the databases of the other websites in those database servers.
-6. Make sure that no other website of the old customer has a name in a DNS zone of the website.
-7. Make sure that no other website of the old customer has the name of a mail domain of the
-   website.
-8. Transfer those other websites first, or remove their domains.
-9. Make sure that each alias and its mailbox go together, or stay together. Change or remove
-   an alias that sends to a mailbox on the other side. A forwarder can stay.
-10. Move a DNS zone at a DNS account of the old customer to the DNS servers of the panel. A
+4. Connect each Git source that deploys from a GitHub account of the old customer with a
+   deploy key, or disconnect it. A GitHub account stays with its customer.
+5. Remove the secret references of the websites and of their Git sources. A secret manager
+   account stays with its customer.
+6. Remove the credentials of the old customer from the environment variables and the build
+   secrets of the websites, for example an S3 key. They go with the website.
+7. Make sure that no other website uses a database server of the website.
+8. Move or remove the databases of the other websites in those database servers.
+9. Make sure that no other website of the old customer has a name in a DNS zone of the website.
+10. Make sure that no other website of the old customer has the name of a mail domain of the
+    website.
+11. Transfer those other websites first, or remove their domains.
+12. Make sure that each alias and its mailbox go together, or stay together. Change or remove
+    an alias that sends to a mailbox on the other side. A forwarder can stay.
+13. Restore each deleted mailbox of the mail domains that the old customer needs again.
+14. Move a DNS zone at a DNS account of the old customer to the DNS servers of the panel. A
     DNS account stays with its customer.
-11. Stop the zone transfers of each DNS zone that goes with the website. The new customer can
+15. Stop the zone transfers of each DNS zone that goes with the website. The new customer can
     set them up again.
-12. Make sure that the mail domains of the website are on the mail server of the new customer.
+16. Make sure that the mail domains of the website are on the mail server of the new customer.
     A customer has all its mail domains on one server.
-13. Make sure that the plan of the new customer has the room for the websites, the database
-    servers, the mailboxes, the mail storage and the DNS zones that go with the website. The
-    plans of the resellers above the new customer must also have the room.
-14. Make sure that the new plan of each database server allows the number of its databases.
-15. Make sure that the plans include the features that the website uses, for example WordPress,
-    deploys from Git, staging copies, email and DNS.
-16. Wait until all changes of the website, its database servers, its mail and its DNS zones are
+17. Make sure that the plan of the new customer has the room for the websites, the websites
+    with an app, the database servers, the mailboxes, the mail storage and the DNS zones that
+    go with the website. The plans of the resellers above the new customer must also have the
+    room.
+18. Make sure that the new plan of each database server allows the number of its databases.
+19. Make sure that the plans include the features that the website uses, for example WordPress,
+    deploys from Git, staging copies, visitor statistics, email and DNS.
+20. Wait until all changes of the website, its database servers, its mail and its DNS zones are
     complete. The website must run or be stopped.
-17. Wait until each backup or restore of a mailbox that goes with the website is complete.
-18. Close the terminal sessions of the website.
-19. Wait until the imports of the old customer and the sign-ins of the database tool to the
+21. Complete each restore of the website from the deleted websites.
+22. Wait until each backup or restore of a mailbox that goes with the website is complete.
+23. Close the terminal sessions of the website.
+24. Wait until the imports of the old customer and the sign-ins of the database tool to the
     database servers are complete.
 
 To transfer a website:
@@ -1413,6 +1437,10 @@ database server until you change it.
 After the transfer, the agent writes the address of the new customer into the units, the
 hosts files and the firewall of the server. The old customer cannot see the website, its
 backups or its jobs.
+
+A website with a Git source gets a new webhook address, a new webhook secret and a new deploy
+key. Add the new deploy key to the repository, and change the webhook in the Git host. The
+deploy settings of the website show them.
 
 If a job of the agent fails, the website stays with the new customer. The panel does not go
 back to the old customer, and it does not send the job again. When the agent kept the old

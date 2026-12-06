@@ -87,6 +87,11 @@ class MailPolicyController extends Controller
         self::refuseChange($domain);
         $senders = array_values($data['senders']);
         [$rules, $job] = Mail::locked($domain->customer, function () use ($domain, $data, $senders) {
+            // A transfer of a website can give the mail domain to a different customer. The lock
+            // on the customer waits for it (WebsiteTransfer).
+            if (MailDomain::whereKey($domain->id)->value('customer_id') !== $domain->customer_id) {
+                throw ValidationException::withMessages(['mailDomainId' => 'The mail domain went to a different customer. Reload the page and try again.']);
+            }
             Mail::refuseOpenChange($domain, 'mailDomainId', 'mail domain');
             $mailbox = null;
             if (($data['mailboxId'] ?? null) !== null) {
