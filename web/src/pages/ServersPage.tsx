@@ -4,6 +4,7 @@ import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom"
 import { useAction, useLoad, useStore } from "../api/hooks";
 import { failedServices } from "../api/selectors";
 import { listServerGroups } from "../api/serverGroups";
+import { useProviderServer } from "../api/serverProviders";
 import { checkConnection, installUpdates, loopbackName, newJoinToken, rebootServer, refresh, removeServer, setServer, setServerMail, updateAgent } from "../api/store";
 import type { HostUpdatePolicy, Server, ServerRole } from "../api/types";
 import { Topbar } from "../components/Layout";
@@ -11,6 +12,7 @@ import { CopyField } from "./website/AccessTab";
 import { MailClustersCard } from "./MailClusters";
 import { ServerMailLog } from "./MailLogs";
 import { MailSettingsPanel } from "./MailSettings";
+import { CreateServerDialog, ProviderServerCard, ProviderServersCard, RemoveAtProviderButton } from "./ProviderServers";
 import { Card, ConfirmButton, Empty, Field, FormError, JobRow, Meter, Modal, PageHeader, Status, TableWrap, Toggle } from "../components/ui";
 import { relativeTime } from "../lib/format";
 import { HOST_POLICY_LABEL, jobActive, roleList, SERVER_ROLE, SERVER_STATE } from "../lib/labels";
@@ -165,6 +167,8 @@ export function ServersPage() {
   const { id } = useParams();
   const [params, setParams] = useSearchParams();
   const state = useStore();
+  // A new server at a provider loads the card of the new servers again.
+  const [created, setCreated] = useState(0);
   if (id) return <ServerDetail id={id} />;
   const updates = state.servers.reduce((n, s) => n + s.pendingUpdates.length, 0);
   const reboots = state.servers.filter((s) => s.rebootRequired).length;
@@ -175,7 +179,7 @@ export function ServersPage() {
         <PageHeader
           title="Servers"
           description="One panel controls all servers. Each server has one or more roles. Only the operating system, systemd, Podman, gVisor and the agent operate directly on the host."
-          actions={<button type="button" className="btn btn-primary" onClick={() => setParams({ add: "1" })}>Add server</button>}
+          actions={<><button type="button" className="btn" onClick={() => setParams({ create: "1" })}>Create at a provider</button><button type="button" className="btn btn-primary" onClick={() => setParams({ add: "1" })}>Add server</button></>}
         />
         <div className="stats">
           <section className="card stat"><h2 className="stat-label">Servers</h2><p className="stat-value">{state.servers.length}</p></section>
@@ -183,10 +187,12 @@ export function ServersPage() {
           <section className="card stat"><h2 className="stat-label">Pending OS updates</h2><p className="stat-value">{updates}</p></section>
           <section className="card stat"><h2 className="stat-label">Need a reboot</h2><p className="stat-value">{reboots}</p></section>
         </div>
+        <ProviderServersCard key={created} />
         <Card title="All servers"><ServersTable /></Card>
         <MailClustersCard />
       </main>
       {params.get("add") && <AddServerDialog onClose={() => setParams({})} />}
+      {params.get("create") && <CreateServerDialog onClose={() => setParams({})} onCreated={() => { setCreated((n) => n + 1); setParams({}); }} />}
     </>
   );
 }
@@ -348,6 +354,7 @@ function ServerDetail({ id }: { id: string }) {
   const navigate = useNavigate();
   const [windowText, setWindowText] = useState(server?.maintenanceWindow ?? "");
   const [allPackages, setAllPackages] = useState(false);
+  const provider = useProviderServer(id);
   if (!server) {
     return <><Topbar /><main id="main" className="content"><Empty title="This server does not exist"><p><Link to="/servers">Go to all servers</Link></p></Empty></main></>;
   }
@@ -479,6 +486,7 @@ function ServerDetail({ id }: { id: string }) {
             <NewWebsitesCard server={server} />
             <DnsCard server={server} />
             <PluginActionsCard target="server" targetId={server.id} targetName={server.name} />
+            {provider && <ProviderServerCard provider={provider} />}
             {!server.panel && (
               <Card title="Remove this server">
                 <div className="card-body">
@@ -488,19 +496,21 @@ function ServerDetail({ id }: { id: string }) {
                       : "The panel removes the server and its jobs from its lists. It does not change the server itself."}
                   </p>
                   <p style={{ marginTop: 12 }}>
-                    <ConfirmButton
-                      className="btn btn-danger"
-                      disabled={sites.length > 0 || busy || remove.busy}
-                      title={`Remove ${server.name}?`}
-                      confirm="Remove server"
-                      message={<p>The panel removes <code>{server.name}</code> and its jobs. The agent on the server continues to run, but the panel does not accept its reports. To add the server again, delete <code>/etc/cloudfactory/agent.json</code> on the server and run a new join command.</p>}
-                      onConfirm={async () => {
-                        const r = await remove.run(server.id);
-                        if (r.ok) navigate("/servers");
-                      }}
-                    >
-                      Remove server
-                    </ConfirmButton>
+                    {provider ? <RemoveAtProviderButton server={server} provider={provider} disabled={sites.length > 0 || busy} /> : (
+                      <ConfirmButton
+                        className="btn btn-danger"
+                        disabled={sites.length > 0 || busy || remove.busy}
+                        title={`Remove ${server.name}?`}
+                        confirm="Remove server"
+                        message={<p>The panel removes <code>{server.name}</code> and its jobs. The agent on the server continues to run, but the panel does not accept its reports. To add the server again, delete <code>/etc/cloudfactory/agent.json</code> on the server and run a new join command.</p>}
+                        onConfirm={async () => {
+                          const r = await remove.run(server.id);
+                          if (r.ok) navigate("/servers");
+                        }}
+                      >
+                        Remove server
+                      </ConfirmButton>
+                    )}
                   </p>
                 </div>
               </Card>
