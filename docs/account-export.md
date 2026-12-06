@@ -20,7 +20,7 @@ import the archive on that panel. Refer to
 | Role | Accounts |
 | ---- | -------- |
 | Website owner | Its own account. |
-| Reseller | Its own account, and the account of each of its customers. The account of a reseller does not include the accounts of its customers. |
+| Reseller | Its own account, and the account of each customer below it, at all depths. The account of a reseller does not include the accounts of its customers. |
 | Administrator | The account of each customer. |
 
 An API token must have the scope `exports:write` to start an export and the scope

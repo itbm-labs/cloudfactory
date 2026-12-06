@@ -579,6 +579,8 @@ temporary password.
 - To add a customer with its first user, go to **Customers > Add customer** and keep
   **Make a user who can sign in** selected. With the CLI:
   `cf customers create --name NAME --email EMAIL --plan ID --with-user`.
+- A reseller can add a reseller below itself: select the role **Reseller**. With the CLI, add
+  `--role reseller`. Refer to [resellers.md](resellers.md#add-a-sub-reseller).
 - To add a user to a customer, or to add an administrator, go to **Customers > Users >
   Add user**. With the CLI: `cf users create --name NAME --email EMAIL --customer ID`, or
   `--administrator` in place of `--customer ID`.
@@ -588,8 +590,8 @@ temporary password.
   tokens and the passkeys of the user, and disconnects the single sign-on accounts of the
   user.
 
-An administrator can change all users. A reseller can change only the users of its own
-customers. Only an administrator who is signed in with a password can make, reset or delete
+An administrator can change all users. A reseller can change only the users of the customers
+directly below it. Only an administrator who is signed in with a password can make, reset or delete
 an administrator. An API token cannot. A user cannot reset or delete its own account in this
 way.
 
@@ -797,9 +799,9 @@ database server with limits that an administrator set for it keeps them.
 3. Optional: type a name. With no name, the panel gives one, for example `mariadb-2`.
 4. If the customer has websites on more than one server, select the server. The websites on
    that server can connect to the database server.
-5. An administrator, or the reseller of the customer, can select a plan. The plan gives the
-   limits and the number of databases. For other users, the database server gets the plan of
-   the customer.
+5. An administrator, or the direct reseller of the customer, can select a plan. The plan gives
+   the limits and the number of databases. For other users, the database server gets the plan
+   of the customer.
 6. Select **Create database server**.
 
 With the CLI: `cf database-servers create --engine mariadb --customer ID`. For an engine of a
@@ -869,7 +871,7 @@ To change a database server, select **Change** in the list of the database serve
 CLI: `cf database-servers set DATABASE_SERVER`.
 
 - You can change the name. The host name and the port do not change.
-- An administrator, or the reseller of the customer, can select a different plan. The
+- An administrator, or the direct reseller of the customer, can select a different plan. The
   database server gets the limits of the new plan.
 - An administrator can set limits that are different from the plan: **Set limits that are
   different from the plan**. With the CLI: `--vcpus`, `--memory-mb` and `--disk-gb`.
@@ -1008,8 +1010,9 @@ These do not go with the website:
 
 The website keeps its plan when the new customer can have it. A plan of a reseller is only for
 the customers below that reseller. When the new customer cannot have the plan, the website
-gets the plan of the new customer. You can also select a plan. A reseller can select only the
-plans that it can give.
+gets the plan of the new customer. An administrator or the direct reseller of the new customer
+can also select a plan. A reseller can select only the plans that it can give. For a transfer by
+a reseller further up, refer to [resellers.md](resellers.md#transfer).
 
 Before you transfer a website:
 

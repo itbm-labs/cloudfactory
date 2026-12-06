@@ -1905,7 +1905,7 @@ The panel has the rules, and the agent applies them:
 | The number of database servers of a customer | The plan of the customer (`databaseServers`). The database servers of the customers of a reseller count against the plan of the reseller too. |
 | The limits of a database server: vCPUs, memory and disk space | The plan of the database server (`databaseLimits`). An administrator can set different limits for one database server. |
 | The number of databases in a database server | The plan of the database server (`databases`) |
-| The plan of a database server | The plan of the customer. An administrator, or the reseller of the customer, can select a different plan. |
+| The plan of a database server | The plan of the customer. An administrator, or the direct reseller of the customer, can select a different plan. |
 
 The panel makes a database server in two cases: when a user makes one (API
 `POST /v1/database-servers`), and when a website gets its first database of an engine and its
@@ -2863,6 +2863,13 @@ a support email. Each reseller sets its own brand on the **Brand** page. The res
 customers see only the brand of the reseller. A field that the reseller did not set comes from
 the reseller (its name and its email) or from the built-in values. It never comes from the
 default brand, so a customer of a reseller does not see the name of the hosting company.
+
+A sub-reseller has its own brand in the same way. It and its direct customers see only that
+brand. A field that it did not set never comes from the reseller above it: the panel domain,
+the name servers and the mail host are those of the panel until the sub-reseller sets its own.
+A change of a brand updates only the reseller and its direct customers that are not resellers
+(`Branding::brandCustomerIds`). Refer to
+[resellers.md](resellers.md#brand-and-host-names).
 
 - **Checks.** White text on the colour must have a contrast of 4.5:1 or more (WCAG 2.2 AA). A
   logo is a PNG, JPEG or WebP image of 256 KB or less and 2048 by 2048 pixels or less. The
