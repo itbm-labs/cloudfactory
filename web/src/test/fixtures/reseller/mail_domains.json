@@ -51,6 +51,7 @@
                 "dnsCheckedAt": "2026-11-14T08:00:00+00:00",
                 "mailboxes": 2,
                 "aliases": 1,
+                "catchAll": null,
                 "createdAt": "2026-08-14T10:00:00+00:00"
             },
             {
@@ -101,6 +102,7 @@
                 "dnsCheckedAt": null,
                 "mailboxes": 1,
                 "aliases": 0,
+                "catchAll": null,
                 "createdAt": "2026-08-14T10:00:00+00:00"
             },
             {
@@ -151,6 +153,7 @@
                 "dnsCheckedAt": "2026-11-14T05:00:00+00:00",
                 "mailboxes": 180,
                 "aliases": 65,
+                "catchAll": null,
                 "createdAt": "2025-11-14T10:00:00+00:00"
             }
         ]

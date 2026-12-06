@@ -1,0 +1,38 @@
+{
+    "request": "GET /storage-buckets",
+    "status": 200,
+    "body": {
+        "data": [
+            {
+                "id": "01m7cqzs809p1hc20000000002",
+                "name": "acme-backups",
+                "customerId": "01m7cqzs80h56kh10000000004",
+                "storageInstanceId": "01m7cqzs8093r7v60000000001",
+                "serverName": "web-2",
+                "url": "https://s3.panel.example/acme-backups",
+                "status": "ready",
+                "createdAt": "2026-11-14T10:00:00+00:00"
+            },
+            {
+                "id": "01m7cqzs809p1hc20000000001",
+                "name": "acme-media",
+                "customerId": "01m7cqzs80h56kh10000000004",
+                "storageInstanceId": "01m7cqzs8093r7v60000000001",
+                "serverName": "web-2",
+                "url": "https://s3.panel.example/acme-media",
+                "status": "ready",
+                "createdAt": "2026-11-14T10:00:00+00:00"
+            },
+            {
+                "id": "01m7cqzs809p1hc20000000003",
+                "name": "harbour-books-covers",
+                "customerId": "01m7cqzs80h56kh10000000003",
+                "storageInstanceId": "01m7cqzs8093r7v60000000002",
+                "serverName": "web-2",
+                "url": "https://s3.panel.example/harbour-books-covers",
+                "status": "ready",
+                "createdAt": "2026-11-14T10:00:00+00:00"
+            }
+        ]
+    }
+}

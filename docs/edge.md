@@ -1,14 +1,14 @@
 # Edge settings and pages of the brand
 
 This document describes the settings of a website in the edge proxy that are not its
-protection: the maintenance mode, the page cache and the panel-only mode. It also describes the
-pages that the visitors see in place of a website. For the edge proxy and
+protection: the maintenance mode, the page cache, the panel-only mode and the static copy of a
+WordPress site. It also describes the pages that the visitors see in place of a website. For the edge proxy and
 the protection of a website, refer to
 [architecture.md](architecture.md#the-edge-proxy).
 
 ## The pages
 
-The panel makes four pages. Each page is a full HTML page with no script, no image and no
+The panel makes five pages. Each page is a full HTML page with no script, no image and no
 external file.
 
 | Page | When the visitors see it |
@@ -16,19 +16,24 @@ external file.
 | `maintenance` | The website is in maintenance mode. |
 | `suspended` | The customer of the website is suspended. |
 | `stopped` | The owner of the website stopped it. |
+| `bandwidth` | The website used its bandwidth for the month. Refer to [plans.md](plans.md#bandwidth-block). |
 | `newWebsite` | The PHP website is new, and the owner did not upload files. |
 
 Each page has the brand of the customer of the website: the name and the colour of the brand,
-a link to the panel and the support email. The `suspended` and `stopped` pages have a link to
-sign in to the panel. The `newWebsite` page says who hosts the website. The pages have no logo,
-because a logo can be 256 KB and the agent keeps each page in its state.
+a link to the panel and the support email. The `suspended`, `stopped` and `bandwidth` pages
+have a link to sign in to the panel. The `newWebsite` page says who hosts the website. The
+pages have no logo, because a logo can be 256 KB and the agent keeps each page in its state.
 
 The page has the header `Cache-Control: no-store` and the tag `<meta name="robots"
 content="noindex">`.
 
+The agent has a built-in page for each page except `newWebsite`. The edge proxy gives the
+built-in page when the panel did not send a page. The built-in page has no brand.
+
 ### Texts of the pages
 
-Each page has a title and a message. The panel has a built-in text for each one.
+Each page has a title and a message. The panel has a built-in text for each one. A brand
+cannot change the texts of the `bandwidth` page.
 
 - An administrator changes the texts of the default brand. Go to **Settings** > **Brand** >
   **Website pages**.
@@ -44,8 +49,8 @@ is one line of 120 characters or less. A message is 1000 characters or less.
 
 When a brand changes its texts, its name, its colour, its support email or its panel domain,
 the panel sends the new pages to each website of the brand that shows a page now: each stopped
-website and each website in maintenance mode. The limit is 500 websites for each change. The
-other websites get the new pages with their next job.
+website, each website in maintenance mode and each website with a bandwidth block. The limit is
+500 websites for each change. The other websites get the new pages with their next job.
 
 ## Maintenance mode
 
@@ -160,6 +165,8 @@ A purge removes the pages of the website from the cache. These events start a pu
 - A change of the settings of the cache. The agent purges after it changes the route.
 - The start and the end of maintenance mode. The allowed addresses can change the website in
   maintenance mode.
+- The end of a bandwidth block. During the block, the route has no purge path and no cache.
+  Thus the purges during the block do not reach the cache.
 - A job that changes the files or the database: `ActivateRelease`, `Deploy`, `ExtractArchive`,
   `ImportDatabase`, `ImportFiles`, `InstallWordPress`, `Restore`, `RestoreWordPress`,
   `RunWpCli` and `UpdateWordPress`. The panel sends a `PurgeWebsiteCache` job after the job is
@@ -281,10 +288,88 @@ expires. Use **Sign out all users** to stop that at once.
   the panel again.
 - The protection of the website and the maintenance mode apply after the check of the cookie.
 
+## Static copy
+
+A WordPress site can have a static copy. The plugin [Staatic](https://wordpress.org/plugins/staatic/)
+makes the copy: HTML pages and the files that the pages use. When the copy is on, the edge
+proxy gives the copy to each visitor, with no PHP and from the page cache. Thus the website is
+faster, and the visitors cannot attack WordPress. The users of the panel open WordPress from the
+panel, for example to change the content.
+
+Use one of these:
+
+- The card **Static copy** on the **WordPress** tab of the website.
+- `cf static-copy publish WEBSITE`, `cf static-copy on WEBSITE` and `cf static-copy off WEBSITE`.
+- `POST /v1/websites/{id}/static-copy/publish` and `PATCH /v1/websites/{id}/static-copy` with
+  `{"serving": true}`.
+
+The website must have domains, and the customer must not be suspended. A publication and the
+start of the copy need a WordPress site that is ready. The panel-only mode and the static copy
+cannot be on at the same time.
+
+### Publish the copy
+
+1. Click **Publish** on the card. The panel sends the job `PublishStaticCopy`.
+2. The agent installs and activates Staatic, if necessary. The agent sets the options of
+   Staatic: the address of the copy is the primary domain with `https`, and the copy goes to
+   `/app/static-copy`. This directory is next to the document root, not in it.
+3. The agent runs `wp staatic publish --force` in the container of the website. The crawler of
+   Staatic sends each request to the web server of the container (`HTTP_PROXY`), not to the edge
+   proxy. Thus the crawler gets WordPress and not the old copy. A publication can take up to 60
+   minutes.
+4. The agent counts the files of the copy. A copy with no `index.html` is an error.
+5. The agent empties the page cache of the website.
+
+The copy does not change when the content of WordPress changes. Publish the copy again after
+each change. The links of the copy go to the primary domain. Publish the copy again after a
+change of the primary domain.
+
+### Serve the copy
+
+Click **Serve the copy** on the card. The panel sends a `SetWebsiteEdge` job, and the agent
+changes the route of the website:
+
+1. The path `/.cloudfactory/sign-in` goes to the agent, as for the panel-only mode.
+2. A request with the access cookie `__Host-cf-access` goes to the agent first. With a valid
+   cookie, the request goes to WordPress. With a cookie that is not valid, the browser goes to
+   the sign-in page of the panel.
+3. Each other request gets the static copy. The edge proxy sets the header
+   `X-Cloudfactory-Static: 1`, and the web server of the container gives the file from
+   `/app/static-copy` with no PHP.
+
+The edge proxy sets the header for each request to a website, with an empty value when the
+request does not get the copy. Thus a visitor cannot select the copy or WordPress with the
+header. The web server gives no `.php` file from the copy.
+
+**Open WordPress** on the card and `cf static-copy open WEBSITE [PATH]` open WordPress with a
+one-time ticket, as for the panel-only mode. The default path is `/wp-admin/`. The access cookie
+lasts 12 hours. A request with the cookie does not use the page cache.
+
+Click **Serve WordPress** to give WordPress to the visitors again. The copy stays. A change in
+either direction empties the page cache.
+
+### What the copy cannot do
+
+The copy has no PHP, so the parts of WordPress that need a request to WordPress do not work for
+the visitors:
+
+- The comments of WordPress. Use a comment service that works in the browser.
+- Forms that send to WordPress, for example Contact Form 7. Use a form service.
+- The search of WordPress. Use a search that works in the browser.
+- Carts, accounts, member pages and other pages that are not the same for each visitor.
+- A path that is not in the copy gets the status 404, also a file that you uploaded after the
+  publication.
+- WordPress cron does not run on the visits of the visitors. The cron jobs of the website still
+  run.
+
+The agent was tested with Staatic 1.15.2. The blocks of the web servers were tested with real
+Caddy and Apache servers, but not in a container in gVisor.
+
 ## How the panel sends the pages
 
-The panel keeps the maintenance mode, the page cache and the panel-only mode in the column
-`edge` of the website. The key of the panel-only mode is encrypted. The panel keeps
+The panel keeps the maintenance mode, the page cache, the panel-only mode and the static copy
+in the column `edge` of the website. The key of the panel-only mode is encrypted. The static
+copy has the same key. The panel keeps
 the texts of a reseller in the column `edge_pages` of the customer. The texts of the default brand are in the
 setting `edge_pages`.
 
@@ -292,12 +377,18 @@ The jobs do not have the pages. The panel makes the pages each time that it send
 for the protection. Thus a job that waited in the queue does not undo a later change.
 
 - `SetWebsiteEdge` has the value `edge`: the maintenance mode with its page and allowed
-  addresses, the page of a stopped website, the page cache and the panel-only mode. The agent
-  changes only the route of the website. The value has the page cache only when the cache is
-  on, the plan permits it, the website has domains and it is not for panel users only. The
-  value has the panel-only mode (`access`) with the key and the sign-in page of the panel.
+  addresses, the page of a stopped website, the bandwidth page, the page cache and the
+  panel-only mode. The agent changes only the route of the website. The value has the page
+  cache only when the cache is on, the plan permits it, the website has domains and it is not
+  for panel users only. The value has the panel-only mode (`access`) with the key and the
+  sign-in page of the panel. When the visitors get the static copy, `access` has
+  `staticCopy: true`. The value has the bandwidth page (`bandwidthPage`) only while the website
+  has a bandwidth block.
+- `PublishStaticCopy` has the address of the copy (`destinationUrl`). The result has the
+  number of files of the copy, and the panel keeps it with the time of the publication.
 - `SetWebsitePower` has the value `edge`, so that a stop for a suspension gets the `suspended`
   page and a stop by the owner gets the `stopped` page.
+- `SetBandwidthBlock` has the value `edge`, so that a block gets the `bandwidth` page.
 - Each job with the website (for example `SetRuntime` and `Deploy`) has the value in
   `website.edge`.
 - `CreateWebsite` has the value `defaultPage`: the `newWebsite` page.
@@ -316,27 +407,32 @@ The agent checks the value before it changes the route:
 - The time of the page cache is 60 to 86400 seconds, and it has 50 excluded paths or less.
 - The key of the panel-only mode has 32 bytes. The sign-in page is an `https` address with a
   host, and with no user and no fragment.
+- The address of a static copy is `https`, with a domain, the path `/` and nothing else.
 
 The route of a website has these handlers, in this order:
 
 1. `log_append`, for the access log.
 2. A stopped website: the stopped page with the status 503. The route has no other handler.
-3. Panel users only: the path `/.cloudfactory/sign-in` goes to the agent. Each other request
+3. A website with a bandwidth block: the bandwidth page with the status 503. The route has no
+   other handler.
+4. Panel users only: the path `/.cloudfactory/sign-in` goes to the agent. Each other request
    goes to the agent first, with the method GET and no body. An answer 2xx lets the request
-   continue. Each other answer goes to the browser.
-4. With a page cache: the purge path. A `PURGE` request to `/.cloudfactory/purge` goes to the
+   continue. Each other answer goes to the browser. With a static copy, only a request with
+   the access cookie goes to the agent. Each other request continues with the variable of the
+   static copy.
+5. With a page cache: the purge path. A `PURGE` request to `/.cloudfactory/purge` goes to the
    agent.
-5. The maintenance mode: a request from an allowed address goes to the next handler. Each other
+6. The maintenance mode: a request from an allowed address goes to the next handler. Each other
    request gets the maintenance page with the status 503.
-6. The protection of the website. Thus the firewall examines each request, also a request for
+7. The protection of the website. Thus the firewall examines each request, also a request for
    a page in the cache.
-7. With a page cache: the cache. A request that the cache does not keep goes to the website.
-8. The website.
+8. With a page cache: the cache. A request that the cache does not keep goes to the website.
+9. The website, with the header `X-Cloudfactory-Static`.
 
 The route of a website with a path prefix (a path of a different website) has no page cache.
 
-The agent keeps the value with the website in its state file. A start of the agent makes the
-routes again with the value.
+The agent keeps the value and the bandwidth block with the website in its state file. A start
+of the agent makes the routes again with them.
 
 The agent writes the `newWebsite` page to `public/index.php` of a new PHP website, when the
 document root is `public` and the directory is empty. The file starts with a PHP comment that

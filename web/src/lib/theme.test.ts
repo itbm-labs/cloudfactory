@@ -66,6 +66,15 @@ describe("the stylesheet", () => {
     }
   });
 
+  it("has field borders that are easy to see in the two themes (WCAG 1.4.11)", () => {
+    for (const t of [tokens(LIGHT_BLOCK), tokens(DARK_BLOCK)]) {
+      for (const bg of ["--surface", "--surface-muted", "--bg"]) {
+        expect(contrast(t["--field-border"], t[bg]), `--field-border on ${bg}`).toBeGreaterThanOrEqual(3);
+      }
+    }
+    expect(block(".input, .textarea, .field select {")).toContain("border: 1px solid var(--field-border);");
+  });
+
   it("has the colours of the built-in brand in the two themes", () => {
     const pick = (t: Record<string, string>) => Object.fromEntries(Object.keys(brandColours(BUILT_IN.colour)).map((k) => [k, t[k]]));
     expect(pick(tokens(DARK_BLOCK))).toEqual(brandColours(BUILT_IN.colour, "dark"));

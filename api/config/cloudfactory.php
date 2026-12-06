@@ -87,6 +87,9 @@ return [
         'daily' => 7,
         'weekly' => 4,
         'monthly' => 6,
+        // G18: the hours in which the panel keeps each scheduled backup of a website with more
+        // than one backup each day.
+        'hourly' => 24,
         'time' => '03:00',
         'target' => env('CF_BACKUP_TARGET', ''),
     ],

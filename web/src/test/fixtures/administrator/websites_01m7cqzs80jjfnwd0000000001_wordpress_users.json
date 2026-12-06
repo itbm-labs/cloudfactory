@@ -1,0 +1,45 @@
+{
+    "request": "GET /websites/01m7cqzs80jjfnwd0000000001/wordpress/users",
+    "status": 200,
+    "body": {
+        "data": [
+            {
+                "id": 1,
+                "login": "acme-admin",
+                "email": "web@acme.example.com",
+                "displayName": "Acme Web Team",
+                "roles": [
+                    "administrator"
+                ]
+            },
+            {
+                "id": 2,
+                "login": "maria",
+                "email": "maria@acme.example.com",
+                "displayName": "Maria Lopez",
+                "roles": [
+                    "editor"
+                ]
+            },
+            {
+                "id": 3,
+                "login": "tom",
+                "email": "tom@acme.example.com",
+                "displayName": "Tom Becker",
+                "roles": [
+                    "author"
+                ]
+            },
+            {
+                "id": 4,
+                "login": "seo-agency",
+                "email": "hello@seo-agency.example.net",
+                "displayName": "SEO Agency",
+                "roles": [
+                    "contributor"
+                ]
+            }
+        ],
+        "checkedAt": "2026-11-14T07:00:00+00:00"
+    }
+}

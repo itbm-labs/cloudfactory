@@ -22,7 +22,8 @@
             "secrets": [
                 "COMPOSER_AUTH",
                 "SENTRY_AUTH_TOKEN"
-            ]
+            ],
+            "secretReferences": []
         },
         "releases": [
             {

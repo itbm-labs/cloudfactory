@@ -175,8 +175,10 @@ func (d *Deps) buildFor(ctx context.Context, limit time.Duration, w *agentv1.Web
 	}
 	u := d.unit(w, 0, "")
 	// systemd stops the unit, and thus the build container, at the time limit. The unit does
-	// not stop when the agent stops systemd-run (adversarial review, finding G5-02).
-	argv := []string{"env", "XDG_RUNTIME_DIR=/run/user/" + strconv.Itoa(uid), "systemd-run", "--user", "--wait", "--collect", "--pipe", "--quiet",
+	// not stop when the agent stops systemd-run (adversarial review, finding G5-02). With
+	// --expand-environment=no, systemd does not replace ${NAME} and $$ in the arguments, so the
+	// script gets the text of the command as it is.
+	argv := []string{"env", "XDG_RUNTIME_DIR=/run/user/" + strconv.Itoa(uid), "systemd-run", "--user", "--wait", "--collect", "--pipe", "--quiet", "--expand-environment=no",
 		"-p", "RuntimeMaxSec=" + strconv.Itoa(int(limit.Seconds())), "-p", "KillMode=control-group", "-p", "TimeoutStopSec=15"}
 	for _, p := range quadlet.LimitProperties(u.Limits) {
 		argv = append(argv, "-p", p)
@@ -191,9 +193,13 @@ func (d *Deps) buildFor(ctx context.Context, limit time.Duration, w *agentv1.Web
 		// (images/node/cf-app, images/python/cf-app), as in the container of the website.
 		argv = append(argv, "--env=CF_APP_DIR="+workdir, "--entrypoint=/usr/local/bin/cf-app")
 	}
-	if u.DatabaseAddress != "" {
-		// A build command, for example a database migration, can connect to the database
-		// servers of the customer, as the website can.
+	// A build command, for example a database migration, can connect to the database servers
+	// of the customer, as the website can. The hosts file of the website has the names of the
+	// database servers, also of the database servers of a pack engine, and of the members of
+	// the networks of the website (quadlet.ContainerUnit).
+	if u.HostsFile != "" {
+		argv = append(argv, "--no-hosts", "--volume="+u.HostsFile+":/etc/hosts:ro")
+	} else if u.DatabaseAddress != "" {
 		for _, e := range quadlet.Engines() {
 			if e.Host != "" {
 				argv = append(argv, "--add-host="+e.Host+":"+u.DatabaseAddress)
@@ -273,7 +279,7 @@ func (d *Deps) Deploy(req *agentv1.DeployRequest) (jobs.Job, error) {
 	if req.GetMigrationCommand() != "" {
 		keep = func(err error) { healthError = err.Error() }
 	}
-	inner, err := d.runtimeChange(&agentv1.WebsiteRequest{JobId: req.GetJobId(), Website: w, HealthCheck: req.GetHealthCheck()}, keep)
+	inner, err := d.runtimeChange(&agentv1.WebsiteRequest{JobId: req.GetJobId(), Website: w, HealthCheck: req.GetHealthCheck()}, keep, nil)
 	if err != nil {
 		return jobs.Job{}, err
 	}

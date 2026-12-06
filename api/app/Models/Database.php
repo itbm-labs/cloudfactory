@@ -8,7 +8,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 
-#[Fillable(['website_id', 'engine', 'name', 'size_bytes', 'number', 'key_count', 'database_server_id'])]
+#[Fillable(['website_id', 'engine', 'name', 'size_bytes', 'number', 'key_count', 'database_server_id', 'extensions'])]
 class Database extends Model
 {
     use HasUlids;
@@ -29,9 +29,12 @@ class Database extends Model
      */
     public const VALKEY = 'valkey';
 
+    /** PostgreSQL only: the extensions that the user turned on (DatabaseExtensions). */
+    protected $attributes = ['extensions' => '[]'];
+
     protected function casts(): array
     {
-        return ['number' => 'integer', 'key_count' => 'integer', 'size_bytes' => 'integer'];
+        return ['number' => 'integer', 'key_count' => 'integer', 'size_bytes' => 'integer', 'extensions' => 'array'];
     }
 
     public function website(): BelongsTo

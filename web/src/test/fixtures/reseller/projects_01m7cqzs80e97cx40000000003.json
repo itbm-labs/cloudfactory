@@ -1,0 +1,33 @@
+{
+    "request": "GET /projects/01m7cqzs80e97cx40000000003",
+    "status": 200,
+    "body": {
+        "id": "01m7cqzs80e97cx40000000003",
+        "customerId": "01m7cqzs80h56kh10000000003",
+        "name": "Bookshop",
+        "description": "",
+        "environment": [
+            "SHOP_CURRENCY"
+        ],
+        "secretReferences": [],
+        "environments": [
+            {
+                "id": "01m7cqzs80j8yk2j0000000005",
+                "name": "production",
+                "environment": [],
+                "secretReferences": [],
+                "websites": [
+                    {
+                        "id": "01m7cqzs80jjfnwd0000000008",
+                        "name": "harbourbooks.example.net",
+                        "kind": "public",
+                        "status": "running"
+                    }
+                ],
+                "databaseServers": []
+            }
+        ],
+        "createdAt": "2026-11-14T10:00:00+00:00",
+        "updatedAt": "2026-11-14T10:00:00+00:00"
+    }
+}

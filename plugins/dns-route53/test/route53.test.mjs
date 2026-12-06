@@ -2,7 +2,8 @@
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
 import { test } from "node:test";
-import { batches, decodeName, handle, kid, kids, parseXml, ProviderError, sign, text, toXml, unquoteTxt } from "../route53.mjs";
+import { readFileSync } from "node:fs";
+import { batches, decodeName, handle, kid, kids, MAX_SVC_PRIORITY, MAX_VALUE_LENGTH, parseXml, ProviderError, sign, text, toXml, TYPES, unquoteTxt } from "../route53.mjs";
 import { server } from "../server.mjs";
 
 const KEY = { accessKeyId: "AKIAGOOD", secretAccessKey: "secret/key+1" };
@@ -280,6 +281,78 @@ test("sync makes the hosted zone, and then makes the record sets the same as the
   // A record of the panel with the name and type of the alias record.
   await assert.rejects(call(api, "sync", { name: "example.com", dnssec: false, records: [...changed, { name: "cdn", type: "A", ttl: 300, value: "192.0.2.5", priority: null }] }),
     (e) => e.status === 422 && /cdn A in Route 53 is an alias/.test(e.message));
+});
+
+test("the types of the provider in plugin.json are the types that the plugin manages", () => {
+  const manifest = JSON.parse(readFileSync(new URL("../plugin.json", import.meta.url)));
+  assert.deepEqual(manifest.dnsProviders[0].types, TYPES);
+  // The panel refuses a record above the limits of Route 53 when the user saves it.
+  assert.deepEqual(manifest.dnsProviders[0].maxPriority, { HTTPS: MAX_SVC_PRIORITY, SVCB: MAX_SVC_PRIORITY });
+  assert.equal(manifest.dnsProviders[0].maxValueLength, MAX_VALUE_LENGTH);
+});
+
+test("DS, TLSA, HTTPS and SVCB records go to Route 53 and come back in the form of the panel", async () => {
+  const api = new FakeRoute53();
+  const digest = "D0BAF1297BC6A7C6EE1A8F1A9A8D4A1E5B3C2D1E0F9A8B7C6D5E4F3A2B1C0D9E";
+  const tlsa = "2236bc74006fa2d31e9fc6a3c62ae7056dba0722f215f68b243f81e6a733ee66";
+  const panel = [
+    { name: "shop", type: "NS", ttl: 3600, value: "ns1.shop-dns.example", priority: null },
+    { name: "shop", type: "DS", ttl: 3600, value: `12345 13 2 ${digest}`, priority: null },
+    { name: "_443._tcp", type: "TLSA", ttl: 3600, value: `3 1 1 ${tlsa}`, priority: null },
+    { name: "@", type: "HTTPS", ttl: 3600, value: ". alpn=h3,h2 ipv4hint=203.0.113.10 ech=AEj+/w== ipv6hint=2001:db8::10", priority: 1 },
+    { name: "cdn", type: "HTTPS", ttl: 3600, value: "cdn.provider.example", priority: 0 },
+    { name: "_dns", type: "SVCB", ttl: 3600, value: "dns.example.net mandatory=alpn,port alpn=dot port=853", priority: 1 },
+  ];
+  await call(api, "sync", { name: "example.com", dnssec: false, records: panel });
+  const z = api.zoneByName("example.com");
+  const set = (name, type) => z.sets.find((s) => s.name === name && s.type === type);
+  assert.deepEqual(set("shop.example.com.", "DS").values, [`12345 13 2 ${digest}`]);
+  assert.deepEqual(set("_443._tcp.example.com.", "TLSA").values, [`3 1 1 ${tlsa}`]);
+  assert.deepEqual(set("example.com.", "HTTPS").values, ["1 . alpn=h3,h2 ipv4hint=203.0.113.10 ech=AEj+/w== ipv6hint=2001:db8::10"]);
+  assert.deepEqual(set("cdn.example.com.", "HTTPS").values, ["0 cdn.provider.example."]);
+  assert.deepEqual(set("_dns.example.com.", "SVCB").values, ["1 dns.example.net. mandatory=alpn,port alpn=dot port=853"]);
+
+  // Route 53 can give the values in a different form: quotation marks, a different order of the
+  // SvcParams, no dot after the target and a different case of the hex digits.
+  set("shop.example.com.", "DS").values = [`12345 13 2 ${digest.toLowerCase()}`];
+  set("_443._tcp.example.com.", "TLSA").values = [`3 1 1 ${tlsa.toUpperCase()}`];
+  set("example.com.", "HTTPS").values = ['1 . ipv6hint=2001:DB8::10 ech="AEj+/w==" alpn="h3,h2" ipv4hint=203.0.113.10'];
+  set("_dns.example.com.", "SVCB").values = ['1 Dns.Example.net port=853 alpn="dot" mandatory=port,alpn'];
+  const out = await call(api, "records", { name: "example.com" });
+  assert.deepEqual(out.records, panel);
+  api.requests = [];
+  const again = await call(api, "sync", { name: "example.com", dnssec: false, records: panel });
+  assert.deepEqual(again.changes, { added: 0, changed: 0, removed: 0 });
+  assert.deepEqual(api.requests, []);
+
+  // Route 53 takes a SvcPriority up to 32767.
+  const high = panel.map((r) => (r.type === "SVCB" ? { ...r, priority: 40000 } : r));
+  await assert.rejects(call(api, "sync", { name: "example.com", dnssec: false, records: high }), (e) => e.status === 422 && /from 0 to 32767 for SVCB records/.test(e.message));
+  // Route 53 takes a value of up to 4000 characters, for example a TLSA record with a full certificate.
+  const long = [...panel, { name: "_25._tcp.mail", type: "TLSA", ttl: 3600, value: `3 1 0 ${"ab".repeat(1998)}`, priority: null }];
+  api.requests = [];
+  await assert.rejects(call(api, "sync", { name: "example.com", dnssec: false, records: long }), (e) => e.status === 422 && /at most 4000 characters\. The TLSA record of _25\._tcp\.mail has 4002/.test(e.message));
+  assert.deepEqual(api.requests, []);
+  const longest = [...panel, { name: "_25._tcp.mail", type: "TLSA", ttl: 3600, value: `3 1 0 ${"ab".repeat(1997)}`, priority: null }];
+  assert.equal((await call(api, "sync", { name: "example.com", dnssec: false, records: longest })).changes.added, 1);
+});
+
+test("an SVCB record set with a parameter that the panel does not take stays in Route 53", async () => {
+  const api = new FakeRoute53();
+  const www = { name: "www", type: "A", ttl: 3600, value: "192.0.2.1", priority: null };
+  await call(api, "sync", { name: "example.com", dnssec: false, records: [www] });
+  const z = api.zoneByName("example.com");
+  // A DoH resolver (RFC 9461). The panel does not take dohpath, thus it cannot keep the record.
+  z.sets.push({ name: "_dns.example.com.", type: "SVCB", ttl: 300, values: ['1 doh.example.net. alpn="h2" dohpath="/dns-query{?dns}"'] });
+  api.requests = [];
+  const again = await call(api, "sync", { name: "example.com", dnssec: false, records: [www] });
+  assert.deepEqual(again.changes, { added: 0, changed: 0, removed: 0 });
+  assert.deepEqual(api.requests, []);
+  assert.ok(z.sets.some((s) => s.name === "_dns.example.com." && s.type === "SVCB"));
+  // The panel cannot change the record set.
+  const svcb = { name: "_dns", type: "SVCB", ttl: 3600, value: "dns.example.net alpn=dot", priority: 1 };
+  await assert.rejects(call(api, "sync", { name: "example.com", dnssec: false, records: [www, svcb] }), (e) => e.status === 422 && /SVCB record set _dns in Route 53 has a parameter that the panel does not take/.test(e.message));
+  assert.deepEqual(api.requests, []);
 });
 
 test("a change of more than 1000 records goes in more than one batch", async () => {

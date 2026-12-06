@@ -18,8 +18,10 @@ The plugin needs Node.js 22. It has no dependencies.
 
 ## What the plugin changes at DigitalOcean
 
-- The plugin changes only the record types of the panel: A, AAAA, CNAME, MX, TXT, SRV, CAA
-  and NS. Records of other types do not change.
+- The plugin changes only the record types in `types` of `plugin.json`: A, AAAA, CNAME, MX,
+  TXT, SRV, CAA and NS. DigitalOcean does not take the other record types of the panel, for
+  example HTTPS. The panel does not add records of these types to a zone at DigitalOcean.
+  Records of other types do not change.
 - The SOA record and the NS records of the domain itself do not change. DigitalOcean keeps
   them. The name servers are `ns1.digitalocean.com`, `ns2.digitalocean.com` and
   `ns3.digitalocean.com`.

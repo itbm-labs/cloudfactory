@@ -16,6 +16,21 @@
             "accountId": "01m7cqzs806nsqez0000000001",
             "accountName": "Panel Cloudflare",
             "name": "Cloudflare",
+            "types": [
+                "A",
+                "AAAA",
+                "CNAME",
+                "HTTPS",
+                "SVCB",
+                "MX",
+                "TXT",
+                "SRV",
+                "CAA",
+                "TLSA",
+                "NS",
+                "DS"
+            ],
+            "proxy": true,
             "state": "ok",
             "error": null,
             "active": false,
@@ -61,39 +76,43 @@
         "createdAt": "2026-11-12T10:00:00+00:00",
         "records": [
             {
-                "id": "01m7cqzs8007vyeq000000001x",
+                "id": "01m7cqzs8007vyeq000000001z",
                 "name": "@",
                 "type": "A",
                 "value": "198.51.100.90",
                 "ttl": 300,
                 "priority": null,
+                "proxied": false,
                 "managed": null
             },
             {
-                "id": "01m7cqzs8007vyeq000000001q",
+                "id": "01m7cqzs8007vyeq000000001s",
                 "name": "@",
                 "type": "NS",
                 "value": "ada.ns.cloudflare.com",
                 "ttl": 3600,
                 "priority": null,
+                "proxied": null,
                 "managed": "ns"
             },
             {
-                "id": "01m7cqzs8007vyeq000000001r",
+                "id": "01m7cqzs8007vyeq000000001t",
                 "name": "@",
                 "type": "NS",
                 "value": "bob.ns.cloudflare.com",
                 "ttl": 3600,
                 "priority": null,
+                "proxied": null,
                 "managed": "ns"
             },
             {
-                "id": "01m7cqzs8007vyeq000000001y",
+                "id": "01m7cqzs8007vyeq0000000020",
                 "name": "@",
                 "type": "TXT",
                 "value": "v=spf1 -all",
                 "ttl": 3600,
                 "priority": null,
+                "proxied": null,
                 "managed": null
             }
         ]

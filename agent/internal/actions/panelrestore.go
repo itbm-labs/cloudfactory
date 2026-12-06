@@ -170,18 +170,8 @@ func (d *Deps) RestorePanel(ctx context.Context, in PanelRestore) error {
 	if err := d.waitPanelDatabase(ctx); err != nil {
 		return err
 	}
-	args, err := d.panelDatabaseExec("pg_restore", "--clean", "--if-exists", "--no-owner", "--no-privileges", "--exit-on-error", "--single-transaction",
-		"--username="+quadlet.PanelDatabaseName, "--dbname="+quadlet.PanelDatabaseName)
-	if err != nil {
+	if err := d.restorePanelDatabase(ctx, staged(d.panelDumpFile()), filepath.Join(stage, "panel.sql"), panelStopUpdateSQL); err != nil {
 		return err
-	}
-	dump, err := os.Open(staged(d.panelDumpFile()))
-	if err != nil {
-		return err
-	}
-	defer dump.Close()
-	if err := d.Run.Stream(ctx, dump, nil, "runuser", args...); err != nil {
-		return fmt.Errorf("put back the panel database: %w", err)
 	}
 
 	log("Start the panel")

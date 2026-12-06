@@ -1,0 +1,74 @@
+{
+    "request": "GET /apps",
+    "status": 200,
+    "body": {
+        "data": [
+            {
+                "slug": "joomla",
+                "name": "Joomla",
+                "description": "Joomla, a content management system, with a MariaDB or PostgreSQL database. The panel installs Joomla and makes the first administrator.",
+                "publisher": "Cloudfactory",
+                "packVersion": "1.0.0",
+                "version": "6.2.1",
+                "runtimes": [
+                    {
+                        "runtime": "frankenphp",
+                        "label": "FrankenPHP",
+                        "versions": [
+                            {
+                                "version": "8.5",
+                                "imageId": "01m7cqzs80g1zfka0000000002"
+                            },
+                            {
+                                "version": "8.4",
+                                "imageId": "01m7cqzs80g1zfka0000000001"
+                            }
+                        ]
+                    },
+                    {
+                        "runtime": "apache-php-fpm",
+                        "label": "Apache + PHP-FPM",
+                        "versions": [
+                            {
+                                "version": "8.5",
+                                "imageId": "01m7cqzs80g1zfka0000000004"
+                            },
+                            {
+                                "version": "8.4",
+                                "imageId": "01m7cqzs80g1zfka0000000003"
+                            }
+                        ]
+                    }
+                ],
+                "databases": [
+                    {
+                        "engine": "mariadb",
+                        "name": "MariaDB"
+                    },
+                    {
+                        "engine": "postgresql",
+                        "name": "PostgreSQL"
+                    }
+                ],
+                "fields": [
+                    "title",
+                    "adminUser",
+                    "adminEmail"
+                ],
+                "minMemory": "256",
+                "minDisk": "1024",
+                "phpExtensions": [
+                    "intl",
+                    "gd",
+                    "zip"
+                ],
+                "adminPath": "/administrator/",
+                "available": true
+            }
+        ],
+        "meta": {
+            "appsLimit": 5,
+            "appsUsed": 0
+        }
+    }
+}

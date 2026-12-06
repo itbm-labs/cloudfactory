@@ -7,6 +7,7 @@ use App\Models\DnsZone;
 use App\Models\Import;
 use App\Models\Mailbox;
 use App\Models\MailDomain;
+use App\Models\Project;
 use App\Models\UptimeCheck;
 use App\Models\User;
 use App\Models\Website;
@@ -34,13 +35,18 @@ class Fixtures
      */
     public const PATHS = [
         '/account',
+        '/apps',
         '/audit?perPage=100',
         '/backup-policy',
+        '/brand/default/dns-template',
+        '/brand/dns-template',
         '/certificates',
         '/container-images',
         '/customers',
         '/database-engines',
         '/database-servers',
+        '/deleted-mailboxes',
+        '/deleted-websites',
         '/dns-accounts',
         '/dns-secondaries',
         '/dns-zones',
@@ -61,12 +67,14 @@ class Fixtures
         '/me/passkeys',
         '/mesh',
         '/networks',
+        '/notification-channels',
         '/notification-templates',
         '/notifications?perPage=50',
         '/pack-settings',
         '/packs',
         '/panel-backups',
         '/panel-certificate',
+        '/panel/update',
         '/php-ini-settings',
         '/plan-features',
         '/plans',
@@ -74,13 +82,17 @@ class Fixtures
         '/plugin-pages',
         '/plugin-settings',
         '/plugins',
+        '/projects',
         '/rollouts',
         '/runtime-images',
+        '/secret-accounts',
         '/server-groups',
         '/server-groups/placement',
         '/servers',
         '/setup',
+        '/storage-buckets',
         '/storage-instances',
+        '/storage-keys',
         '/team',
         '/tokens',
         '/trusted-keys',
@@ -98,6 +110,8 @@ class Fixtures
      */
     public const WEBSITE_PATHS = [
         '/websites/{id}/access',
+        '/websites/{id}/backup-downloads',
+        '/websites/{id}/backup-settings',
         '/websites/{id}/cache',
         '/websites/{id}/commands',
         '/websites/{id}/cron-jobs',
@@ -106,17 +120,22 @@ class Fixtures
         '/websites/{id}/files/content?path=%2Fpublic%2Findex.php',
         '/websites/{id}/files?path=%2F',
         '/websites/{id}/files?path=%2Fpublic',
+        '/websites/{id}/log-forwarders',
         '/websites/{id}/logs?limit=50&summary=1',
         '/websites/{id}/maintenance',
         '/websites/{id}/maintenance/page',
         '/websites/{id}/malware-scans',
         '/websites/{id}/previews',
+        '/websites/{id}/secret-references',
         '/websites/{id}/security',
         '/websites/{id}/security/events',
         '/websites/{id}/snapshots',
+        '/websites/{id}/static-copy',
         '/websites/{id}/terminal-sessions',
         '/websites/{id}/uptime-checks',
+        '/websites/{id}/visitor-stats',
         '/websites/{id}/wordpress',
+        '/websites/{id}/wordpress/users',
     ];
 
     /**
@@ -130,6 +149,8 @@ class Fixtures
         '/certificates/{id}' => Certificate::class,
         '/dns-zones/{id}' => DnsZone::class,
         '/mail/domains/{id}/logs?limit=50' => MailDomain::class,
+        '/mail/domains/{id}/sender-rules' => MailDomain::class,
+        '/projects/{id}' => Project::class,
     ];
 
     /**

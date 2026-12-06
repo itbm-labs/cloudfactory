@@ -85,7 +85,7 @@ class MailBackupController extends Controller
      * Starts a backup of a mailbox on the server of its mail domain. A scheduled backup also
      * applies the retention policy (FR-902). The panel keeps the newest manual backups.
      */
-    public static function start(JobDispatcher $jobs, Mailbox $mailbox, string $kind, string $title): AgentJob
+    public static function start(JobDispatcher $jobs, Mailbox $mailbox, string $kind, string $title, array $extra = []): AgentJob
     {
         $policy = BackupController::policy();
         $server = $mailbox->domain->server;
@@ -97,7 +97,7 @@ class MailBackupController extends Controller
             'retention' => $kind === 'scheduled'
                 ? ['daily' => (int) $policy['daily'], 'weekly' => (int) $policy['weekly'], 'monthly' => (int) $policy['monthly']]
                 : ['last' => BackupController::manualBackups()],
-        ], $title, customerId: $mailbox->customer_id);
+        ] + $extra, $title, customerId: $mailbox->customer_id);
     }
 
     /** @return array{mailboxId: string, domain: string, localPart: string} */

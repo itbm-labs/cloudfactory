@@ -6,6 +6,7 @@ import { checkImage, pauseRollout, rollBackAll, setImagePolicy, startRollout } f
 import type { Rollout, UpdatePolicy } from "../api/types";
 import { Topbar } from "../components/Layout";
 import { Card, ConfirmButton, FormError, PageHeader, Status, TableWrap } from "../components/ui";
+import { PanelUpdateCard } from "../features/PanelUpdateCard";
 import { clockTime, shortDate } from "../lib/format";
 import { POLICY_LABEL } from "../lib/labels";
 import { ServersTable } from "./ServersPage";
@@ -116,6 +117,10 @@ export function UpdatesPage() {
   };
   const rollout = state.rollout;
   const active = rollout && (rollout.state === "running" || rollout.state === "paused");
+  // The update of the panel needs the platform scope. The team roles Operator and Support do not
+  // have it. The team role Viewer only reads it.
+  const scopes = state.session.user.scopes;
+  const platform = scopes.includes("platform:read") || scopes.includes("platform:write");
   return (
     <>
       <Topbar placeholder="Search servers, images, customers and jobs">
@@ -124,6 +129,7 @@ export function UpdatesPage() {
       <main id="main" className="content content-wide">
         <PageHeader title="Images and updates" description="Every runtime is a signed container image. Roll it out in stages, check each website's health, and roll back on its own if a check fails." />
         {rollout && showRollout(rollout, dismissed) && <RolloutCard rollout={rollout} onDismiss={() => dismiss(rollout.id)} />}
+        {platform && <PanelUpdateCard canUpdate={scopes.includes("platform:write")} />}
         <Card title="Runtime images" className="mt" actions={<Link className="btn" to="/apps">Add your own image</Link>}>
           <FormError error={start.error ?? check.error} />
           <TableWrap>

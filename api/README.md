@@ -64,8 +64,11 @@ php artisan serve
 In a second terminal, start the queue worker:
 
 ```sh
-php artisan queue:work
+php artisan queue:work --queue=default,notifications
 ```
+
+The queue `notifications` has the messages to the chat and webhook channels. The worker takes
+them only when the queue `default` is empty.
 
 The development setup uses one SQLite file. A server uses PostgreSQL, because the containers
 of the panel cannot share one SQLite file. Refer to

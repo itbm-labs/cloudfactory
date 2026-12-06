@@ -21,6 +21,7 @@ use App\Services\DatabaseServers;
 use App\Services\JobDispatcher;
 use App\Services\Mesh;
 use App\Services\Networks;
+use App\Services\Projects\Projects;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -410,6 +411,8 @@ class DatabaseServerController extends Controller
             'databases' => $s->databases_count ?? $s->databases()->count(),
             // The number of databases that the plan of the database server allows.
             'maxDatabases' => $s->plan->databases,
+            // The project and the environment of the database server (docs/projects.md), or null.
+            'project' => Projects::memberOf($s),
             'createdAt' => $s->created_at?->toIso8601String(),
         ];
     }

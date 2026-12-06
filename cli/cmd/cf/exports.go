@@ -98,22 +98,31 @@ func (a *app) exports(ctx context.Context, sub string, args []string) error {
 
 // waitExport shows the progress of an export until it is ready or failed.
 func (a *app) waitExport(ctx context.Context, id string) error {
+	e, err := a.awaitExport(ctx, id)
+	if err != nil {
+		return err
+	}
+	if a.json {
+		return a.printJSON(e)
+	}
+	fmt.Fprintf(a.out, "The export %s is ready (%s). Run: cf exports download %s\n", id, exportSize(e), id)
+	return nil
+}
+
+// awaitExport shows the progress of an export, and gives the export when it is ready.
+func (a *app) awaitExport(ctx context.Context, id string) (map[string]any, error) {
 	last := ""
 	for {
 		var e map[string]any
 		if err := a.api.Do(ctx, http.MethodGet, "/exports/"+url.PathEscape(id), nil, nil, &e); err != nil {
-			return err
+			return nil, err
 		}
 		parts, _ := e["parts"].(map[string]any)
 		switch e["state"] {
 		case "ready":
-			if a.json {
-				return a.printJSON(e)
-			}
-			fmt.Fprintf(a.out, "The export %s is ready (%s). Run: cf exports download %s\n", id, exportSize(e), id)
-			return nil
+			return e, nil
 		case "failed":
-			return fmt.Errorf("the export failed: %s", cell(e["error"]))
+			return nil, fmt.Errorf("the export failed: %s", cell(e["error"]))
 		}
 		if line := fmt.Sprintf("%s of %s parts complete, %s received", cell(parts["complete"]), cell(parts["total"]), size(number(e["receivedBytes"]))); line != last && !a.json {
 			fmt.Fprintln(a.out, line)
@@ -121,7 +130,7 @@ func (a *app) waitExport(ctx context.Context, id string) error {
 		}
 		select {
 		case <-ctx.Done():
-			return ctx.Err()
+			return nil, ctx.Err()
 		case <-time.After(max(a.poll, time.Millisecond)):
 		}
 	}

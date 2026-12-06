@@ -49,7 +49,7 @@ func TestThePageCacheComesAfterTheProtection(t *testing.T) {
 	}
 	cache := handlers(t, protection, len(routes)-1)[0]
 	bypass := cache.(map[string]any)["routes"].([]any)[0].(map[string]any)
-	if jsonOf(bypass["handle"]) != `[{"handler":"reverse_proxy","headers":{"request":{"delete":["X-Cf-Firewall-Id"]}},"upstreams":[{"dial":"169.254.77.1:20001"}]}]` {
+	if jsonOf(bypass["handle"]) != `[{"handler":"reverse_proxy","headers":{"request":{"delete":["X-Cf-Firewall-Id"],"set":{"X-Cloudfactory-Static":["{http.vars.cf_static}"]}}},"upstreams":[{"dial":"169.254.77.1:20001"}]}]` {
 		t.Errorf("bypass = %s", jsonOf(bypass["handle"]))
 	}
 	match := jsonOf(bypass["match"])
@@ -64,7 +64,7 @@ func TestThePageCacheComesAfterTheProtection(t *testing.T) {
 	cached := jsonOf(handlers(t, cache, 1))
 	want := `[{"Configuration":{"DefaultCache":{"ttl":"900s"}},"handler":"cache"},` +
 		`{"handler":"headers","response":{"deferred":true,"require":{"headers":{"Set-Cookie":[]}},"set":{"Cache-Control":["no-store"]}}},` +
-		`{"handler":"reverse_proxy","headers":{"request":{"delete":["X-Cf-Firewall-Id"]}},"upstreams":[{"dial":"169.254.77.1:20001"}]}]`
+		`{"handler":"reverse_proxy","headers":{"request":{"delete":["X-Cf-Firewall-Id"],"set":{"X-Cloudfactory-Static":["{http.vars.cf_static}"]}}},"upstreams":[{"dial":"169.254.77.1:20001"}]}]`
 	if cached != want {
 		t.Errorf("cached route:\n%s\nwant:\n%s", cached, want)
 	}

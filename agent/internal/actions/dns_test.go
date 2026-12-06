@@ -29,6 +29,12 @@ func exampleZone() dnsZone {
 		{Name: "_sip._tcp", Type: "SRV", TTL: 3600, Value: "5 5060 sip.voice.example", Priority: 10},
 		{Name: "@", Type: "CAA", TTL: 3600, Value: `0 issue "letsencrypt.org"`},
 		{Name: "*.dev", Type: "A", TTL: 60, Value: "198.51.100.7"},
+		{Name: "shop", Type: "NS", TTL: 3600, Value: "ns1.shop-dns.example"},
+		{Name: "shop", Type: "DS", TTL: 3600, Value: "12345 13 2 D0BAF129E411F0ADCAB4CE8D1A821803AF18DFDB101C50269A11F61F67FEBEFF"},
+		{Name: "_443._tcp", Type: "TLSA", TTL: 3600, Value: "3 1 1 2236bc74006fa2d31e9fc6a3c62ae7056dba0722f215f68b243f81e6a733ee66"},
+		{Name: "@", Type: "HTTPS", TTL: 3600, Value: ". alpn=h3,h2 ipv4hint=203.0.113.10 ipv6hint=2001:db8::10", Priority: 1},
+		{Name: "cdn", Type: "HTTPS", TTL: 3600, Value: "cdn.provider.example"},
+		{Name: "_dns", Type: "SVCB", TTL: 3600, Value: "dns.example.net mandatory=alpn,port alpn=dot port=853", Priority: 1},
 	}}
 }
 
@@ -46,11 +52,17 @@ $TTL 3600
 @ 300 IN A 203.0.113.10
 @ 300 IN AAAA 2001:db8::10
 @ 3600 IN CAA 0 issue "letsencrypt.org"
+@ 3600 IN HTTPS 1 . alpn=h3,h2 ipv4hint=203.0.113.10 ipv6hint=2001:db8::10
 @ 3600 IN MX 10 mx1.mail.example.
 @ 3600 IN NS ns1.panel.example.
 @ 3600 IN NS ns2.panel.example.
 @ 3600 IN TXT "v=spf1 include:_spf.mail.example -all; \"quoted\" back\\slash"
+_443._tcp 3600 IN TLSA 3 1 1 2236bc74006fa2d31e9fc6a3c62ae7056dba0722f215f68b243f81e6a733ee66
+_dns 3600 IN SVCB 1 dns.example.net. mandatory=alpn,port alpn=dot port=853
 _sip._tcp 3600 IN SRV 10 5 5060 sip.voice.example.
+cdn 3600 IN HTTPS 0 cdn.provider.example.
+shop 3600 IN DS 12345 13 2 D0BAF129E411F0ADCAB4CE8D1A821803AF18DFDB101C50269A11F61F67FEBEFF
+shop 3600 IN NS ns1.shop-dns.example.
 www 3600 IN CNAME example.com.
 `
 	if got != want {
@@ -66,6 +78,20 @@ func TestRenderZoneDividesALongText(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !strings.Contains(got, `long 3600 IN TXT "`+strings.Repeat("a", 255)+`" "`+strings.Repeat("b", 45)+`"`+"\n") {
+		t.Errorf("zone file:\n%s", got)
+	}
+}
+
+// The panel refuses a DS record with no NS record of the same name. The agent writes such a
+// record: Knot loads it, and the other zones of the job still go to the DNS server.
+func TestRenderZoneWritesADsRecordWithNoNsRecord(t *testing.T) {
+	z := exampleZone()
+	z.Records[10].Name = "lab"
+	got, err := renderZone(z)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(got, "shop 3600 IN DS 12345 13 2 ") || strings.Contains(got, "shop 3600 IN NS") {
 		t.Errorf("zone file:\n%s", got)
 	}
 }
@@ -98,7 +124,17 @@ func TestRenderZoneRefusesValuesOutsideTheRules(t *testing.T) {
 		"an SRV value with no port":     func(z *dnsZone) { z.Records[7].Value = "5 sip.voice.example" },
 		"a CAA value with a quote":      func(z *dnsZone) { z.Records[8].Value = `0 issue "a" "b"` },
 		"a CAA value with a backslash":  func(z *dnsZone) { z.Records[8].Value = `0 issue "a\"` },
-		"a key that is not a PEM key":   func(z *dnsZone) { z.Keys = []dnssecKey{{Key: "key", Tag: 1, State: keyActive}} },
+		"a DS record of the zone":       func(z *dnsZone) { z.Records[11].Name = "@" },
+		"a DS record with SHA-1":        func(z *dnsZone) { z.Records[11].Value = "12345 13 1 D0BAF129E411F0ADCAB4CE8D1A821803AF18DFDB" },
+		"a TLSA record with no port":    func(z *dnsZone) { z.Records[12].Name = "www" },
+		"a TLSA value with a line":      func(z *dnsZone) { z.Records[12].Value += "\n@ 60 IN A 192.0.2.1" },
+		"SvcParams in alias mode":       func(z *dnsZone) { z.Records[14].Value += " alpn=h2" },
+		"a SvcParam two times":          func(z *dnsZone) { z.Records[13].Value += " alpn=h2" },
+		"a SvcParam with a quote":       func(z *dnsZone) { z.Records[13].Value = `. alpn="h2"` },
+		"a mandatory key that is not there": func(z *dnsZone) {
+			z.Records[15].Value = "dns.example.net mandatory=ech alpn=dot port=853"
+		},
+		"a key that is not a PEM key": func(z *dnsZone) { z.Keys = []dnssecKey{{Key: "key", Tag: 1, State: keyActive}} },
 		"two keys with the same tag": func(z *dnsZone) {
 			k := testKey(t, keyActive)
 			z.Keys = []dnssecKey{k, k}

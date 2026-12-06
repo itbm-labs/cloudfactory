@@ -79,7 +79,7 @@ class MailClusterController extends Controller
                 ! in_array(ServerRole::Email->value, $server->roles ?? [], true) => 'Give the server the email role first.',
                 $server->mail_cluster_id !== null => 'This server is a member of a mail cluster.',
                 $server->mail_hostname !== null => 'This server has a mail server with its own data. The panel cannot move that data into a cluster.',
-                $server->state === 'offline' => 'This server is offline.',
+                in_array($server->state, Server::DOWN, true) => 'This server is offline.',
                 default => null,
             };
             if ($problem !== null) {

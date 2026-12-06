@@ -8,11 +8,15 @@ use App\Models\AgentJob;
 use App\Models\GitSource;
 use App\Models\Server;
 use App\Models\Website;
+use App\Services\Backups\BackupDownloads;
 use App\Services\Backups\PanelBackups;
 use App\Services\Certificates\Certificates;
 use App\Services\Dns\Secondaries;
 use App\Services\Dns\Zones;
 use App\Services\Packs\Packs;
+use App\Services\Projects\Variables;
+use App\Services\Secrets\Secrets;
+use App\Services\Storage\StorageKeys;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Http\Client\RequestException;
@@ -36,13 +40,15 @@ class AgentClient
     {
         $server = $job->server;
         $payload = $job->payload;
+        // One time limit for all reads of the secret managers of this send.
+        $secrets = app(Secrets::class);
 
         self::connection($server)
             ->acceptJson()
             ->withHeaders(['Connect-Protocol-Version' => '1'])
             ->post('/'.self::SERVICE.'/'.$job->action->value, [
                 'jobId' => $job->id,
-                ...self::withWebsiteValues($job, $payload),
+                ...self::withWebsiteValues($job, $payload, $secrets),
                 // The pages of the brand and the maintenance mode, with their current values.
                 ...WebsiteEdge::forJob($job),
                 // The secrets of a mail cluster are not in the job.
@@ -52,6 +58,8 @@ class AgentClient
                 ...Zones::keysFor($job),
                 // The secondary DNS servers and their TSIG secrets are not in the job either.
                 ...Secondaries::forAgent($job),
+                // The S3 keys of a storage instance, with their secret keys, are not in the job.
+                ...StorageKeys::forAgent($job),
                 // The credentials of the object storage and the password of the repository are not
                 // in the job. The panel adds the current values each time that it sends the job.
                 // Second audit, finding F08: a server with its own key gets that key only.
@@ -64,13 +72,16 @@ class AgentClient
                 // The certificates from the panel and their private keys are not in the job. The
                 // agent gets the certificates that the server must have when the panel sends the job.
                 ...($job->action === AgentAction::SetCertificates ? ['certificates' => app(Certificates::class)->forAgent($server)] : []),
+                // G04: a job of a recovery reads the repository of the lost server.
                 ...($job->action->usesBackupRepository() ? ['credentials' => (object) [
-                    ...BackupController::credentialsFor($server),
-                    'RESTIC_PASSWORD' => $server->backupPassword(),
+                    ...BackupController::credentialsFor($repository = ServerRecoveries::repositoryOf($job) ?? $server),
+                    'RESTIC_PASSWORD' => $repository->backupPassword(),
                 ]] : []),
                 // G05: a backup of the panel gets the shared key, and no password.
                 ...PanelBackups::credentialsFor($job),
-                ...($job->action === AgentAction::Deploy ? self::deploySecrets($job) : []),
+                // G18: the download of a backup reads the repository of its server.
+                ...BackupDownloads::credentialsFor($job, $server),
+                ...($job->action === AgentAction::Deploy ? self::deploySecrets($job, $secrets) : []),
                 // The ticket of the terminal relay is not in the job either.
                 ...($job->action === AgentAction::OpenTerminal ? TerminalTickets::forAgent($job, $server) : []),
             ])
@@ -87,7 +98,7 @@ class AgentClient
      * @param  array<string, mixed>  $payload
      * @return array<string, mixed>
      */
-    private static function withWebsiteValues(AgentJob $job, array $payload): array
+    private static function withWebsiteValues(AgentJob $job, array $payload, Secrets $secrets): array
     {
         if ($job->action === AgentAction::SetWebsiteSecurity && $job->website_id) {
             $website = Website::whereKey($job->website_id)->first();
@@ -98,7 +109,9 @@ class AgentClient
             return $payload;
         }
         $website = Website::whereKey($job->website_id)->first();
-        $variables = $website?->variables() ?? [];
+        // The variables of the project of the website, of its environment and of the website,
+        // with the values of the references to secret managers.
+        $variables = $website ? Variables::forAgent($website, $secrets) : [];
         if ($variables) {
             $payload['website']['environment'] = (object) $variables;
         }
@@ -121,7 +134,7 @@ class AgentClient
      *
      * @return array<string, mixed>
      */
-    private static function deploySecrets(AgentJob $job): array
+    private static function deploySecrets(AgentJob $job, Secrets $secrets): array
     {
         $source = GitSource::where('website_id', $job->website_id)->first();
         if (! $source) {
@@ -130,7 +143,8 @@ class AgentClient
 
         return [
             'deployKey' => self::deployKeyFor($source),
-            'secrets' => (object) ($source->secrets ?? []),
+            // With the values of the references to secret managers (docs/secret-managers.md).
+            'secrets' => (object) $secrets->forBuild($source),
         ];
     }
 

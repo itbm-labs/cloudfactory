@@ -1,0 +1,14 @@
+{
+    "request": "GET /websites/01m7cqzs80jjfnwd0000000001/static-copy",
+    "status": 200,
+    "body": {
+        "staticCopy": {
+            "serving": true,
+            "publishedAt": "2026-11-14T08:00:00+00:00",
+            "files": 214,
+            "destinationUrl": "https://acme.example.com/"
+        },
+        "wordpress": true,
+        "panelOnly": false
+    }
+}

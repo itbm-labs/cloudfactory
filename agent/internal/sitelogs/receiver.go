@@ -37,6 +37,10 @@ const (
 type Receiver struct {
 	Addr  string
 	Store *Store
+	// Taps get each entry after the receiver reads it, for example the log forwarding
+	// (logship.Manager.Access). A tap must not block the receiver: it copies the entry and
+	// returns at once.
+	Taps []func(site string, a Access)
 	// Flush is the time between two writes to the store. 0 means one second.
 	Flush time.Duration
 	// Prune is the time between two removals of old files. 0 means one hour.
@@ -192,6 +196,9 @@ func (r *Receiver) Receive(line []byte) {
 	site, a, err := ParseCaddy(line, r.now())
 	if err != nil {
 		return
+	}
+	for _, tap := range r.Taps {
+		tap(site, a)
 	}
 	select {
 	case r.queue <- queued{site: site, line: a.Line()}:

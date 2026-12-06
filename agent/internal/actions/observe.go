@@ -33,11 +33,13 @@ type observer struct {
 	cgroups map[string]string
 
 	disk map[string]int64
-	// image is true for each website that has a disk image.
-	image    map[string]bool
-	diskAt   time.Time
-	domains  []panel.DomainState
-	domainAt time.Time
+	// image is true for each website that has a disk image. imageInodes is the number of
+	// inodes of the disk image of each website, and 0 when the agent does not know it.
+	image       map[string]bool
+	imageInodes map[string]int64
+	diskAt      time.Time
+	domains     []panel.DomainState
+	domainAt    time.Time
 	// domainRun is open while a check of the domains is in progress.
 	domainRun chan struct{}
 	dbSizes   []panel.DatabaseSize
@@ -128,28 +130,31 @@ func (d *Deps) FillReport(ctx context.Context, r *panel.Report) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	if o.cpu == nil {
-		o.cpu, o.cgroups, o.disk, o.image = map[string]cpuSample{}, map[string]string{}, map[string]int64{}, map[string]bool{}
+		o.cpu, o.cgroups, o.disk, o.image, o.imageInodes = map[string]cpuSample{}, map[string]string{}, map[string]int64{}, map[string]bool{}, map[string]int64{}
 	}
 	now := time.Now()
 	// walk is true when this report measures the directories again.
 	walk := now.Sub(o.diskAt) > diskEvery
 	if walk {
 		clear(o.image)
+		clear(o.imageInodes)
 		for _, s := range sites {
 			// A website with a disk image: the kernel gives the use, and the agent does not
 			// read the files.
 			st := d.siteDiskState(ctx, s.UnixUser, true)
-			o.disk[s.ID], o.image[s.ID] = max(st.Used, 0), st.Known
+			o.disk[s.ID], o.image[s.ID], o.imageInodes[s.ID] = max(st.Used, 0), st.Known, st.Inodes
 		}
 		o.diskAt = now
 	}
 	traffic := d.trafficSince(ctx)
 	for _, s := range sites {
-		// A website that the server got after the last measurement.
+		// A website that the server got after the last measurement, or whose disk changed
+		// (forgetDisk).
 		if _, ok := o.image[s.ID]; !ok {
-			o.image[s.ID] = d.siteDiskState(ctx, s.UnixUser, false).Known
+			st := d.siteDiskState(ctx, s.UnixUser, false)
+			o.image[s.ID], o.imageInodes[s.ID] = st.Known, st.Inodes
 		}
-		u := panel.Usage{ID: s.ID, DiskBytes: o.disk[s.ID]}
+		u := panel.Usage{ID: s.ID, DiskBytes: o.disk[s.ID], LimitsNotApplied: d.limitsNotApplied(s)}
 		// The traffic of all domains of the website, also the redirect domains.
 		for _, dom := range s.Website.GetDomains() {
 			t := traffic[strings.ToLower(dom.GetName())]
@@ -194,6 +199,8 @@ func (d *Deps) FillReport(ctx context.Context, r *panel.Report) {
 	r.Packs = d.PackStates()
 	// The agent runs WP-CLI for the WordPress sites (FR-206).
 	r.Features = append(r.Features, "wordpress")
+	// The agent installs the apps of app packs (appinstall.go).
+	r.Features = append(r.Features, "apps")
 	r.Certificates = d.certificateStates(ctx)
 	if d.ValkeyBackups {
 		r.Features = append(r.Features, "valkey-backups")
@@ -209,7 +216,7 @@ func (d *Deps) FillReport(ctx context.Context, r *panel.Report) {
 	// SetDatabaseServer with transfer).
 	r.Features = append(r.Features, "transfers")
 	r.DatabaseInstances = true
-	r.Services = append(r.Services, d.firewallService(ctx), d.helperService(), d.quotaService(sites), d.diskService())
+	r.Services = append(r.Services, d.firewallService(ctx), d.helperService(), d.quotaService(sites), d.ioLimitService(sites), d.diskService())
 	r.Mail = d.mailReport(ctx)
 }
 
@@ -357,6 +364,92 @@ func (d *Deps) quotaService(sites []*Site) panel.Service {
 	}
 	return panel.Service{Name: "disk-quotas", State: "stopped", Optional: true,
 		Detail: fmt.Sprintf("User quotas are off on the file system of the websites. Websites with a disk limit and no disk image: %d of %d. This server does not apply the disk limit of these websites. Only a new website gets a disk image.", none, limited) + guide}
+}
+
+// limitsNotApplied gives the limits of a website that the server does not apply now, as the
+// names of the limits in the panel, in alphabetical order. A limit of 0 is no limit, and the
+// server applies it. A files limit of 0 is the limit from the disk limit. The caller holds
+// the lock of the observations.
+//
+//   - The disk limit needs a user quota (QuotaMount) or a disk image.
+//   - The disk speed and the disk operations need the loop device of a disk image, or the
+//     block device of the directory of the websites (ioDevice).
+//   - The files limit needs a user quota on the file system of the websites for a website
+//     with a directory. For a website with a disk image, it needs as many inodes in the image
+//     (setSiteInodes). The image has one inode for each 4 KiB, and a file system cannot get
+//     more inodes later. Thus a files limit that is larger than one file for each 4 KiB, or
+//     the smallest files limit of a small image, is not applied. An image with an unknown
+//     number of inodes has no note.
+func (d *Deps) limitsNotApplied(s *Site) []string {
+	l := s.Website.GetLimits()
+	image, inodes := d.obs.image[s.ID], d.obs.imageInodes[s.ID]
+	out := []string{}
+	if l.GetDiskBytes() > 0 && d.QuotaMount == "" && !image {
+		out = append(out, "diskBytes")
+	}
+	noDevice := !image && d.BlockDevice == ""
+	if l.GetDiskIoBytesPerSecond() > 0 && noDevice {
+		out = append(out, "diskIoBytesPerSecond")
+	}
+	if l.GetDiskIops() > 0 && noDevice {
+		out = append(out, "diskIops")
+	}
+	files := l.GetInodes()
+	if files <= 0 {
+		files = host.InodeLimit(l.GetDiskBytes())
+	}
+	if files > 0 {
+		if image && inodes > 0 && files > inodes || !image && d.QuotaMount == "" {
+			out = append(out, "inodes")
+		}
+	}
+	return out
+}
+
+// forgetDisk makes the next status report read the disk of a website again. A new disk limit
+// changes the size and the inodes of a disk image.
+func (d *Deps) forgetDisk(id string) {
+	d.obs.mu.Lock()
+	defer d.obs.mu.Unlock()
+	delete(d.obs.image, id)
+	delete(d.obs.imageInodes, id)
+}
+
+// ioLimitService reports the disk speed and the disk operations limits of the websites. A
+// server can operate without them. The caller holds the lock of the observations.
+//
+// The part is stopped when a website with one of these limits does not get it, or when a new
+// website would not get it: the directory of the websites is not on a block device that the
+// agent found, and a new website gets no disk image.
+func (d *Deps) ioLimitService(sites []*Site) panel.Service {
+	running := panel.Service{Name: "disk-io-limits", State: "running", Optional: true}
+	if d.BlockDevice != "" {
+		return running
+	}
+	stopped := func(detail string) panel.Service {
+		return panel.Service{Name: "disk-io-limits", State: "stopped", Optional: true, Detail: detail}
+	}
+	const cause = "The file system of the websites is not on a block device that the agent can find, for example a ZFS file system or a file system of a container host. The websites with a directory thus get no disk speed and disk operations limits. A website with a disk image gets them on the loop device of its image."
+	const fix = " To apply the limits to each website, put the directory of the websites on a file system of a disk or of an LVM volume, and start the agent again. At its start, the agent applies the limits to each website with a directory. Refer to \"Disk quotas\" in the installation guide."
+	limited, none := 0, 0
+	for _, s := range sites {
+		l := s.Website.GetLimits()
+		if l.GetDiskIoBytesPerSecond() <= 0 && l.GetDiskIops() <= 0 {
+			continue
+		}
+		limited++
+		if !d.obs.image[s.ID] {
+			none++
+		}
+	}
+	if none > 0 {
+		return stopped(cause + fmt.Sprintf(" Websites with a disk speed or a disk operations limit and no disk image: %d of %d. This server does not apply these limits to them.", none, limited) + fix)
+	}
+	// A new website gets a disk image only with no user quotas and with loop devices.
+	if d.QuotaMount != "" || !d.loopDevices() {
+		return stopped(cause + " A new website gets no disk image on this server, so it gets no disk speed and disk operations limits." + fix)
+	}
+	return running
 }
 
 // cgroupUse reads the memory, CPU and process use of a website from the cgroup of its service.

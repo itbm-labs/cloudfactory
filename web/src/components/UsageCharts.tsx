@@ -2,9 +2,11 @@ import { AlertTriangle, OctagonAlert } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { useLoad, useStore } from "../api/hooks";
+import { limitNotApplied } from "../api/selectors";
 import { readUsage } from "../api/store";
 import type { UsageAlert, UsageHistory, UsagePoint, UsageRange, UsageSubject } from "../api/types";
-import { bytes, relativeTime } from "../lib/format";
+import { bytes, nextMonthUtc, relativeTime } from "../lib/format";
+import { DISK_LIMIT_NOT_APPLIED } from "../lib/labels";
 import { Card, FormError, Meter, Tabs } from "./ui";
 
 export const RANGES: { id: UsageRange; label: string }[] = [
@@ -65,6 +67,8 @@ interface ChartProps {
   top?: number;
   /** The text next to the title, for example the current value. */
   summary?: string;
+  /** A warning below the title, for example a limit that the server does not apply. */
+  note?: string;
 }
 
 /** A "nice" top of a scale: 1, 2, 2.5 or 5 times a power of 10, in the units of the format. */
@@ -85,7 +89,7 @@ const PAD = { top: 10, right: 12, bottom: 24, left: 64 };
  * One graph of a usage history: a line of the average, or bars of the traffic. A dashed line
  * shows the limit. Hover or focus shows the values of a point.
  */
-export function UsageChart({ title, history, series, format, kind = "line", limit, limitLabel, top, summary }: ChartProps) {
+export function UsageChart({ title, history, series, format, kind = "line", limit, limitLabel, top, summary, note }: ChartProps) {
   const box = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(560);
   const [hover, setHover] = useState<number | null>(null);
@@ -104,9 +108,11 @@ export function UsageChart({ title, history, series, format, kind = "line", limi
   const scaleTop = top ?? niceTop(Math.max(...known, limit && limit <= Math.max(...known, 0) * 3 ? limit : 0, 0) * 1.1, format === bytes);
   const plotW = width - PAD.left - PAD.right;
   const plotH = HEIGHT - PAD.top - PAD.bottom;
-  const x = (i: number) => PAD.left + (n <= 1 ? plotW / 2 : (i / (n - 1)) * plotW);
-  const y = (v: number) => PAD.top + plotH - (Math.min(v, scaleTop) / scaleTop) * plotH;
   const slot = plotW / Math.max(1, n);
+  // A line goes from edge to edge. A bar stays in its slot, so that a few wide bars do not
+  // cover the axis.
+  const x = (i: number) => PAD.left + (kind === "bars" ? (i + 0.5) * slot : n <= 1 ? plotW / 2 : (i / (n - 1)) * plotW);
+  const y = (v: number) => PAD.top + plotH - (Math.min(v, scaleTop) / scaleTop) * plotH;
 
   // The line has a gap where a point has no report.
   const segments: string[] = [];
@@ -131,7 +137,8 @@ export function UsageChart({ title, history, series, format, kind = "line", limi
     const rect = box.current?.querySelector("svg")?.getBoundingClientRect();
     if (!rect || n === 0) return null;
     const px = ((clientX - rect.left) / rect.width) * width;
-    return Math.max(0, Math.min(n - 1, Math.round(((px - PAD.left) / plotW) * (n - 1))));
+    const i = kind === "bars" ? Math.floor((px - PAD.left) / slot) : Math.round(((px - PAD.left) / plotW) * (n - 1));
+    return Math.max(0, Math.min(n - 1, i));
   };
   const tip = hover !== null ? points[hover] : null;
   const hv = hover !== null ? values[hover] : null;
@@ -144,6 +151,7 @@ export function UsageChart({ title, history, series, format, kind = "line", limi
         <h3>{title}</h3>
         {summary !== undefined ? <span className="muted">{summary}</span> : last !== undefined && <span className="muted">{limit ? `${format(last)} of ${format(limit)}` : format(last)}</span>}
       </div>
+      {note && <p className="note-warning usage-chart-note">{note}</p>}
       <div
         className="usage-plot"
         ref={box}
@@ -240,7 +248,7 @@ export const ALERT_ADVICE: Record<UsageAlert["resource"], string> = {
   cpu: "Requests can become slow. Look for slow pages or a busy background task, or move to a plan with more vCPUs.",
   memory: "At the limit, the website stops a process to free memory. Lower the memory of the app, or move to a plan with more memory.",
   disk: "At the limit, the website cannot write files and uploads fail. Remove old files and backups, or move to a plan with more disk space.",
-  bandwidth: "The panel does not stop the website at the limit. Your provider can ask you to move to a larger plan.",
+  bandwidth: "At the limit, visitors see a page that says that the website is not available, until the next month starts. Move to a plan with more bandwidth before the limit.",
   processes: "At the limit, the website cannot start new processes. Look for processes that do not stop.",
   storage: "When the mailbox is full, the mail server refuses new mail. Remove old mail, or make the mailbox larger.",
 };
@@ -253,7 +261,9 @@ export function UsagePanel({ subject, id }: { subject: UsageSubject; id: string 
   const [range, setRange] = useState<UsageRange>("24h");
   const usage = useLoad(() => readUsage(subject, id, range), [subject, id, range]);
   const h = usage.data;
-  const owner = useStore().session.user.role === "owner";
+  const state = useStore();
+  const owner = state.session.user.role === "owner";
+  const website = subject === "website" ? state.websites.find((w) => w.id === id) : undefined;
 
   return (
     <Card title="Usage" actions={<Tabs label="Time range" current={range} onSelect={(r) => setRange(r as UsageRange)} items={RANGES} />}>
@@ -263,7 +273,7 @@ export function UsagePanel({ subject, id }: { subject: UsageSubject; id: string 
         {h && (
           <div aria-busy={usage.loading}>
             <AlertNotices alerts={h.alerts} />
-            {subject === "website" && h.bandwidth && <BandwidthMeter used={h.bandwidth.bytes} limit={h.bandwidth.limitBytes} month={h.bandwidth.month} owner={owner} />}
+            {subject === "website" && h.bandwidth && <BandwidthMeter used={h.bandwidth.bytes} limit={h.bandwidth.limitBytes} month={h.bandwidth.month} owner={owner} blocked={!!website?.bandwidthBlocked} />}
             <div className="usage-grid-charts">
               {subject === "server" ? (
                 <>
@@ -279,7 +289,8 @@ export function UsagePanel({ subject, id }: { subject: UsageSubject; id: string 
                       limit={(h.limits?.vcpus ?? 0) * 100} />
                   )}
                   <UsageChart title="Memory" history={h} series={{ values: value(h.points, "memoryBytes"), max: value(h.points, "memoryMaxBytes") }} format={bytes} limit={h.limits?.memoryBytes} />
-                  <UsageChart title="Disk" history={h} series={{ values: value(h.points, "diskBytes") }} format={bytes} limit={h.limits?.diskBytes} />
+                  <UsageChart title="Disk" history={h} series={{ values: value(h.points, "diskBytes") }} format={bytes} limit={h.limits?.diskBytes}
+                    note={website && limitNotApplied(website, "diskBytes") ? DISK_LIMIT_NOT_APPLIED : undefined} />
                   {subject === "website" && <TrafficChart h={h} title="Traffic" />}
                 </>
               )}
@@ -310,13 +321,14 @@ function TrafficChart({ h, title }: { h: UsageHistory; title: string }) {
   );
 }
 
-function BandwidthMeter({ used, limit, month, owner }: { used: number; limit: number; month: string; owner: boolean }) {
+function BandwidthMeter({ used, limit, month, owner, blocked }: { used: number; limit: number; month: string; owner: boolean; blocked: boolean }) {
   const name = new Date(`${month}-01T00:00:00Z`).toLocaleDateString("en-GB", { month: "long", year: "numeric", timeZone: "UTC" });
   const share = limit > 0 ? used / limit : 0;
   return (
     <div className="resource usage-bandwidth">
       <div className="row"><span>Bandwidth in {name}</span><span>{limit > 0 ? `${bytes(used)} of ${bytes(limit)}` : `${bytes(used)} · no limit`}</span></div>
-      {limit > 0 && <Meter value={share} label={`Bandwidth in ${name}: ${bytes(used)} of ${bytes(limit)}`} tone={share >= 0.95 ? "danger" : share >= 0.8 ? "warning" : undefined} />}
+      {limit > 0 && <Meter value={share} label={`Bandwidth in ${name}: ${bytes(used)} of ${bytes(limit)}`} tone={blocked || share >= 0.95 ? "danger" : share >= 0.8 ? "warning" : undefined} />}
+      {blocked && <p className="note-warning" style={{ marginTop: 6 }}>The edge proxy blocks the visitors of the website until {nextMonthUtc()} (UTC).</p>}
       {limit > 0 && share >= 0.8 && <p className="muted small" style={{ marginTop: 6 }}>The count starts again on the first day of each month. {owner ? "To get more, ask your provider for a larger plan." : "To give more, change the plan on the Settings tab."}</p>}
     </div>
   );

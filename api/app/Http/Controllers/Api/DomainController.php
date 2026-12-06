@@ -14,6 +14,7 @@ use App\Services\Audit;
 use App\Services\Dns\Zones;
 use App\Services\DomainPolicy;
 use App\Services\JobDispatcher;
+use App\Services\LogForwarding;
 use App\Services\Plugins\Hooks;
 use App\Validation\Input;
 use Illuminate\Http\JsonResponse;
@@ -102,6 +103,7 @@ class DomainController extends Controller
             $website->update(['name' => $domain->name]);
         });
         $job = $this->addRoute($website->fresh(), $domain->fresh());
+        app(LogForwarding::class)->websiteRenamed($website->fresh());
         Audit::record($request, 'Made domain primary', "{$website->name} {$name}", $website->customer_id);
 
         return response()->json(['website' => new WebsiteResource($website->fresh(['image', 'domains', 'server'])), 'job' => new JobResource($job)], 202);
@@ -203,6 +205,7 @@ class DomainController extends Controller
             } while (Website::where('name', $parked)->exists() || Domain::where('name', $parked)->exists());
             $domain->update(['name' => $parked, 'verified_at' => null]);
             $website->update(['name' => $parked]);
+            app(LogForwarding::class)->websiteRenamed($website);
             Audit::record($request, 'Parked website, because a different customer proved control of its domain', "{$name} → {$parked}", $website->customer_id);
         } else {
             $domain->delete();

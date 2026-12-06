@@ -76,6 +76,36 @@ class UsageTest extends TestCase
         $this->assertSame('2026-12', $this->site->fresh()->bandwidth_month);
     }
 
+    public function test_a_report_gives_the_limits_that_the_server_does_not_apply(): void
+    {
+        $this->assertNull($this->site->fresh()->limits_not_applied);
+
+        // The panel keeps the known limits only, sorted and with no duplicates.
+        $this->report(['limitsNotApplied' => ['inodes', 'diskIops', 'bandwidthBytes', 'inodes', 'diskBytes', 'diskIoBytesPerSecond']]);
+        $this->assertSame(['diskBytes', 'diskIoBytesPerSecond', 'diskIops', 'inodes'], $this->site->fresh()->limits_not_applied);
+        // The list is not a part of the resource use.
+        $this->assertArrayNotHasKey('limitsNotApplied', $this->site->fresh()->usage);
+
+        $this->report(['limitsNotApplied' => ['inodes']]);
+        $this->assertSame(['inodes'], $this->site->fresh()->limits_not_applied);
+
+        // The server applies all limits.
+        $this->report(['limitsNotApplied' => []]);
+        $this->assertSame([], $this->site->fresh()->limits_not_applied);
+        $this->report(['limitsNotApplied' => null]);
+        $this->assertSame([], $this->site->fresh()->limits_not_applied);
+
+        // A report without the list does not change it.
+        $this->site->update(['limits_not_applied' => ['diskBytes']]);
+        $this->report();
+        $this->assertSame(['diskBytes'], $this->site->fresh()->limits_not_applied);
+
+        $this->asLocalAgent('cfa_secret')->postJson('/api/agent/v1/report', [
+            'agentVersion' => '0.1.0',
+            'websites' => [['id' => $this->site->id, 'limitsNotApplied' => [['inodes']]]],
+        ])->assertJsonValidationErrors('websites.0.limitsNotApplied.0');
+    }
+
     public function test_the_graph_has_a_point_for_each_step_and_a_gap_with_no_report(): void
     {
         $this->travelTo(Carbon::parse('2026-11-15 10:01:00', 'UTC'));

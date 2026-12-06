@@ -23,6 +23,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	agentv1 "github.com/itbm/cloudfactory/agent/gen/cloudfactory/agent/v1"
+	"github.com/itbm/cloudfactory/agent/internal/appunpack"
 	"github.com/itbm/cloudfactory/agent/internal/jobs"
 	"github.com/itbm/cloudfactory/agent/internal/migrate"
 	"github.com/itbm/cloudfactory/agent/internal/validate"
@@ -42,8 +43,9 @@ import (
 
 // Limits of an import.
 const (
-	// importReserve is the free disk space that a download leaves on the file system.
-	importReserve = 2 << 30
+	// importReserve is the free disk space that a download leaves on the file system. The
+	// download and the unpack of the archives of an app leave the same space.
+	importReserve = appunpack.DiskReserve
 	// importIdle is the longest time with no data while a download operates.
 	importIdle = 2 * time.Minute
 	// maxImportMessage is the largest message that an import copies.
@@ -258,34 +260,6 @@ func (d *Deps) downloadURL(ctx context.Context, raw string, w io.Writer) error {
 	return nil
 }
 
-// blockedRanges are address ranges that are not on the internet, in addition to the private,
-// loopback and link-local ranges.
-var blockedRanges = []netip.Prefix{
-	netip.MustParsePrefix("0.0.0.0/8"),
-	netip.MustParsePrefix("100.64.0.0/10"),
-	netip.MustParsePrefix("192.0.0.0/24"),
-	netip.MustParsePrefix("198.18.0.0/15"),
-	netip.MustParsePrefix("240.0.0.0/4"),
-	netip.MustParsePrefix("64:ff9b::/96"),
-	netip.MustParsePrefix("64:ff9b:1::/48"),
-	netip.MustParsePrefix("2001:db8::/32"),
-}
-
-// publicAddress reports whether an import can download from an address. A URL from a
-// customer must not reach the services of the server or of its private network.
-func publicAddress(ip netip.Addr) bool {
-	ip = ip.Unmap()
-	if !ip.IsGlobalUnicast() || ip.IsPrivate() || ip.IsLoopback() || ip.IsLinkLocalUnicast() {
-		return false
-	}
-	for _, p := range blockedRanges {
-		if p.Contains(ip) {
-			return false
-		}
-	}
-	return true
-}
-
 var (
 	publicOnce   sync.Once
 	publicClient *http.Client
@@ -302,7 +276,7 @@ func publicHTTP() *http.Client {
 				return err
 			}
 			ip, err := netip.ParseAddr(host)
-			if err != nil || !publicAddress(ip) {
+			if err != nil || !validate.PublicAddress(ip) {
 				return fmt.Errorf("the address %s is not a public address", host)
 			}
 			return nil
@@ -452,7 +426,7 @@ func (d *Deps) ImportDatabase(req *agentv1.ImportDatabaseRequest) (jobs.Job, err
 			if err != nil {
 				return err
 			}
-			return d.restoreDump(ctx, srv, name, func(ctx context.Context, client []string) error {
+			return d.restoreDump(ctx, srv, name, nil, func(ctx context.Context, client []string) error {
 				return migrate.WithMember(ctx, a, member, func(r io.Reader) error {
 					dump := importDump(r)
 					if f := drv.dumpFilter(); f != nil {

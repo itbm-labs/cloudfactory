@@ -15,9 +15,11 @@ use App\Plans\PlanFeatures;
 use App\Services\Audit;
 use App\Services\Deploys\PullRequest;
 use App\Services\Previews;
+use App\Services\Projects\Projects;
 use App\Validation\Input;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -29,7 +31,7 @@ class PreviewController extends Controller
 {
     use Concerns;
 
-    public function __construct(private Previews $previews) {}
+    public function __construct(private Previews $previews, private Projects $projects) {}
 
     public function index(Request $request, string $websiteId): JsonResponse
     {
@@ -59,13 +61,34 @@ class PreviewController extends Controller
             $this->previews->checkDomain($website, $domain);
         }
         $was = $source->previews;
-        $source->update([
-            'previews' => $enabled,
-            'preview_domain' => $domain ?: null,
-            'preview_limit' => $data['limit'] ?? $source->preview_limit,
-            'preview_environment' => array_key_exists('copyEnvironment', $data) ? filter_var($data['copyEnvironment'], FILTER_VALIDATE_BOOLEAN) : $source->preview_environment,
-        ]);
-        if ($was && ! $enabled) {
+        $copy = array_key_exists('copyEnvironment', $data) ? filter_var($data['copyEnvironment'], FILTER_VALIDATE_BOOLEAN) : $source->preview_environment;
+        $realign = $copy !== $source->preview_environment;
+        // The previews go off: the panel removes them after the change.
+        $removes = $was && ! $enabled;
+        DB::transaction(function () use ($source, $enabled, $domain, $data, $copy, $realign, $removes, $website) {
+            $source->update([
+                'previews' => $enabled,
+                'preview_domain' => $domain ?: null,
+                'preview_limit' => $data['limit'] ?? $source->preview_limit,
+                'preview_environment' => $copy,
+            ]);
+            if (! $realign) {
+                return;
+            }
+            // The previews follow the setting at once (docs/projects.md), also when the panel
+            // removes them: a preview whose removal fails is then in the correct environment.
+            // With the setting off, a preview loses the variables of the website, and leaves the
+            // environment of the website.
+            $changes = Previews::realign($website, clear: ! $copy);
+            if ($removes) {
+                return;
+            }
+            // Each preview whose variables change gets a new container.
+            Projects::checkCounts($changes, 'copyEnvironment');
+            Projects::refuseMoving($changes);
+            $this->projects->apply($changes, 'Apply environment variables');
+        });
+        if ($removes) {
             $this->previews->removeAll($website, $request);
         }
         Audit::record($request, match (true) {

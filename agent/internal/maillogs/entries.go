@@ -2,6 +2,7 @@ package maillogs
 
 import (
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -53,7 +54,9 @@ type Entry struct {
 	client bool
 	// addressed are the addresses that the client of the message sent in RCPT TO. The mail
 	// server changes an alias or a forwarder to its destinations: the destinations are not
-	// in addressed. known is false when the Builder does not have the start of the message.
+	// in addressed. It changes an address that does not exist to the catch-all address before
+	// the log has it: the catch-all address is in addressed (Query.CatchAll). known is false
+	// when the Builder does not have the start of the message.
 	addressed []string
 	known     bool
 }
@@ -130,6 +133,7 @@ var rules = map[string]rule{
 	"queue.message-queued":               {status: Accepted, remote: remoteClient, ends: true},
 	"queue.quota-exceeded":               {status: Refused, remote: remoteClient, session: true, ends: true},
 	"queue.rate-limit-exceeded":          {status: Deferred},
+	"sieve.action-reject":                {status: Refused, remote: remoteClient, session: true, need: "script"},
 	"smtp.mail-from-unauthorized":        {status: Refused, remote: remoteClient, session: true},
 	"smtp.mailbox-does-not-exist":        {status: Refused, remote: remoteClient, session: true},
 	"smtp.message-too-large":             {status: Refused, remote: remoteClient, session: true, ends: true},
@@ -140,9 +144,20 @@ var rules = map[string]rule{
 	"spam.classify":                      {status: Refused, remote: remoteClient, session: true, ends: true},
 }
 
+// BlockScript is the trusted Sieve script of the sender rules of the mail domains. It refuses a
+// recipient at RCPT TO, and its answer has the address of the recipient (BlockReply).
+const BlockScript = "cf-block"
+
+// BlockReply is the answer of BlockScript to the RCPT TO of a recipient with a block rule for
+// the sender. The script puts the address in place of "%s".
+const BlockReply = "550 5.7.1 <%s> does not accept mail from this sender"
+
+// blocked finds the recipient in an answer of BlockScript.
+var blocked = regexp.MustCompile("^" + strings.Replace(regexp.QuoteMeta(BlockReply), "%s", "([^<>\\s]+)", 1) + "$")
+
 // ExtraEvents are the events that the delivery log needs and that the mail server writes only
 // at a level below "info". The agent sets the level "info" for them (stalwart.Client.Configure).
-var ExtraEvents = []string{"smtp.mail-from-unauthorized", "smtp.rset", "spam.classify"}
+var ExtraEvents = []string{"sieve.action-reject", "smtp.mail-from-unauthorized", "smtp.rset", "spam.classify"}
 
 // session is the state of one SMTP connection: the mailbox that signed in, and the sender
 // and the recipients of the message that the client sends now.
@@ -235,6 +250,13 @@ func (b *Builder) Add(at time.Time, e Event) (Entry, bool) {
 		}
 	case "smtp.mail-from-unauthorized":
 		out.Sender = address(e.Keys["from"])
+	case "sieve.action-reject":
+		// A refusal of a recipient by a sender rule. A different trusted script gives no entry.
+		m := blocked.FindStringSubmatch(text(e.Keys["details"]))
+		if text(e.Keys["script"]) != BlockScript || m == nil {
+			return Entry{}, false
+		}
+		out.Recipients = []string{address(m[1])}
 	}
 	if r.byCode && out.Code >= 500 || r.byText && strings.HasPrefix(out.Detail, "Permanent Failure") {
 		return Entry{}, false

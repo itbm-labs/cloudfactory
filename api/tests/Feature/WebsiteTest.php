@@ -121,22 +121,30 @@ class WebsiteTest extends TestCase
         $this->patchJson("/api/v1/websites/{$website->id}", ['limits' => $limits])->assertOk()->assertJsonPath('job.action', 'SetLimits');
     }
 
-    public function test_a_website_shows_if_its_server_applies_the_disk_limit(): void
+    public function test_a_website_shows_the_limits_that_its_server_does_not_apply_and_its_bandwidth_block(): void
     {
         $customer = $this->customer();
         $server = $this->server();
         $website = $this->website($customer, $server, $this->image());
         $this->actingWith($this->user(Role::Owner, $customer));
 
-        // An agent of an earlier release, or no report yet: the panel does not know.
-        $this->getJson("/api/v1/websites/{$website->id}")->assertOk()->assertJsonPath('data.diskLimitApplied', null);
+        // No report yet: the panel does not know.
+        $this->getJson("/api/v1/websites/{$website->id}")->assertOk()
+            ->assertJsonPath('data.limitsNotApplied', null)
+            ->assertJsonPath('data.bandwidthBlocked', false)
+            ->assertJsonMissingPath('data.diskLimitApplied');
 
-        $server->update(['services' => [['name' => 'disk-quotas', 'state' => 'stopped', 'optional' => true]]]);
-        $this->getJson("/api/v1/websites/{$website->id}")->assertOk()->assertJsonPath('data.diskLimitApplied', false);
-        $this->getJson('/api/v1/websites')->assertOk()->assertJsonPath('data.0.diskLimitApplied', false);
+        $website->update(['limits_not_applied' => ['diskBytes', 'inodes'], 'bandwidth_blocked' => true]);
+        $this->getJson("/api/v1/websites/{$website->id}")->assertOk()
+            ->assertJsonPath('data.limitsNotApplied', ['diskBytes', 'inodes'])
+            ->assertJsonPath('data.bandwidthBlocked', true);
+        $this->getJson('/api/v1/websites')->assertOk()
+            ->assertJsonPath('data.0.limitsNotApplied', ['diskBytes', 'inodes'])
+            ->assertJsonPath('data.0.bandwidthBlocked', true);
 
-        $server->update(['services' => [['name' => 'disk-quotas', 'state' => 'running', 'optional' => true]]]);
-        $this->getJson("/api/v1/websites/{$website->id}")->assertOk()->assertJsonPath('data.diskLimitApplied', true);
+        // The server applies all limits.
+        $website->update(['limits_not_applied' => []]);
+        $this->getJson("/api/v1/websites/{$website->id}")->assertOk()->assertJsonPath('data.limitsNotApplied', []);
     }
 
     public function test_power_actions_change_the_status(): void

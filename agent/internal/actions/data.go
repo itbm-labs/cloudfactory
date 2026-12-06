@@ -210,6 +210,9 @@ func (d *Deps) CreateDatabase(req *agentv1.CreateDatabaseRequest) (jobs.Job, err
 	if err := checkWebsiteServer(req.GetDatabaseServer(), engine); err != nil {
 		return jobs.Job{}, err
 	}
+	if err := checkCreateExtensions(engine, req.GetExtensions()); err != nil {
+		return jobs.Job{}, err
+	}
 	if isManaged(engine) {
 		return d.createPackDatabase(req)
 	}
@@ -223,7 +226,10 @@ func (d *Deps) CreateDatabase(req *agentv1.CreateDatabaseRequest) (jobs.Job, err
 			if err != nil {
 				return err
 			}
-			return drv.createDatabase(ctx, d, srv, name)
+			if err := drv.createDatabase(ctx, d, srv, name); err != nil {
+				return err
+			}
+			return d.makeExtensions(ctx, srv, name, req.GetExtensions())
 		}},
 	}
 	if user != "" {
@@ -398,8 +404,20 @@ func (d *Deps) SetDatabaseUser(req *agentv1.SetDatabaseUserRequest) (jobs.Job, e
 			errs = append(errs, fmt.Errorf("the database %s is not a database of the website", g.GetDatabase()))
 		}
 	}
-	pass := req.GetPassword()
-	if (pass != "" || req.GetCreate()) && validate.DatabasePassword(pass) != nil {
+	pass, hash := req.GetPassword(), req.GetPasswordHash()
+	switch {
+	case hash != "" && pass != "":
+		errs = append(errs, errors.New("a request has a password or a password hash, not both"))
+	case hash != "":
+		errs = append(errs, checkUserHash(engine, hash))
+		if isManaged(engine) {
+			errs = append(errs, errPackEngine(engine, "a password hash"))
+		}
+		// A new user gets a random password first. The next statement replaces it.
+		if req.GetCreate() {
+			pass = randomHex(24)
+		}
+	case (pass != "" || req.GetCreate()) && validate.DatabasePassword(pass) != nil:
 		errs = append(errs, errors.New("the database password must have 16 to 64 letters and digits"))
 	}
 	_, err := mariaHost(req.GetAccess())
@@ -452,12 +470,15 @@ func (d *Deps) SetDatabaseUser(req *agentv1.SetDatabaseUserRequest) (jobs.Job, e
 		}
 		return jobs.Job{ID: req.GetJobId(), Key: req.GetWebsiteId(), Steps: []jobs.Step{
 			{Name: "Set password", Do: func(ctx context.Context) error {
-				if pass == "" {
+				if pass == "" && hash == "" {
 					return nil
 				}
 				srv, _, err := server(ctx)
 				if err != nil {
 					return err
+				}
+				if hash != "" {
+					return d.valkeySetHash(ctx, srv, user, hash)
 				}
 				return d.valkeySetPassword(ctx, srv, user, pass)
 			}},
@@ -474,9 +495,14 @@ func (d *Deps) SetDatabaseUser(req *agentv1.SetDatabaseUserRequest) (jobs.Job, e
 				return err
 			}
 			if req.GetCreate() {
-				return d.createUser(ctx, srv, user, pass, host, req.GetAccess())
+				err = d.createUser(ctx, srv, user, pass, host, req.GetAccess())
+			} else {
+				err = drv.setUser(ctx, d, srv, user, pass, host, req.GetAccess())
 			}
-			return drv.setUser(ctx, d, srv, user, pass, host, req.GetAccess())
+			if err != nil || hash == "" {
+				return err
+			}
+			return d.setUserHash(ctx, srv, user, host, hash)
 		}},
 		{Name: "Set access to databases", Do: func(ctx context.Context) error {
 			srv, host, err := server(ctx)
@@ -782,7 +808,7 @@ func (d *Deps) ensureRepo(ctx context.Context, r repo) error {
 // Audit finding R8: the policy is for the snapshots of one kind. The retention of the
 // scheduled backups thus does not remove the backups that a user made.
 func (d *Deps) forget(ctx context.Context, r repo, tags string, keep *agentv1.Retention) ([]string, error) {
-	if keep.GetDaily() <= 0 && keep.GetWeekly() <= 0 && keep.GetMonthly() <= 0 && keep.GetLast() <= 0 {
+	if keep.GetDaily() <= 0 && keep.GetWeekly() <= 0 && keep.GetMonthly() <= 0 && keep.GetLast() <= 0 && keep.GetHourly() <= 0 {
 		return nil, nil
 	}
 	args := []string{"forget", "--tag", tags, "--group-by", ""}
@@ -791,6 +817,9 @@ func (d *Deps) forget(ctx context.Context, r repo, tags string, keep *agentv1.Re
 	}
 	if keep.GetDaily() > 0 || keep.GetWeekly() > 0 || keep.GetMonthly() > 0 {
 		args = append(args, "--keep-daily", fmt.Sprint(keep.GetDaily()), "--keep-weekly", fmt.Sprint(keep.GetWeekly()), "--keep-monthly", fmt.Sprint(keep.GetMonthly()))
+	}
+	if keep.GetHourly() > 0 {
+		args = append(args, "--keep-within-hourly", fmt.Sprintf("%dh", keep.GetHourly()))
 	}
 	out, err := d.restic(ctx, r, args...)
 	if err != nil {
@@ -958,8 +987,17 @@ func (d *Deps) Backup(req *agentv1.BackupRequest) (jobs.Job, error) {
 	if err := d.checkOwner(req.GetWebsiteId(), req.GetUnixUser()); err != nil {
 		return jobs.Job{}, err
 	}
-	if k := req.GetRetention(); k.GetLast() < 0 || k.GetDaily() < 0 || k.GetWeekly() < 0 || k.GetMonthly() < 0 {
+	if k := req.GetRetention(); k.GetLast() < 0 || k.GetDaily() < 0 || k.GetWeekly() < 0 || k.GetMonthly() < 0 || k.GetHourly() < 0 {
 		return jobs.Job{}, errors.New("a retention value must not be negative")
+	}
+	if err := checkBackupExcludes(req.GetExcludes()); err != nil {
+		return jobs.Job{}, err
+	}
+	if err := d.checkBackupUsers(req); err != nil {
+		return jobs.Job{}, err
+	}
+	if req.GetDatabasesOnly() && len(req.GetExcludes()) > 0 {
+		return jobs.Job{}, errors.New("a backup of the databases only has no excluded paths")
 	}
 	r, err := newRepo(req.GetTarget(), req.GetCredentials())
 	if err != nil {
@@ -1001,6 +1039,9 @@ func (d *Deps) Backup(req *agentv1.BackupRequest) (jobs.Job, error) {
 	// is complete or the job fails.
 	removeDumps := func(ctx context.Context) { _ = d.removeDumps(context.WithoutCancel(ctx), unixUser) }
 	hashes := map[string]any{}
+	// "engine:name" => the extensions that the dump does not have. A restore makes them first.
+	extensions := map[string]any{}
+	users := map[string]any{}
 	var snapshotID string
 	var size float64
 	forgotten := []string{}
@@ -1036,7 +1077,11 @@ func (d *Deps) Backup(req *agentv1.BackupRequest) (jobs.Job, error) {
 					return err
 				}
 				hashes[db.GetEngine()+":"+db.GetName()] = sum
+				if err := d.noteDumpExtensions(ctx, srv, db.GetName(), extensions); err != nil {
+					return err
+				}
 			}
+			users = d.backupUserHashes(ctx, req)
 			return nil
 		}},
 		{Name: "Upload to object storage", Do: func(ctx context.Context) error {
@@ -1064,6 +1109,7 @@ func (d *Deps) Backup(req *agentv1.BackupRequest) (jobs.Job, error) {
 					args = append(args, "--exclude-larger-than", strconv.FormatInt(limit, 10))
 				}
 			}
+			args = append(args, backupExcludeArgs(app, req.GetExcludes())...)
 			out, err := d.restic(ctx, r, args...)
 			if err != nil {
 				return err
@@ -1083,7 +1129,12 @@ func (d *Deps) Backup(req *agentv1.BackupRequest) (jobs.Job, error) {
 			return err
 		}},
 	}, OnFailure: removeDumps, Result: func() map[string]any {
-		return map[string]any{"snapshotId": snapshotID, "sizeBytes": int64(size), "dumps": hashes, "forgotten": forgotten}
+		result := map[string]any{"snapshotId": snapshotID, "sizeBytes": int64(size), "dumps": hashes, "extensions": extensions, "forgotten": forgotten}
+		// G15: the password hashes of the database users, for a restore of a deleted website.
+		if len(users) > 0 {
+			result["userHashes"] = users
+		}
+		return result
 	}}, nil
 }
 
@@ -1230,7 +1281,7 @@ func (d *Deps) Restore(req *agentv1.RestoreRequest) (jobs.Job, error) {
 	case "website":
 		includes, rel = []string{app}, "."
 		for _, db := range req.GetDatabases() {
-			dbs = append(dbs, restoreDB{engine: db.GetEngine(), name: db.GetName(), sum: db.GetDumpSha256(), server: db.GetDatabaseServer()})
+			dbs = append(dbs, restoreDB{engine: db.GetEngine(), name: db.GetName(), sum: db.GetDumpSha256(), server: db.GetDatabaseServer(), extensions: db.GetExtensions()})
 		}
 		if len(dbs) > 0 {
 			includes = append(includes, d.dumpDir(unixUser))
@@ -1251,13 +1302,16 @@ func (d *Deps) Restore(req *agentv1.RestoreRequest) (jobs.Job, error) {
 		if !ok {
 			return jobs.Job{}, errors.New(`the database must be "engine:name"`)
 		}
-		dbs = []restoreDB{{engine: engine, name: name, sum: req.GetDumpSha256(), server: req.GetDatabaseServer()}}
+		dbs = []restoreDB{{engine: engine, name: name, sum: req.GetDumpSha256(), server: req.GetDatabaseServer(), extensions: req.GetExtensions()}}
 		includes = []string{filepath.Join(d.dumpDir(unixUser), dumpFile(engine, name))}
 	default:
 		return jobs.Job{}, fmt.Errorf("the restore scope %q is not valid", req.GetScope())
 	}
 	if len(req.GetDatabases()) > 0 && req.GetScope() != "website" {
 		return jobs.Job{}, errors.New("only the restore of a full website can have a list of databases")
+	}
+	if len(req.GetExtensions()) > 0 && req.GetScope() != "database" {
+		return jobs.Job{}, errors.New("only the restore of one database can have extensions; a full restore gives them for each database")
 	}
 	if len(dbs) > maxRestoreDatabases {
 		return jobs.Job{}, fmt.Errorf("a restore can have up to %d databases", maxRestoreDatabases)
@@ -1275,26 +1329,16 @@ func (d *Deps) Restore(req *agentv1.RestoreRequest) (jobs.Job, error) {
 	if req.GetDeleteExtra() && req.GetScope() != "website" {
 		return jobs.Job{}, errors.New("only the restore of a full website can remove the other files")
 	}
+	if len(req.GetExtensions()) > 0 && req.GetScope() != "database" {
+		return jobs.Job{}, errors.New("only the restore of a database makes extensions")
+	}
 	staging := d.stageDir(req.GetJobId())
 	cleanup := func(ctx context.Context) { _ = d.removeStage(context.WithoutCancel(ctx), req.GetJobId()) }
 	return jobs.Job{ID: req.GetJobId(), Key: req.GetWebsiteId(), Long: true, Steps: []jobs.Step{
 		{Name: "Download snapshot", Do: func(ctx context.Context) error {
-			out, err := d.restic(ctx, r, "snapshots", req.GetSnapshotId())
-			if err != nil {
-				return err
-			}
 			// The snapshot is a snapshot of this website. The panel checks this too
 			// (adversarial review, findings G4-10 and X2-02).
-			var found []struct {
-				Tags []string `json:"tags"`
-			}
-			if err := json.Unmarshal([]byte(lastJSONLine(out)), &found); err != nil || len(found) != 1 {
-				return errors.New("the agent cannot read the snapshot from the backup storage")
-			}
-			if !slices.Contains(found[0].Tags, "website="+req.GetWebsiteId()) {
-				return errors.New("the snapshot is not a snapshot of this website")
-			}
-			return nil
+			return d.checkSnapshotOf(ctx, r, req.GetSnapshotId(), req.GetWebsiteId())
 		}},
 		{Name: "Restore", Do: func(ctx context.Context) error {
 			// A restore makes a copy of the website on the file system of the agent. It takes
@@ -1379,6 +1423,9 @@ const maxRestoreDatabases = 50
 // restoreDB is a database of a restore: its dump in the snapshot and its database server.
 type restoreDB struct {
 	engine, name, sum, server string
+	// extensions are the PostgreSQL extensions that the dump does not have. The superuser
+	// makes them before the load.
+	extensions []string
 }
 
 // checkRestoreDB checks a database of a restore before the job starts.
@@ -1387,7 +1434,7 @@ func (d *Deps) checkRestoreDB(unixUser string, db restoreDB) error {
 		return err
 	}
 	_, serverErr := serverKey(db.server)
-	return errors.Join(validate.TenantDatabaseName(unixUser, db.name), validate.SHA256(db.sum), serverErr)
+	return errors.Join(validate.TenantDatabaseName(unixUser, db.name), validate.SHA256(db.sum), serverErr, checkCreateExtensions(db.engine, db.extensions))
 }
 
 // restoreStagedDB loads the restored dump of a database into its database server.
@@ -1401,7 +1448,7 @@ func (d *Deps) restoreStagedDB(ctx context.Context, jobID, unixUser string, srv 
 	if isManaged(db.engine) {
 		return d.restorePack(ctx, srv, load)
 	}
-	return d.restoreDump(ctx, srv, db.name, load)
+	return d.restoreDump(ctx, srv, db.name, db.extensions, load)
 }
 
 // resticLiteral makes a path a pattern of restic that agrees only with that path.
@@ -1540,11 +1587,12 @@ func (d *Deps) emptyAsUser(ctx context.Context, unixUser, dir string) error {
 
 // restoreDump loads a dump as a temporary user that can use only this database. The password
 // goes to the client in a file that only the database service user can read. feed runs the
-// client command with the dump on its stdin.
+// client command with the dump on its stdin. extensions are the extensions that the dump needs
+// and does not have (dumpExtensions of the source).
 //
 // Audit batch 2, finding 5: the database is empty before the restore, so that the result is
 // the database of the backup, with no tables that the website made later.
-func (d *Deps) restoreDump(ctx context.Context, s dbServer, name string, feed func(ctx context.Context, client []string) error) error {
+func (d *Deps) restoreDump(ctx context.Context, s dbServer, name string, extensions []string, feed func(ctx context.Context, client []string) error) error {
 	drv, err := sqlOf(s.Engine)
 	if err != nil {
 		return err
@@ -1572,7 +1620,17 @@ func (d *Deps) restoreDump(ctx context.Context, s dbServer, name string, feed fu
 	if _, err := d.Run.RunInput(ctx, "SELECT 1;\n", base[0], slices.Concat(base[1:], check)...); err != nil {
 		return fmt.Errorf("the restore did not start, and the database keeps its data: %w", err)
 	}
+	// The extensions that a dump does not have go with the data. The superuser makes them
+	// again before the load: those of the database now and those of the dump
+	// (docs/databases.md).
+	have, err := d.dumpExtensions(ctx, s, name)
+	if err != nil {
+		return err
+	}
 	if _, err := d.sql(ctx, s, drv.emptySQL(name)); err != nil {
+		return err
+	}
+	if err := d.makeExtensions(ctx, s, name, slices.Compact(slices.Sorted(slices.Values(slices.Concat(have, extensions))))); err != nil {
 		return err
 	}
 	return feed(ctx, slices.Concat(base, client))

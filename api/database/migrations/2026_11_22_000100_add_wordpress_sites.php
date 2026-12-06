@@ -28,6 +28,10 @@ return new class extends Migration
             $table->string('core_latest', 40)->nullable();
             $table->json('plugins')->nullable();
             $table->json('themes')->nullable();
+            // The first users of the site and WP_DEBUG in wp-config.php, from the last check. The
+            // WordPress tools use them (WordPressTools). Null is not known.
+            $table->json('users')->nullable();
+            $table->boolean('debug')->nullable();
             $table->string('site_url', 300)->nullable();
             $table->string('admin_user', 60)->nullable();
             $table->timestamp('checked_at')->nullable();

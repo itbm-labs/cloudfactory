@@ -15,8 +15,11 @@ enum AgentAction: string
     case Backup = 'Backup';
     case BackupMailbox = 'BackupMailbox';
     case BackupPanel = 'BackupPanel';
+    // G20: the update of the panel from the panel (App\Services\PanelUpdates).
+    case CheckPanelUpdate = 'CheckPanelUpdate';
     case CheckWordPress = 'CheckWordPress';
     case ConfigureHost = 'ConfigureHost';
+    case ConfigureWordPress = 'ConfigureWordPress';
     case CreateDatabase = 'CreateDatabase';
     case CreateWebsite = 'CreateWebsite';
     case DeleteDatabase = 'DeleteDatabase';
@@ -27,6 +30,7 @@ enum AgentAction: string
     case DeleteMailAlias = 'DeleteMailAlias';
     case DeleteMailDomain = 'DeleteMailDomain';
     case DeleteMailbox = 'DeleteMailbox';
+    case DeleteStorageBucket = 'DeleteStorageBucket';
     case DeleteStorageInstance = 'DeleteStorageInstance';
     case DeleteWebsite = 'DeleteWebsite';
     case Deploy = 'Deploy';
@@ -37,6 +41,8 @@ enum AgentAction: string
     case ImportDatabase = 'ImportDatabase';
     case ImportFiles = 'ImportFiles';
     case ImportMail = 'ImportMail';
+    // The install of an app from an app pack (App\Services\Apps\Apps).
+    case InstallApp = 'InstallApp';
     case InstallDependencies = 'InstallDependencies';
     case InstallHostUpdates = 'InstallHostUpdates';
     case InstallWordPress = 'InstallWordPress';
@@ -44,6 +50,7 @@ enum AgentAction: string
     case OpenTerminal = 'OpenTerminal';
     case PrepareMailNode = 'PrepareMailNode';
     case PruneBackups = 'PruneBackups';
+    case PublishStaticCopy = 'PublishStaticCopy';
     case PurgeWebsiteCache = 'PurgeWebsiteCache';
     case Reboot = 'Reboot';
     case ReceiveDatabaseServer = 'ReceiveDatabaseServer';
@@ -59,15 +66,19 @@ enum AgentAction: string
     case ScanWebsite = 'ScanWebsite';
     case SendDatabaseServer = 'SendDatabaseServer';
     case SendWebsite = 'SendWebsite';
+    case SetBandwidthBlock = 'SetBandwidthBlock';
     case SetCertificates = 'SetCertificates';
     case SetCronJobs = 'SetCronJobs';
+    case SetDatabaseExtensions = 'SetDatabaseExtensions';
     case SetDatabaseServer = 'SetDatabaseServer';
     case SetDatabaseUser = 'SetDatabaseUser';
     case SetDnsSecondaries = 'SetDnsSecondaries';
     case SetDnsZones = 'SetDnsZones';
     case SetLimits = 'SetLimits';
+    case SetLogForwarding = 'SetLogForwarding';
     case SetMailAlias = 'SetMailAlias';
     case SetMailDomain = 'SetMailDomain';
+    case SetMailDomainPolicy = 'SetMailDomainPolicy';
     case SetMailNode = 'SetMailNode';
     case SetMailServer = 'SetMailServer';
     case SetMailSettings = 'SetMailSettings';
@@ -78,13 +89,17 @@ enum AgentAction: string
     case SetPanelCertificate = 'SetPanelCertificate';
     case SetRuntime = 'SetRuntime';
     case SetSftp = 'SetSftp';
+    case SetStorageBucket = 'SetStorageBucket';
     case SetStorageInstance = 'SetStorageInstance';
+    case SetStorageKeys = 'SetStorageKeys';
     case SetStorageServer = 'SetStorageServer';
+    case SetVisitorStats = 'SetVisitorStats';
     case SetWebsiteEdge = 'SetWebsiteEdge';
     case SetWebsitePower = 'SetWebsitePower';
     case SetWebsiteSecurity = 'SetWebsiteSecurity';
     case StageWordPress = 'StageWordPress';
     case UpdateAgent = 'UpdateAgent';
+    case UpdatePanel = 'UpdatePanel';
     case UpdateWordPress = 'UpdateWordPress';
 
     /** The steps that the agent reports for this action. */
@@ -96,8 +111,11 @@ enum AgentAction: string
             self::Backup => ['Snapshot files', 'Dump databases', 'Upload to object storage', 'Apply retention'],
             self::BackupMailbox => ['Export and upload the messages', 'Apply retention'],
             self::BackupPanel => ['Dump the panel database', 'Upload to backup storage', 'Apply retention'],
+            self::CheckPanelUpdate => ['Pull panel images', 'Check migrations'],
             self::CheckWordPress => ['Check WordPress'],
             self::ConfigureHost => ['Save settings', 'Restart websites', 'Restart services'],
+            // The WordPress tools (WordPressTools): WP-CLI commands that the panel makes.
+            self::ConfigureWordPress => ['Change WordPress', 'Check WordPress'],
             self::CreateDatabase => ['Create database', 'Create user', 'Allow the website container only'],
             self::CreateWebsite => ['Create Unix user', 'Copy databases', 'Pull and check image signature', 'Start container in gVisor', 'Configure edge proxy', 'Get TLS certificate'],
             self::DeleteDatabase => ['Remove access of users', 'Remove database'],
@@ -108,7 +126,8 @@ enum AgentAction: string
             self::DeleteMailAlias => ['Remove address'],
             self::DeleteMailDomain => ['Remove domain'],
             self::DeleteMailbox => ['Remove mailbox and its messages'],
-            self::DeleteStorageInstance => ['Stop SeaweedFS', 'Remove data'],
+            self::DeleteStorageBucket => ['Write keys', 'Remove bucket', 'Configure edge proxy'],
+            self::DeleteStorageInstance => ['Stop SeaweedFS', 'Remove data', 'Configure edge proxy'],
             self::DeleteWebsite => ['Stop container', 'Remove edge proxy route', 'Remove Unix user'],
             // The steps after "Build" are the steps of SetRuntime: the agent starts the website
             // from the new release with no stop.
@@ -121,6 +140,9 @@ enum AgentAction: string
             self::ImportDatabase => ['Check archive', 'Load dump'],
             self::ImportFiles => ['Check archive', 'Copy files'],
             self::ImportMail => ['Check archive', 'Copy messages'],
+            // Only a Node.js or Python app does the work of "Start the app". The agent does no
+            // work again after a restart: it keeps each step that it completed in a file.
+            self::InstallApp => ['Check the website', 'Download the archives', 'Unpack the archives', 'Build the app', 'Start the app', 'Check the app', 'Set up the app', 'Check the app', 'Clean up'],
             // The agent installs the dependencies in a build container, then starts the website
             // again with no stop.
             self::InstallDependencies => ['Install dependencies', ...self::SetRuntime->steps()],
@@ -130,6 +152,7 @@ enum AgentAction: string
             self::OpenTerminal => ['Open the terminal'],
             self::PrepareMailNode => ['Make keys'],
             self::PruneBackups => ['Remove backups of deleted and moved websites, and of deleted mailboxes', 'Remove unused data'],
+            self::PublishStaticCopy => ['Install Staatic', 'Publish static copy', 'Purge page cache'],
             self::PurgeWebsiteCache => ['Purge the page cache'],
             self::Reboot => ['Drain the edge proxy', 'Stop containers', 'Reboot', 'Start containers', 'Check all services'],
             self::ReceiveDatabaseServer => ['Prepare database server', 'Receive data', 'Start database server'],
@@ -145,15 +168,21 @@ enum AgentAction: string
             self::ScanWebsite => ['Update malware signatures', 'Scan files'],
             self::SendDatabaseServer => ['Stop database server', 'Send data'],
             self::SendWebsite => ['Stop website', 'Send files'],
+            // The edge proxy answers the requests of a website that used its bandwidth of the
+            // month with a page (BandwidthBlocks). The container of the website keeps running.
+            self::SetBandwidthBlock => ['Set edge proxy routes'],
             self::SetCertificates => ['Load certificates', 'Check certificates'],
             self::SetCronJobs => ['Save the cron jobs'],
+            self::SetDatabaseExtensions => ['Set extensions'],
             self::SetDatabaseServer => ['Start database server'],
             self::SetDatabaseUser => ['Set user and password', 'Set access to databases'],
             self::SetDnsSecondaries => ['Start DNS server', 'Set secondary DNS servers'],
             self::SetDnsZones => ['Start DNS server', 'Write zones', 'Load zones'],
             self::SetLimits => ['Update cgroup limits'],
+            self::SetLogForwarding => ['Save the log forwarders'],
             self::SetMailAlias => ['Set address'],
             self::SetMailDomain => ['Add domain', 'Make DKIM keys'],
+            self::SetMailDomainPolicy => ['Set catch-all address', 'Set sender rules'],
             self::SetMailNode => ['Make private network', 'Start cluster store', 'Start database'],
             self::SetMailServer => ['Start mail server', 'Start webmail', 'Open mail ports', 'Get TLS certificate'],
             self::SetMailSettings => ['Set spam filter', 'Set outbound relay'],
@@ -164,14 +193,19 @@ enum AgentAction: string
             self::SetPanelCertificate => ['Change certificate method', 'Get TLS certificate'],
             self::SetRuntime => ['Check image signature', 'Start new container on a copy', 'Health check', 'Switch traffic', 'Stop old container'],
             self::SetSftp => ['Set SFTP access'],
+            self::SetStorageBucket => ['Start SeaweedFS', 'Create bucket', 'Configure edge proxy'],
             self::SetStorageInstance => ['Start SeaweedFS'],
+            self::SetStorageKeys => ['Start SeaweedFS', 'Write keys'],
             self::SetStorageServer => ['Check SeaweedFS image', 'Configure edge proxy', 'Get TLS certificate'],
+            self::SetVisitorStats => ['Set visitor statistics'],
             self::SetWebsiteEdge => ['Set edge proxy settings'],
             self::SetWebsitePower => ['Change container state', 'Health check'],
             self::SetWebsiteSecurity => ['Set edge proxy rules'],
             // FR-205: the WordPress site of a new staging copy gets the address of the copy.
             self::StageWordPress => ['Replace the site address', 'Hide from search engines', 'Check WordPress'],
             self::UpdateAgent => ['Download agent binary', 'Check signature', 'Keep previous binary for rollback', 'Restart agent'],
+            // When a step fails, the agent puts back the previous panel and its database.
+            self::UpdatePanel => ['Check migrations', 'Stop the panel and copy the database', 'Update the panel containers', 'Update the panel route', 'Check the panel'],
             // When a step after "Save a restore point" fails, the agent puts back the restore point.
             self::UpdateWordPress => ['Check WordPress', 'Save a restore point', 'Update WordPress', 'Update plugins', 'Update themes', 'Health check'],
         };

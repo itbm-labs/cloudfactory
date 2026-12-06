@@ -25,6 +25,7 @@ use App\Services\Networks;
 use App\Services\Notifications\Notifier;
 use App\Services\PanelCertificate;
 use App\Services\Plugins\Hooks;
+use App\Services\Storage\StorageLimits;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -414,6 +415,7 @@ class CustomerController extends Controller
         if (MailTotals::storageFor($customer) > $plan->mail_storage_bytes) {
             throw ValidationException::withMessages(['planId' => "The mailboxes of {$customer->name} are larger than the mail storage of the {$plan->name} plan."]);
         }
+        StorageLimits::checkPlanHasSpace($customer, $plan);
         $zones = Zones::countFor($customer);
         if ($zones > $plan->dns_zones) {
             throw ValidationException::withMessages(['planId' => "The {$plan->name} plan allows {$plan->dns_zones} DNS zones. {$customer->name} has {$zones}."]);

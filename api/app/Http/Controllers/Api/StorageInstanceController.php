@@ -12,12 +12,16 @@ use App\Models\Server;
 use App\Models\StorageInstance;
 use App\Services\Audit;
 use App\Services\JobDispatcher;
+use App\Services\Storage\StorageBuckets;
 use App\Services\Storage\StorageInstances;
+use App\Services\Storage\StorageKeys;
+use App\Services\Storage\StorageLimits;
 use App\Services\Storage\StorageOutcome;
 use App\Services\Storage\StorageServers;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -87,16 +91,29 @@ class StorageInstanceController extends Controller
         self::refuseNonAdministrator($request);
         $instance = $this->find($request, $id);
         $data = $request->validate([...StorageInstances::limitRules(), 'limits' => ['required', 'array']]);
-        self::refuseRemoved($instance);
         $limits = StorageInstances::limits($data['limits']);
-        $job = null;
-        if ($limits != $instance->limits) {
+        $job = DB::transaction(function () use ($instance, $limits) {
+            $customer = Customer::lockForLimits($instance->customer_id);
+            $instance = self::lock($instance);
+            self::refuseRemoved($instance);
+            if ($limits == $instance->limits) {
+                return null;
+            }
             self::refuseOpenChange($instance);
+            StorageLimits::checkDisk($customer, $limits['diskBytes'], $instance);
+            // A storage instance that failed possibly has no data on the server. The change
+            // makes it again with the new limits, as "Try again" does.
+            if ($instance->status === StorageInstance::FAILED) {
+                self::checkMakeable($instance);
+
+                return $this->makeAgain($instance, "Create storage instance of {$customer->name}", ['limits' => $limits]);
+            }
             // When the job fails, the panel goes back to the limits of "previous".
             $previous = ['limits' => $instance->limits];
             $instance->update(['limits' => $limits]);
-            $job = $this->dispatch($instance, ['previous' => $previous], "Change storage instance of {$instance->customer->name}");
-        }
+
+            return $this->dispatch($instance, ['previous' => $previous], "Change storage instance of {$customer->name}");
+        });
         Audit::record($request, 'Changed storage instance', "{$instance->customer->name} {$instance->server->name}", $instance->customer_id);
 
         return response()->json(['storageInstance' => StorageInstances::present($instance->fresh('server')), 'job' => $job ? new JobResource($job) : null]);
@@ -110,11 +127,17 @@ class StorageInstanceController extends Controller
         if ($instance->status !== StorageInstance::FAILED) {
             throw ValidationException::withMessages(['storageInstance' => 'Only a storage instance that the panel could not make can be made again.']);
         }
-        abort_if($instance->customer->isSuspended(), 409, 'This customer is suspended. Lift the suspension before you make a storage instance.');
-        StorageServers::checkReady($instance->server, 'storageInstance');
-        self::refuseOpenChange($instance);
-        $instance->update(['status' => StorageInstance::STARTING]);
-        $job = $this->dispatch($instance, ['create' => true], "Create storage instance of {$instance->customer->name}");
+        self::checkMakeable($instance);
+        $job = DB::transaction(function () use ($instance) {
+            $locked = self::lock($instance);
+            if ($locked->status !== StorageInstance::FAILED) {
+                throw ValidationException::withMessages(['storageInstance' => 'Only a storage instance that the panel could not make can be made again.']);
+            }
+            self::refuseOpenChange($locked);
+
+            return $this->makeAgain($locked, "Create storage instance of {$instance->customer->name}");
+        });
+        $instance->refresh();
         Audit::record($request, 'Created storage instance again', "{$instance->customer->name} {$instance->server->name}", $instance->customer_id);
 
         return response()->json(['storageInstance' => StorageInstances::present($instance), 'job' => new JobResource($job)], 202);
@@ -125,16 +148,44 @@ class StorageInstanceController extends Controller
     {
         self::refuseNonAdministrator($request);
         $instance = $this->find($request, $id);
-        self::refuseRemoved($instance);
-        self::refuseOpenChange($instance);
-        // The panel removes the record when the job succeeds (StorageOutcome).
-        $previous = $instance->status;
-        $instance->update(['status' => StorageInstance::REMOVING]);
-        $job = $this->jobs->dispatch($instance->server, AgentAction::DeleteStorageInstance, ['storageInstance' => $instance->id, 'previousStatus' => $previous],
-            "Remove storage instance of {$instance->customer->name}", ref: StorageOutcome::REF.$instance->id, customerId: $instance->customer_id);
+        // The lock on the storage instance stops a new bucket or key at the same time: their
+        // jobs are in the transaction that holds the same lock.
+        $job = DB::transaction(function () use ($instance) {
+            $locked = self::lock($instance);
+            self::refuseRemoved($locked);
+            self::refuseOpenChange($locked);
+            // The panel removes the record when the job succeeds (StorageOutcome).
+            $previous = $locked->status;
+            $locked->update(['status' => StorageInstance::REMOVING]);
+
+            return $this->jobs->dispatch($instance->server, AgentAction::DeleteStorageInstance, ['storageInstance' => $instance->id, 'previousStatus' => $previous],
+                "Remove storage instance of {$instance->customer->name}", ref: StorageOutcome::REF.$instance->id, customerId: $instance->customer_id);
+        });
         Audit::record($request, 'Removed storage instance', "{$instance->customer->name} {$instance->server->name}", $instance->customer_id);
 
         return response()->json(['job' => new JobResource($job)], 202);
+    }
+
+    /**
+     * Makes a storage instance that failed again, then its buckets and its keys: the job that
+     * failed possibly removed a part of the data. The caller holds the lock of the storage
+     * instance.
+     *
+     * @param  array<string, mixed>  $attributes
+     */
+    private function makeAgain(StorageInstance $instance, string $title, array $attributes = []): AgentJob
+    {
+        $instance->update(['status' => StorageInstance::STARTING, ...$attributes]);
+        $job = $this->dispatch($instance, ['create' => true], $title);
+        StorageBuckets::makeAgain($instance);
+
+        return $job;
+    }
+
+    private static function checkMakeable(StorageInstance $instance): void
+    {
+        abort_if($instance->customer->isSuspended(), 409, 'This customer is suspended. Lift the suspension before you make a storage instance.');
+        StorageServers::checkReady($instance->server, 'storageInstance');
     }
 
     /** @param  array<string, mixed>  $extra */
@@ -147,6 +198,12 @@ class StorageInstanceController extends Controller
     private static function refuseNonAdministrator(Request $request): void
     {
         abort_unless($request->user()->isAdministrator(), 403, 'Only an administrator can change storage instances.');
+    }
+
+    /** The storage instance with a lock on its row, read again. */
+    private static function lock(StorageInstance $instance): StorageInstance
+    {
+        return StorageKeys::lock($instance)->setRelations($instance->getRelations());
     }
 
     private static function refuseRemoved(StorageInstance $instance): void

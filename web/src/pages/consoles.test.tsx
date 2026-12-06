@@ -5,6 +5,8 @@ import { afterEach, describe, expect, it } from "vitest";
 import { App } from "../App";
 import { getState } from "../api/store";
 import type { Role } from "../api/types";
+import { nextMonthUtc } from "../lib/format";
+import { DISK_LIMIT_NOT_APPLIED } from "../lib/labels";
 import { canOpen, NAVIGATION } from "../lib/roles";
 import { reset, signedIn, website, type PanelApi } from "../test/panelApi";
 
@@ -41,6 +43,7 @@ describe("the console of each role", () => {
       "Plans",
       "Imports",
       "Websites",
+      "Projects",
       "Files",
       "Databases",
       "Storage",
@@ -71,6 +74,7 @@ describe("the console of each role", () => {
       "Plans",
       "Brand",
       "Websites",
+      "Projects",
       "Files",
       "Databases",
       "Storage",
@@ -97,6 +101,7 @@ describe("the console of each role", () => {
     expect(heading()).toBe("My websites");
     expect(menu()).toEqual([
       "My websites",
+      "Projects",
       "Files",
       "Databases",
       "Storage",
@@ -296,7 +301,21 @@ describe("the UI items of the audit", () => {
     expect(text).not.toMatch(/net-shopacme|edge proxy serves/);
   });
 
-  it("says where the server does not apply the disk limit (U4)", async () => {
+  it("says what applies the resource limits of a website", async () => {
+    await open("administrator", () => `/websites/${website("shop.acme.example.com").id}/settings`);
+    const card = screen.getByRole("heading", { name: "Resource limits" }).closest("section")!.textContent;
+    expect(card).toContain("The kernel limits the CPU, the memory, the processes and the disk speed.");
+    expect(card).toContain("A user quota or the disk image limits the disk space and the files.");
+    expect(card).toContain("The edge proxy blocks the website after it uses its bandwidth for the month.");
+    expect(card).not.toContain("cgroup");
+    cleanup();
+    reset();
+
+    await open("owner", () => `/websites/${website("shop.acme.example.com").id}/settings`);
+    expect(screen.getByRole("heading", { name: "Resource limits" }).closest("section")!.textContent).toContain("The server applies these limits to the website. They come from the plan. Only your provider can change them.");
+  });
+
+  it("says where the server does not apply a limit (U4)", async () => {
     // 6 of the 9 websites of the owner are on web-1, which has no user quotas.
     await open("owner", "/");
     expect(screen.getByRole("region", { name: "Disk" }).textContent).toContain("The limit is not applied for 6 of 9 websites");
@@ -304,33 +323,95 @@ describe("the UI items of the audit", () => {
     cleanup();
     reset();
 
+    // The server of shop.acme.example.com does not apply its disk limit and its files limit.
+    const resources = () => screen.getByRole("heading", { name: "Resources" }).closest("section")!;
+    const row = (label: string) => within(resources()).getByText(label).closest(".resource")!.textContent;
     await open("administrator", () => `/websites/${website("shop.acme.example.com").id}`);
-    const card = screen.getByRole("heading", { name: "Resources" }).closest("section")!;
-    expect(card.textContent).toContain("Not applied on this server");
-    expect(within(card).getByRole("link", { name: "See the server" }).getAttribute("href")).toBe(`/servers/${website("shop.acme.example.com").serverId}`);
+    expect(row("Disk")).toContain(DISK_LIMIT_NOT_APPLIED);
+    expect(row("Files")).toContain(DISK_LIMIT_NOT_APPLIED);
+    for (const label of ["CPU", "Memory", "Disk I/O", "Disk operations"]) expect(row(label)).not.toContain(DISK_LIMIT_NOT_APPLIED);
+    // One link for all notes.
+    expect(within(resources()).getByRole("link", { name: "See the server" }).getAttribute("href")).toBe(`/servers/${website("shop.acme.example.com").serverId}`);
     cleanup();
     reset();
 
-    // An owner cannot open the page of a server, thus the text has no link.
+    // An owner cannot open the page of a server, thus the card has no link.
     await open("owner", () => `/websites/${website("shop.acme.example.com").id}`);
-    const ownerCard = screen.getByRole("heading", { name: "Resources" }).closest("section")!;
-    expect(ownerCard.textContent).toContain("Not applied on this server");
-    expect(within(ownerCard).queryByRole("link", { name: "See the server" })).toBeNull();
+    expect(row("Disk")).toContain(DISK_LIMIT_NOT_APPLIED);
+    expect(within(resources()).queryByRole("link", { name: "See the server" })).toBeNull();
     cleanup();
     reset();
 
     await open("administrator", () => `/websites/${website("shop.acme.example.com").id}/settings`);
-    expect(screen.getByRole("spinbutton", { name: "Disk (GB)", description: "Not applied on this server" })).toBeTruthy();
+    expect(screen.getByRole("spinbutton", { name: "Disk (GB)", description: DISK_LIMIT_NOT_APPLIED })).toBeTruthy();
+    expect(screen.getByRole("spinbutton", { name: "Files (0 is from the disk limit)", description: DISK_LIMIT_NOT_APPLIED })).toBeTruthy();
+    expect(screen.getByRole("spinbutton", { name: "Disk I/O (MB/s)" }).getAttribute("aria-describedby")).toBeNull();
     cleanup();
     reset();
 
-    // web-2 has user quotas: the pages of its websites do not have the text.
+    // web-2 has user quotas, and its file system of the websites is not on a block device.
+    // storefront.acme.example.com has a directory: web-2 applies its disk and files limits,
+    // but not its disk speed limit. Its plan has no disk operations limit.
     await open("administrator", () => `/websites/${website("storefront.acme.example.com").id}`);
-    expect(screen.getByRole("heading", { name: "Resources" }).closest("section")!.textContent).not.toContain("Not applied");
+    expect(row("Disk")).not.toContain(DISK_LIMIT_NOT_APPLIED);
+    expect(row("Disk I/O")).toContain(DISK_LIMIT_NOT_APPLIED);
+    expect(row("Disk operations")).toContain("No limit");
+    expect(row("Disk operations")).not.toContain(DISK_LIMIT_NOT_APPLIED);
+    expect(row("Files")).not.toContain(DISK_LIMIT_NOT_APPLIED);
     cleanup();
     reset();
     await open("administrator", () => `/websites/${website("storefront.acme.example.com").id}/settings`);
     expect(screen.getByRole("spinbutton", { name: "Disk (GB)" }).getAttribute("aria-describedby")).toBeNull();
+    expect(screen.getByRole("spinbutton", { name: "Disk I/O (MB/s)", description: DISK_LIMIT_NOT_APPLIED })).toBeTruthy();
+    expect(screen.getByRole("spinbutton", { name: "Disk operations (IOPS, 0 is no limit)" }).getAttribute("aria-describedby")).toBeNull();
+    expect(screen.getByRole("spinbutton", { name: "Files (0 is from the disk limit)" }).getAttribute("aria-describedby")).toBeNull();
+    cleanup();
+    reset();
+
+    // The server of northwind.example.com applies all limits.
+    await open("administrator", () => `/websites/${website("northwind.example.com").id}`);
+    expect(resources().textContent).not.toContain(DISK_LIMIT_NOT_APPLIED);
+    expect(within(resources()).queryByRole("link", { name: "See the server" })).toBeNull();
+  });
+
+  it("shows a website that used its bandwidth for this month", async () => {
+    // dashboard.acme.example.com used more than its 500 GB in the sample data.
+    await open("owner", "/");
+    const listRow = screen.getAllByText("dashboard.acme.example.com").map((e) => e.closest("tr")).find((tr) => tr)!;
+    expect(listRow.textContent).toContain("Traffic blocked");
+    // The list of the phone layout also has the state.
+    const card = screen.getAllByText("dashboard.acme.example.com").map((e) => e.closest(".site-cards li")).find((li) => li)!;
+    expect(card.textContent).toContain("Traffic blocked");
+    // On a phone, the badge makes the name wrap: the name breaks only after a dot.
+    expect(card.querySelector(".cell-title")!.innerHTML).toBe("dashboard.<wbr>acme.<wbr>example.<wbr>com");
+    expect(screen.getAllByText("api.acme.example.com").map((e) => e.closest("tr")).find((tr) => tr)!.textContent).not.toContain("Traffic blocked");
+    expect(screen.getByRole("heading", { name: "Needs attention" }).closest("section")!.textContent).toContain("dashboard.acme.example.com used its bandwidth for this month.");
+    cleanup();
+
+    const notice = () => screen.getByText("This website has used its bandwidth for this month.").closest<HTMLElement>(".alert")!;
+    render(<MemoryRouter initialEntries={[`/websites/${website("dashboard.acme.example.com").id}`]}><App /></MemoryRouter>);
+    expect(notice().textContent).toContain(`The block ends on ${nextMonthUtc()} (UTC), or when the bandwidth limit becomes larger.`);
+    // The date does not break across lines.
+    expect(notice().textContent).toMatch(/ends on \d+\u00a0[A-Z][a-z]+\u00a0\d{4} \(UTC\)/);
+    expect(notice().textContent).toContain("ask your provider for a larger plan");
+    expect(within(notice()).queryByRole("link")).toBeNull();
+    expect(screen.getByRole("heading", { level: 1 }).closest(".detail-title")!.textContent).toContain("Traffic blocked");
+    cleanup();
+
+    // The usage tab also says when the block ends.
+    render(<MemoryRouter initialEntries={[`/websites/${website("dashboard.acme.example.com").id}/usage`]}><App /></MemoryRouter>);
+    await waitFor(() => expect(screen.getByRole("main").textContent).toContain(`The edge proxy blocks the visitors of the website until ${nextMonthUtc()} (UTC).`));
+    expect(screen.getByRole("main").textContent).toMatch(/until \d+\u00a0[A-Z][a-z]+\u00a0\d{4} \(UTC\)/);
+    cleanup();
+
+    render(<MemoryRouter initialEntries={[`/websites/${website("shop.acme.example.com").id}`]}><App /></MemoryRouter>);
+    expect(screen.queryByText("This website has used its bandwidth for this month.")).toBeNull();
+    cleanup();
+    reset();
+
+    // An administrator can select a plan with a larger limit.
+    await open("administrator", () => `/websites/${website("dashboard.acme.example.com").id}`);
+    expect(within(notice()).getByRole("link", { name: "select a plan" }).getAttribute("href")).toBe(`/websites/${website("dashboard.acme.example.com").id}/settings`);
   });
 
   it("shows that backups are not set up, with no button that can only fail (U5)", async () => {

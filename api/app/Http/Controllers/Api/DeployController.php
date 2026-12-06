@@ -17,6 +17,7 @@ use App\Services\Deploys\Webhook;
 use App\Services\Deploys\WebhookEvent;
 use App\Services\JobDispatcher;
 use App\Services\Previews;
+use App\Services\Secrets\Secrets;
 use App\Services\SshKey;
 use App\Validation\Input;
 use App\Validation\InputRules;
@@ -151,13 +152,19 @@ class DeployController extends Controller
             throw ValidationException::withMessages(['name' => InputRules::MESSAGES['secretName']]);
         }
         $data = $request->validate(['value' => ['required', 'string', Input::rule('secretValue')]]);
+        Secrets::refuseLimitedDrop($request->user(), $source, [$name => $data['value']]);
         $secrets = $source->secrets ?? [];
-        if (! isset($secrets[$name]) && count($secrets) >= InputRules::MAX_DEPLOY_SECRETS) {
+        // The references to secret managers count in the total (docs/secret-managers.md). A
+        // value replaces the reference with the same name, and does not add to the total.
+        $all = $secrets + Secrets::refsOf($source);
+        if (! isset($all[$name]) && count($all) >= InputRules::MAX_DEPLOY_SECRETS) {
             throw ValidationException::withMessages(['name' => 'A website can have '.InputRules::MAX_DEPLOY_SECRETS.' secrets. Remove one first.']);
         }
         $secrets[$name] = $data['value'];
         ksort($secrets);
         $source->update(['secrets' => $secrets]);
+        // A value replaces the reference with the same name.
+        Secrets::dropRefs($source, [$name => $data['value']]);
         Audit::record($request, 'Set deploy secret', "{$website->name}: {$name}", $website->customer_id);
 
         return response()->json(self::resource($request, $website->refresh()));
@@ -402,6 +409,8 @@ class DeployController extends Controller
                 'deployQueued' => $source->deploy_queued,
                 // The names only. The API never gives the value of a secret.
                 'secrets' => array_keys($source->secrets ?? []),
+                // The secrets whose values are in a secret manager (docs/secret-managers.md).
+                'secretReferences' => Secrets::listOf($source),
             ] : null,
             'releases' => $website->releases()->limit(20)->get()->map(fn (Release $r) => self::release($request, $r))->all(),
         ];

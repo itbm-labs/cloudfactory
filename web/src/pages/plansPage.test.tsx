@@ -58,6 +58,7 @@ describe("the features of a plan", () => {
     await waitFor(() => expect(api.changes.some((c) => c.method === "PATCH")).toBe(true));
     const change = api.changes.find((c) => c.method === "PATCH")!;
     expect(change.path).toBe(`/plans/${starter.id}`);
+    // The form also keeps the values of the plan for the features of the panel.
     expect((change.body as { features: unknown }).features).toMatchObject({ example_switch: true, example_bytes: 5 * GB });
   });
 });

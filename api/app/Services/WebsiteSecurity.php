@@ -16,7 +16,9 @@ use Illuminate\Validation\ValidationException;
  * - the password-protected paths: HTTP basic authentication, with the bcrypt hash of each
  *   password;
  * - the sign-in limit: the largest number of POST requests in one minute from one IP address
- *   to the sign-in paths.
+ *   to the sign-in paths;
+ * - the allow list of the administration of WordPress: only these IP addresses open
+ *   /wp-admin and /wp-login.php (docs/wordpress.md).
  *
  * The panel keeps the value in the column "security" of the website, and adds it to each job
  * with the website (AgentClient). The API never gives the password hashes.
@@ -34,7 +36,7 @@ final class WebsiteSecurity
     /**
      * The stored value of a website, with all keys.
      *
-     * @return array{firewall: string, firewallExclusions: list<int>, firewallSkipPaths: list<string>, allow: list<string>, block: list<string>, protectedPaths: list<array{path: string, users: list<array{name: string, passwordHash: string}>}>, signInLimit: int, signInPaths: list<string>}
+     * @return array{firewall: string, firewallExclusions: list<int>, firewallSkipPaths: list<string>, allow: list<string>, block: list<string>, protectedPaths: list<array{path: string, users: list<array{name: string, passwordHash: string}>}>, signInLimit: int, signInPaths: list<string>, adminAllow: list<string>}
      */
     public static function of(Website $website): array
     {
@@ -49,6 +51,7 @@ final class WebsiteSecurity
             'protectedPaths' => array_values($s['protectedPaths'] ?? []),
             'signInLimit' => (int) ($s['signInLimit'] ?? 0),
             'signInPaths' => array_values($s['signInPaths'] ?? []),
+            'adminAllow' => array_values($s['adminAllow'] ?? []),
         ];
     }
 
@@ -70,6 +73,7 @@ final class WebsiteSecurity
                 'users' => array_map(fn (array $u) => ['name' => $u['name']], $p['users']),
             ], $s['protectedPaths']),
             'signInLimit' => ['requestsPerMinute' => $s['signInLimit'], 'paths' => $s['signInPaths']],
+            'wordpressAdmin' => ['allow' => $s['adminAllow']],
         ];
     }
 
@@ -95,6 +99,7 @@ final class WebsiteSecurity
             'protectedPaths' => $s['protectedPaths'],
             'signInLimit' => $s['signInLimit'],
             'signInPaths' => $s['signInPaths'],
+            'adminAllow' => $s['adminAllow'],
         ];
     }
 
@@ -103,7 +108,7 @@ final class WebsiteSecurity
     {
         $s = self::of($website);
 
-        return $s['firewall'] !== 'off' || $s['allow'] || $s['block'] || $s['protectedPaths'] || ($s['signInLimit'] > 0 && $s['signInPaths']);
+        return $s['firewall'] !== 'off' || $s['allow'] || $s['block'] || $s['protectedPaths'] || ($s['signInLimit'] > 0 && $s['signInPaths']) || $s['adminAllow'];
     }
 
     /** The validation rules of a change (SecurityController::update). Each part is optional. */
@@ -135,6 +140,9 @@ final class WebsiteSecurity
             'signInLimit.requestsPerMinute' => ['required_with:signInLimit', 'integer', 'between:0,'.InputRules::MAX_SIGN_IN_LIMIT],
             'signInLimit.paths' => ['sometimes', 'array', 'max:'.InputRules::MAX_SIGN_IN_PATHS],
             'signInLimit.paths.*' => $path,
+            'wordpressAdmin' => ['sometimes', 'array:allow', 'required_array_keys:allow'],
+            'wordpressAdmin.allow' => ['array', 'max:'.InputRules::MAX_IP_RULES],
+            'wordpressAdmin.allow.*' => ['string', 'max:64'],
         ];
     }
 
@@ -184,6 +192,9 @@ final class WebsiteSecurity
             if ($limit > 0 && $s['signInPaths'] === []) {
                 throw ValidationException::withMessages(['signInLimit.paths' => 'Add a sign-in path, for example /wp-login.php.']);
             }
+        }
+        if (isset($data['wordpressAdmin'])) {
+            $s['adminAllow'] = self::ranges($data['wordpressAdmin']['allow'], 'wordpressAdmin.allow');
         }
 
         return $s;

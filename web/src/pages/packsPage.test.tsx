@@ -237,6 +237,61 @@ describe("the Packs page", () => {
     expect(dialog.textContent).not.toContain("start command");
   });
 
+  it("shows an app pack with its runtimes, its engines and its files and commands", async () => {
+    await signedIn("administrator");
+    render(<MemoryRouter initialEntries={["/packs"]}><App /></MemoryRouter>);
+    const card = (await screen.findByRole("heading", { name: "Joomla 1.0.0" })).closest(".card") as HTMLElement;
+    expect(card.textContent).toContain("cf-app/1, installed in a new website");
+    expect(card.textContent).toContain("FrankenPHP with PHP 8.5 or 8.4; Apache + PHP-FPM with PHP 8.5 or 8.4");
+    expect(card.textContent).toContain("At least 256 MiB of memory and 1024 MiB of disk space");
+    expect(card.textContent).toContain("MariaDB or PostgreSQL");
+    expect(within(card).getByText("Signed by the Cloudfactory release key")).toBeTruthy();
+    // An app pack has no images and no websites of its own: the table gives the files and the commands.
+    const steps = within(card).getAllByRole("row").map((r) => r.textContent);
+    expect(steps.some((r) => r?.startsWith("Downloadhttps://github.com/joomla/joomla-cms/releases/download/6.2.1/"))).toBe(true);
+    expect(steps.some((r) => r?.startsWith("Set up") && r.includes("installation/joomla.php install"))).toBe(true);
+    expect(steps.some((r) => r?.startsWith("Cron job") && r.includes("*/15 * * * *"))).toBe(true);
+    expect(within(card).queryByText("Websites")).toBeNull();
+  });
+
+  it("shows each address, command and variable of an app pack before the install", async () => {
+    const api = await signedIn("administrator");
+    api.on("POST /packs/preview", () => ({
+      manifest: {
+        contract: "cf-pack/3", kind: "app", slug: "example-app", name: "Example app", version: "1.0.0", publisher: "Example Packs Ltd", description: "",
+        runtime: { contract: "", type: "", defaultCommand: "", defaultInstall: "", family: "" }, database: null, images: [],
+        app: {
+          contract: "cf-app/1", version: "1.0.0", runtimes: [{ runtime: "node", versions: ["24", "22"] }],
+          databases: [{ engine: "postgresql", environment: { DATABASE_URL: "postgres://{database.user}@{database.host}/{database.name}" } }, { engine: "none", environment: { DATABASE_URL: "sqlite:data/app.db" } }],
+          fields: ["adminEmail"], secrets: [], minMemory: "512", minDisk: null, documentRoot: null, phpExtensions: [],
+          archives: [{ url: "https://example.com/example-app-1.0.0.tar.gz", sha256: "ab".repeat(32), path: ".", strip: "1" }],
+          build: ["npm ci --omit=dev"], start: "exec node server.js", environment: { APP_URL: "{url}" }, setup: ["node setup.js"], cron: [],
+          backup: ["node backup.js"], restore: [], adminPath: "/admin/", health: "/health", healthContains: '"status":"ok"', startTimeout: "120",
+        },
+      },
+      signedBy: { name: "Example Packs Ltd", fingerprint: null, release: false }, installed: null, developerMode: false,
+    }));
+    render(<MemoryRouter initialEntries={["/packs"]}><App /></MemoryRouter>);
+    fireEvent.click(await screen.findByRole("button", { name: "Install pack" }));
+    const dialog = screen.getByRole("dialog");
+    fireEvent.change(within(dialog).getByLabelText("Manifest (pack.json)"), { target: { value: "{}" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Check the manifest" }));
+    expect(await within(dialog).findByText("Example app 1.0.0")).toBeTruthy();
+    expect(dialog.textContent).toContain("Customers can install Example app 1.0.0 in a new website, with Node.js 24 or 22. Database: PostgreSQL, or no database.");
+    expect(dialog.textContent).toContain("shows a maintenance page until the install ends");
+    for (const text of ["https://example.com/example-app-1.0.0.tar.gz", "npm ci --omit=dev", "exec node server.js", "node setup.js", "node backup.js"]) {
+      expect(within(dialog).getByText(text)).toBeTruthy();
+    }
+    expect(dialog.textContent).toContain('the agent checks /health for the text "status":"ok", for up to 120 seconds');
+    // The administrator sees each variable with its value, and the engine that gives it.
+    const variables = within(dialog).getAllByRole("row").map((r) => r.textContent);
+    expect(variables).toContain("APP_URL{url}All");
+    expect(variables).toContain("DATABASE_URLsqlite:data/app.dbNo database");
+    expect(variables).toContain("DATABASE_URLpostgres://{database.user}@{database.host}/{database.name}PostgreSQL");
+    expect(dialog.textContent).toContain("They never run on the server itself.");
+    expect(dialog.textContent).not.toContain("Images");
+  });
+
   it("does not remove a pack that websites use", async () => {
     const api = await signedIn("administrator");
     api.change<{ data: { images: { websites: number }[] }[] }>("/packs", (answer) => { answer.data[0].images[0].websites = 2; });

@@ -7,8 +7,9 @@ of `api/database/seeders/DemoSeeder.php`. To see the same pages on your computer
 ### 1-wordpress-tab
 
 The **WordPress** tab of a site with updates: the version, the updates of WordPress, the
-plugins and the themes, the result of the last automatic update, the restore point, the
-settings of the automatic updates and the WP-CLI commands.
+plugins and the themes with their actions, the result of the last automatic update, the
+restore point, the settings of the automatic updates, the users, the debug mode, the access
+list of wp-admin, the WP-CLI commands and the maintenance mode.
 
 ![1-wordpress-tab](1-wordpress-tab.png)
 
@@ -87,3 +88,30 @@ engines not to index the copy.
 The WordPress copy at its own address. Its automatic updates are off.
 
 ![13-staging-copy-ready](13-staging-copy-ready.png)
+
+### 14-add-plugin
+
+**Add plugin** installs a plugin from WordPress.org or from the `https://` address of a ZIP
+file. After the activation, the agent makes sure that WordPress loads.
+
+![14-add-plugin](14-add-plugin.png)
+
+### 15-users
+
+The users of the site from the last check, with a one-time sign-in link and a new password for
+each user.
+
+![15-users](15-users.png)
+
+### 16-sign-in-link
+
+**Open WordPress admin** gives a link that signs in one time, for 5 minutes, with no password.
+
+![16-sign-in-link](16-sign-in-link.png)
+
+### 17-admin-access
+
+The debug mode and the access list of wp-admin. The card warns when the address of the user
+is not in the list.
+
+![17-admin-access](17-admin-access.png)

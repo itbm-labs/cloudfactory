@@ -127,12 +127,13 @@ func TestTheAgentChecksTheEdgeSettings(t *testing.T) {
 	d, _, _ := deps(t)
 	big := strings.Repeat("a", validate.MaxEdgePageBytes+1)
 	bad := map[string]func(e *agentv1.WebsiteEdge){
-		"address":        func(e *agentv1.WebsiteEdge) { e.Maintenance.Allow = []string{"203.0.113.300"} },
-		"zone":           func(e *agentv1.WebsiteEdge) { e.Maintenance.Allow = []string{"fe80::1%eth0"} },
-		"many addresses": func(e *agentv1.WebsiteEdge) { e.Maintenance.Allow = make([]string, validate.MaxIpRules+1) },
-		"large page":     func(e *agentv1.WebsiteEdge) { e.Maintenance.Page = big },
-		"large stopped":  func(e *agentv1.WebsiteEdge) { e.StoppedPage = big },
-		"not UTF-8":      func(e *agentv1.WebsiteEdge) { e.StoppedPage = "\xff\xfe" },
+		"address":         func(e *agentv1.WebsiteEdge) { e.Maintenance.Allow = []string{"203.0.113.300"} },
+		"zone":            func(e *agentv1.WebsiteEdge) { e.Maintenance.Allow = []string{"fe80::1%eth0"} },
+		"many addresses":  func(e *agentv1.WebsiteEdge) { e.Maintenance.Allow = make([]string, validate.MaxIpRules+1) },
+		"large page":      func(e *agentv1.WebsiteEdge) { e.Maintenance.Page = big },
+		"large stopped":   func(e *agentv1.WebsiteEdge) { e.StoppedPage = big },
+		"large bandwidth": func(e *agentv1.WebsiteEdge) { e.BandwidthPage = big },
+		"not UTF-8":       func(e *agentv1.WebsiteEdge) { e.StoppedPage = "\xff\xfe" },
 	}
 	for name, change := range bad {
 		e := edgeSettings()

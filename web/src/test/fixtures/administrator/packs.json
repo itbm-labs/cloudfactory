@@ -25,6 +25,7 @@
                     "family": ""
                 },
                 "database": null,
+                "app": null,
                 "images": [
                     {
                         "id": "01m7cqzs80g1zfka000000000b",
@@ -76,6 +77,123 @@
                 "updatedAt": "2026-11-14T10:00:00+00:00"
             },
             {
+                "id": "01m7cqzs80wzwr170000000004",
+                "slug": "joomla",
+                "name": "Joomla",
+                "version": "1.0.0",
+                "publisher": "Cloudfactory",
+                "description": "Joomla, a content management system, with a MariaDB or PostgreSQL database. The panel installs Joomla and makes the first administrator.",
+                "signed": true,
+                "signedBy": {
+                    "name": "Cloudfactory release key",
+                    "fingerprint": null,
+                    "release": true
+                },
+                "kind": "app",
+                "runtime": {
+                    "contract": "",
+                    "type": "",
+                    "defaultCommand": "",
+                    "defaultInstall": "",
+                    "family": ""
+                },
+                "database": null,
+                "app": {
+                    "contract": "cf-app/1",
+                    "version": "6.2.1",
+                    "runtimes": [
+                        {
+                            "runtime": "frankenphp",
+                            "versions": [
+                                "8.5",
+                                "8.4"
+                            ]
+                        },
+                        {
+                            "runtime": "apache-php-fpm",
+                            "versions": [
+                                "8.5",
+                                "8.4"
+                            ]
+                        }
+                    ],
+                    "databases": [
+                        {
+                            "engine": "mariadb",
+                            "environment": []
+                        },
+                        {
+                            "engine": "postgresql",
+                            "environment": []
+                        }
+                    ],
+                    "fields": [
+                        "title",
+                        "adminUser",
+                        "adminEmail"
+                    ],
+                    "secrets": [],
+                    "minMemory": "256",
+                    "minDisk": "1024",
+                    "documentRoot": "public",
+                    "phpExtensions": [
+                        "intl",
+                        "gd",
+                        "zip"
+                    ],
+                    "archives": [
+                        {
+                            "url": "https://github.com/joomla/joomla-cms/releases/download/6.2.1/Joomla_6.2.1-Stable-Full_Package.tar.gz",
+                            "sha256": "b8f0c920cfe5013a46f8b386720301290eb36f531d462d75bac99d75e4948d07",
+                            "path": ".",
+                            "strip": "0"
+                        }
+                    ],
+                    "build": [],
+                    "start": null,
+                    "environment": [],
+                    "setup": [
+                        "case \"$CF_DB_ENGINE\" in postgresql) t=pgsql ;; *) t=mysqli ;; esac; php installation/joomla.php install --site-name=\"$CF_APP_TITLE\" --admin-user=\"$CF_ADMIN_USER\" --admin-username=\"$CF_ADMIN_USER\" --admin-password=\"$CF_ADMIN_PASSWORD\" --admin-email=\"$CF_ADMIN_EMAIL\" --db-type=\"$t\" --db-host=\"$CF_DB_HOST:$CF_DB_PORT\" --db-user=\"$CF_DB_USER\" --db-pass=\"$CF_DB_PASSWORD\" --db-name=\"$CF_DB_NAME\" --db-prefix=jos_ --public-folder=/app/public"
+                    ],
+                    "cron": [
+                        {
+                            "schedule": "*/15 * * * *",
+                            "command": "php cli/joomla.php scheduler:run"
+                        }
+                    ],
+                    "backup": [],
+                    "restore": [],
+                    "adminPath": "/administrator/",
+                    "health": "/",
+                    "healthContains": "Joomla",
+                    "startTimeout": "300"
+                },
+                "images": [],
+                "servers": [
+                    {
+                        "id": "01m7cqzs807rnxfq0000000001",
+                        "name": "web-1",
+                        "version": "1.0.0",
+                        "state": "installed"
+                    },
+                    {
+                        "id": "01m7cqzs807rnxfq0000000002",
+                        "name": "web-2",
+                        "version": "1.0.0",
+                        "state": "installed"
+                    },
+                    {
+                        "id": "01m7cqzs807rnxfq0000000003",
+                        "name": "web-3",
+                        "version": null,
+                        "state": "failing"
+                    }
+                ],
+                "installedBy": "Alex Admin",
+                "installedAt": "2026-11-14T10:00:00+00:00",
+                "updatedAt": "2026-11-14T10:00:00+00:00"
+            },
+            {
                 "id": "01m7cqzs80wzwr170000000003",
                 "slug": "mysql",
                 "name": "MySQL",
@@ -104,6 +222,7 @@
                     "lastPort": 20049,
                     "databaseServers": 1
                 },
+                "app": null,
                 "images": [
                     {
                         "id": null,
@@ -176,6 +295,7 @@
                     "family": "apache-php-fpm"
                 },
                 "database": null,
+                "app": null,
                 "images": [
                     {
                         "id": "01m7cqzs80g1zfka000000000d",

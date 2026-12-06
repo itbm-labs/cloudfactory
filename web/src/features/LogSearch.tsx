@@ -3,6 +3,8 @@ import { ApiError, searchLogs } from "../api/store";
 import type { LogEntry, LogQuery, LogSearchResult, LogSource } from "../api/types";
 import { bytes, count, percent } from "../lib/format";
 import { FormError } from "../components/ui";
+import { LiveLogBar, LiveSwitch } from "./LiveLogControls";
+import { entryKey, useLiveLogs } from "./useLiveLogs";
 
 /** The number of entries on each page. The web fixtures have the first page of each website. */
 export const LOG_PAGE = 50;
@@ -50,7 +52,8 @@ type Target = { websiteId: string } | { serverId: string };
 /**
  * The search of the logs: the access log of the edge proxy, and for a website also the output
  * and the errors of its containers. The newest entry comes first, and "Load older entries"
- * reads the next page of the same search.
+ * reads the next page of the same search. The "Live" switch adds the new entries of the same
+ * search at the top (useLiveLogs).
  */
 export function LogSearch({ target, name }: { target: Target; name: string }) {
   const website = "websiteId" in target;
@@ -66,6 +69,7 @@ export function LogSearch({ target, name }: { target: Target; name: string }) {
   const [result, setResult] = useState<LogSearchResult | null>(null);
   const [error, setError] = useState<ApiError | null>(null);
   const [loading, setLoading] = useState<"first" | "more" | null>("first");
+  const [live, setLive] = useState(false);
   // Each new search has a new number. An answer for an earlier search is not shown.
   const generation = useRef(0);
 
@@ -79,10 +83,13 @@ export function LogSearch({ target, name }: { target: Target; name: string }) {
     from: minutes ? new Date(at - minutes * 60_000).toISOString() : undefined,
   };
   const queryKey = JSON.stringify(query);
+  // The live view starts from the newest entry, with no time range.
+  const liveLogs = useLiveLogs(target, { ...query, from: undefined }, live);
 
   const fail = (e: unknown) => setError(e instanceof ApiError ? e : new ApiError((e as Error).message));
 
   useEffect(() => {
+    if (live) return;
     const turn = ++generation.current;
     setLoading("first");
     searchLogs(target, { ...query, limit: LOG_PAGE, summary: true }).then(
@@ -90,7 +97,7 @@ export function LogSearch({ target, name }: { target: Target; name: string }) {
       (e: unknown) => { if (turn === generation.current) { fail(e); setLoading(null); } },
     );
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [targetKey, queryKey, at]);
+  }, [targetKey, queryKey, at, live]);
 
   const more = useCallback(() => {
     if (!result?.next) return;
@@ -128,7 +135,8 @@ export function LogSearch({ target, name }: { target: Target; name: string }) {
     setRange("all");
   };
 
-  const entries = result?.entries ?? [];
+  const entries = live ? liveLogs.entries : result?.entries ?? [];
+  const first = live ? liveLogs.loading : loading === "first";
   const summary = result?.summary ?? null;
   const filtered = words.q !== "" || words.client !== "" || classes.length > 0 || method !== "" || range !== "all" || (website && sources.length < SOURCES.length);
   const accessOnly = website && (classes.length > 0 || method !== "" || words.client !== "") && sources.some((s) => s !== "access");
@@ -142,7 +150,7 @@ export function LogSearch({ target, name }: { target: Target; name: string }) {
         <label className="visually-hidden" htmlFor="log-client">Client</label>
         <input id="log-client" className="input log-client" placeholder="Client IP or network" value={draft.client} onChange={(e) => setDraft({ ...draft, client: e.target.value })} maxLength={64} spellCheck={false} />
         <label className="visually-hidden" htmlFor="log-range">Time</label>
-        <select id="log-range" className="select log-range" value={range} onChange={(e) => { setRange(e.target.value as typeof range); setAt(Date.now()); }}>
+        <select id="log-range" className="select log-range" value={range} disabled={live} onChange={(e) => { setRange(e.target.value as typeof range); setAt(Date.now()); }}>
           {RANGES.map((r) => <option key={r.id} value={r.id}>{r.label}</option>)}
         </select>
         <button type="submit" className="btn btn-primary">Search</button>
@@ -168,20 +176,22 @@ export function LogSearch({ target, name }: { target: Target; name: string }) {
         </select>
         <span className="log-actions">
           {filtered && <button type="button" className="btn btn-sm btn-link" onClick={clear}>Clear filters</button>}
-          <button type="button" className="btn btn-sm" disabled={loading !== null} onClick={() => setAt(Date.now())}>{loading === "first" ? "Loading…" : "Refresh"}</button>
+          <LiveSwitch on={live} onChange={(on) => { setLive(on); setAt(Date.now()); }} />
+          {!live && <button type="button" className="btn btn-sm" disabled={loading !== null} onClick={() => setAt(Date.now())}>{loading === "first" ? "Loading…" : "Refresh"}</button>}
           <a className="btn btn-sm" download={`${name}.log`} href={`data:text/plain;charset=utf-8,${encodeURIComponent(download)}`}>Download</a>
         </span>
       </div>
 
-      <FormError error={error} />
-      {summary && <LogSummaryView summary={summary} website={website} onPath={(p) => searchFor("q", `"${p}"`)} onClient={(c) => searchFor("client", c)} />}
+      <FormError error={live ? liveLogs.error : error} />
+      {summary && !live && <LogSummaryView summary={summary} website={website} onPath={(p) => searchFor("q", `"${p}"`)} onClient={(c) => searchFor("client", c)} />}
       {accessOnly && <p className="muted small">The status, method and client filters apply only to requests. The output and the errors of the website are not shown.</p>}
 
-      <div className="log-view" tabIndex={0} role="log" aria-label="Log lines" aria-busy={loading !== null}>
-        {entries.map((e, i) => <LogRow key={`${e.at}-${i}`} entry={e} />)}
-        {entries.length === 0 && <div className="log-empty">{loading === "first" ? "Loading…" : filtered ? "No entries agree with the search." : "There are no log entries yet."}</div>}
+      {live && <LiveLogBar live={liveLogs} />}
+      <div ref={liveLogs.viewRef} className={live ? "log-view log-view-live" : "log-view"} tabIndex={0} role="log" aria-label="Log lines" aria-live={live ? "off" : undefined} aria-busy={live ? first : loading !== null}>
+        {entries.map((e, i) => <LogRow key={live ? entryKey(e) : `${e.at}-${i}`} entry={e} />)}
+        {entries.length === 0 && <div className="log-empty">{first ? "Loading…" : filtered ? "No entries agree with the search." : "There are no log entries yet."}</div>}
       </div>
-      {result?.next && (
+      {!live && result?.next && (
         <div className="log-more">
           <button type="button" className="btn btn-sm" disabled={loading !== null} onClick={more}>{loading === "more" ? "Loading…" : "Load older entries"}</button>
           <span className="muted small">{count(entries.length)} entries shown</span>

@@ -2,6 +2,7 @@ package actions
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -213,6 +214,59 @@ func TestSetStorageInstanceKeepsTheOldLimitsWhenTheChangeFails(t *testing.T) {
 	}
 	if unit := unitFile(t, d, account, "cf-storage-"+storageKey1+".container"); !strings.Contains(unit, "MemoryMax=536870912\n") {
 		t.Errorf("unit:\n%s", unit)
+	}
+}
+
+// The job can fail because its own time ended. The restore of the old limits then has its own
+// time.
+func TestSetStorageInstanceKeepsTheOldLimitsWhenTheJobTimeEnds(t *testing.T) {
+	d, _, _ := deps(t)
+	account := host.StorageInstanceUser(storageKey1)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	restored := false
+	d.Health = func(check context.Context, _ int, _ string) (int, error) {
+		if err := check.Err(); err != nil {
+			return 0, err
+		}
+		if strings.Contains(unitFile(t, d, account, "cf-storage-"+storageKey1+".container"), "MemoryMax=1073741824\n") {
+			cancel()
+			return 502, nil
+		}
+		restored = ctx.Err() != nil
+		return 403, nil
+	}
+	if err := d.ensureStorageInstance(context.Background(), storageKey1, StorageRecord{Customer: customerKey, Port: 18000, VCPUs: 1, MemoryBytes: 512 << 20, DiskBytes: 10 << 30}); err != nil {
+		t.Fatal(err)
+	}
+	err := d.ensureStorageInstance(ctx, storageKey1, StorageRecord{Customer: customerKey, Port: 18000, VCPUs: 1, MemoryBytes: 1 << 30, DiskBytes: 10 << 30})
+	if !errors.Is(err, context.Canceled) || !restored {
+		t.Fatalf("restored %v, error: %v", restored, err)
+	}
+	if r, _, _ := d.State.StorageInstance(storageKey1); r.MemoryBytes != 512<<20 {
+		t.Errorf("state: %+v", r)
+	}
+	if unit := unitFile(t, d, account, "cf-storage-"+storageKey1+".container"); !strings.Contains(unit, "MemoryMax=536870912\n") {
+		t.Errorf("the unit keeps the new limits:\n%s", unit)
+	}
+}
+
+// A new gVisor platform restarts the storage instances with units for that platform.
+func TestConfigureHostRestartsTheStorageInstances(t *testing.T) {
+	d, f, _ := deps(t)
+	both(d, func(d *Deps) { d.Gvisor.Platform = "kvm" })
+	d.Health = func(context.Context, int, string) (int, error) { return 403, nil }
+	if err := run(t)(d.SetStorageInstance(&agentv1.SetStorageInstanceRequest{JobId: jobID, StorageInstance: storageInstance(storageID, 18000)})); err != nil {
+		t.Fatal(err)
+	}
+	rootOf(d).SavePlatform = func(string) error { return nil }
+	f.Calls = nil
+	if err := run(t)(d.ConfigureHost(&agentv1.ConfigureHostRequest{JobId: jobID2, GvisorPlatform: "systrap"})); err != nil {
+		t.Fatal(err)
+	}
+	unit := unitFile(t, d, host.StorageInstanceUser(storageKey1), "cf-storage-"+storageKey1+".container")
+	if !strings.Contains(unit, "platform=systrap") || !f.Called(storageSystemctl(storageKey1)+"restart cf-storage-"+storageKey1+".service") {
+		t.Errorf("calls %q, unit:\n%s", f.Calls, unit)
 	}
 }
 

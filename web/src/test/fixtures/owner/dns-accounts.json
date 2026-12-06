@@ -17,12 +17,17 @@
                     "A",
                     "AAAA",
                     "CNAME",
+                    "HTTPS",
+                    "SVCB",
                     "MX",
                     "TXT",
                     "SRV",
                     "CAA",
-                    "NS"
+                    "TLSA",
+                    "NS",
+                    "DS"
                 ],
+                "proxy": true,
                 "credentials": {
                     "apiToken": null,
                     "accountId": null
@@ -45,12 +50,17 @@
                     "A",
                     "AAAA",
                     "CNAME",
+                    "HTTPS",
+                    "SVCB",
                     "MX",
                     "TXT",
                     "SRV",
                     "CAA",
-                    "NS"
+                    "TLSA",
+                    "NS",
+                    "DS"
                 ],
+                "proxy": true,
                 "credentials": [],
                 "zones": 0,
                 "checkedAt": "2026-11-11T10:00:00+00:00",
@@ -68,12 +78,17 @@
                     "A",
                     "AAAA",
                     "CNAME",
+                    "HTTPS",
+                    "SVCB",
                     "MX",
                     "TXT",
                     "SRV",
                     "CAA",
-                    "NS"
+                    "TLSA",
+                    "NS",
+                    "DS"
                 ],
+                "proxy": true,
                 "credentials": [
                     {
                         "id": "apiToken",

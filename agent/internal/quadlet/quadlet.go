@@ -42,6 +42,11 @@ func (r Runtime) GlobalArgs() string {
 // them on the cgroup of the service, which holds the gVisor sandbox. The installer lets the
 // user managers use the cpu, io, memory and pids controllers. The values are for a unit file
 // and for "systemctl set-property".
+//
+// The I/O limits name Limits.Device. When it is a path that is not a device node, systemd
+// finds the block device of the file system of the path each time that it applies the
+// limits: for the mount point of a disk image, that is the loop device of the image, also
+// when the image gets a different loop device after a restart of the server.
 func LimitProperties(l Limits) []string {
 	var props []string
 	if l.VCPUs > 0 {
@@ -55,12 +60,12 @@ func LimitProperties(l Limits) []string {
 	if l.Processes > 0 {
 		props = append(props, "TasksMax="+strconv.FormatInt(l.Processes, 10))
 	}
-	if l.DiskIOBytesPerSecond > 0 && l.BlockDevice != "" {
-		v := l.BlockDevice + " " + strconv.FormatInt(l.DiskIOBytesPerSecond, 10)
+	if l.DiskIOBytesPerSecond > 0 && l.Device != "" {
+		v := l.Device + " " + strconv.FormatInt(l.DiskIOBytesPerSecond, 10)
 		props = append(props, "IOReadBandwidthMax="+v, "IOWriteBandwidthMax="+v)
 	}
-	if l.DiskIOPS > 0 && l.BlockDevice != "" {
-		v := l.BlockDevice + " " + strconv.FormatInt(l.DiskIOPS, 10)
+	if l.DiskIOPS > 0 && l.Device != "" {
+		v := l.Device + " " + strconv.FormatInt(l.DiskIOPS, 10)
 		props = append(props, "IOReadIOPSMax="+v, "IOWriteIOPSMax="+v)
 	}
 	return props
@@ -74,8 +79,10 @@ type Limits struct {
 	DiskIOBytesPerSecond int64
 	// DiskIOPS is the limit of the read and of the write operations of each second. 0 means no limit.
 	DiskIOPS int64
-	// BlockDevice is the disk for the I/O limits, for example "/dev/vda". Empty means no I/O limits.
-	BlockDevice string
+	// Device is the disk for the I/O limits: a block device, for example "/dev/vda", or a path
+	// on the file system of the disk, for example the mount point of the disk image of a
+	// website. Empty means no I/O limits.
+	Device string
 }
 
 // Website is the input for the units of one website.
@@ -89,6 +96,9 @@ type Website struct {
 	IniFile    string // the generated php.ini on the host
 	Runtime    string // a name of Runtimes, for example "frankenphp", "node" or "custom"
 	WorkerMode bool
+	// PHPWorkers is the largest number of PHP workers of a PHP runtime. 0 means
+	// DefaultPHPWorkers.
+	PHPWorkers int
 	Limits     Limits
 	Gvisor     Runtime
 	// Suffix makes a second container name for a runtime change with no stop (FR-1108).
@@ -299,9 +309,21 @@ func ContainerUnit(w Website) string {
 		// The variables of the customer. Podman reads the file as the Unix user of the website.
 		line("EnvironmentFile", w.EnvFile)
 	}
-	if spec, _ := RuntimeOf(w.Runtime); spec.FrankenPHPWorkerMode && w.WorkerMode {
-		// The value has a space, so it is in quotes. systemd splits Environment at spaces.
-		line("Environment", `"FRANKENPHP_CONFIG=worker `+path.Join(root, "index.php")+`"`)
+	if IsPHP(w.Runtime) {
+		line("Environment", "CF_PHP_WORKERS="+strconv.Itoa(PHPWorkers(w.PHPWorkers)))
+	}
+	if spec, _ := RuntimeOf(w.Runtime); spec.FrankenPHPWorkerMode {
+		// CF_PHP_THREADS is num_threads of FrankenPHP: the threads for the requests that no
+		// worker answers. The worker threads come in addition (FrankenPHP 1.13 and later).
+		threads := PHPWorkers(w.PHPWorkers)
+		if w.WorkerMode {
+			// The workers get the limit, and one more thread answers the requests for the PHP
+			// files that are not the worker script. The value has a space, so it is in quotes.
+			// systemd splits Environment at spaces.
+			line("Environment", `"FRANKENPHP_CONFIG=worker `+path.Join(root, "index.php")+" "+strconv.Itoa(threads)+`"`)
+			threads = 1
+		}
+		line("Environment", "CF_PHP_THREADS="+strconv.Itoa(threads))
 	}
 	// Spec section 6.4: no new privileges, and only the capabilities that the container needs.
 	line("NoNewPrivileges", "true")
@@ -902,9 +924,12 @@ func PanelUnits(p Panel) map[string]string {
 			append([]string{"ContainerName=cf-panel-api", "Image=" + api,
 				fmt.Sprintf("PublishPort=%s:%d:8080", ServiceAddress, p.APIPort),
 				fmt.Sprintf("PublishPort=%s:%d:8443", ServiceAddress, p.AgentPort)}, env...)...),
-		// The API makes the tables when it starts. The two other containers need them.
+		// The API makes the tables when it starts. The two other containers need them. The
+		// worker takes a message to a chat or webhook channel (the queue "notifications") only
+		// when the queue "default" is empty, so that a slow address of a customer does not stop
+		// the jobs to the agents.
 		"cf-panel-queue.container": unit("Cloudfactory panel queue worker", []string{database, "cf-panel-api.service"},
-			append([]string{"ContainerName=cf-panel-queue", "Image=" + api, "Exec=php artisan queue:work --tries=5"}, env...)...),
+			append([]string{"ContainerName=cf-panel-queue", "Image=" + api, "Exec=php artisan queue:work --queue=default,notifications --tries=5"}, env...)...),
 		"cf-panel-scheduler.container": unit("Cloudfactory panel scheduler", []string{database, "cf-panel-api.service"},
 			append([]string{"ContainerName=cf-panel-scheduler", "Image=" + api, "Exec=php artisan schedule:work"}, env...)...),
 		"cf-panel-terminal.container": unit("Cloudfactory panel terminal relay", nil,

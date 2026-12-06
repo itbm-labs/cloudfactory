@@ -280,6 +280,9 @@ func (a *app) archiveJob(ctx context.Context, path string, body map[string]any, 
 
 // logs searches the logs of a website: "cf logs WEBSITE".
 func (a *app) logs(ctx context.Context, website string, args []string) error {
+	if logForwardersCommand(website) {
+		return a.logForwarders(ctx, args)
+	}
 	w, err := a.api.FindWebsite(ctx, website)
 	if err != nil {
 		return err
@@ -563,6 +566,8 @@ type deployState struct {
 		WebhookSecret    string   `json:"webhookSecret"`
 		DeployQueued     bool     `json:"deployQueued"`
 		Secrets          []string `json:"secrets"`
+		// The build secrets whose values are in a secret manager (docs/secret-managers.md).
+		SecretReferences []secretRef `json:"secretReferences"`
 	} `json:"source"`
 	Releases []map[string]any `json:"releases"`
 }
@@ -591,7 +596,7 @@ func (a *app) printDeploy(d deployState) error {
 	for i, c := range s.BuildCommands {
 		fmt.Fprintf(a.out, "Build %d:        %s\n", i+1, c)
 	}
-	fmt.Fprintf(a.out, "Migration:      %s\nSecrets:        %s\nDeploy key:     %s\n", cell(s.MigrationCommand), cell(strings.Join(s.Secrets, ", ")), s.DeployKey)
+	fmt.Fprintf(a.out, "Migration:      %s\nSecrets:        %s\nDeploy key:     %s\n", cell(s.MigrationCommand), cell(strings.Join(withRefs(s.Secrets, s.SecretReferences), ", ")), s.DeployKey)
 	if s.Trigger == "webhook" {
 		fmt.Fprintf(a.out, "Webhook:        %s\nWebhook secret: %s\n", cell(s.WebhookURL), cell(s.WebhookSecret))
 	}
@@ -695,13 +700,31 @@ func (a *app) deploys(ctx context.Context, sub string, args []string) error {
 		fmt.Fprintln(a.out, "Disconnected. The website continues to serve the release that it has.")
 		return nil
 	case "secret", "secrets":
-		if err := need(args, 2, "a website and the name of a secret, for example NPM_TOKEN"); err != nil {
+		fs := flag.NewFlagSet("deploys secret "+action, flag.ContinueOnError)
+		from := fs.String("from", "", "set: the value comes from a secret manager at each deploy, as ACCOUNT:PATH#KEY")
+		words, err := parseAnywhere(fs, args[1:])
+		if err != nil {
 			return err
 		}
-		path := base + "/secrets/" + url.PathEscape(args[1])
+		// A second word can be a value. The shell history keeps it, so cf does not use it.
+		if len(words) != 1 {
+			return errors.New("give a website and the name of a secret, for example NPM_TOKEN. The value comes from CF_SECRET, stdin or --from, not from an argument")
+		}
+		name := words[0]
+		path := base + "/secrets/" + url.PathEscape(name)
 		switch action {
 		case "set":
-			value, err := a.secret("CF_SECRET", "Value of "+args[1]+": ")
+			if given(fs, "from") {
+				// A reference replaces the secret with the same name.
+				if err := a.buildRef(ctx, w.ID, w.CustomerID, name, *from); err != nil {
+					return err
+				}
+				if err := a.api.Do(ctx, http.MethodGet, base, nil, nil, &state); err != nil {
+					return err
+				}
+				break
+			}
+			value, err := a.secret("CF_SECRET", "Value of "+name+": ")
 			if err != nil {
 				return err
 			}
@@ -709,6 +732,26 @@ func (a *app) deploys(ctx context.Context, sub string, args []string) error {
 				return err
 			}
 		case "remove", "rm":
+			if given(fs, "from") {
+				return errors.New("only cf deploys secret set takes --from")
+			}
+			if err := a.api.Do(ctx, http.MethodGet, base, nil, nil, &state); err != nil {
+				return err
+			}
+			// The panel removes a reference through its own route.
+			var refs []secretRef
+			if state.Source != nil {
+				refs = state.Source.SecretReferences
+			}
+			if _, removed := splitRefs([]string{name}, refs); len(removed) > 0 {
+				if err := a.buildRef(ctx, w.ID, w.CustomerID, name, ""); err != nil {
+					return err
+				}
+				if err := a.api.Do(ctx, http.MethodGet, base, nil, nil, &state); err != nil {
+					return err
+				}
+				break
+			}
 			if err := a.api.Do(ctx, http.MethodDelete, path, nil, nil, &state); err != nil {
 				return err
 			}
@@ -720,7 +763,7 @@ func (a *app) deploys(ctx context.Context, sub string, args []string) error {
 		}
 		names := []string{}
 		if state.Source != nil {
-			names = state.Source.Secrets
+			names = withRefs(state.Source.Secrets, state.Source.SecretReferences)
 		}
 		fmt.Fprintf(a.out, "Secrets: %s\n", cell(strings.Join(names, ", ")))
 		return nil

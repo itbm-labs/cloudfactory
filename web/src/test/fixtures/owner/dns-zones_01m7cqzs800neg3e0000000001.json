@@ -7,7 +7,7 @@
         "customerId": "01m7cqzs80h56kh10000000004",
         "status": "active",
         "serial": 1794592800,
-        "recordCount": 26,
+        "recordCount": 28,
         "nameServers": [
             "ns1.panel.example",
             "ns2.panel.example",
@@ -101,6 +101,7 @@
                 "value": "203.0.113.10",
                 "ttl": 300,
                 "priority": null,
+                "proxied": null,
                 "managed": "website"
             },
             {
@@ -110,6 +111,7 @@
                 "value": "2001:db8:10::1",
                 "ttl": 300,
                 "priority": null,
+                "proxied": null,
                 "managed": "website"
             },
             {
@@ -119,6 +121,17 @@
                 "value": "0 issue \"letsencrypt.org\"",
                 "ttl": 3600,
                 "priority": null,
+                "proxied": null,
+                "managed": null
+            },
+            {
+                "id": "01m7cqzs8007vyeq000000001f",
+                "name": "@",
+                "type": "HTTPS",
+                "value": ". alpn=h3,h2",
+                "ttl": 3600,
+                "priority": 1,
+                "proxied": null,
                 "managed": null
             },
             {
@@ -128,6 +141,7 @@
                 "value": "mx1.mail.example",
                 "ttl": 3600,
                 "priority": 10,
+                "proxied": null,
                 "managed": null
             },
             {
@@ -137,6 +151,7 @@
                 "value": "mx2.mail.example",
                 "ttl": 3600,
                 "priority": 20,
+                "proxied": null,
                 "managed": null
             },
             {
@@ -146,6 +161,7 @@
                 "value": "ns.acme-backup.example",
                 "ttl": 3600,
                 "priority": null,
+                "proxied": null,
                 "managed": "ns"
             },
             {
@@ -155,6 +171,7 @@
                 "value": "ns1.panel.example",
                 "ttl": 3600,
                 "priority": null,
+                "proxied": null,
                 "managed": "ns"
             },
             {
@@ -164,6 +181,7 @@
                 "value": "ns2.panel.example",
                 "ttl": 3600,
                 "priority": null,
+                "proxied": null,
                 "managed": "ns"
             },
             {
@@ -173,6 +191,7 @@
                 "value": "ns3.backup-dns.example",
                 "ttl": 3600,
                 "priority": null,
+                "proxied": null,
                 "managed": "ns"
             },
             {
@@ -182,6 +201,17 @@
                 "value": "v=spf1 include:_spf.mail.example -all",
                 "ttl": 3600,
                 "priority": null,
+                "proxied": null,
+                "managed": null
+            },
+            {
+                "id": "01m7cqzs8007vyeq000000001g",
+                "name": "_443._tcp",
+                "type": "TLSA",
+                "value": "3 1 1 2236bc74006fa2d31e9fc6a3c62ae7056dba0722f215f68b243f81e6a733ee66",
+                "ttl": 3600,
+                "priority": null,
+                "proxied": null,
                 "managed": null
             },
             {
@@ -191,15 +221,17 @@
                 "value": "v=DMARC1; p=quarantine; rua=mailto:dmarc@acme.example.com",
                 "ttl": 3600,
                 "priority": null,
+                "proxied": null,
                 "managed": null
             },
             {
-                "id": "01m7cqzs8007vyeq000000001g",
+                "id": "01m7cqzs8007vyeq000000001j",
                 "name": "_sip._tcp",
                 "type": "SRV",
                 "value": "5 5060 sip.voice.example",
                 "ttl": 3600,
                 "priority": 10,
+                "proxied": null,
                 "managed": null
             },
             {
@@ -209,6 +241,7 @@
                 "value": "203.0.113.10",
                 "ttl": 300,
                 "priority": null,
+                "proxied": null,
                 "managed": "website"
             },
             {
@@ -218,6 +251,7 @@
                 "value": "2001:db8:10::1",
                 "ttl": 300,
                 "priority": null,
+                "proxied": null,
                 "managed": "website"
             },
             {
@@ -227,6 +261,7 @@
                 "value": "203.0.113.20",
                 "ttl": 300,
                 "priority": null,
+                "proxied": null,
                 "managed": "website"
             },
             {
@@ -236,6 +271,7 @@
                 "value": "2001:db8:20::1",
                 "ttl": 300,
                 "priority": null,
+                "proxied": null,
                 "managed": "website"
             },
             {
@@ -245,6 +281,7 @@
                 "value": "203.0.113.10",
                 "ttl": 300,
                 "priority": null,
+                "proxied": null,
                 "managed": "website"
             },
             {
@@ -254,6 +291,7 @@
                 "value": "2001:db8:10::1",
                 "ttl": 300,
                 "priority": null,
+                "proxied": null,
                 "managed": "website"
             },
             {
@@ -263,6 +301,7 @@
                 "value": "203.0.113.10",
                 "ttl": 300,
                 "priority": null,
+                "proxied": null,
                 "managed": "website"
             },
             {
@@ -272,15 +311,17 @@
                 "value": "2001:db8:10::1",
                 "ttl": 300,
                 "priority": null,
+                "proxied": null,
                 "managed": "website"
             },
             {
-                "id": "01m7cqzs8007vyeq000000001f",
+                "id": "01m7cqzs8007vyeq000000001h",
                 "name": "status",
                 "type": "CNAME",
                 "value": "acme.status.example",
                 "ttl": 300,
                 "priority": null,
+                "proxied": null,
                 "managed": null
             },
             {
@@ -290,6 +331,7 @@
                 "value": "203.0.113.20",
                 "ttl": 300,
                 "priority": null,
+                "proxied": null,
                 "managed": "website"
             },
             {
@@ -299,15 +341,17 @@
                 "value": "2001:db8:20::1",
                 "ttl": 300,
                 "priority": null,
+                "proxied": null,
                 "managed": "website"
             },
             {
-                "id": "01m7cqzs8007vyeq000000001h",
+                "id": "01m7cqzs8007vyeq000000001k",
                 "name": "vpn",
                 "type": "A",
                 "value": "198.51.100.24",
                 "ttl": 3600,
                 "priority": null,
+                "proxied": null,
                 "managed": null
             },
             {
@@ -317,6 +361,7 @@
                 "value": "203.0.113.10",
                 "ttl": 300,
                 "priority": null,
+                "proxied": null,
                 "managed": "website"
             },
             {
@@ -326,6 +371,7 @@
                 "value": "2001:db8:10::1",
                 "ttl": 300,
                 "priority": null,
+                "proxied": null,
                 "managed": "website"
             }
         ]

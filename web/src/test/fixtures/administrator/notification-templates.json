@@ -158,6 +158,45 @@
                 ]
             },
             {
+                "event": "website.bandwidth_blocked",
+                "label": "Websites blocked at the bandwidth limit",
+                "description": "A website used its bandwidth for the month. Visitors cannot open the website until the block ends.",
+                "subject": "{{website}} is not available: it used its bandwidth for {{month}}",
+                "body": "Hello {{name}},\n\nThe website {{website}} used its bandwidth for {{month}} ({{used}} of {{limit}}).\n\nVisitors now see a page that says that the website is not available. SFTP, the cron jobs, the deploys and the panel continue to operate.\n\nThe block ends on {{until}} (UTC), or when the bandwidth limit of the website becomes larger.\n\nOpen the panel to see the usage of the website:\n{{panelUrl}}/websites/{{websiteId}}/usage",
+                "changed": false,
+                "originalSubject": "{{website}} is not available: it used its bandwidth for {{month}}",
+                "originalBody": "Hello {{name}},\n\nThe website {{website}} used its bandwidth for {{month}} ({{used}} of {{limit}}).\n\nVisitors now see a page that says that the website is not available. SFTP, the cron jobs, the deploys and the panel continue to operate.\n\nThe block ends on {{until}} (UTC), or when the bandwidth limit of the website becomes larger.\n\nOpen the panel to see the usage of the website:\n{{panelUrl}}/websites/{{websiteId}}/usage",
+                "variables": [
+                    "name",
+                    "brand",
+                    "panelUrl",
+                    "website",
+                    "websiteId",
+                    "month",
+                    "used",
+                    "limit",
+                    "until"
+                ]
+            },
+            {
+                "event": "website.bandwidth_unblocked",
+                "label": "Bandwidth blocks that ended",
+                "description": "The bandwidth block of a website ended. Visitors can open the website again.",
+                "subject": "{{website}} is available again",
+                "body": "Hello {{name}},\n\nThe bandwidth block of the website {{website}} ended. {{reason}}\n\nVisitors can open the website again.\n\nOpen the panel to see the usage of the website:\n{{panelUrl}}/websites/{{websiteId}}/usage",
+                "changed": false,
+                "originalSubject": "{{website}} is available again",
+                "originalBody": "Hello {{name}},\n\nThe bandwidth block of the website {{website}} ended. {{reason}}\n\nVisitors can open the website again.\n\nOpen the panel to see the usage of the website:\n{{panelUrl}}/websites/{{websiteId}}/usage",
+                "variables": [
+                    "name",
+                    "brand",
+                    "panelUrl",
+                    "website",
+                    "websiteId",
+                    "reason"
+                ]
+            },
+            {
                 "event": "server.offline",
                 "label": "Servers that are offline",
                 "description": "A server did not report to the panel for 5 minutes.",

@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	agentv1 "github.com/itbm/cloudfactory/agent/gen/cloudfactory/agent/v1"
@@ -22,23 +23,31 @@ import (
 	"github.com/itbm/cloudfactory/agent/internal/gate"
 	"github.com/itbm/cloudfactory/agent/internal/host"
 	"github.com/itbm/cloudfactory/agent/internal/hostupdate"
+	"github.com/itbm/cloudfactory/agent/internal/logship"
 	"github.com/itbm/cloudfactory/agent/internal/mesh"
 	"github.com/itbm/cloudfactory/agent/internal/packs"
 	"github.com/itbm/cloudfactory/agent/internal/quadlet"
 	"github.com/itbm/cloudfactory/agent/internal/selfupdate"
 	"github.com/itbm/cloudfactory/agent/internal/sitelogs"
+	"github.com/itbm/cloudfactory/agent/internal/visitorstats"
 )
 
 // Edge is the part of the Caddy client that the actions use.
 type Edge interface {
 	EnsureBase(ctx context.Context) error
 	Apply(ctx context.Context, s caddy.Site) error
+	// ApplyStorage sets the route of the S3 endpoint of the storage server, with the route of
+	// each bucket to its storage instance.
+	ApplyStorage(ctx context.Context, id, hostname, page string, buckets []caddy.StorageBucket) error
 	Remove(ctx context.Context, websiteID string) error
 	// Purge removes the pages of some hosts from the page cache.
 	Purge(ctx context.Context, hosts []string) error
 	// PanelCertificate gives the certificate method of the panel domain, or "" with no panel.
 	PanelCertificate(ctx context.Context, domain string) (string, error)
 	SetPanelCertificate(ctx context.Context, domain, method string) error
+	// ApplyPanel sets the route of the panel domain with its certificate method (G20: after an
+	// update of the panel from the panel).
+	ApplyPanel(ctx context.Context, domain, method string, apiPort, webPort, terminalPort int) error
 	// SetPanelBrands sets the panel domains of the resellers (white label).
 	SetPanelBrands(ctx context.Context, domain string, brands []string) error
 	// PanelCARoot gives the root certificate of the CA of the panel in PEM format.
@@ -56,8 +65,8 @@ type Deps struct {
 	Edge    Edge
 	Apt     hostupdate.Apt
 	Updater *selfupdate.Updater
-	// OtherJobs gives the number of jobs that run or wait now, with the job that asks.
-	OtherJobs func() int
+	// OtherJobs gives the number of jobs that run or wait now, apart from the job with the ID.
+	OtherJobs func(id string) int
 	// DowngradeFile is the file with which an administrator allows one update of the agent
 	// to an older version, for example "/etc/cloudfactory/allow-agent-downgrade". Only the
 	// root helper reads it. Empty: the root helper refuses each older version.
@@ -74,6 +83,10 @@ type Deps struct {
 	Gate gate.Gate
 	// Health requests the home page of a website port and gives the HTTP status.
 	Health func(ctx context.Context, port int, hostname string) (int, error)
+	// AppHealth requests the health path of an app on a website port and gives the HTTP
+	// status and the first 64 KiB of the answer (appinstall.go). Nil means a request through
+	// DialLocal. Tests replace it.
+	AppHealth func(ctx context.Context, port int, hostname, path string) (int, []byte, error)
 	// DNSPointsHere reports whether a domain resolves to this server.
 	DNSPointsHere func(ctx context.Context, domain string) bool
 	// Reboot reboots the host. Restart restarts the agent.
@@ -90,7 +103,9 @@ type Deps struct {
 	DomainWait  time.Duration
 	DomainLimit time.Duration
 	Arch        string
-	// BlockDevice is the disk for the I/O limit of each website.
+	// BlockDevice is the disk for the I/O limits of each website with a directory. A website
+	// with a disk image has the mount point of the image for its I/O limits (ioDevice). Empty
+	// means that the agent found no block device for the directory of the websites.
 	BlockDevice string
 	// QuotaMount is the mount point of SitesDir when user quotas are on there. Empty means that
 	// the agent cannot apply the disk limit of a website.
@@ -129,6 +144,10 @@ type Deps struct {
 	// a server that has it gives each database server a disk image with the size of its disk
 	// limit. The default is "/dev/loop-control". Tests replace it.
 	LoopControl string
+	// IsMountPoint reports whether a directory is the top directory of a file system, for
+	// example the mount point of the disk image of a website. Nil means the kernel. Tests
+	// replace it.
+	IsMountPoint func(dir string) bool
 	// EdgeSocket is the path of the admin socket of the edge proxy. The root helper connects
 	// the worker to it (DialEdge).
 	EdgeSocket string
@@ -244,6 +263,10 @@ type Deps struct {
 	// ImportHTTP downloads the archive of an import from a URL. Nil means a client that
 	// connects only to public addresses (publicHTTP). Tests replace it.
 	ImportHTTP *http.Client
+	// AppHTTP downloads the archives of an app (appinstall.go). Nil means a client that
+	// connects only to public addresses (publicHTTP). The agent always uses its own rules for
+	// the redirects. Tests replace it.
+	AppHTTP *http.Client
 
 	// SavePlatform keeps the gVisor platform in the settings of the agent (ConfigureHost).
 	SavePlatform func(platform string) error
@@ -252,12 +275,28 @@ type Deps struct {
 	SavePanelCA func(fingerprint string) error
 	// EdgeImage is the image of the edge proxy of this agent version.
 	EdgeImage string
+	// Registry is the registry of the images of the release, for example "ghcr.io/itbm". The
+	// update of the panel pulls the panel images from it (panelupdate.go).
+	Registry string
+	// PanelEvent sends a "running" event of a job to the panel. The update of the panel uses
+	// it to check that the new panel API answers. Nil means no check.
+	PanelEvent func(ctx context.Context, jobID string, step int) error
+	// PanelUpdatePoll is the time between two checks of the panel after an update. The default
+	// is 5 seconds.
+	PanelUpdatePoll time.Duration
 	// AgentBinary is the path of the program of the agent. The file manager and the search of
 	// the logs start it as the Unix user of a website. The default is "/usr/local/bin/cf-agent".
 	AgentBinary string
 	// AccessLogs keeps the access log of the edge proxy for each website. The worker writes
 	// it. nil means no access logs.
 	AccessLogs *sitelogs.Store
+	// LogShip sends the logs of the websites to the log forwarders of their customers. nil
+	// means no log forwarding.
+	LogShip *logship.Manager
+	// VisitorStats counts the visitors of the websites that have statistics on, and Geo gives
+	// the country of a visitor. nil means no visitor statistics.
+	VisitorStats *visitorstats.Aggregator
+	Geo          *visitorstats.Geo
 	// TerminalPanel is the part of the client of the panel for the web terminal. Nil means
 	// that the agent cannot open a terminal.
 	TerminalPanel TerminalPanel
@@ -317,6 +356,14 @@ type Deps struct {
 	// protects the two.
 	networkLoaded string
 	networkWarned bool
+	// agentRestarting is true when the previous agent binary is in place and the agent waits for
+	// the other jobs before it starts again (G20). The jobs that change the agent or the panel
+	// refuse to start in that time: they ran with this agent, and the agent then started again
+	// with the previous binary.
+	agentRestarting atomic.Bool
+	// panelMu makes each change of the panel containers and each dump of the panel database
+	// one step in the root helper (panelupdate.go).
+	panelMu sync.Mutex
 	// backupSlots limits the backups that operate at the same time (BackupSlots).
 	backupSlots chan struct{}
 	// packsMu protects packs: the packs whose runtimes the agent has loaded.
@@ -360,6 +407,10 @@ type Site struct {
 	// Stopped is true when the owner stopped the website. Then a change of the runtime does not
 	// start it.
 	Stopped bool `json:"stopped,omitempty"`
+	// BandwidthBlocked is true while the panel blocks the web traffic of the website, because
+	// the website used the bandwidth of its plan in the month (bandwidth.go). The edge route
+	// then gives a page, and the container continues to operate.
+	BandwidthBlocked bool `json:"bandwidthBlocked,omitempty"`
 	// NextPort is the port of the new container while a change of the runtime is in work, or 0.
 	// The state keeps it, so that no other website gets the same port in that time.
 	NextPort int `json:"nextPort,omitempty"`

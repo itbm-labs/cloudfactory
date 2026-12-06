@@ -290,7 +290,8 @@ final class Runner
         $this->record('dnsZone', $z['name'], function () use ($import, $request, $z) {
             $zone = DnsZone::where(['name' => $z['name'], 'customer_id' => $import->customer_id])->first();
             if (! $zone) {
-                $made = $this->call($request, DnsZoneController::class, 'store', ['name' => $z['name'], 'customerId' => $import->customer_id]);
+                // The records come from the account, not from the DNS template of the customer.
+                $made = $this->call($request, DnsZoneController::class, 'store', ['name' => $z['name'], 'customerId' => $import->customer_id, 'applyTemplate' => false]);
                 $zone = DnsZone::findOrFail($made['zone']['id']);
             }
             $parsed = ZoneFile::parse($zone->name, $z['zoneFile']);

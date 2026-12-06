@@ -1,0 +1,18 @@
+{
+    "request": "GET /websites/01m7cqzs80jjfnwd0000000006/wordpress/users",
+    "status": 200,
+    "body": {
+        "data": [
+            {
+                "id": 1,
+                "login": "northwind",
+                "email": "ops@northwind.example.com",
+                "displayName": "Northwind Agency",
+                "roles": [
+                    "administrator"
+                ]
+            }
+        ],
+        "checkedAt": "2026-11-14T07:00:00+00:00"
+    }
+}

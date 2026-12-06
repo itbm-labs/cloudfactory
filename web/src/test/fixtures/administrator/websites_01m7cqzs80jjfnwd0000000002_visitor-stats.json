@@ -1,0 +1,535 @@
+{
+    "request": "GET /websites/01m7cqzs80jjfnwd0000000002/visitor-stats",
+    "status": 200,
+    "body": {
+        "enabled": true,
+        "allowed": true,
+        "from": "2026-10-16",
+        "to": "2026-11-14",
+        "days": [
+            {
+                "date": "2026-10-16",
+                "requests": 6266,
+                "pageViews": 1374,
+                "visitors": 509,
+                "bytes": 258785800,
+                "botRequests": 495
+            },
+            {
+                "date": "2026-10-17",
+                "requests": 5586,
+                "pageViews": 1225,
+                "visitors": 454,
+                "bytes": 230701800,
+                "botRequests": 441
+            },
+            {
+                "date": "2026-10-18",
+                "requests": 5412,
+                "pageViews": 1187,
+                "visitors": 440,
+                "bytes": 223515600,
+                "botRequests": 427
+            },
+            {
+                "date": "2026-10-19",
+                "requests": 6744,
+                "pageViews": 1479,
+                "visitors": 548,
+                "bytes": 278527200,
+                "botRequests": 532
+            },
+            {
+                "date": "2026-10-20",
+                "requests": 9362,
+                "pageViews": 2053,
+                "visitors": 760,
+                "bytes": 386650600,
+                "botRequests": 739
+            },
+            {
+                "date": "2026-10-21",
+                "requests": 8946,
+                "pageViews": 1962,
+                "visitors": 727,
+                "bytes": 369469800,
+                "botRequests": 706
+            },
+            {
+                "date": "2026-10-22",
+                "requests": 8450,
+                "pageViews": 1853,
+                "visitors": 686,
+                "bytes": 348985000,
+                "botRequests": 667
+            },
+            {
+                "date": "2026-10-23",
+                "requests": 6274,
+                "pageViews": 1376,
+                "visitors": 510,
+                "bytes": 259116200,
+                "botRequests": 495
+            },
+            {
+                "date": "2026-10-24",
+                "requests": 6261,
+                "pageViews": 1373,
+                "visitors": 509,
+                "bytes": 258579300,
+                "botRequests": 494
+            },
+            {
+                "date": "2026-10-25",
+                "requests": 4214,
+                "pageViews": 924,
+                "visitors": 342,
+                "bytes": 174038200,
+                "botRequests": 333
+            },
+            {
+                "date": "2026-10-26",
+                "requests": 6836,
+                "pageViews": 1499,
+                "visitors": 555,
+                "bytes": 282326800,
+                "botRequests": 540
+            },
+            {
+                "date": "2026-10-27",
+                "requests": 9352,
+                "pageViews": 2051,
+                "visitors": 760,
+                "bytes": 386237600,
+                "botRequests": 738
+            },
+            {
+                "date": "2026-10-28",
+                "requests": 9294,
+                "pageViews": 2038,
+                "visitors": 755,
+                "bytes": 383842200,
+                "botRequests": 734
+            },
+            {
+                "date": "2026-10-29",
+                "requests": 7939,
+                "pageViews": 1741,
+                "visitors": 645,
+                "bytes": 327880700,
+                "botRequests": 627
+            },
+            {
+                "date": "2026-10-30",
+                "requests": 6854,
+                "pageViews": 1503,
+                "visitors": 557,
+                "bytes": 283070200,
+                "botRequests": 541
+            },
+            {
+                "date": "2026-10-31",
+                "requests": 5996,
+                "pageViews": 1315,
+                "visitors": 487,
+                "bytes": 247634800,
+                "botRequests": 473
+            },
+            {
+                "date": "2026-11-01",
+                "requests": 5180,
+                "pageViews": 1136,
+                "visitors": 421,
+                "bytes": 213934000,
+                "botRequests": 409
+            },
+            {
+                "date": "2026-11-02",
+                "requests": 8007,
+                "pageViews": 1756,
+                "visitors": 650,
+                "bytes": 330689100,
+                "botRequests": 632
+            },
+            {
+                "date": "2026-11-03",
+                "requests": 9243,
+                "pageViews": 2027,
+                "visitors": 751,
+                "bytes": 381735900,
+                "botRequests": 730
+            },
+            {
+                "date": "2026-11-04",
+                "requests": 9375,
+                "pageViews": 2056,
+                "visitors": 761,
+                "bytes": 387187500,
+                "botRequests": 740
+            },
+            {
+                "date": "2026-11-05",
+                "requests": 7437,
+                "pageViews": 1631,
+                "visitors": 604,
+                "bytes": 307148100,
+                "botRequests": 587
+            },
+            {
+                "date": "2026-11-06",
+                "requests": 7920,
+                "pageViews": 1737,
+                "visitors": 643,
+                "bytes": 327096000,
+                "botRequests": 625
+            },
+            {
+                "date": "2026-11-07",
+                "requests": 6357,
+                "pageViews": 1394,
+                "visitors": 516,
+                "bytes": 262544100,
+                "botRequests": 502
+            },
+            {
+                "date": "2026-11-08",
+                "requests": 4332,
+                "pageViews": 950,
+                "visitors": 352,
+                "bytes": 178911600,
+                "botRequests": 342
+            },
+            {
+                "date": "2026-11-09",
+                "requests": 7934,
+                "pageViews": 1740,
+                "visitors": 644,
+                "bytes": 327674200,
+                "botRequests": 626
+            },
+            {
+                "date": "2026-11-10",
+                "requests": 9344,
+                "pageViews": 2049,
+                "visitors": 759,
+                "bytes": 385907200,
+                "botRequests": 738
+            },
+            {
+                "date": "2026-11-11",
+                "requests": 9020,
+                "pageViews": 1978,
+                "visitors": 733,
+                "bytes": 372526000,
+                "botRequests": 712
+            },
+            {
+                "date": "2026-11-12",
+                "requests": 7159,
+                "pageViews": 1570,
+                "visitors": 581,
+                "bytes": 295666700,
+                "botRequests": 565
+            },
+            {
+                "date": "2026-11-13",
+                "requests": 7994,
+                "pageViews": 1753,
+                "visitors": 649,
+                "bytes": 330152200,
+                "botRequests": 631
+            },
+            {
+                "date": "2026-11-14",
+                "requests": 2471,
+                "pageViews": 542,
+                "visitors": 201,
+                "bytes": 102052300,
+                "botRequests": 195
+            }
+        ],
+        "totals": {
+            "requests": 215559,
+            "pageViews": 47272,
+            "visitors": 17509,
+            "bytes": 8902586700,
+            "botRequests": 17016,
+            "clientErrors": 6899,
+            "serverErrors": 431
+        },
+        "pages": [
+            {
+                "name": "/",
+                "count": 11345
+            },
+            {
+                "name": "/shop/",
+                "count": 7091
+            },
+            {
+                "name": "/product/espresso-grinder/",
+                "count": 4254
+            },
+            {
+                "name": "/product-category/coffee/",
+                "count": 3782
+            },
+            {
+                "name": "/cart/",
+                "count": 3309
+            },
+            {
+                "name": "/product/pour-over-kettle/",
+                "count": 2836
+            },
+            {
+                "name": "/checkout/",
+                "count": 2364
+            },
+            {
+                "name": "/blog/how-to-dial-in-espresso/",
+                "count": 1891
+            },
+            {
+                "name": "/my-account/",
+                "count": 1891
+            },
+            {
+                "name": "/product/house-blend-1kg/",
+                "count": 1418
+            },
+            {
+                "name": "/about/",
+                "count": 945
+            },
+            {
+                "name": "/contact/",
+                "count": 709
+            },
+            {
+                "name": "/shipping/",
+                "count": 473
+            }
+        ],
+        "referrers": [
+            {
+                "name": "google.com",
+                "count": 8982
+            },
+            {
+                "name": "news.ycombinator.com",
+                "count": 1891
+            },
+            {
+                "name": "duckduckgo.com",
+                "count": 1418
+            },
+            {
+                "name": "bing.com",
+                "count": 1182
+            },
+            {
+                "name": "reddit.com",
+                "count": 567
+            },
+            {
+                "name": "t.co",
+                "count": 473
+            },
+            {
+                "name": "github.com",
+                "count": 284
+            },
+            {
+                "name": "linkedin.com",
+                "count": 236
+            },
+            {
+                "name": "facebook.com",
+                "count": 189
+            }
+        ],
+        "countries": [
+            {
+                "name": "GB",
+                "count": 15600
+            },
+            {
+                "name": "US",
+                "count": 9927
+            },
+            {
+                "name": "DE",
+                "count": 4727
+            },
+            {
+                "name": "FR",
+                "count": 3309
+            },
+            {
+                "name": "NL",
+                "count": 2364
+            },
+            {
+                "name": "IE",
+                "count": 1891
+            },
+            {
+                "name": "AU",
+                "count": 1418
+            },
+            {
+                "name": "CA",
+                "count": 1418
+            },
+            {
+                "name": "ES",
+                "count": 1182
+            },
+            {
+                "name": "IN",
+                "count": 945
+            },
+            {
+                "name": "SE",
+                "count": 709
+            },
+            {
+                "name": "PL",
+                "count": 567
+            },
+            {
+                "name": "JP",
+                "count": 473
+            },
+            {
+                "name": "unknown",
+                "count": 378
+            }
+        ],
+        "browsers": [
+            {
+                "name": "Chrome",
+                "count": 24581
+            },
+            {
+                "name": "Safari",
+                "count": 11818
+            },
+            {
+                "name": "Edge",
+                "count": 4254
+            },
+            {
+                "name": "Firefox",
+                "count": 3309
+            },
+            {
+                "name": "Samsung Internet",
+                "count": 1891
+            },
+            {
+                "name": "Other",
+                "count": 945
+            },
+            {
+                "name": "Opera",
+                "count": 473
+            }
+        ],
+        "bots": [
+            {
+                "name": "Googlebot",
+                "count": 5275
+            },
+            {
+                "name": "Bingbot",
+                "count": 2723
+            },
+            {
+                "name": "AhrefsBot",
+                "count": 2042
+            },
+            {
+                "name": "GPTBot",
+                "count": 1361
+            },
+            {
+                "name": "SemrushBot",
+                "count": 1191
+            },
+            {
+                "name": "Cloudfactory",
+                "count": 1021
+            },
+            {
+                "name": "ClaudeBot",
+                "count": 851
+            },
+            {
+                "name": "YandexBot",
+                "count": 510
+            },
+            {
+                "name": "curl",
+                "count": 510
+            },
+            {
+                "name": "python-requests",
+                "count": 340
+            },
+            {
+                "name": "No user agent",
+                "count": 170
+            }
+        ],
+        "statusCodes": [
+            {
+                "name": "200",
+                "count": 185812
+            },
+            {
+                "name": "206",
+                "count": 862
+            },
+            {
+                "name": "301",
+                "count": 5173
+            },
+            {
+                "name": "302",
+                "count": 1724
+            },
+            {
+                "name": "304",
+                "count": 14658
+            },
+            {
+                "name": "403",
+                "count": 647
+            },
+            {
+                "name": "404",
+                "count": 6036
+            },
+            {
+                "name": "429",
+                "count": 216
+            },
+            {
+                "name": "500",
+                "count": 323
+            },
+            {
+                "name": "502",
+                "count": 108
+            }
+        ],
+        "countryAttribution": {
+            "text": "IP geolocation by DB-IP",
+            "url": "https://db-ip.com",
+            "license": "CC BY 4.0"
+        },
+        "countryDatabase": true
+    }
+}

@@ -16,6 +16,9 @@
             "signInLimit": {
                 "requestsPerMinute": 0,
                 "paths": []
+            },
+            "wordpressAdmin": {
+                "allow": []
             }
         }
     }

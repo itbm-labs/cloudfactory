@@ -6,6 +6,7 @@ import { backupNow, partialDetails, restore, showWebsite, type RestoreScope, typ
 import type { Snapshot } from "../api/types";
 import { Card, Field, FormError, JobRow, Modal, TableWrap } from "../components/ui";
 import { bytes, clockTime, longDate } from "../lib/format";
+import { DownloadDialog, DownloadState, useBackupDownloads } from "./BackupDownloads";
 
 /** Snapshots and restore (FR-901, FR-903). With websiteId, it shows one website only. */
 export function BackupsPanel({ websiteId }: { websiteId?: string }) {
@@ -15,6 +16,9 @@ export function BackupsPanel({ websiteId }: { websiteId?: string }) {
   const shownSite = websiteId ?? site;
   const snaps = state.snapshots.filter((s) => shownSite === "all" || s.websiteId === shownSite).slice(0, websiteId ? 20 : 30);
   const [restoring, setRestoring] = useState<Snapshot | null>(null);
+  // G18: the download of a backup, for the snapshots of one website.
+  const downloads = useBackupDownloads(shownSite === "all" ? null : shownSite);
+  const [downloading, setDownloading] = useState<Snapshot | null>(null);
   const backup = useAction(backupNow);
   const jobs = state.jobs.filter((j) => (j.title.startsWith("Back up") || j.title.startsWith("Restore")) && (!websiteId || j.websiteId === websiteId)).slice(0, 4);
   const siteName = (id: string) => state.websites.find((w) => w.id === id)?.name ?? "Removed website";
@@ -63,10 +67,15 @@ export function BackupsPanel({ websiteId }: { websiteId?: string }) {
                 <tr key={s.id}>
                   <td>{longDate(s.at)} <span className="cell-sub">{clockTime(s.at)}</span></td>
                   {!websiteId && <td><Link to={`/websites/${s.websiteId}/backups`}>{siteName(s.websiteId)}</Link></td>}
-                  <td>{s.kind === "nightly" ? "Nightly" : "Manual"}</td>
+                  <td>{s.kind === "nightly" ? "Scheduled" : "Manual"}</td>
                   <td>{bytes(s.sizeBytes)}</td>
-                  <td className="small muted">{contents(s)}</td>
-                  <td className="cell-actions" style={{ width: 120 }}><button type="button" className="btn btn-sm" onClick={() => setRestoring(s)}>Restore…</button></td>
+                  <td className="small muted">{contents(s)}{downloads && <DownloadState download={downloads.of(s.id)} />}</td>
+                  <td className="cell-actions" style={{ width: "1%", whiteSpace: "nowrap" }}>
+                    <div className="btn-group" style={{ justifyContent: "flex-end", flexWrap: "nowrap" }}>
+                      {downloads && <button type="button" className="btn btn-sm" onClick={() => setDownloading(s)}>Download…</button>}
+                      <button type="button" className="btn btn-sm" onClick={() => setRestoring(s)}>Restore…</button>
+                    </div>
+                  </td>
                 </tr>
               ))}
               {snaps.length === 0 && <tr><td colSpan={6} className="muted">No snapshots.</td></tr>}
@@ -76,13 +85,14 @@ export function BackupsPanel({ websiteId }: { websiteId?: string }) {
         {shownSite === "all" && partialDetails() && <p className="card-body muted small">There are many websites, so this list shows only the websites that you opened. Select a website to see its snapshots.</p>}
         <p className="card-body muted small" style={{ paddingTop: 12 }}>
           {/* Audit finding R8: the retention policy does not remove manual backups. */}
-          The panel keeps the newest {state.backupPolicy.manual ?? 10} manual backups of each website. The retention policy applies to the nightly backups only.{" "}
+          The panel keeps the newest {state.backupPolicy.manual ?? 10} manual backups of each website. The retention policy applies to the scheduled backups only.{" "}
           {!backupsReady(state)
             ? (admin ? "No backup storage is set, so the panel makes no backups. Set it in the backup policy on this page." : "Your provider has not set up backups on this panel, so the panel makes no backups.")
             : admin ? <>Snapshots are encrypted with restic and kept in storage on a different server: <code>{state.backupPolicy.target}</code>.</> : "Snapshots are encrypted and kept in backup storage, not on the server of the website."}
         </p>
       </Card>
       {restoring && <RestoreDialog snapshot={restoring} onClose={() => setRestoring(null)} />}
+      {downloading && downloads && <DownloadDialog snapshot={downloading} downloads={downloads} onClose={() => setDownloading(null)} />}
     </div>
   );
 }

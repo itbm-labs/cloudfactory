@@ -17,6 +17,7 @@ use App\Services\DomainPolicy;
 use App\Services\JobOutcome;
 use App\Services\Plugins\Manifest;
 use App\Services\Plugins\Outbound;
+use App\Validation\InputRules;
 use Illuminate\Http\Client\Request as HttpRequest;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
@@ -126,17 +127,27 @@ class DnsProviderTest extends TestCase
     public function test_the_manifest_can_offer_dns_providers(): void
     {
         $spec = $this->plugin->dnsProviders()[0];
-        $this->assertSame(['A', 'AAAA', 'CNAME', 'MX', 'TXT', 'SRV', 'CAA', 'NS'], $spec['types']);
+        $this->assertSame(InputRules::DNS_RECORD_TYPES, $spec['types']);
         $this->assertSame(['id' => 'apiToken', 'label' => 'API token', 'secret' => true, 'optional' => false, 'hint' => ''], $spec['credentials'][0]);
 
         $limited = Manifest::parse(json_encode(['schema' => 1, 'slug' => 'x', 'name' => 'X', 'version' => '1.0.0', 'publisher' => 'X', 'scopes' => [],
             'dnsProviders' => [['id' => 'x', 'name' => 'X', 'path' => '/dns', 'types' => ['TXT', 'A']]]]));
         $this->assertSame(['A', 'TXT'], $limited['dnsProviders'][0]['types']);
         $this->assertFalse($limited['dnsProviders'][0]['dnssec']);
+        $this->assertArrayNotHasKey('maxPriority', $limited['dnsProviders'][0]);
+        $this->assertArrayNotHasKey('maxValueLength', $limited['dnsProviders'][0]);
+        $limits = Manifest::parse(json_encode(['schema' => 1, 'slug' => 'x', 'name' => 'X', 'version' => '1.0.0', 'publisher' => 'X', 'scopes' => [],
+            'dnsProviders' => [['id' => 'x', 'name' => 'X', 'path' => '/dns', 'maxPriority' => ['SVCB' => 32767, 'HTTPS' => 32767], 'maxValueLength' => 4000]]]));
+        $this->assertSame(['SVCB' => 32767, 'HTTPS' => 32767], $limits['dnsProviders'][0]['maxPriority']);
+        $this->assertSame(4000, $limits['dnsProviders'][0]['maxValueLength']);
 
         foreach ([
             ['id' => 'x', 'name' => 'X', 'path' => '/../dns'],
             ['id' => 'x', 'name' => 'X', 'path' => '/dns', 'types' => ['PTR']],
+            ['id' => 'x', 'name' => 'X', 'path' => '/dns', 'maxPriority' => ['A' => 10]],
+            ['id' => 'x', 'name' => 'X', 'path' => '/dns', 'maxPriority' => ['HTTPS' => 70000]],
+            ['id' => 'x', 'name' => 'X', 'path' => '/dns', 'maxPriority' => [32767]],
+            ['id' => 'x', 'name' => 'X', 'path' => '/dns', 'maxValueLength' => 0],
             ['id' => 'x', 'name' => 'X', 'path' => '/dns', 'credentials' => [['id' => 'api-token', 'label' => 'Token']]],
             ['id' => 'x', 'name' => 'X', 'path' => '/dns', 'credentials' => [['id' => 'token', 'label' => 'A'], ['id' => 'token', 'label' => 'B']]],
         ] as $provider) {
@@ -331,6 +342,61 @@ class DnsProviderTest extends TestCase
         $this->postJson("/api/v1/dns-zones/{$zone}/records", ['type' => 'TXT', 'name' => '@', 'value' => 'hello'])->assertAccepted();
         $this->postJson("/api/v1/dns-zones/{$zone}/records", ['type' => 'MX', 'name' => '@', 'value' => 'mail.example.net', 'priority' => 10])
             ->assertUnprocessable()->assertJsonPath('errors.type.0', 'Cloudflare does not take MX records. Select one of these types: A, TXT.');
+        // The web panel shows only the types of the provider.
+        $this->getJson("/api/v1/dns-zones/{$zone}")->assertJsonPath('provider.types', ['A', 'TXT']);
+    }
+
+    /**
+     * A record above a limit of the provider would stop each sync of the zone. The panel refuses
+     * it when the user saves it, and refuses a move of a zone with such a record.
+     */
+    public function test_a_zone_takes_only_the_values_in_the_limits_of_its_provider(): void
+    {
+        $this->dnsServer(self::NS[0]);
+        $this->actingWith($this->user());
+        $onPanel = $this->postJson('/api/v1/dns-zones', ['name' => 'example.org', 'customerId' => $this->customer->id])->assertAccepted()->json('zone.id');
+        $this->postJson("/api/v1/dns-zones/{$onPanel}/records", ['type' => 'SVCB', 'name' => '_dns', 'value' => 'dns.example.net alpn=dot', 'priority' => 40000])->assertAccepted();
+        $this->plugin = $this->dnsPlugin(['maxPriority' => ['HTTPS' => 32767, 'SVCB' => 32767], 'maxValueLength' => 4000], 'dns-limits');
+        $account = $this->account();
+        $zone = $this->postJson('/api/v1/dns-zones', ['name' => 'example.com', 'customerId' => $this->customer->id, 'accountId' => $account->id])->assertAccepted()->json('zone.id');
+        $path = "/api/v1/dns-zones/{$zone}/records";
+
+        $this->postJson($path, ['type' => 'HTTPS', 'name' => '@', 'value' => '. alpn=h2', 'priority' => 40000])
+            ->assertUnprocessable()->assertJsonPath('errors.priority.0', 'Cloudflare takes a priority from 0 to 32767 for HTTPS records.');
+        $https = $this->postJson($path, ['type' => 'HTTPS', 'name' => '@', 'value' => '. alpn=h2', 'priority' => 32767])->assertAccepted()->json('record.id');
+        $this->patchJson("{$path}/{$https}", ['priority' => 32768])->assertUnprocessable()->assertJsonValidationErrors('priority');
+        // The other types with a priority have no limit at this provider.
+        $this->postJson($path, ['type' => 'MX', 'name' => '@', 'value' => 'mail.example.net', 'priority' => 40000])->assertAccepted();
+        // "3 1 0 " and the data: 4000 characters, then 4002.
+        $this->postJson($path, ['type' => 'TLSA', 'name' => '_25._tcp.mail', 'value' => '3 1 0 '.str_repeat('ab', 1997)])->assertAccepted();
+        $this->postJson($path, ['type' => 'TLSA', 'name' => '_443._tcp', 'value' => '3 1 0 '.str_repeat('ab', 1998)])
+            ->assertUnprocessable()->assertJsonPath('errors.value.0', 'Cloudflare takes a value of at most 4000 characters. This value has 4002.');
+        // The limit is for the value in the form of a zone file: each quotation mark gets a
+        // backslash, and each part of 255 characters gets quotation marks. 1980 quotation marks
+        // become 3983 characters, and 2000 become 4023.
+        $this->postJson($path, ['type' => 'TXT', 'name' => 'quotes', 'value' => str_repeat('"', 1980)])->assertAccepted();
+        $this->postJson($path, ['type' => 'TXT', 'name' => 'quotes', 'value' => str_repeat('"', 2000)])
+            ->assertUnprocessable()->assertJsonPath('errors.value.0', 'Cloudflare takes a value of at most 4000 characters. In the form of a zone file, this value has 4023.');
+
+        $this->postJson("/api/v1/dns-zones/{$onPanel}/move", ['accountId' => $account->id])->assertUnprocessable()
+            ->assertJsonPath('errors.accountId.0', 'The SVCB record of _dns: Cloudflare takes a priority from 0 to 32767 for SVCB records. Change the record before you move the zone.');
+        $this->assertNull(DnsZone::findOrFail($onPanel)->dns_account_id);
+    }
+
+    public function test_a_zone_moves_only_to_a_provider_that_takes_each_type_of_its_records(): void
+    {
+        $this->dnsServer(self::NS[0]);
+        $this->actingWith($this->user());
+        $response = $this->postJson('/api/v1/dns-zones', ['name' => 'example.com', 'customerId' => $this->customer->id])->assertAccepted();
+        $zone = $response->json('zone.id');
+        $this->postJson("/api/v1/dns-zones/{$zone}/records", ['type' => 'TLSA', 'name' => '_443._tcp', 'value' => '3 1 1 '.str_repeat('ab', 32)])->assertAccepted();
+        $this->postJson("/api/v1/dns-zones/{$zone}/records", ['type' => 'HTTPS', 'name' => '@', 'value' => '. alpn=h2', 'priority' => 1])->assertAccepted();
+        $this->plugin = $this->dnsPlugin(['types' => ['A', 'AAAA', 'CNAME', 'MX', 'TXT', 'NS']], 'dns-small');
+        $account = $this->account();
+
+        $this->postJson("/api/v1/dns-zones/{$zone}/move", ['accountId' => $account->id])->assertUnprocessable()
+            ->assertJsonPath('errors.accountId.0', 'Cloudflare does not take these record types: HTTPS, TLSA. Remove the records of these types before you move the zone.');
+        $this->assertNull(DnsZone::findOrFail($zone)->dns_account_id);
     }
 
     public function test_a_wrong_account_or_a_plugin_that_is_off_makes_no_zone(): void

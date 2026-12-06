@@ -135,7 +135,7 @@ class AuditFixesTest extends TestCase
     {
         Setting::put('backup_policy', ['daily' => 7, 'weekly' => 4, 'monthly' => 6, 'time' => '03:00', 'target' => 's3:s3.example.com/bucket']);
         $this->actingWith($this->user(Role::Owner, $this->customer()));
-        $this->getJson('/api/v1/backup-policy')->assertOk()->assertExactJson(['daily' => 7, 'weekly' => 4, 'monthly' => 6, 'time' => '03:00', 'manual' => 10]);
+        $this->getJson('/api/v1/backup-policy')->assertOk()->assertExactJson(['daily' => 7, 'weekly' => 4, 'monthly' => 6, 'hourly' => 24, 'time' => '03:00', 'manual' => 10]);
 
         $this->actingWith($this->user());
         $this->getJson('/api/v1/backup-policy')->assertOk()->assertJsonPath('target', 's3:s3.example.com/bucket')->assertJsonStructure(['credentialNames']);

@@ -319,6 +319,7 @@ func (c *Client) reload(ctx context.Context, action string) error {
 //   - the log on the standard output, for the journal of the host, with the events of the
 //     delivery log;
 //   - no download of the web interface or of the network lists from the internet;
+//   - the checks of the sender rules of the mail domains (senderChecks);
 //   - the rules of the spam filter from a file of the image.
 //
 // It reports true when the listeners changed: the server uses new listeners after a restart.
@@ -339,6 +340,9 @@ func (c *Client) Configure(ctx context.Context, s Settings) (restart bool, err e
 		return false, err
 	}
 	if err := c.noDownloads(ctx); err != nil {
+		return false, err
+	}
+	if _, err := c.senderChecks(ctx); err != nil {
 		return false, err
 	}
 	if err := c.reload(ctx, "ReloadSettings"); err != nil {
@@ -845,8 +849,8 @@ func hasPurpose(records []Record, purpose string) bool {
 	return false
 }
 
-// DeleteDomain removes a mail domain with its DKIM keys. The domain must have no mailbox and
-// no other address. A domain that the server does not have is not an error.
+// DeleteDomain removes a mail domain with its DKIM keys and its sender rules. The domain must
+// have no mailbox and no other address. A domain that the server does not have is not an error.
 func (c *Client) DeleteDomain(ctx context.Context, name string) error {
 	id, err := c.domainID(ctx, name)
 	if err != nil || id == "" {
@@ -858,6 +862,9 @@ func (c *Client) DeleteDomain(ctx context.Context, name string) error {
 	}
 	if len(accounts) > 0 {
 		return fmt.Errorf("the domain %s has %d mailboxes on the mail server", name, len(accounts))
+	}
+	if err := c.removeSenderRules(ctx, func(target string) bool { return inDomain(target, name) }); err != nil {
+		return err
 	}
 	keys, err := c.get(ctx, "x:DkimSignature", nil, "domainId")
 	if err != nil {
@@ -1055,11 +1062,14 @@ func texts(v any) []string {
 	return out
 }
 
-// DeleteMailbox removes a mailbox and its messages. A mailbox that the server does not have
-// is not an error.
+// DeleteMailbox removes a mailbox, its messages and its sender rules. A mailbox that the
+// server does not have is not an error.
 func (c *Client) DeleteMailbox(ctx context.Context, domain, localPart string) error {
 	domainID, err := c.domainID(ctx, domain)
 	if err != nil || domainID == "" {
+		return err
+	}
+	if err := c.forgetAddress(ctx, domainID, localPart+"@"+domain, true); err != nil {
 		return err
 	}
 	id, err := c.accountID(ctx, domainID, localPart)
@@ -1112,6 +1122,9 @@ func (c *Client) SetAddress(ctx context.Context, domain, localPart string, desti
 func (c *Client) DeleteAddress(ctx context.Context, domain, localPart string) error {
 	domainID, err := c.domainID(ctx, domain)
 	if err != nil || domainID == "" {
+		return err
+	}
+	if err := c.forgetAddress(ctx, domainID, localPart+"@"+domain, false); err != nil {
 		return err
 	}
 	id, err := c.listID(ctx, domainID, localPart)

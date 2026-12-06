@@ -2,8 +2,12 @@
 # files of the website, because the edge proxy cannot read them (CF-04).
 {
 	# The agent sets FRANKENPHP_CONFIG for worker mode (FR-305), for example
-	# "worker /app/public/index.php".
+	# "worker /app/public/index.php 10".
 	frankenphp {
+		# The threads for the requests that no worker answers. Each thread answers one request
+		# at a time. The agent gives the PHP worker limit of the website. In worker mode, the
+		# workers get the limit, and the worker threads come in addition to num_threads.
+		num_threads {$CF_PHP_THREADS:10}
 		{$FRANKENPHP_CONFIG}
 	}
 	auto_https off
@@ -37,6 +41,16 @@
 		cf_https on
 		cf_scheme https
 		cf_port 443
+	}
+	# The static copy of a WordPress site (docs/edge.md#static-copy). The edge proxy sets the
+	# header to 1 for each visitor with no access cookie, and to an empty value for each other
+	# request, so that a visitor cannot select the copy. The copy has no PHP.
+	@cf_static header X-Cloudfactory-Static 1
+	handle @cf_static {
+		root * /app/static-copy
+		file_server {
+			hide *.php
+		}
 	}
 	php_server {
 		env REMOTE_ADDR {client_ip}

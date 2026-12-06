@@ -326,6 +326,10 @@ type Usage struct {
 	// proxy since the last report: the sizes of the requests and of the answers.
 	BytesIn  int64 `json:"bytesIn"`
 	BytesOut int64 `json:"bytesOut"`
+	// LimitsNotApplied are the limits of the website that the server does not apply now, in
+	// alphabetical order: "diskBytes", "diskIoBytesPerSecond", "diskIops" and "inodes". The
+	// list is empty when the server applies all limits.
+	LimitsNotApplied []string `json:"limitsNotApplied"`
 }
 
 // ReportResponse is the answer of the panel to a report.

@@ -1,15 +1,18 @@
 // Package packs reads and checks packs: signed manifests from a publisher that add a website
-// runtime, versions of a built-in PHP runtime, or a database engine to Cloudfactory with no new
-// agent code. docs/packs.md is the contract.
+// runtime, versions of a built-in PHP runtime, a database engine or an app to Cloudfactory with
+// no new agent code. docs/packs.md is the contract.
 //
-// A pack has a manifest (pack.json) with the contract "cf-pack/1" or "cf-pack/2", and the
-// images of the runtime or of the engine, each with a digest. The publisher signs the exact bytes of the manifest with an
-// ECDSA P-256 key ("cosign sign-blob"), and signs each image with the same key ("cosign
-// sign"). The panel installs a pack only when a trusted key signed it. The agent checks the
-// signature again, and lets Podman pull an image of a pack only with a signature of that key
-// (Policy).
+// A pack has a manifest (pack.json) with the contract "cf-pack/1", "cf-pack/2" or "cf-pack/3",
+// and the images of the runtime or of the engine, each with a digest. An app pack (app.go) has
+// no images: it gives the archives of the app, each with a hash. The publisher signs the exact
+// bytes of the manifest with an ECDSA P-256 key ("cosign sign-blob"), and signs each image with
+// the same key ("cosign sign"). The panel installs a pack only when a trusted key signed it.
+// The agent checks the signature again, and lets Podman pull an image of a pack only with a
+// signature of that key (Policy).
 //
-// The agent reads a manifest only as data. It never runs a program that a manifest names.
+// This package reads a manifest only as data. It never runs a program that a manifest names.
+// The commands of an app pack run only in a container of a website, when the panel installs
+// the app.
 package packs
 
 import (
@@ -75,7 +78,9 @@ type Manifest struct {
 	Runtime     Runtime `json:"runtime"`
 	// Database is the engine of a database pack. A runtime pack has none.
 	Database *Database `json:"database,omitempty"`
-	Images   []Image   `json:"images"`
+	// App is the app of an app pack (cf-pack/3). The other kinds have none.
+	App    *App    `json:"app,omitempty"`
+	Images []Image `json:"images"`
 }
 
 // Database is the engine of a database pack (cf-database/1).
@@ -179,14 +184,21 @@ func Parse(raw []byte) (Manifest, error) {
 	if len(raw) > validate.MaxPackManifestBytes {
 		return m, fmt.Errorf("the manifest has %d bytes; the limit is %d", len(raw), validate.MaxPackManifestBytes)
 	}
-	// The contract gives the keys of the manifest. cf-pack/2 adds the key database.
+	if err := checkJSON(raw); err != nil {
+		return m, err
+	}
+	// The contract gives the keys of the manifest. cf-pack/2 adds the key database, and
+	// cf-pack/3 adds the key app.
 	var probe map[string]json.RawMessage
 	if json.Unmarshal(raw, &probe) == nil && probe != nil {
 		_ = json.Unmarshal(probe["contract"], &m.Contract)
 	}
 	keys := []string{"contract", "kind", "slug", "name", "version", "publisher", "description", "runtime", "images"}
-	if m.Contract == Contract2 {
+	switch m.Contract {
+	case Contract2:
 		keys = append(keys, "database")
+	case Contract3:
+		keys = append(keys, "database", "app")
 	}
 	top, err := object(raw, "the manifest", keys...)
 	if err != nil {
@@ -197,25 +209,50 @@ func Parse(raw []byte) (Manifest, error) {
 		to  *string
 	}{{"contract", &m.Contract}, {"kind", &m.Kind}, {"slug", &m.Slug}, {"name", &m.Name}, {"version", &m.Version}, {"publisher", &m.Publisher}, {"description", &m.Description}} {
 		if v, ok := top[f.key]; ok {
-			if err := json.Unmarshal(v, f.to); err != nil {
-				return m, fmt.Errorf("%s: %w", f.key, errString)
+			if err := str(v, f.to); err != nil {
+				return m, fmt.Errorf("%s: %w", f.key, err)
 			}
 		}
 	}
-	if m.Contract != Contract && m.Contract != Contract2 {
-		return m, fmt.Errorf("the contract %q is not known; this agent reads %q and %q", m.Contract, Contract, Contract2)
+	if m.Contract != Contract && m.Contract != Contract2 && m.Contract != Contract3 {
+		return m, fmt.Errorf("the contract %q is not known; this agent reads %q, %q and %q", m.Contract, Contract, Contract2, Contract3)
 	}
 	switch {
 	case m.Kind == KindRuntime:
 	case m.Kind == KindDatabase && m.Contract == Contract:
-		return m, fmt.Errorf("a database pack needs the contract %q", Contract2)
+		return m, fmt.Errorf("a database pack needs the contract %q or %q", Contract2, Contract3)
 	case m.Kind == KindDatabase:
+	case m.Kind == KindApp && m.Contract != Contract3:
+		return m, fmt.Errorf("an app pack needs the contract %q", Contract3)
+	case m.Kind == KindApp:
 	default:
-		return m, fmt.Errorf("the kind %q is not known; use %q or %q", m.Kind, KindRuntime, KindDatabase)
+		return m, fmt.Errorf("the kind %q is not known; use %q, %q or %q", m.Kind, KindRuntime, KindDatabase, KindApp)
 	}
 	errs := []error{validate.PackName(m.Slug), validate.PackVersion(m.Version),
 		text("name", m.Name, 1, 60), text("publisher", m.Publisher, 1, 100), text("description", m.Description, 0, 500)}
+	if _, ok := top["app"]; ok && m.Kind != KindApp {
+		errs = append(errs, fmt.Errorf("a %s pack cannot have the key app", m.Kind))
+	}
 
+	if m.Kind == KindApp {
+		// An app uses the runtime images of the panel. It has no runtime, no engine and no
+		// images of its own.
+		for _, key := range []string{"runtime", "database", "images"} {
+			if _, ok := top[key]; ok {
+				errs = append(errs, fmt.Errorf("an app pack cannot have the key %s", key))
+			}
+		}
+		if validate.ReservedAppName(m.Slug) {
+			errs = append(errs, fmt.Errorf("the pack name %q is the name of an app of the panel", m.Slug))
+		}
+		m.App = &App{}
+		if app, ok := top["app"]; !ok {
+			errs = append(errs, errors.New("an app pack needs the key app"))
+		} else if err := parseApp(app, m.App); err != nil {
+			errs = append(errs, err)
+		}
+		return m, errors.Join(errs...)
+	}
 	if m.Kind == KindRuntime {
 		if rt, ok := top["runtime"]; !ok {
 			errs = append(errs, errors.New("a runtime pack needs the key runtime"))
@@ -257,8 +294,8 @@ func Parse(raw []byte) (Manifest, error) {
 			to  *string
 		}{{"version", &img.Version}, {"ref", &img.Ref}, {"digest", &img.Digest}, {"supportEndsAt", &img.SupportEndsAt}} {
 			if v, ok := fields[f.key]; ok {
-				if err := json.Unmarshal(v, f.to); err != nil {
-					errs = append(errs, fmt.Errorf("%s.%s: %w", what, f.key, errString))
+				if err := str(v, f.to); err != nil {
+					errs = append(errs, fmt.Errorf("%s.%s: %w", what, f.key, err))
 				}
 			}
 		}
@@ -296,7 +333,7 @@ func parseDatabase(raw json.RawMessage, db *Database) error {
 	if err := json.Unmarshal(raw, &probe); err != nil || probe == nil {
 		return errors.New("database is not a JSON object")
 	}
-	if v, ok := probe["contract"]; ok && json.Unmarshal(v, &db.Contract) != nil {
+	if v, ok := probe["contract"]; ok && str(v, &db.Contract) != nil {
 		return fmt.Errorf("database.contract: %w", errString)
 	}
 	if db.Contract != DatabaseContract {
@@ -313,8 +350,8 @@ func parseDatabase(raw json.RawMessage, db *Database) error {
 	}{{"port", &db.Port}, {"dataDir", &db.DataDir}} {
 		if v, ok := fields[f.key]; !ok {
 			errs = append(errs, fmt.Errorf("database.%s is necessary", f.key))
-		} else if err := json.Unmarshal(v, f.to); err != nil {
-			errs = append(errs, fmt.Errorf("database.%s: %w", f.key, errString))
+		} else if err := str(v, f.to); err != nil {
+			errs = append(errs, fmt.Errorf("database.%s: %w", f.key, err))
 		}
 	}
 	if db.Port != "" {
@@ -341,7 +378,7 @@ func parseRuntime(raw json.RawMessage, rt *Runtime) error {
 	if err := json.Unmarshal(raw, &probe); err != nil || probe == nil {
 		return errors.New("runtime is not a JSON object")
 	}
-	if v, ok := probe["contract"]; ok && json.Unmarshal(v, &rt.Contract) != nil {
+	if v, ok := probe["contract"]; ok && str(v, &rt.Contract) != nil {
 		return fmt.Errorf("runtime.contract: %w", errString)
 	}
 	known, ok := runtimeKeys[rt.Contract]
@@ -358,8 +395,8 @@ func parseRuntime(raw json.RawMessage, rt *Runtime) error {
 		to  *string
 	}{{"type", &rt.Type}, {"defaultCommand", &rt.DefaultCommand}, {"defaultInstall", &rt.DefaultInstall}, {"family", &rt.Family}} {
 		if v, ok := fields[f.key]; ok {
-			if err := json.Unmarshal(v, f.to); err != nil {
-				errs = append(errs, fmt.Errorf("runtime.%s: %w", f.key, errString))
+			if err := str(v, f.to); err != nil {
+				errs = append(errs, fmt.Errorf("runtime.%s: %w", f.key, err))
 			}
 		}
 	}

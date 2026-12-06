@@ -21,7 +21,10 @@ func notificationPanel(t *testing.T) (*httptest.Server, *[]string) {
 		switch path := strings.TrimPrefix(r.URL.Path, "/api/v1"); {
 		case path == "/notifications":
 			calls = append(calls, "GET /notifications?"+r.URL.RawQuery)
-			w.Write([]byte(`{"data":[{"id":"E1","event":"job.failed","recipient":"a@example.com","subject":"Failed: Create database","state":"failed","error":"552 Mailbox full","createdAt":"2026-11-15T01:00:00Z"}],"meta":{"currentPage":1,"lastPage":1,"total":1}}`))
+			w.Write([]byte(`{"data":[{"id":"E1","event":"job.failed","recipient":"a@example.com","subject":"Failed: Create database","state":"failed","error":"552 Mailbox full","channel":null,"createdAt":"2026-11-15T01:00:00Z"},` +
+				`{"id":"E2","event":"job.failed","recipient":"#alerts","subject":"Failed: Create database","state":"sent","error":null,"channel":{"id":"C1","type":"slack","name":"#alerts"},"createdAt":"2026-11-15T01:00:00Z"}],"meta":{"currentPage":1,"lastPage":1,"total":2}}`))
+		case path == "/notifications/E2":
+			w.Write([]byte(`{"id":"E2","event":"job.failed","label":"Failed jobs","recipient":"#alerts","subject":"Failed: Create database","state":"sent","attempts":1,"error":null,"channel":{"id":"C1","type":"slack","name":"#alerts"},"body":"The job failed."}`))
 		case path == "/me/notification-preferences":
 			w.Write([]byte(`{"data":[{"event":"job.failed","label":"Failed jobs","email":false,"required":false},{"event":"signin.new_device","label":"Sign-in from a new device","email":true,"required":true}]}`))
 		case path == "/mail-server" && r.Method == http.MethodPut, path == "/mail-server":
@@ -47,6 +50,22 @@ func TestNotifications(t *testing.T) {
 	}
 	if !strings.Contains(out.String(), "552 Mailbox full") || !strings.Contains((*calls)[0], "state=failed") {
 		t.Errorf("output:\n%s\ncalls: %v", out, *calls)
+	}
+	out.Reset()
+	// The column "via" is "email", or the type of the channel.
+	if err := a.dispatch(ctx, []string{"notifications", "list", "--via", "channel"}); err != nil {
+		t.Fatal(err)
+	}
+	if lines := strings.Split(strings.TrimSpace(out.String()), "\n"); len(lines) != 3 || !strings.HasPrefix(row(lines[1]), "2026-11-15T01:00:00Z job.failed email a@example.com") ||
+		!strings.HasPrefix(row(lines[2]), "2026-11-15T01:00:00Z job.failed slack #alerts") || !strings.Contains((*calls)[len(*calls)-1], "via=channel") {
+		t.Errorf("output:\n%s\ncalls: %v", out, *calls)
+	}
+	out.Reset()
+	if err := a.dispatch(ctx, []string{"notifications", "get", "E2"}); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "To:       #alerts\nVia:      slack\n") {
+		t.Errorf("output:\n%s", out)
 	}
 	out.Reset()
 	if err := a.dispatch(ctx, []string{"notifications", "off", "job.failed"}); err != nil {

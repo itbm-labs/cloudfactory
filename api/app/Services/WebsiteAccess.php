@@ -18,6 +18,9 @@ use Illuminate\Support\Facades\Crypt;
  * The panel keeps the value in the column "edge" of the website, with the maintenance mode
  * (WebsiteEdge). The key of the tickets and the cookies is encrypted. A new key signs out all
  * users. A panel-only website has no page cache.
+ *
+ * The static copy (WebsiteStatic) uses the same key: a visitor with no cookie gets the copy, and
+ * a user of the panel opens WordPress with a ticket.
  */
 final class WebsiteAccess
 {
@@ -54,19 +57,26 @@ final class WebsiteAccess
         return ['panelOnly' => self::of($website)['panelOnly']];
     }
 
+    /** True when a user of the panel opens the website with a ticket: panel-only or a static copy. */
+    public static function signsIn(Website $website): bool
+    {
+        return self::key($website) !== null && (self::on($website) || WebsiteStatic::on($website));
+    }
+
     /**
-     * The value for the agent (WebsiteAccess in edge.proto), or null for a website for all visitors.
+     * The value for the agent (WebsiteAccess in edge.proto), or null for a website for all visitors
+     * with no static copy.
      *
-     * @return array{key: string, signInUrl: string}|null
+     * @return array{key: string, signInUrl: string, staticCopy?: true}|null
      */
     public static function forAgent(Website $website): ?array
     {
-        $key = self::key($website);
-        if (! self::on($website) || $key === null) {
+        if (! self::signsIn($website)) {
             return null;
         }
+        $out = ['key' => base64_encode((string) self::key($website)), 'signInUrl' => self::signInUrl($website)];
 
-        return ['key' => base64_encode($key), 'signInUrl' => self::signInUrl($website)];
+        return self::on($website) ? $out : [...$out, 'staticCopy' => true];
     }
 
     /** The page of the panel that gives a ticket. */
@@ -90,6 +100,19 @@ final class WebsiteAccess
         if ($panelOnly && $a['key'] === null) {
             $a['key'] = self::newKey();
         }
+
+        return $a;
+    }
+
+    /**
+     * The stored value with a key. The static copy makes the key when it starts.
+     *
+     * @return array{panelOnly: bool, key: ?string}
+     */
+    public static function withKey(Website $website): array
+    {
+        $a = self::of($website);
+        $a['key'] ??= self::newKey();
 
         return $a;
     }

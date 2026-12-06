@@ -1,0 +1,16 @@
+{
+    "request": "GET /websites/01m7cqzs80jjfnwd0000000001/backup-settings",
+    "status": 200,
+    "body": {
+        "enabled": true,
+        "excludes": [
+            "/public/wp-content/cache",
+            "/storage/logs"
+        ],
+        "backupsPerDay": 2,
+        "times": [
+            "03:00",
+            "15:00"
+        ]
+    }
+}

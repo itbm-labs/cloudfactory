@@ -41,6 +41,27 @@ RUN curl -fsSL -o /usr/local/bin/wp "https://github.com/wp-cli/wp-cli/releases/d
  && echo "${WP_CLI_SHA512}  /usr/local/bin/wp" | sha512sum -c - \
  && chmod 0755 /usr/local/bin/wp
 
+# The ionCube loader (docs/php.md#the-ioncube-loader). The plan extension "ioncube" turns it on.
+# Only this image has it: the loader for PHP with threads (ZTS) needs the Zend signal handling,
+# which FrankenPHP turns off. The build checks the SHA-256 hash of the release. The licence of ionCube permits the distribution of the loader with
+# its licence file, which is in /usr/share/doc/ioncube-loader. Change the version and the two
+# hashes together.
+ARG TARGETARCH
+ARG IONCUBE_VERSION=15.5.1
+RUN case "${TARGETARCH:-amd64}" in \
+      amd64) arch=x86-64 sum=739962bd012e77ee82bf01f77a9641f050e4be057f0a5d1a95fe59ce11fd62ba ;; \
+      arm64) arch=aarch64 sum=b091974aa80a76bd798d71fd5209797d93749b0be13eaff978a3dbe0106b9e1f ;; \
+      *) echo "no ionCube loader for the architecture ${TARGETARCH}" >&2; exit 1 ;; \
+    esac \
+ && curl -fsSL -o /tmp/ioncube.tar.gz "https://downloads.ioncube.com/loader_downloads/ioncube_loaders_lin_${arch}_${IONCUBE_VERSION}.tar.gz" \
+ && echo "${sum}  /tmp/ioncube.tar.gz" | sha256sum -c - \
+ && tar -xzf /tmp/ioncube.tar.gz -C /tmp \
+ && cp "/tmp/ioncube/ioncube_loader_lin_${PHP_VERSION}.so" "$(php-config --extension-dir)/ioncube_loader.so" \
+ && mkdir -p /usr/share/doc/ioncube-loader \
+ && cp /tmp/ioncube/LICENSE.txt /tmp/ioncube/README.txt /usr/share/doc/ioncube-loader/ \
+ && rm -rf /tmp/ioncube /tmp/ioncube.tar.gz \
+ && php -n -d zend_extension=ioncube_loader -v | grep -q "ionCube PHP Loader"
+
 # CVE scan, finding 3: take the Debian security fixes that are newer than the base image, so that
 # the daily rebuild gets them on the day that Debian ships them. This step is apart from the slow
 # steps above. The release workflow gives CF_REFRESH a new value for each build, so this step

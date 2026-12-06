@@ -18,6 +18,7 @@ use App\Models\Website;
 use App\Services\DatabaseServers;
 use App\Services\JobDispatcher;
 use Illuminate\Http\Exceptions\HttpResponseException;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
@@ -63,7 +64,8 @@ class AccountExports
      */
     public function start(Customer $customer, ?User $user, bool $files, bool $databases): AccountExport
     {
-        if (AccountExport::where('customer_id', $customer->id)->where('state', AccountExport::RUNNING)->exists()) {
+        // The download of a backup is apart (BackupDownloads).
+        if (AccountExport::where('customer_id', $customer->id)->whereNull('snapshot_id')->where('state', AccountExport::RUNNING)->exists()) {
             throw ValidationException::withMessages(['export' => 'An export of this account is in progress. Wait until it is complete.']);
         }
         if ($databases && ($moving = DatabaseServer::where('customer_id', $customer->id)->where('status', DatabaseServer::MOVING)->first())) {
@@ -383,9 +385,11 @@ class AccountExports
     private static function readme(array $description): string
     {
         $name = $description['customer']['name'] ?? 'the account';
+        $backup = $description['source']['backup'] ?? null;
+        $what = $backup ? "a backup of the website \"{$backup['website']}\" from {$backup['createdAt']}" : "an export of the account \"{$name}\"";
 
         return <<<TEXT
-            This archive is an export of the account "{$name}" from a Cloudfactory panel.
+            This archive is {$what} from a Cloudfactory panel.
 
             manifest.json   The format of the archive ("cf-export/1") and the SHA-256 hash of each file.
             account.json    The description of the account: the websites, the databases, the DNS
@@ -420,7 +424,7 @@ class AccountExports
      */
     private static function prune(Customer $customer, AccountExport $new): void
     {
-        AccountExport::where('customer_id', $customer->id)->where('state', '!=', AccountExport::RUNNING)->whereKeyNot($new->id)
+        AccountExport::where('customer_id', $customer->id)->whereNull('snapshot_id')->where('state', '!=', AccountExport::RUNNING)->whereKeyNot($new->id)
             ->orderByDesc('created_at')->orderByDesc('id')->get()->slice(max(0, self::keep() - 1))
             ->each(fn (AccountExport $e) => self::remove($e));
     }
@@ -462,9 +466,15 @@ class AccountExports
         @rmdir($dir);
     }
 
-    /** The name of the archive for a download, for example "acme-ltd-export-20261122-2103.tar". */
+    /**
+     * The name of the archive for a download, for example "acme-ltd-export-20261122-2103.tar",
+     * or "shop-example-com-backup-20261129-0300.tar" for the download of a backup.
+     */
     public static function downloadName(AccountExport $export): string
     {
+        if ($backup = $export->description['source']['backup'] ?? null) {
+            return (Str::slug(str_replace('.', '-', (string) $backup['website'])) ?: 'website').'-backup-'.Carbon::parse($backup['createdAt'])->utc()->format('Ymd-Hi').'.tar';
+        }
         $name = Str::slug((string) $export->customer?->name) ?: 'account';
 
         return "{$name}-export-".$export->created_at->utc()->format('Ymd-Hi').'.tar';
@@ -522,7 +532,7 @@ class AccountExports
      *
      * @throws ValidationException
      */
-    private static function refuseLowSpace(): void
+    public static function refuseLowSpace(): void
     {
         if (self::freeBytes() < self::reserveBytes()) {
             throw ValidationException::withMessages(['export' => 'The panel does not have enough free disk space for an export now. Speak to your provider.']);

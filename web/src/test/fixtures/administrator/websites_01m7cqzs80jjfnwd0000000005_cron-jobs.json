@@ -2,6 +2,17 @@
     "request": "GET /websites/01m7cqzs80jjfnwd0000000005/cron-jobs",
     "status": 200,
     "body": {
-        "data": []
+        "data": [
+            {
+                "id": "01m7cqzs808gd1y70000000007",
+                "schedule": "*/15 * * * *",
+                "command": "php cli/joomla.php scheduler:run",
+                "enabled": true,
+                "lastRunAt": null,
+                "lastResult": null,
+                "lastExitCode": null,
+                "lastOutput": null
+            }
+        ]
     }
 }

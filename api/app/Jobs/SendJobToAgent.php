@@ -4,8 +4,10 @@ namespace App\Jobs;
 
 use App\Enums\JobState;
 use App\Models\AgentJob;
+use App\Models\Server;
 use App\Services\AgentClient;
 use App\Services\JobOutcome;
+use App\Services\Secrets\SecretUnavailable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Http\Client\ConnectionException;
@@ -40,12 +42,19 @@ class SendJobToAgent implements ShouldQueue
         // Audit finding R11: the panel does not call a server that is offline. Each call would
         // hold the queue worker until the connection time limit, and the jobs of the other
         // servers would wait. The job stays in the queue of the panel, and the panel sends it
-        // when the server reports again (AgentController::report).
-        if ($job->server->state === 'offline') {
+        // when the server reports again (AgentController::report). A lost server does not report again.
+        if (in_array($job->server->state, Server::DOWN, true)) {
             return;
         }
         try {
             $client->send($job);
+        } catch (SecretUnavailable $e) {
+            // The panel could not read a variable from a secret manager (docs/secret-managers.md).
+            // The job fails now: the container would start with no value. The message names the
+            // account and the key, and has no value.
+            app(JobOutcome::class)->finish($job, JobState::Failed, 'The panel could not read a secret: '.$e->getMessage());
+
+            return;
         } catch (ConnectionException $e) {
             // The server page shows the reason to the administrator at the first failure. The
             // queue tries again, and the job fails only after the last attempt.

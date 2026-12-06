@@ -3,11 +3,14 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Concerns\HasUlids;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
-#[Fillable(['website_id', 'kind', 'restic_id', 'size_bytes', 'databases', 'dump_hashes', 'server_id', 'part'])]
+#[Fillable(['website_id', 'kind', 'restic_id', 'size_bytes', 'databases', 'dump_hashes', 'dump_extensions', 'server_id', 'part', 'user_hashes'])]
+// G15: the password hashes of the database users are not for the API.
+#[Hidden(['user_hashes'])]
 class Snapshot extends Model
 {
     use HasUlids;
@@ -20,7 +23,7 @@ class Snapshot extends Model
 
     protected function casts(): array
     {
-        return ['databases' => 'array', 'dump_hashes' => 'array'];
+        return ['databases' => 'array', 'dump_hashes' => 'array', 'dump_extensions' => 'array', 'user_hashes' => 'encrypted:array'];
     }
 
     public function website(): BelongsTo

@@ -1,0 +1,14 @@
+{
+    "request": "GET /websites/01m7cqzs80jjfnwd0000000009/static-copy",
+    "status": 200,
+    "body": {
+        "staticCopy": {
+            "serving": false,
+            "publishedAt": null,
+            "files": null,
+            "destinationUrl": "https://events.harbourbooks.example.net/"
+        },
+        "wordpress": false,
+        "panelOnly": false
+    }
+}

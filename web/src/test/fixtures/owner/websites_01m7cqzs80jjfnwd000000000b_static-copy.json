@@ -1,0 +1,14 @@
+{
+    "request": "GET /websites/01m7cqzs80jjfnwd000000000b/static-copy",
+    "status": 200,
+    "body": {
+        "staticCopy": {
+            "serving": false,
+            "publishedAt": null,
+            "files": null,
+            "destinationUrl": "https://orders-1c16.internal/"
+        },
+        "wordpress": false,
+        "panelOnly": false
+    }
+}

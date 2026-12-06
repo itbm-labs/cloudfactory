@@ -37,3 +37,15 @@ func TestPHPIniWritesOnlyTheSettingsOfTheTable(t *testing.T) {
 		t.Errorf("the file has a key that is not in the table:\n%s", got)
 	}
 }
+
+// The ionCube loader must be the first Zend extension: PHP stops with a fatal error when OPcache
+// comes first.
+func TestPHPIniLoadsIonCubeFirst(t *testing.T) {
+	for _, version := range []string{"8.4", "8.5"} {
+		got := PHPIni(version, []string{"zip", "opcache", "ioncube", "intl"}, nil, 1<<30)
+		lines := strings.Split(got, "\n")
+		if lines[1] != "zend_extension=ioncube_loader" || strings.Contains(got, "extension=ioncube\n") {
+			t.Errorf("PHP %s:\n%s", version, got)
+		}
+	}
+}

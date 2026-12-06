@@ -1,0 +1,56 @@
+syntax = "proto3";
+
+// The install of an app from an app pack (docs/packs.md#the-app-contract-cf-app1). The panel
+// makes the website with the runtime of the app, and its database and database user. Then it
+// sends one InstallApp job. The agent takes the files and the commands from the pack that it
+// checked, never from the panel.
+package cloudfactory.agent.v1;
+
+option go_package = "github.com/itbm/cloudfactory/agent/gen/cloudfactory/agent/v1;agentv1";
+
+// InstallApp downloads the archives of the app, unpacks them in the directory of the website,
+// and runs the build commands and the setup commands of the app.
+message InstallAppRequest {
+  string job_id = 1;
+  // The website. The panel made it with a runtime of the app. The agent uses the website as its
+  // last job gave it, with its environment variables.
+  string website_id = 2;
+  // The slug of the app pack, and the SHA-256 hash of the exact bytes of its manifest. The
+  // agent refuses the install when the hash of its pack is different.
+  string pack = 3;
+  string manifest_sha256 = 4;
+  // The database engine that the customer selected: an engine of the app, or "none".
+  string engine = 5;
+  // The values of the variables of the build commands and of the setup commands.
+  AppValues values = 6;
+  // The name of the website (its primary domain), which the agent uses for the address of the
+  // app: CF_APP_URL, CF_APP_DOMAIN, the first name of CF_APP_DOMAINS and the Host header of the
+  // health check. A domain that is not verified is not in the records of the agent (CF-03), so
+  // the panel gives the name in the job, as it gives the url of WordPress.
+  string domain = 7;
+}
+
+// AppValues are the values that the commands of an app get as CF_ variables. A value of a
+// field that the app does not ask for is empty.
+message AppValues {
+  // CF_APP_TITLE, CF_APP_LOCALE and CF_APP_TIMEZONE.
+  string title = 1;
+  string locale = 2;
+  string timezone = 3;
+  // CF_ADMIN_USER, CF_ADMIN_EMAIL and CF_ADMIN_PASSWORD. Only the setup commands get the
+  // password.
+  string admin_user = 4;
+  string admin_email = 5;
+  string admin_password = 6;
+  // CF_APP_SECRET: 64 hexadecimal digits.
+  string secret = 7;
+  // CF_APP_SECRET_NAME for each name of "secrets" of the app: 64 hexadecimal digits.
+  map<string, string> secrets = 8;
+  // CF_DB_HOST, CF_DB_PORT, CF_DB_NAME, CF_DB_USER and CF_DB_PASSWORD. Empty with the engine
+  // "none".
+  string database_host = 9;
+  int32 database_port = 10;
+  string database_name = 11;
+  string database_user = 12;
+  string database_password = 13;
+}

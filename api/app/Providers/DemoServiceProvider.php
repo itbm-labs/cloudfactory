@@ -16,6 +16,10 @@ use App\Services\Certificates\Acme;
 use App\Services\Dns\Lookup;
 use App\Services\DomainPolicy;
 use App\Services\MailDns;
+use App\Services\Notifications\Channels\ChannelTransport;
+use App\Services\Notifications\Channels\DemoChannelTransport;
+use App\Services\Notifications\Channels\HttpChannelTransport;
+use App\Services\Notifications\Channels\StrictOutbound;
 use App\Services\Notifications\DemoMailTransport;
 use App\Services\Notifications\MailTransport;
 use App\Services\Notifications\SmtpMailTransport;
@@ -56,6 +60,8 @@ class DemoServiceProvider extends ServiceProvider
         $this->app->bind(DomainPolicy::class, fn () => self::enabled() ? new DemoDomainPolicy : new DomainPolicy);
         // The demonstration mode sends no email. It writes each email to the log.
         $this->app->singleton(MailTransport::class, fn () => self::enabled() ? new DemoMailTransport : new SmtpMailTransport);
+        // The demonstration mode sends no message to a chat or webhook channel.
+        $this->app->singleton(ChannelTransport::class, fn ($app) => self::enabled() ? new DemoChannelTransport : new HttpChannelTransport(new StrictOutbound($app->make(Outbound::class))));
         $this->app->bind(MailDns::class, fn () => self::enabled() ? new DemoMailDns : new MailDns);
         // The demonstration mode sends no request for the uptime checks.
         $this->app->bind(Probe::class, fn ($app) => self::enabled() ? new DemoUptimeProbe : new Probe($app->make(Outbound::class)));

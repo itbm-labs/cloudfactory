@@ -16,6 +16,7 @@ import { relativeTime } from "../lib/format";
 import { HOST_POLICY_LABEL, jobActive, roleList, SERVER_ROLE, SERVER_STATE } from "../lib/labels";
 import { PluginActionsCard } from "../components/PluginActions";
 import { LogSearch } from "../features/LogSearch";
+import { ServerRecoveryCard } from "../features/ServerRecovery";
 import { StorageServerCard } from "../features/StorageServerCard";
 
 /** The command that shows why a service does not run. The edge proxy and the panel are services of their own users. */
@@ -363,6 +364,8 @@ function ServerDetail({ id }: { id: string }) {
   const otherCount = osUpdates.length - securityCount;
   const allPolicy = server.updatePolicy === "all";
   const failed = failedServices(server.services);
+  // G04: a lost server does not come back. It gets no jobs.
+  const lost = server.state === "lost";
   return (
     <>
       <Topbar placeholder="Search servers, images, customers and jobs" />
@@ -373,12 +376,12 @@ function ServerDetail({ id }: { id: string }) {
             <div className="detail-title"><h1 className="mono">{server.name}</h1>{serverStatus(server)}</div>
             <p className="detail-meta">{[server.location, roleList(server.roles), server.os, server.arch].filter(Boolean).join(" · ")} · agent {server.agentVersion}</p>
           </div>
-          <div className="btn-group">
+          {!lost && <div className="btn-group">
             {server.agentUpdateAvailable && <button type="button" className="btn" disabled={busy || agent.busy} onClick={() => void agent.run(server.id)}>Update agent</button>}
             <ConfirmButton className="btn" danger={false} title={`Reboot ${server.name}?`} confirm="Reboot now" message={<p>The websites on this server stop for less than 3 minutes. The panel reboots only one server of each role at a time. To reboot in the maintenance window ({server.maintenanceWindow}), wait for the planned reboot.</p>} onConfirm={() => void reboot.run(server.id)}>
               Reboot now
             </ConfirmButton>
-          </div>
+          </div>}
         </div>
         <FormError error={reboot.error ?? install.error ?? settings.error ?? agent.error ?? connection.error ?? remove.error} />
         {server.connectionError && (
@@ -410,11 +413,17 @@ function ServerDetail({ id }: { id: string }) {
             <p><strong>This server is offline.</strong> The agent sent no report in the last 5 minutes. Make sure that the server is on and that <code>cf-agent</code> runs: <code>systemctl status cf-agent</code>.</p>
           </div>
         )}
+        {server.state === "lost" && (
+          <div className="alert alert-info mt" role="status">
+            <p><strong>This server is lost.</strong> Its parts are on different servers. Its agent cannot report again.</p>
+          </div>
+        )}
+        {(server.state === "offline" || server.state === "lost") && !server.panel && <div className="mt"><ServerRecoveryCard server={server} /></div>}
         <div className="detail-grid mt">
           <div className="stack">
             <Card
               title="Operating system updates"
-              actions={osUpdates.length > 0 && (
+              actions={osUpdates.length > 0 && !lost && (
                 <div className="btn-group">
                   {/* With the policy "all", one action installs all packages. With the other policies, the server installs only the security updates unless the administrator asks for all. */}
                   {!allPolicy && otherCount > 0 && <button type="button" className={securityCount > 0 ? "btn" : "btn btn-primary"} disabled={busy} onClick={() => void install.run(server.id, "all")}>Install all updates</button>}

@@ -9,7 +9,7 @@ import { MalwareScanCard } from "./MalwareScanCard";
 import { PanelOnlyCard } from "./PanelOnlyCard";
 
 /** The title of the job that applies a change (SecurityController::update). */
-const JOB_TITLE = "Set website protection";
+export const JOB_TITLE = "Set website protection";
 
 const MODES: [FirewallMode, string, string][] = [
   ["off", "Off", "The firewall does not examine the requests."],

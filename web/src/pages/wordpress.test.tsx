@@ -27,7 +27,7 @@ describe("the WordPress tab", () => {
     await open("acme.example.com");
     expect(await screen.findByText("WordPress 6.8.3")).toBeTruthy();
     expect(screen.getByText("4 updates")).toBeTruthy();
-    expect(screen.getByRole("link", { name: /Open WordPress admin/ }).getAttribute("href")).toBe("https://acme.example.com/wp-admin/");
+    expect(screen.getByRole("link", { name: /^https:\/\/acme\.example\.com\/wp-admin\// }).getAttribute("href")).toBe("https://acme.example.com/wp-admin/");
     expect(screen.getByText("Yoast SEO")).toBeTruthy();
     expect(screen.getByText(/The automatic update of .* succeeded: WordPress, akismet\. WordPress 6\.8\.2 to 6\.8\.3\./)).toBeTruthy();
     expect(screen.getByText(/before an update of WordPress 6\.8\.2/)).toBeTruthy();

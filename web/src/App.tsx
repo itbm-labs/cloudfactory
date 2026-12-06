@@ -34,6 +34,7 @@ import { SetTotpPage } from "./pages/SetTotpPage";
 import { PluginFramePage } from "./pages/PluginFramePage";
 import { PacksPage } from "./pages/PacksPage";
 import { PluginsPage } from "./pages/PluginsPage";
+import { ProjectsPage } from "./pages/ProjectsPage";
 import { SettingsPage } from "./pages/SettingsPage";
 import { SetupPage } from "./pages/SetupPage";
 import { SsoPage } from "./pages/SsoPage";
@@ -114,6 +115,7 @@ export function App() {
             <Route path="websites/:id" element={<WebsiteDetailPage />} />
             <Route path="websites/:id/open" element={<OpenWebsitePage />} />
             <Route path="websites/:id/:tab" element={<WebsiteDetailPage />} />
+            <Route path="projects" element={<ProjectsPage />} />
             <Route path="files" element={<FilesPage />} />
             <Route path="databases" element={<DatabasesPage />} />
             <Route path="storage" element={<StoragePage />} />

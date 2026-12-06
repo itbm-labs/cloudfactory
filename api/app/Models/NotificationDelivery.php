@@ -22,4 +22,10 @@ class NotificationDelivery extends Model
     {
         return $this->belongsTo(User::class);
     }
+
+    /** A message to a chat or webhook channel (NotificationChannel). Null for an email. */
+    public function channel(): BelongsTo
+    {
+        return $this->belongsTo(NotificationChannel::class);
+    }
 }

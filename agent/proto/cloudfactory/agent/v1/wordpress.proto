@@ -1,0 +1,59 @@
+syntax = "proto3";
+
+// The tools of a WordPress site (docs/wordpress.md): the plugins, the themes, the users, the
+// one-time sign-in links and the settings in wp-config.php. The panel makes the WP-CLI
+// commands. The agent runs them in the container of the website, as the website user, with no
+// shell, as for RunWpCli.
+package cloudfactory.agent.v1;
+
+option go_package = "github.com/itbm/cloudfactory/agent/gen/cloudfactory/agent/v1;agentv1";
+
+// One WP-CLI command of a change of a WordPress site.
+message WpCliStep {
+  // The arguments of WP-CLI, with no "wp". Each argument goes to WP-CLI as it is.
+  repeated string args = 1;
+  // The standard input of WP-CLI, for a value that must not be in the arguments: a password
+  // for --prompt, or the value of "option update". Empty: no standard input. The panel removes
+  // it from the job when the job ends.
+  string stdin = 2;
+  // True when the change continues after this command fails. The result has the error.
+  bool optional = 3;
+}
+
+// A one-time sign-in link to wp-admin (docs/wordpress.md#sign-in-links). The agent writes
+// the must-use plugin cloudfactory-sign-in.php to the directory of the must-use plugins of
+// WordPress (WPMU_PLUGIN_DIR, which must be in /app), and the hash of the token, the user and
+// the end time to the option cloudfactory_sign_in.
+message WordPressSignIn {
+  // The SHA-256 hash of the token of the link: 64 lower-case hexadecimal digits.
+  string token_hash = 1;
+  // The WordPress user: the ID, or 0 and the user name when the panel does not know the ID.
+  int64 user_id = 2;
+  string user_login = 3;
+  // The link works for this time after the agent writes it: 60 to 900 seconds.
+  int32 seconds = 4;
+}
+
+// Changes a WordPress site with WP-CLI commands, then reads the inventory of the site again.
+message ConfigureWordPressRequest {
+  string job_id = 1;
+  string website_id = 2;
+  // The commands, in order. 0 to 50 commands: 0 only for a sign-in link.
+  repeated WpCliStep steps = 3;
+  // A sign-in link that the agent adds before the commands.
+  WordPressSignIn sign_in = 4;
+  // After the commands, the agent checks that WordPress loads with its plugins and its theme.
+  // When a command fails or WordPress does not load, the agent runs the commands of undo,
+  // and the job fails. When a command fails and WordPress loads, the agent does not undo.
+  bool check_loads = 5;
+  repeated WpCliStep undo = 6;
+  // True when the agent does not read the inventory again after the commands, for a change
+  // that does not change it, for example a sign-in link. Then the result has no inventory.
+  bool no_check = 7;
+  // The theme that the commands activate. Before the commands, the agent reads the active
+  // theme. When WordPress does not load, it activates that theme again, after the commands of
+  // undo. When the active theme is already this theme, for example in a job that runs again
+  // after the activation, the agent does not know the previous theme and does not undo. It
+  // needs check_loads.
+  string activates_theme = 8;
+}

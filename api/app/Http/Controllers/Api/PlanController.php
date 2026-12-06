@@ -10,12 +10,15 @@ use App\Models\Customer;
 use App\Models\DatabaseServer;
 use App\Models\Plan;
 use App\Models\Website;
+use App\Plans\Features\PhpWorkers;
 use App\Plans\PlanAccess;
 use App\Plans\PlanFeature;
 use App\Plans\PlanFeatures;
 use App\Plans\ResellerPlanFit;
 use App\Plans\WebsiteLimits;
+use App\Plans\WordPressDefaults;
 use App\Services\Audit;
+use App\Services\BandwidthBlocks;
 use App\Services\JobDispatcher;
 use App\Validation\Input;
 use App\Validation\PhpIni;
@@ -88,6 +91,7 @@ class PlanController extends Controller
         if ($busy) {
             throw ValidationException::withMessages(['databaseLimits' => "A change of the database server {$databaseServers->firstWhere('id', $busy)->name} is in progress. Wait until it is complete, then change the limits of the plan."]);
         }
+        $oldWorkers = PhpWorkers::limitOf($plan);
         DB::transaction(function () use ($plan, $new, $request) {
             self::lockParent($plan);
             Plan::whereKey($plan->id)->lockForUpdate()->firstOrFail();
@@ -98,7 +102,7 @@ class PlanController extends Controller
         // Batch 1, finding 8: the websites of the plan get the new limits and extensions. A
         // website with limits that an administrator set for it keeps them.
         foreach ($plan->websites()->with(['image', 'domains', 'server'])->get() as $website) {
-            self::applyPlan($this->jobs, $website, $plan, $website->limits == $oldLimits);
+            self::applyPlan($this->jobs, $website, $plan, $website->limits == $oldLimits, $oldWorkers);
         }
         // The database servers of the plan get the new limits in the same way. The agent
         // restarts a database server to apply them.
@@ -160,6 +164,8 @@ class PlanController extends Controller
     {
         $d = $request->validate([
             ...PlanFeatures::rules(),
+            // The plugins and the theme of each new WordPress site of the plan.
+            ...WordPressDefaults::rules(),
             'name' => ['required', 'string', 'max:100'],
             'websites' => ['required', 'integer', 'min:1', 'max:1000000'],
             'mailboxes' => ['required', 'integer', 'min:0', 'max:1000000'],
@@ -174,7 +180,8 @@ class PlanController extends Controller
             ...WebsiteLimits::rules(),
             'limits.processes' => ['required', 'integer', 'gt:0'],
             // The traffic of each website in a calendar month. 0 or none is no limit. The panel
-            // shows the traffic and alerts near the limit. It does not stop the website.
+            // shows the traffic and alerts near the limit. At the limit, the edge proxy blocks
+            // the visitors of the website until the next month (BandwidthBlocks).
             'limits.bandwidthBytes' => ['sometimes', 'integer', 'min:0'],
             // The number of database servers of a customer with the plan, and the limits of
             // each database server with the plan. A request with none keeps the values of the
@@ -214,6 +221,7 @@ class PlanController extends Controller
             ...(array_key_exists('serverGroupId', $d) ? ['server_group_id' => $d['serverGroupId']] : []),
             // The switches and limits: a request can give only some of them.
             'features' => PlanFeatures::merge($d['features'] ?? [], $plan->features ?? []),
+            ...WordPressDefaults::fromRequest($d),
             ...(isset($d['databaseLimits']) ? ['database_limits' => [
                 'vcpus' => (float) $d['databaseLimits']['vcpus'],
                 'memoryBytes' => (int) $d['databaseLimits']['memoryBytes'],
@@ -236,12 +244,15 @@ class PlanController extends Controller
 
     /**
      * Gives a website the limits and the extensions of its plan, and sends the changes to the
-     * agent. A website keeps only the extensions that the plan has.
+     * agent. A website keeps only the extensions that the plan has. A new bandwidth limit can
+     * start or end the bandwidth block of the website.
      */
-    public static function applyPlan(JobDispatcher $jobs, Website $website, Plan $plan, bool $limits = true): void
+    public static function applyPlan(JobDispatcher $jobs, Website $website, Plan $plan, bool $limits = true, ?int $oldWorkers = null): void
     {
         $extensions = array_values(array_intersect($website->extensions, $plan->php_extensions));
         $limitsChanged = $limits && $website->limits != $plan->limits;
+        // $oldWorkers is the PHP worker limit of the plan before the change.
+        $workersChanged = $oldWorkers !== null && PhpWorkers::of($website, $oldWorkers) !== PhpWorkers::of($website->setRelation('plan', $plan));
         $extensionsChanged = $extensions !== array_values($website->extensions);
         $oldMemory = (int) ($website->limits['memoryBytes'] ?? 0);
         $website->update(array_filter([
@@ -250,9 +261,10 @@ class PlanController extends Controller
         ], fn ($v) => $v !== null));
         if ($limitsChanged) {
             $jobs->dispatch($website->server, AgentAction::SetLimits, ['websiteId' => $website->id, 'unixUser' => $website->unix_user, 'limits' => $website->limits], 'Apply resource limits', $website);
+            app(BandwidthBlocks::class)->sync($website);
         }
-        if ($extensionsChanged) {
-            self::applyRuntime($jobs, $website, 'Apply PHP extensions of the plan');
+        if ($extensionsChanged || $workersChanged) {
+            self::applyRuntime($jobs, $website, $extensionsChanged ? 'Apply PHP extensions of the plan' : 'Apply PHP workers of the plan');
         } elseif ($limitsChanged) {
             self::applyMemoryToPhpIni($jobs, $website, $oldMemory);
         }
@@ -305,6 +317,8 @@ class PlanController extends Controller
             'networks' => $p->networks ?? 0,
             // The server group of the new websites of the plan. Null: each server that is not reserved.
             'serverGroupId' => $p->server_group_id,
+            // The plugins and the theme from WordPress.org of each new WordPress site of the plan.
+            'wordpressDefaults' => WordPressDefaults::of($p),
             // The value of each switch and limit (GET /v1/plan-features).
             'features' => (object) PlanFeatures::values($p->features),
         ];

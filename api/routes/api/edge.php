@@ -4,6 +4,7 @@ use App\Http\Controllers\Api\AccessController;
 use App\Http\Controllers\Api\CacheController;
 use App\Http\Controllers\Api\EdgePageController;
 use App\Http\Controllers\Api\MaintenanceController;
+use App\Http\Controllers\Api\StaticCopyController;
 use Illuminate\Support\Facades\Route;
 
 // The settings of each website in the edge proxy that are not its protection, and the pages
@@ -19,6 +20,9 @@ Route::middleware(['signed-in', 'scope:websites'])->group(function () {
     Route::get('websites/{websiteId}/maintenance', [MaintenanceController::class, 'show']);
     Route::patch('websites/{websiteId}/maintenance', [MaintenanceController::class, 'update']);
     Route::get('websites/{websiteId}/maintenance/page', [MaintenanceController::class, 'page']);
+    Route::get('websites/{websiteId}/static-copy', [StaticCopyController::class, 'show']);
+    Route::patch('websites/{websiteId}/static-copy', [StaticCopyController::class, 'update']);
+    Route::post('websites/{websiteId}/static-copy/publish', [StaticCopyController::class, 'publish'])->middleware('throttle:10,1,post-static-copy-publish');
 });
 
 // An administrator changes the pages of the default brand. A reseller changes the pages of its brand.

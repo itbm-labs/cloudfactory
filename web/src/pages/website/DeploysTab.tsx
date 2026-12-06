@@ -1,9 +1,11 @@
 import { useState } from "react";
 import { useAction, useLoad, useStore } from "../../api/hooks";
+import { setDeploySecretRefs, type SecretRefInput } from "../../api/secrets";
 import { activateRelease, newWebhook, readDeploy, removeDeploySecret, removeGitSource, setDeploySecret, setGitSource, startDeploy } from "../../api/store";
 import type { GitSourceInput } from "../../api/store";
 import type { DeployTrigger, GitSource, Release, Website } from "../../api/types";
 import { Card, ConfirmButton, Field, FormError, JobRow, Status, TableWrap } from "../../components/ui";
+import { canChangeSecretRefs, EMPTY_REF, refChange, refComplete, refErrors, SecretRefFields, SecretRefName, SourceChoice, type ValueSource } from "../../features/SecretReferences";
 import { relativeTime } from "../../lib/format";
 import { jobActive } from "../../lib/labels";
 import { CopyField } from "./AccessTab";
@@ -71,6 +73,8 @@ export function DeploysTab({ website }: { website: Website }) {
   const [form, setForm] = useState<GitSourceInput | null>(null);
   const [commands, setCommands] = useState("");
   const [secret, setSecret] = useState({ name: "", value: "" });
+  const [secretSource, setSecretSource] = useState<ValueSource>("value");
+  const [secretRef, setSecretRef] = useState<SecretRefInput>(EMPTY_REF);
 
   const edit = (from: GitSourceInput) => {
     setForm(from);
@@ -94,6 +98,17 @@ export function DeploysTab({ website }: { website: Website }) {
     setSecret({ name: "", value: "" });
   });
   const dropSecret = useAction(async (name: string) => deploy.set(await removeDeploySecret(id, name)));
+  // A reference replaces the build secret with the same name, so the source loads again.
+  const addSecretRef = useAction(async () => {
+    await setDeploySecretRefs(id, refChange(secret.name.trim(), secretRef));
+    setSecret({ name: "", value: "" });
+    setSecretRef({ ...secretRef, path: "", key: "" });
+    deploy.reload();
+  });
+  const dropSecretRef = useAction(async (name: string) => {
+    await setDeploySecretRefs(id, { [name]: null });
+    deploy.reload();
+  });
 
   if (!deploy.data) {
     return deploy.error ? <FormError error={deploy.error} /> : <p className="muted" role="status">Loading…</p>;
@@ -113,6 +128,13 @@ export function DeploysTab({ website }: { website: Website }) {
   const attention = releases.find((r) => r.live && r.healthError);
   // A preview takes its deploy settings from the website of the pull request.
   const preview = Boolean(website.previewOf);
+  // A member with a list of websites cannot use secret managers.
+  const references = canChangeSecretRefs(state);
+  const fromSecretManager = references && secretSource === "secret";
+  // A value replaces the reference with the same name, so a user who cannot change the
+  // references cannot set it (the API gives 403).
+  const lockedRef = !references && (source?.secretReferences ?? []).some((r) => r.name === secret.name.trim());
+  const refFields = refErrors(addSecretRef.error);
 
   return (
     <div className="stack">
@@ -249,7 +271,9 @@ export function DeploysTab({ website }: { website: Website }) {
             <Card title="Build secrets">
               <div className="card-body">
                 <p className="muted">The panel keeps each secret encrypted, and gives it to the build commands and the migration command as an environment variable. The panel does not show a value again.</p>
-                <FormError error={dropSecret.error ?? (addSecret.error && !addSecret.error.fields.name && !addSecret.error.fields.value ? addSecret.error : null)} />
+                <FormError error={dropSecret.error ?? dropSecretRef.error ?? (addSecret.error && !addSecret.error.fields.name && !addSecret.error.fields.value ? addSecret.error : null)} />
+                <FormError error={addSecretRef.error} shown={refFields.shown} />
+                {(source.secrets.length > 0 || source.secretReferences.length === 0) && (
                 <ul className="tag-list" style={{ margin: "12px 0" }}>
                   {source.secrets.map((s) => (
                     <li key={s}>
@@ -259,14 +283,46 @@ export function DeploysTab({ website }: { website: Website }) {
                   ))}
                   {source.secrets.length === 0 && <li className="muted">No secrets.</li>}
                 </ul>
-                <form className="inline-form" noValidate onSubmit={(e) => { e.preventDefault(); void addSecret.run(); }}>
-                  <Field label="Name" error={addSecret.error?.fields.name}>
-                    {(p) => <input {...p} className="input mono" value={secret.name} onChange={(e) => setSecret({ ...secret, name: e.target.value.toUpperCase() })} placeholder="NPM_TOKEN" spellCheck={false} autoCapitalize="characters" />}
-                  </Field>
-                  <Field label="Value" error={addSecret.error?.fields.value}>
-                    {(p) => <input {...p} className="input" type="password" autoComplete="off" value={secret.value} onChange={(e) => setSecret({ ...secret, value: e.target.value })} />}
-                  </Field>
-                  <div className="field"><span className="label" aria-hidden="true">&nbsp;</span><button type="submit" className="btn" disabled={addSecret.busy || !secret.name.trim() || !secret.value}>Set secret</button></div>
+                )}
+                {source.secretReferences.length > 0 && (
+                  <ul className="list" style={{ margin: "12px 0" }} aria-label="Build secrets from a secret manager">
+                    {source.secretReferences.map((r) => (
+                      <li key={r.name}>
+                        <SecretRefName secretRef={r} />
+                        {references && <button type="button" className="btn btn-sm" disabled={dropSecretRef.busy} aria-label={`Remove ${r.name}`} onClick={() => void dropSecretRef.run(r.name)}>Remove</button>}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {source.secretReferences.length > 0 && <p className="hint" style={{ marginBottom: 10 }}>The panel reads the values from the secret managers each time that it starts a deploy. The next deploy gets a new value.</p>}
+                <form noValidate aria-label="Add a build secret" onSubmit={(e) => {
+                  e.preventDefault();
+                  if (fromSecretManager) {
+                    if (secret.name.trim() && refComplete(secretRef)) void addSecretRef.run();
+                    return;
+                  }
+                  void addSecret.run();
+                }}>
+                  {references && <SourceChoice source={secretSource} onChange={(v) => { setSecretSource(v); addSecret.clear(); addSecretRef.clear(); }} />}
+                  <div className="inline-form">
+                    <Field label="Name" hint={lockedRef ? "This secret gets its value from a secret manager. Ask a manager of the account to change it." : undefined} error={fromSecretManager ? refFields.name : addSecret.error?.fields.name}>
+                      {(p) => <input {...p} className="input mono" value={secret.name} onChange={(e) => setSecret({ ...secret, name: e.target.value.toUpperCase() })} placeholder="NPM_TOKEN" spellCheck={false} autoCapitalize="characters" />}
+                    </Field>
+                    {!fromSecretManager && (
+                      <>
+                        <Field label="Value" error={addSecret.error?.fields.value}>
+                          {(p) => <input {...p} className="input" type="password" autoComplete="off" value={secret.value} onChange={(e) => setSecret({ ...secret, value: e.target.value })} />}
+                        </Field>
+                        <div className="field"><span className="label" aria-hidden="true">&nbsp;</span><button type="submit" className="btn" disabled={addSecret.busy || !secret.name.trim() || !secret.value || lockedRef}>Set secret</button></div>
+                      </>
+                    )}
+                  </div>
+                  {fromSecretManager && (
+                    <>
+                      <SecretRefFields customerId={website.customerId} value={secretRef} onChange={setSecretRef} error={addSecretRef.error} />
+                      <button type="submit" className="btn" style={{ marginTop: 12 }} disabled={addSecretRef.busy || !secret.name.trim() || !refComplete(secretRef)}>Add reference</button>
+                    </>
+                  )}
                 </form>
               </div>
             </Card>

@@ -1,0 +1,27 @@
+{
+    "request": "GET /websites/01m7cqzs80jjfnwd0000000007/wordpress/users",
+    "status": 200,
+    "body": {
+        "data": [
+            {
+                "id": 1,
+                "login": "bakery",
+                "email": "owner@cornerbakery.example.org",
+                "displayName": "Corner Bakery",
+                "roles": [
+                    "administrator"
+                ]
+            },
+            {
+                "id": 2,
+                "login": "sam",
+                "email": "sam@cornerbakery.example.org",
+                "displayName": "Sam Okafor",
+                "roles": [
+                    "shop_manager"
+                ]
+            }
+        ],
+        "checkedAt": "2026-11-14T07:00:00+00:00"
+    }
+}

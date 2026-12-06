@@ -63,6 +63,10 @@ export ([account-export.md](account-export.md)). To make the export, open **My a
 old panel, select **Export account**, and download the archive. Keep the files and the dumps of
 the databases in the export.
 
+The download of a backup of a website has the same format, with only that website (refer
+to [account-export.md](account-export.md#download-a-backup)). Import it to make the website
+again from the backup. A website with the same name must not be on the panel.
+
 The import of an export is different from the import of a backup of a different panel:
 
 - It makes the public websites with a PHP image or a static image. It gives a warning for each

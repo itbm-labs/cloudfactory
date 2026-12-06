@@ -24,14 +24,19 @@ class StorageTest extends TestCase
 {
     private const GB = 1024 ** 3;
 
+    /** The default limits of a storage instance of a customer with the default plan. */
+    private const LIMITS = [...StorageInstances::DEFAULT_LIMITS, 'diskBytes' => 10 * self::GB];
+
     private function storageServer(string $name = 's3-1', string $hostname = 's3.host.example', array $attributes = []): Server
     {
         return $this->server($attributes + ['name' => $name, 'roles' => ['storage'], 'storage_hostname' => $hostname, 'storage_status' => 'running', 'agent_features' => ['storage']]);
     }
 
-    private function finish(string $jobId, JobState $state = JobState::Succeeded): AgentJob
+    /** Finishes a job. A job that failed failed in the step $step. */
+    private function finish(string $jobId, JobState $state = JobState::Succeeded, int $step = 0): AgentJob
     {
         $job = AgentJob::findOrFail($jobId);
+        $job->update(['step' => $step]);
         app(JobOutcome::class)->finish($job, $state, $state === JobState::Failed ? 'failed' : null, []);
 
         return $job->fresh();
@@ -53,7 +58,7 @@ class StorageTest extends TestCase
             ->assertJsonPath('server.storage', ['hostname' => 's3.host.example', 'status' => 'starting', 'instances' => 0]);
         $job = AgentJob::findOrFail($response->json('job.id'));
         $this->assertSame(AgentAction::SetStorageServer, $job->action);
-        $this->assertSame(['hostname' => 's3.host.example', 'previous' => ['hostname' => null, 'status' => null]], $job->payload);
+        $this->assertSame(['hostname' => 's3.host.example'], $job->payload);
         $this->assertSame(['Check SeaweedFS image', 'Configure edge proxy', 'Get TLS certificate'], $job->steps);
         // One change at a time.
         $this->putJson($url, ['hostname' => 's3.host.example'])->assertJsonValidationErrors(['hostname' => 'Wait until it is complete']);
@@ -62,17 +67,15 @@ class StorageTest extends TestCase
         $this->assertSame('running', $server->fresh()->storage_status);
         $this->getJson("/api/v1/servers/{$server->id}")->assertJsonPath('storage.status', 'running');
 
-        // A change of the host name that fails in its first step goes back to the old name: the
-        // agent changed nothing.
+        // A change of the host name that fails keeps the new name with the status "failed". While
+        // the job runs, a different server can get the old name, so the panel does not go back.
         $response = $this->putJson($url, ['hostname' => 's3-new.host.example'])->assertAccepted();
-        $this->finish($response->json('job.id'), JobState::Failed);
-        $this->assertSame(['s3.host.example', 'running'], [$server->fresh()->storage_hostname, $server->fresh()->storage_status]);
-        // From the second step, the edge proxy has the new name. The panel keeps it.
-        $response = $this->putJson($url, ['hostname' => 's3-new.host.example'])->assertAccepted();
-        AgentJob::findOrFail($response->json('job.id'))->update(['step' => 2]);
+        $other = $this->server(['roles' => ['storage']]);
+        $this->putJson("/api/v1/servers/{$other->id}/storage", ['hostname' => 's3.host.example'])->assertAccepted();
         $this->finish($response->json('job.id'), JobState::Failed);
         $this->assertSame(['s3-new.host.example', 'failed'], [$server->fresh()->storage_hostname, $server->fresh()->storage_status]);
-        $this->finish($this->putJson($url, ['hostname' => 's3.host.example'])->assertAccepted()->json('job.id'));
+        $this->finish($this->putJson($url, ['hostname' => 's3-new.host.example'])->assertAccepted()->json('job.id'));
+        $this->assertSame('running', $server->fresh()->storage_status);
 
         // A setup that fails the first time has the status "failed".
         $other = $this->server(['roles' => ['storage']]);
@@ -98,7 +101,7 @@ class StorageTest extends TestCase
         $this->putJson("/api/v1/servers/{$storage->id}/storage", ['hostname' => 's3.host.example'])->assertAccepted();
 
         // A mail server cannot get the name of an S3 endpoint. The name and the names in it are
-        // reserved: a website, a DNS zone or a certificate of a customer cannot have them.
+        // reserved: a website or a DNS zone of a customer cannot have them.
         $mail = $this->server(['roles' => ['email']]);
         $this->putJson("/api/v1/servers/{$mail->id}/mail", ['hostname' => 's3.host.example'])->assertJsonValidationErrors(['hostname' => 'This name is in use.']);
         $this->assertTrue(StorageServers::uses('S3.host.example'));
@@ -127,7 +130,7 @@ class StorageTest extends TestCase
         $small = $this->storageServer('s3-1', 's3-1.host.example');
         $large = $this->storageServer('s3-2', 's3-2.host.example');
         // The first server has more disk space for storage instances already.
-        StorageInstance::create(['customer_id' => $this->customer(null, ['name' => 'Other', 'email' => 'o@example.com'])->id, 'server_id' => $small->id, 'port' => 18000, 'limits' => StorageInstances::DEFAULT_LIMITS, 'status' => 'running']);
+        StorageInstance::create(['customer_id' => $this->customer(null, ['name' => 'Other', 'email' => 'o@example.com'])->id, 'server_id' => $small->id, 'port' => 18000, 'limits' => self::LIMITS, 'status' => 'running']);
 
         $response = $this->postJson('/api/v1/storage-instances', ['customerId' => $customer->id])->assertAccepted()
             ->assertJsonPath('storageInstance.serverId', $large->id)
@@ -145,7 +148,12 @@ class StorageTest extends TestCase
 
         // One storage instance for each customer on each server. The next port of the server.
         $this->postJson('/api/v1/storage-instances', ['customerId' => $customer->id, 'serverId' => $large->id])->assertJsonValidationErrors('customerId');
-        $this->postJson('/api/v1/storage-instances', ['customerId' => $customer->id, 'serverId' => $small->id, 'limits' => ['vcpus' => 2, 'memoryBytes' => self::GB, 'diskBytes' => 50 * self::GB]])
+        // The disk limits of all storage instances of the customer are in the S3 storage of its plan.
+        $larger = ['customerId' => $customer->id, 'serverId' => $small->id, 'limits' => ['vcpus' => 2, 'memoryBytes' => self::GB, 'diskBytes' => 50 * self::GB]];
+        $this->postJson('/api/v1/storage-instances', $larger)->assertJsonValidationErrors(['limits.diskBytes' => 'allows 10 GB of S3 storage. 0 MB is free.']);
+        $this->postJson('/api/v1/storage-instances', ['customerId' => $customer->id, 'serverId' => $small->id])->assertJsonValidationErrors(['customerId' => 'no free S3 storage']);
+        $customer->plan->update(['features' => ['storage_bytes' => 60 * self::GB]]);
+        $this->postJson('/api/v1/storage-instances', $larger)
             ->assertAccepted()->assertJsonPath('storageInstance.port', 18001)->assertJsonPath('storageInstance.limits.diskBytes', 50 * self::GB);
         $this->postJson('/api/v1/storage-instances', ['customerId' => $customer->id, 'limits' => ['vcpus' => 1, 'memoryBytes' => 1024, 'diskBytes' => 1024]])
             ->assertJsonValidationErrors(['limits.memoryBytes', 'limits.diskBytes']);
@@ -178,7 +186,7 @@ class StorageTest extends TestCase
         $response = $this->postJson('/api/v1/storage-instances', ['customerId' => $customer->id])->assertAccepted();
         $id = $response->json('storageInstance.id');
         $this->postJson("/api/v1/storage-instances/{$id}/retry")->assertJsonValidationErrors('storageInstance');
-        $this->patchJson("/api/v1/storage-instances/{$id}", ['limits' => ['vcpus' => 1, 'memoryBytes' => self::GB, 'diskBytes' => 20 * self::GB]])
+        $this->patchJson("/api/v1/storage-instances/{$id}", ['limits' => ['vcpus' => 1, 'memoryBytes' => self::GB, 'diskBytes' => 5 * self::GB]])
             ->assertJsonValidationErrors(['storageInstance' => 'in progress']);
         $this->finish($response->json('job.id'), JobState::Failed);
         $this->assertSame('failed', StorageInstance::findOrFail($id)->status);
@@ -186,14 +194,17 @@ class StorageTest extends TestCase
         $retry = $this->postJson("/api/v1/storage-instances/{$id}/retry")->assertAccepted()->assertJsonPath('storageInstance.status', 'starting');
         $this->finish($retry->json('job.id'));
 
-        $limits = ['vcpus' => 1, 'memoryBytes' => self::GB, 'diskBytes' => 20 * self::GB];
-        $change = $this->patchJson("/api/v1/storage-instances/{$id}", ['limits' => $limits])->assertOk()->assertJsonPath('storageInstance.limits.diskBytes', 20 * self::GB);
-        $this->assertSame(['limits' => StorageInstances::DEFAULT_LIMITS], AgentJob::findOrFail($change->json('job.id'))->payload['previous']);
+        // A disk limit larger than the S3 storage of the plan is refused.
+        $this->patchJson("/api/v1/storage-instances/{$id}", ['limits' => ['vcpus' => 1, 'memoryBytes' => self::GB, 'diskBytes' => 20 * self::GB]])
+            ->assertJsonValidationErrors(['limits.diskBytes' => 'allows 10 GB of S3 storage. 10 GB is free.']);
+        $limits = ['vcpus' => 1, 'memoryBytes' => self::GB, 'diskBytes' => 5 * self::GB];
+        $change = $this->patchJson("/api/v1/storage-instances/{$id}", ['limits' => $limits])->assertOk()->assertJsonPath('storageInstance.limits.diskBytes', 5 * self::GB);
+        $this->assertSame(['limits' => self::LIMITS], AgentJob::findOrFail($change->json('job.id'))->payload['previous']);
         $this->finish($change->json('job.id'), JobState::Failed);
         $this->assertSame(10 * self::GB, StorageInstance::findOrFail($id)->limits['diskBytes']);
         $this->assertSame('running', StorageInstance::findOrFail($id)->status);
         // The same limits give no job. A request needs the limits.
-        $this->patchJson("/api/v1/storage-instances/{$id}", ['limits' => StorageInstances::DEFAULT_LIMITS])->assertOk()->assertJsonPath('job', null);
+        $this->patchJson("/api/v1/storage-instances/{$id}", ['limits' => self::LIMITS])->assertOk()->assertJsonPath('job', null);
         $this->patchJson("/api/v1/storage-instances/{$id}", [])->assertUnprocessable()->assertJsonValidationErrors('limits');
         $this->patchJson("/api/v1/storage-instances/{$id}", ['limits' => []])->assertUnprocessable()->assertJsonValidationErrors('limits');
         $this->assertSame(2, $server->fresh()->jobs()->where('action', AgentAction::SetStorageInstance->value)->where('state', JobState::Failed->value)->count());
@@ -216,13 +227,16 @@ class StorageTest extends TestCase
         $remove = $this->deleteJson("/api/v1/storage-instances/{$id}")->assertAccepted();
         $job = AgentJob::findOrFail($remove->json('job.id'));
         $this->assertSame(['storageInstance' => $id, 'previousStatus' => 'running'], $job->payload);
-        $this->assertSame(['Stop SeaweedFS', 'Remove data'], $job->steps);
+        $this->assertSame(['Stop SeaweedFS', 'Remove data', 'Configure edge proxy'], $job->steps);
         $this->deleteJson("/api/v1/storage-instances/{$id}")->assertJsonValidationErrors('storageInstance');
-        // A removal that fails gives the storage instance its status again.
+        // A removal that fails in "Stop SeaweedFS" gives the storage instance its status again.
         $this->finish($job->id, JobState::Failed);
         $this->assertSame('running', StorageInstance::findOrFail($id)->status);
-
-        $this->finish($this->deleteJson("/api/v1/storage-instances/{$id}")->assertAccepted()->json('job.id'));
+        // After the stop, the storage instance does not operate.
+        $this->finish($this->deleteJson("/api/v1/storage-instances/{$id}")->assertAccepted()->json('job.id'), JobState::Failed, 1);
+        $this->assertSame('failed', StorageInstance::findOrFail($id)->status);
+        // In the last step, the data is gone.
+        $this->finish($this->deleteJson("/api/v1/storage-instances/{$id}")->assertAccepted()->json('job.id'), JobState::Failed, 2);
         $this->assertNull(StorageInstance::find($id));
         $this->patchJson("/api/v1/servers/{$server->id}", ['roles' => ['web']])->assertOk();
     }
@@ -232,14 +246,14 @@ class StorageTest extends TestCase
         $server = $this->storageServer();
         $acme = $this->customer();
         $other = $this->customer(null, ['name' => 'Other', 'email' => 'other@example.com']);
-        $mine = StorageInstance::create(['customer_id' => $acme->id, 'server_id' => $server->id, 'port' => 18000, 'limits' => StorageInstances::DEFAULT_LIMITS, 'status' => 'running']);
-        $theirs = StorageInstance::create(['customer_id' => $other->id, 'server_id' => $server->id, 'port' => 18001, 'limits' => StorageInstances::DEFAULT_LIMITS, 'status' => 'running']);
+        $mine = StorageInstance::create(['customer_id' => $acme->id, 'server_id' => $server->id, 'port' => 18000, 'limits' => self::LIMITS, 'status' => 'running']);
+        $theirs = StorageInstance::create(['customer_id' => $other->id, 'server_id' => $server->id, 'port' => 18001, 'limits' => self::LIMITS, 'status' => 'running']);
 
         $this->actingWith($this->user(Role::Owner, $acme));
         $this->getJson('/api/v1/storage-instances')->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.id', $mine->id)
             ->assertJsonPath('data.0.endpoint', 'https://s3.host.example');
         $this->getJson("/api/v1/storage-instances/{$theirs->id}")->assertNotFound();
-        $this->patchJson("/api/v1/storage-instances/{$mine->id}", ['limits' => StorageInstances::DEFAULT_LIMITS])->assertForbidden();
+        $this->patchJson("/api/v1/storage-instances/{$mine->id}", ['limits' => self::LIMITS])->assertForbidden();
         $this->deleteJson("/api/v1/storage-instances/{$mine->id}")->assertForbidden();
         $this->postJson("/api/v1/storage-instances/{$mine->id}/retry")->assertForbidden();
     }

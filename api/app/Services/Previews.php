@@ -11,11 +11,16 @@ use App\Models\AgentJob;
 use App\Models\Domain;
 use App\Models\GitSource;
 use App\Models\Preview;
+use App\Models\ProjectEnvironment;
+use App\Models\SecretRef;
 use App\Models\Website;
 use App\Services\Deploys\Deploys;
 use App\Services\Deploys\PullRequest;
 use App\Services\Dns\Zones;
 use App\Services\Plugins\Hooks;
+use App\Services\Projects\Projects;
+use App\Services\Projects\Variables;
+use App\Services\Secrets\Secrets;
 use App\Validation\Input;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -210,17 +215,81 @@ class Previews
     }
 
     /**
-     * A user cannot change the Git source of a preview: the panel copies it from the website of
-     * the pull request before each deploy.
+     * A user cannot change the Git source, the project or the variables of a preview: the
+     * panel copies them from the website of the pull request.
      *
      * @throws ValidationException
      */
-    public static function refuseChange(Website $website): void
+    public static function refuseChange(Website $website, string $field = 'repository', string $settings = 'the deploy settings'): void
     {
         $of = $website->previewOf()->with('website:id,name')->first();
         if ($of) {
-            throw ValidationException::withMessages(['repository' => "This website is the preview of pull request #{$of->number}. Change the deploy settings of {$of->website?->name}."]);
+            throw ValidationException::withMessages([$field => "This website is the preview of pull request #{$of->number}. Change {$settings} of {$of->website?->name}."]);
         }
+    }
+
+    /**
+     * The project environment and the own variables of the previews of a website, from the
+     * current settings of the website and of its Git source (docs/projects.md). A preview gets
+     * the variables of the website only when the Git source gives them to the previews. Else
+     * the own variables are null: a preview keeps the variables that a user gave to it.
+     *
+     * A project with the environment "preview" keeps the previews in it, also when a preview
+     * would have too many variables there. A preview never goes to the environment of its
+     * website in place of "preview": that environment can have the live credentials, and the
+     * code of a pull request is not reviewed. The callers check the total and refuse the change.
+     *
+     * @return array{0: ?string, 1: array<string, string>|null} the ID of the environment, and the own variables
+     */
+    public static function placement(GitSource $source, Website $website): array
+    {
+        $copy = (bool) $source->preview_environment;
+        $own = $copy ? $website->variables() : null;
+        $environment = Projects::environmentNamed($website, ProjectEnvironment::PREVIEW) ?? ($copy ? $website->projectEnvironment : null);
+
+        return [$environment?->id, $own];
+    }
+
+    /**
+     * The previews of a website follow the settings of the website: for example when the website
+     * goes to a different environment, when its project gets or loses the environment
+     * "preview", or when the setting preview_environment changes. Gives each preview website
+     * with its variables before and after the change, but not a preview that the panel
+     * removes. The caller does the checks and calls Projects::apply() in the same transaction.
+     * $clear removes the own variables of the previews: the setting preview_environment went
+     * off, and the previews have the variables of the website.
+     *
+     * @return list<array{0: Website, 1: array<string, string>, 2: array<string, string>}>
+     */
+    public static function realign(Website $website, bool $clear = false): array
+    {
+        $source = GitSource::where('website_id', $website->id)->first();
+        if (! $source) {
+            return [];
+        }
+        [$environmentId, $own] = self::placement($source, $website);
+        $own ??= $clear ? [] : null;
+        $ids = Preview::where('website_id', $website->id)->whereNotNull('preview_website_id')->pluck('preview_website_id');
+        $rows = [];
+        foreach (Website::with(['image', 'domains', 'server'])->whereIn('id', $ids)->orderBy('name')->get() as $site) {
+            $before = Variables::forWebsite($site);
+            self::place($site, $environmentId, $own);
+            self::placeRefs($source, $site, $clear);
+            // The build secrets and their references follow the setting too. copySource()
+            // copies them again before each deploy.
+            $git = GitSource::where('website_id', $site->id)->first();
+            if ($git) {
+                $git->update(['secrets' => $source->preview_environment ? ($source->secrets ?? []) : []]);
+                self::placeBuildRefs($source, $git);
+            }
+            // A preview that the panel removes gets no new container. Its settings change all
+            // the same, so a preview whose removal fails is in the correct environment.
+            if (! self::openJob($site, AgentAction::DeleteWebsite)) {
+                $rows[] = [$site, $before, Variables::forWebsite($site)];
+            }
+        }
+
+        return $rows;
     }
 
     /**
@@ -278,13 +347,15 @@ class Previews
             'planId' => $website->plan_id, 'imageId' => $website->image_id, 'serverId' => $website->server_id,
         ], $request->user());
 
-        $site = DB::transaction(function () use ($source, $website, $preview, $customer, $name) {
+        [$environmentId, $own] = self::placement($source, $website);
+        $site = DB::transaction(function () use ($source, $website, $preview, $customer, $name, $environmentId, $own) {
             // A transfer can give the website to a different customer at the same time.
             WebsiteTransfer::lockCustomerOf($website, 'name');
             WebsiteController::checkWebsiteLimit($customer);
             // As for a staging copy, the preview gets the runtime, the limits and the server of
-            // the website, but not its relations, counters, flags and SFTP access.
-            $site = $website->replicate(['usage', 'managed_by_terraform', 'sftp_enabled', 'sftp_keys', 'bandwidth_month', 'bandwidth_bytes',
+            // the website, but not its relations, counters, flags (for example the bandwidth
+            // block), the reported limits that its server does not apply, and SFTP access.
+            $site = $website->replicate(['usage', 'managed_by_terraform', 'sftp_enabled', 'sftp_keys', 'bandwidth_month', 'bandwidth_bytes', 'bandwidth_blocked', 'limits_not_applied',
                 'stopped_by_suspension', 'sftp_closed_by_suspension', 'previous_image_id', 'previous_image_tag', 'staging_of', 'environment'])->withoutRelations();
             $site->fill([
                 'name' => $name,
@@ -292,10 +363,19 @@ class Previews
                 'unix_user' => WebsiteController::unixUser($name),
                 'status' => WebsiteStatus::Starting,
                 'managed_by_terraform' => false,
+                // The agent has no visitor statistics for the preview.
+                'visitor_stats' => false,
                 // The first deploy sets the document root of its release.
                 'document_root' => $website->image->isApp() ? '.' : 'public',
-                'environment' => $source->preview_environment ? $website->variables() : [],
+                // The environment "preview" of the project of the website (docs/projects.md).
+                'project_environment_id' => $environmentId,
+                'environment' => $own ?? [],
             ])->save();
+            if ($source->preview_environment) {
+                Secrets::copyRefs($website, $site);
+            }
+            // The agent refuses a website with too many variables.
+            Variables::checkCount($site, Variables::forWebsite($site), 'name');
             // The customer controls the domain of the previews (checkDomain), so the name is
             // verified at once.
             $site->domains()->create(['name' => $name, 'kind' => DomainKind::Primary, 'verification_token' => 'cf-'.Str::lower(Str::random(40)), 'verified_at' => now()]);
@@ -327,6 +407,13 @@ class Previews
             // The panel could not make the preview website. It tries again, and the first
             // deploy follows.
             self::copySource($source, $preview, $site);
+            try {
+                self::follow($source, $site);
+            } catch (ValidationException $e) {
+                $preview->update(['error' => self::firstError($e), 'deploy_again' => false]);
+
+                return [self::FAILED, $preview->error];
+            }
             $preview->update(['error' => null, 'deploy_again' => false]);
             WebsiteController::createAgain($this->jobs, $site);
 
@@ -341,10 +428,8 @@ class Previews
             return [self::QUEUED, 'A deploy of the preview is in progress. The panel deploys the new commits after it.'];
         }
         $own = self::copySource($source, $preview, $site);
-        if ($source->preview_environment) {
-            $site->update(['environment' => $source->website->variables()]);
-        }
         try {
+            self::follow($source, $site);
             DeployController::deploy($this->jobs, $site, $own, $trigger);
         } catch (ValidationException $e) {
             $preview->update(['error' => self::firstError($e), 'deploy_again' => false]);
@@ -359,6 +444,65 @@ class Previews
         $preview->update(['error' => null, 'deploy_again' => false]);
 
         return [self::STARTED, "The panel deploys the preview {$site->name}."];
+    }
+
+    /**
+     * Before a job that starts the container of a preview: the preview follows the current
+     * settings of its website (placement()). The agent refuses a website with more than 50
+     * variables, so the panel refuses the job first.
+     *
+     * @throws ValidationException
+     */
+    private static function follow(GitSource $source, Website $site): void
+    {
+        [$environmentId, $own] = self::placement($source, $source->website);
+        $environment = $environmentId ? ProjectEnvironment::with('project')->find($environmentId) : null;
+        // The references to a secret manager count as variables (docs/secret-managers.md).
+        $mine = Variables::of($own === null ? $site : $source->website);
+        Variables::checkCount($site, Variables::merge($environment ? Variables::of($environment->project) : [], $environment ? Variables::of($environment) : [], $mine));
+        self::place($site, $environmentId, $own);
+        self::placeRefs($source, $site, false);
+    }
+
+    /**
+     * The references to a secret manager of a preview follow its variables: a preview that gets
+     * the variables of its website also gets its references. $clear removes the references of
+     * the preview: the setting preview_environment went off.
+     */
+    private static function placeRefs(GitSource $source, Website $site, bool $clear): void
+    {
+        if ($source->preview_environment) {
+            Secrets::copyRefs($source->website, $site);
+        } elseif ($clear) {
+            SecretRef::where('website_id', $site->id)->delete();
+        }
+    }
+
+    /**
+     * Puts a preview website in a project environment, with its own variables. With null, the
+     * preview keeps its own variables.
+     *
+     * @param  array<string, string>|null  $own
+     */
+    private static function place(Website $site, ?string $environmentId, ?array $own): void
+    {
+        $site->update(['project_environment_id' => $environmentId, ...($own === null ? [] : ['environment' => $own ?: null])]);
+        $site->unsetRelation('projectEnvironment');
+    }
+
+    /**
+     * A user cannot change the variables of a preview that gets the variables of its website:
+     * the panel copies them again before each deploy. With the setting off, the variables of a
+     * preview are for the user.
+     *
+     * @throws ValidationException
+     */
+    public static function refuseVariableChange(Website $website): void
+    {
+        $of = $website->previewOf()->with('website:id,name')->first();
+        if ($of && GitSource::where('website_id', $of->website_id)->value('preview_environment')) {
+            throw ValidationException::withMessages(['variables' => "This website is the preview of pull request #{$of->number}, and it gets the environment variables of {$of->website?->name}. Change them there, or turn off this setting of the previews."]);
+        }
     }
 
     /**
@@ -395,8 +539,23 @@ class Previews
             'preview_domain' => null,
             'preview_environment' => false,
         ])->save();
+        self::placeBuildRefs($source, $own);
 
         return $own;
+    }
+
+    /**
+     * The references of the build secrets go with the build secrets (docs/secret-managers.md):
+     * the Git source of a preview has the references of the website only with the setting
+     * preview_environment.
+     */
+    private static function placeBuildRefs(GitSource $source, GitSource $own): void
+    {
+        if ($source->preview_environment) {
+            Secrets::copyRefs($source, $own);
+        } else {
+            SecretRef::where('git_source_id', $own->id)->delete();
+        }
     }
 
     private static function openJob(Website $website, AgentAction $action): ?AgentJob

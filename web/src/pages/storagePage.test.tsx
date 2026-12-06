@@ -20,7 +20,9 @@ async function open(role: Role, path = "/storage"): Promise<PanelApi> {
 }
 
 const main = () => screen.getByRole("main");
-const rows = () => within(main()).getAllByRole("row").slice(1);
+const card = (title: string) => within(main()).getByRole("heading", { name: title, level: 2 }).closest("section")!;
+// The page also has the tables of the buckets and the keys (storageBuckets.test.tsx).
+const rows = () => within(card("Storage instances")).getAllByRole("row").slice(1);
 const instances = (role: Role) => fixture<{ data: StorageInstance[] }>(role, "GET /storage-instances").body.data;
 const customerId = (name: string) => getState().customers.find((c) => c.name === name)!.id;
 const server = (name: string) => getState().servers.find((s) => s.name === name)!;
@@ -97,14 +99,16 @@ describe("the storage page", () => {
     await waitFor(() => expect(rows()).toHaveLength(1));
     expect(rows()[0].textContent).toContain("https://s3.panel.example");
     expect(within(main()).queryByRole("button", { name: "New storage instance" })).toBeNull();
-    expect(within(main()).queryByRole("button", { name: /^Actions for/ })).toBeNull();
+    expect(within(card("Storage instances")).queryByRole("button", { name: /^Actions for/ })).toBeNull();
   });
 
   it("tells an owner with no storage what to do", async () => {
     const api = await signedIn("owner");
     api.change<{ data: StorageInstance[] }>("/storage-instances", (body) => { body.data = []; });
     render(<MemoryRouter initialEntries={["/storage"]}><App /></MemoryRouter>);
-    await waitFor(() => expect(main().textContent).toContain("Your account has no storage yet."));
+    await waitFor(() => expect(main().textContent).toContain("Make a bucket for the files of your websites. The first bucket also sets up the S3 storage of your account on a storage server."));
+    expect(within(main()).getByRole("button", { name: "New bucket" })).toBeTruthy();
+    expect(within(main()).queryByRole("button", { name: "New key" })).toBeNull();
   });
 
   it("says when the panel cannot load the storage instances", async () => {

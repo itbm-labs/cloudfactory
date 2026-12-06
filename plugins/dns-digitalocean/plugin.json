@@ -12,6 +12,7 @@
       "name": "DigitalOcean",
       "path": "/dns/digitalocean",
       "dnssec": false,
+      "types": ["A", "AAAA", "CNAME", "MX", "TXT", "SRV", "CAA", "NS"],
       "credentials": [
         {
           "id": "apiToken",

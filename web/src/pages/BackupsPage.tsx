@@ -105,7 +105,7 @@ export function parseTarget(target: string): { type: StorageType; location: stri
 function PolicyCard() {
   const state = useStore();
   const p = state.backupPolicy;
-  const [form, setForm] = useState({ daily: String(p.daily), weekly: String(p.weekly), monthly: String(p.monthly), time: p.time, ...parseTarget(p.target) });
+  const [form, setForm] = useState({ daily: String(p.daily), weekly: String(p.weekly), monthly: String(p.monthly), hourly: String(p.hourly ?? 24), time: p.time, ...parseTarget(p.target) });
   const [secrets, setSecrets] = useState<Record<string, string>>({});
   const [saved, setSaved] = useState(false);
   const storage = STORAGE[form.type];
@@ -123,7 +123,7 @@ function PolicyCard() {
     }
     // Batch 2, finding 10: wait for the API, so that an error shows and "Saved" does not.
     await setBackupPolicy({
-      daily: Number(form.daily), weekly: Number(form.weekly), monthly: Number(form.monthly), time: form.time, target,
+      daily: Number(form.daily), weekly: Number(form.weekly), monthly: Number(form.monthly), hourly: Number(form.hourly), time: form.time, target,
       ...(remove ? { credentials: {} } : Object.keys(typed).length ? { credentials: typed } : {}),
     });
     setSecrets({});
@@ -140,12 +140,19 @@ function PolicyCard() {
       <form className="card-body" noValidate onSubmit={(e) => { e.preventDefault(); setSaved(false); void save.run(); }}>
         <FormError error={save.error} />
         {!p.target && <div className="alert alert-warning" role="note"><p>No backup storage is set, so the panel makes no backups. Select the storage, type its location and its credentials, and save the policy.</p></div>}
-        <div className="form-row" style={{ marginTop: p.target ? 0 : 14 }}>
+        <div className="form-row" style={{ marginTop: p.target ? 0 : 14, alignItems: "end" }}>
           <Field label="Daily snapshots" error={err.daily}>{(f) => <input {...f} className="input" type="number" min={0} value={form.daily} onChange={(e) => setForm({ ...form, daily: e.target.value })} />}</Field>
           <Field label="Weekly snapshots" error={err.weekly}>{(f) => <input {...f} className="input" type="number" min={0} value={form.weekly} onChange={(e) => setForm({ ...form, weekly: e.target.value })} />}</Field>
           <Field label="Monthly snapshots" error={err.monthly}>{(f) => <input {...f} className="input" type="number" min={0} value={form.monthly} onChange={(e) => setForm({ ...form, monthly: e.target.value })} />}</Field>
+          {/* G18: a plan can have more than one backup of each website each day. */}
+          <Field label="Keep hourly backups (hours)" error={err.hourly}>
+            {(f) => <input {...f} className="input" type="number" min={0} max={168} value={form.hourly} onChange={(e) => setForm({ ...form, hourly: e.target.value })} />}
+          </Field>
           <Field label="Start time (UTC)" error={err.time}>{(f) => <input {...f} className="input" type="time" value={form.time} onChange={(e) => setForm({ ...form, time: e.target.value })} />}</Field>
         </div>
+        <p className="muted small" style={{ margin: "8px 0 0" }}>
+          A plan can have more than one backup of each website each day. The panel keeps all these backups for the hours that you set, and then the daily, weekly and monthly snapshots. 0 keeps only the daily, weekly and monthly snapshots.
+        </p>
         <fieldset className="form-section">
           <legend>Backup storage</legend>
           <p className="hint">The backups go to storage on a different server from the websites. restic encrypts each snapshot before it leaves the server.</p>

@@ -1,0 +1,523 @@
+{
+    "request": "GET /websites/01m7cqzs80jjfnwd0000000001/visitor-stats",
+    "status": 200,
+    "body": {
+        "enabled": true,
+        "allowed": true,
+        "from": "2026-10-16",
+        "to": "2026-11-14",
+        "days": [
+            {
+                "date": "2026-10-16",
+                "requests": 3652,
+                "pageViews": 801,
+                "visitors": 297,
+                "bytes": 150827600,
+                "botRequests": 288
+            },
+            {
+                "date": "2026-10-17",
+                "requests": 2545,
+                "pageViews": 558,
+                "visitors": 207,
+                "bytes": 105108500,
+                "botRequests": 201
+            },
+            {
+                "date": "2026-10-18",
+                "requests": 2330,
+                "pageViews": 511,
+                "visitors": 189,
+                "bytes": 96229000,
+                "botRequests": 184
+            },
+            {
+                "date": "2026-10-19",
+                "requests": 3233,
+                "pageViews": 709,
+                "visitors": 263,
+                "bytes": 133522900,
+                "botRequests": 255
+            },
+            {
+                "date": "2026-10-20",
+                "requests": 3762,
+                "pageViews": 825,
+                "visitors": 306,
+                "bytes": 155370600,
+                "botRequests": 297
+            },
+            {
+                "date": "2026-10-21",
+                "requests": 3219,
+                "pageViews": 706,
+                "visitors": 261,
+                "bytes": 132944700,
+                "botRequests": 254
+            },
+            {
+                "date": "2026-10-22",
+                "requests": 3292,
+                "pageViews": 722,
+                "visitors": 267,
+                "bytes": 135959600,
+                "botRequests": 260
+            },
+            {
+                "date": "2026-10-23",
+                "requests": 3511,
+                "pageViews": 770,
+                "visitors": 285,
+                "bytes": 145004300,
+                "botRequests": 277
+            },
+            {
+                "date": "2026-10-24",
+                "requests": 2640,
+                "pageViews": 579,
+                "visitors": 214,
+                "bytes": 109032000,
+                "botRequests": 208
+            },
+            {
+                "date": "2026-10-25",
+                "requests": 1965,
+                "pageViews": 431,
+                "visitors": 160,
+                "bytes": 81154500,
+                "botRequests": 155
+            },
+            {
+                "date": "2026-10-26",
+                "requests": 3265,
+                "pageViews": 716,
+                "visitors": 265,
+                "bytes": 134844500,
+                "botRequests": 258
+            },
+            {
+                "date": "2026-10-27",
+                "requests": 3356,
+                "pageViews": 736,
+                "visitors": 273,
+                "bytes": 138602800,
+                "botRequests": 265
+            },
+            {
+                "date": "2026-10-28",
+                "requests": 3826,
+                "pageViews": 839,
+                "visitors": 311,
+                "bytes": 158013800,
+                "botRequests": 302
+            },
+            {
+                "date": "2026-10-29",
+                "requests": 3443,
+                "pageViews": 755,
+                "visitors": 280,
+                "bytes": 142195900,
+                "botRequests": 272
+            },
+            {
+                "date": "2026-10-30",
+                "requests": 3096,
+                "pageViews": 679,
+                "visitors": 251,
+                "bytes": 127864800,
+                "botRequests": 244
+            },
+            {
+                "date": "2026-10-31",
+                "requests": 2458,
+                "pageViews": 539,
+                "visitors": 200,
+                "bytes": 101515400,
+                "botRequests": 194
+            },
+            {
+                "date": "2026-11-01",
+                "requests": 2417,
+                "pageViews": 530,
+                "visitors": 196,
+                "bytes": 99822100,
+                "botRequests": 191
+            },
+            {
+                "date": "2026-11-02",
+                "requests": 3534,
+                "pageViews": 775,
+                "visitors": 287,
+                "bytes": 145954200,
+                "botRequests": 279
+            },
+            {
+                "date": "2026-11-03",
+                "requests": 3538,
+                "pageViews": 776,
+                "visitors": 287,
+                "bytes": 146119400,
+                "botRequests": 279
+            },
+            {
+                "date": "2026-11-04",
+                "requests": 4072,
+                "pageViews": 893,
+                "visitors": 331,
+                "bytes": 168173600,
+                "botRequests": 321
+            },
+            {
+                "date": "2026-11-05",
+                "requests": 3169,
+                "pageViews": 695,
+                "visitors": 257,
+                "bytes": 130879700,
+                "botRequests": 250
+            },
+            {
+                "date": "2026-11-06",
+                "requests": 3010,
+                "pageViews": 660,
+                "visitors": 244,
+                "bytes": 124313000,
+                "botRequests": 238
+            },
+            {
+                "date": "2026-11-07",
+                "requests": 2750,
+                "pageViews": 603,
+                "visitors": 223,
+                "bytes": 113575000,
+                "botRequests": 217
+            },
+            {
+                "date": "2026-11-08",
+                "requests": 2458,
+                "pageViews": 539,
+                "visitors": 200,
+                "bytes": 101515400,
+                "botRequests": 194
+            },
+            {
+                "date": "2026-11-09",
+                "requests": 3949,
+                "pageViews": 866,
+                "visitors": 321,
+                "bytes": 163093700,
+                "botRequests": 312
+            },
+            {
+                "date": "2026-11-10",
+                "requests": 4154,
+                "pageViews": 911,
+                "visitors": 337,
+                "bytes": 171560200,
+                "botRequests": 328
+            },
+            {
+                "date": "2026-11-11",
+                "requests": 4036,
+                "pageViews": 885,
+                "visitors": 328,
+                "bytes": 166686800,
+                "botRequests": 319
+            },
+            {
+                "date": "2026-11-12",
+                "requests": 3457,
+                "pageViews": 758,
+                "visitors": 281,
+                "bytes": 142774100,
+                "botRequests": 273
+            },
+            {
+                "date": "2026-11-13",
+                "requests": 3329,
+                "pageViews": 730,
+                "visitors": 270,
+                "bytes": 137487700,
+                "botRequests": 263
+            },
+            {
+                "date": "2026-11-14",
+                "requests": 949,
+                "pageViews": 208,
+                "visitors": 77,
+                "bytes": 39193700,
+                "botRequests": 75
+            }
+        ],
+        "totals": {
+            "requests": 94415,
+            "pageViews": 20705,
+            "visitors": 7668,
+            "bytes": 3899339500,
+            "botRequests": 7453,
+            "clientErrors": 3021,
+            "serverErrors": 189
+        },
+        "pages": [
+            {
+                "name": "/",
+                "count": 6419
+            },
+            {
+                "name": "/services/",
+                "count": 2485
+            },
+            {
+                "name": "/blog/",
+                "count": 1863
+            },
+            {
+                "name": "/about/",
+                "count": 1656
+            },
+            {
+                "name": "/contact/",
+                "count": 1449
+            },
+            {
+                "name": "/blog/our-new-office/",
+                "count": 1242
+            },
+            {
+                "name": "/case-studies/",
+                "count": 1035
+            },
+            {
+                "name": "/careers/",
+                "count": 828
+            },
+            {
+                "name": "/blog/five-tips-for-a-faster-website/",
+                "count": 621
+            },
+            {
+                "name": "/privacy-policy/",
+                "count": 207
+            }
+        ],
+        "referrers": [
+            {
+                "name": "google.com",
+                "count": 3934
+            },
+            {
+                "name": "news.ycombinator.com",
+                "count": 828
+            },
+            {
+                "name": "duckduckgo.com",
+                "count": 621
+            },
+            {
+                "name": "bing.com",
+                "count": 518
+            },
+            {
+                "name": "reddit.com",
+                "count": 248
+            },
+            {
+                "name": "t.co",
+                "count": 207
+            },
+            {
+                "name": "github.com",
+                "count": 124
+            },
+            {
+                "name": "linkedin.com",
+                "count": 104
+            },
+            {
+                "name": "facebook.com",
+                "count": 83
+            }
+        ],
+        "countries": [
+            {
+                "name": "GB",
+                "count": 6833
+            },
+            {
+                "name": "US",
+                "count": 4348
+            },
+            {
+                "name": "DE",
+                "count": 2071
+            },
+            {
+                "name": "FR",
+                "count": 1449
+            },
+            {
+                "name": "NL",
+                "count": 1035
+            },
+            {
+                "name": "IE",
+                "count": 828
+            },
+            {
+                "name": "AU",
+                "count": 621
+            },
+            {
+                "name": "CA",
+                "count": 621
+            },
+            {
+                "name": "ES",
+                "count": 518
+            },
+            {
+                "name": "IN",
+                "count": 414
+            },
+            {
+                "name": "SE",
+                "count": 311
+            },
+            {
+                "name": "PL",
+                "count": 248
+            },
+            {
+                "name": "JP",
+                "count": 207
+            },
+            {
+                "name": "unknown",
+                "count": 166
+            }
+        ],
+        "browsers": [
+            {
+                "name": "Chrome",
+                "count": 10767
+            },
+            {
+                "name": "Safari",
+                "count": 5176
+            },
+            {
+                "name": "Edge",
+                "count": 1863
+            },
+            {
+                "name": "Firefox",
+                "count": 1449
+            },
+            {
+                "name": "Samsung Internet",
+                "count": 828
+            },
+            {
+                "name": "Other",
+                "count": 414
+            },
+            {
+                "name": "Opera",
+                "count": 207
+            }
+        ],
+        "bots": [
+            {
+                "name": "Googlebot",
+                "count": 2310
+            },
+            {
+                "name": "Bingbot",
+                "count": 1192
+            },
+            {
+                "name": "AhrefsBot",
+                "count": 894
+            },
+            {
+                "name": "GPTBot",
+                "count": 596
+            },
+            {
+                "name": "SemrushBot",
+                "count": 522
+            },
+            {
+                "name": "Cloudfactory",
+                "count": 447
+            },
+            {
+                "name": "ClaudeBot",
+                "count": 373
+            },
+            {
+                "name": "YandexBot",
+                "count": 224
+            },
+            {
+                "name": "curl",
+                "count": 224
+            },
+            {
+                "name": "python-requests",
+                "count": 149
+            },
+            {
+                "name": "No user agent",
+                "count": 75
+            }
+        ],
+        "statusCodes": [
+            {
+                "name": "200",
+                "count": 81386
+            },
+            {
+                "name": "206",
+                "count": 378
+            },
+            {
+                "name": "301",
+                "count": 2266
+            },
+            {
+                "name": "302",
+                "count": 755
+            },
+            {
+                "name": "304",
+                "count": 6420
+            },
+            {
+                "name": "403",
+                "count": 283
+            },
+            {
+                "name": "404",
+                "count": 2644
+            },
+            {
+                "name": "429",
+                "count": 94
+            },
+            {
+                "name": "500",
+                "count": 142
+            },
+            {
+                "name": "502",
+                "count": 47
+            }
+        ],
+        "countryAttribution": {
+            "text": "IP geolocation by DB-IP",
+            "url": "https://db-ip.com",
+            "license": "CC BY 4.0"
+        },
+        "countryDatabase": true
+    }
+}

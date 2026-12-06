@@ -17,7 +17,8 @@ export function AccountExportsPanel({ customerId, customerName, inCard = true }:
   const download = useAction(downloadExport);
   const remove = useAction(removeExport);
   const exports = state.exports.filter((e) => e.customerId === customerId);
-  const running = exports.some((e) => e.state === "running");
+  // G18: the download of a backup does not stop an export of the account.
+  const running = exports.some((e) => e.state === "running" && !e.backup);
   const start = (
     <button type="button" className="btn btn-primary" disabled={running} onClick={() => setOpen(true)} title={running ? "An export of this account is in progress." : undefined}>
       Export account
@@ -81,6 +82,8 @@ export function AccountExportsPanel({ customerId, customerName, inCard = true }:
 
 /** "Settings, files and databases". The settings are in each archive. */
 function contents(e: AccountExport): string {
+  // G18: the download of a backup of one website.
+  if (e.backup) return `Backup of ${e.backup.websiteName ?? "a website"}${e.backup.createdAt ? ` from ${shortDate(e.backup.createdAt)} ${clockTime(e.backup.createdAt)}` : ""}`;
   const items = ["Settings", ...(e.files ? ["files"] : []), ...(e.databases ? ["databases"] : [])];
   return items.length === 1 ? "Settings only" : `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
 }

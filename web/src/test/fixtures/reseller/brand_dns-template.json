@@ -1,0 +1,56 @@
+{
+    "request": "GET /brand/dns-template",
+    "status": 200,
+    "body": {
+        "records": [
+            {
+                "name": "www",
+                "type": "CNAME",
+                "ttl": 3600,
+                "value": "{domain}",
+                "priority": null,
+                "proxied": null
+            },
+            {
+                "name": "@",
+                "type": "MX",
+                "ttl": 3600,
+                "value": "{mailHost}",
+                "priority": 10,
+                "proxied": null
+            },
+            {
+                "name": "@",
+                "type": "TXT",
+                "ttl": 3600,
+                "value": "v=spf1 mx include:_spf.northwind.example.com -all",
+                "priority": null,
+                "proxied": null
+            },
+            {
+                "name": "_dmarc",
+                "type": "TXT",
+                "ttl": 3600,
+                "value": "v=DMARC1; p=reject; rua=mailto:dmarc@northwind.example.com",
+                "priority": null,
+                "proxied": null
+            },
+            {
+                "name": "@",
+                "type": "CAA",
+                "ttl": 3600,
+                "value": "0 issue \"letsencrypt.org\"",
+                "priority": null,
+                "proxied": null
+            }
+        ],
+        "variables": {
+            "domain": null,
+            "ipv4": null,
+            "ipv6": null,
+            "mailHost": "mail.northwind.example.com"
+        },
+        "fallbackRecords": 4,
+        "updatedAt": "2026-11-14T10:00:00+00:00"
+    }
+}

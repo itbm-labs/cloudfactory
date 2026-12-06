@@ -40,6 +40,9 @@ class AppServiceProvider extends ServiceProvider
         RateLimiter::for('domain-changes', fn (Request $request) => self::forCustomer($request, Limit::perHour(30), 'domain-changes'));
         // Each change of a DNS zone makes one job for each DNS server.
         RateLimiter::for('dns-changes', fn (Request $request) => self::forCustomer($request, Limit::perMinute(60), 'dns-changes'));
+        // Each check of a secret manager account and each "Apply secrets" connects to the
+        // address of the accounts.
+        RateLimiter::for('secret-checks', fn (Request $request) => self::forCustomer($request, Limit::perMinute(20), 'secret-checks'));
         // Each change of a mailbox or of an address makes one job for the mail server.
         RateLimiter::for('mail-changes', fn (Request $request) => self::forCustomer($request, Limit::perMinute(30), 'mail-changes'));
         // A change of the panel domain of a reseller starts a certificate order (finding A8-08).

@@ -51,6 +51,10 @@ type fakeEdge struct {
 	certs []caddy.Certificate
 	// purges are the hosts of each purge of the page cache.
 	purges [][]string
+	// panelRoutes are the domain and the method of each ApplyPanel. failPanelRoute is the
+	// error of ApplyPanel.
+	panelRoutes    []string
+	failPanelRoute error
 }
 
 func (f *fakeEdge) Purge(_ context.Context, hosts []string) error {
@@ -95,6 +99,12 @@ func (f *fakeEdge) SetPanelCertificate(_ context.Context, _, method string) erro
 	f.panel = method
 	f.methods = append(f.methods, method)
 	return nil
+}
+func (f *fakeEdge) ApplyPanel(_ context.Context, domain, method string, _, _, _ int) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.panelRoutes = append(f.panelRoutes, domain+" "+method)
+	return f.failPanelRoute
 }
 func (f *fakeEdge) PanelCARoot(context.Context) (string, error) {
 	f.mu.Lock()
@@ -266,6 +276,7 @@ func TestCheckWebsiteRefusesBadValues(t *testing.T) {
 		func(w *agentv1.Website) { w.Runtime = "runc" },
 		func(w *agentv1.Website) { w.PhpIni["x"] = "1\nextension=/tmp/evil.so" },
 		func(w *agentv1.Website) { w.Extensions = append(w.Extensions, "../evil") },
+		func(w *agentv1.Website) { w.PhpWorkers = 257 },
 		func(w *agentv1.Website) { w.Domains = []*agentv1.Domain{{Name: "x.example", Kind: "alias"}} },
 		func(w *agentv1.Website) {
 			w.Domains = append(w.Domains, &agentv1.Domain{Name: "y.example", Kind: "primary"})

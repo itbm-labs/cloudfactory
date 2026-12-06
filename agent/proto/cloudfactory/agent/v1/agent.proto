@@ -12,14 +12,20 @@ syntax = "proto3";
 package cloudfactory.agent.v1;
 
 import "cloudfactory/agent/v1/mail_logs.proto";
+import "cloudfactory/agent/v1/mail_policy.proto";
 
 option go_package = "github.com/itbm/cloudfactory/agent/gen/cloudfactory/agent/v1;agentv1";
 
 // The messages of each area are in a file of the area. One import on each line, in alphabetical
 // order (docs/development.md#agent-protocol).
+import "cloudfactory/agent/v1/apps.proto";
+import "cloudfactory/agent/v1/bandwidth.proto";
 import "cloudfactory/agent/v1/container_images.proto";
 import "cloudfactory/agent/v1/edge.proto";
+import "cloudfactory/agent/v1/logforwarding.proto";
 import "cloudfactory/agent/v1/storage.proto";
+import "cloudfactory/agent/v1/visitorstats.proto";
+import "cloudfactory/agent/v1/wordpress.proto";
 
 service AgentService {
   // The methods that make a job, in alphabetical order. Keep the order: then two pull requests
@@ -33,10 +39,18 @@ service AgentService {
   // Makes an encrypted backup of the panel on the panel server: a dump of the panel database,
   // the settings and the certificates of the panel, and the identity of the agent.
   rpc BackupPanel(BackupPanelRequest) returns (JobAccepted);
+  // Pulls the images of the panel of a new release, and compares them with the images of the
+  // panel that operates: the migrations and the major version of PostgreSQL. The agent
+  // refuses the update when a migration of the current release changed. Nothing changes.
+  rpc CheckPanelUpdate(CheckPanelUpdateRequest) returns (JobAccepted);
   // Reads the versions of WordPress, of its plugins and of its themes, and the updates that
   // are available. The result has the inventory.
   rpc CheckWordPress(CheckWordPressRequest) returns (JobAccepted);
   rpc ConfigureHost(ConfigureHostRequest) returns (JobAccepted);
+  // Changes a WordPress site with WP-CLI commands from the panel (wordpress.proto): the
+  // plugins, the themes, the users, a one-time sign-in link and the settings in wp-config.php.
+  // Then the agent reads the inventory of the site again.
+  rpc ConfigureWordPress(ConfigureWordPressRequest) returns (JobAccepted);
   rpc CreateDatabase(CreateDatabaseRequest) returns (JobAccepted);
   rpc CreateWebsite(WebsiteRequest) returns (JobAccepted);
   rpc DeleteDatabase(DeleteDatabaseRequest) returns (JobAccepted);
@@ -47,6 +61,7 @@ service AgentService {
   rpc DeleteMailAlias(MailAddressRequest) returns (JobAccepted);
   rpc DeleteMailDomain(MailDomainRequest) returns (JobAccepted);
   rpc DeleteMailbox(MailAddressRequest) returns (JobAccepted);
+  rpc DeleteStorageBucket(DeleteStorageBucketRequest) returns (JobAccepted);
   rpc DeleteStorageInstance(DeleteStorageInstanceRequest) returns (JobAccepted);
   rpc DeleteWebsite(DeleteWebsiteRequest) returns (JobAccepted);
   rpc Deploy(DeployRequest) returns (JobAccepted);
@@ -65,6 +80,10 @@ service AgentService {
   rpc ImportDatabase(ImportDatabaseRequest) returns (JobAccepted);
   rpc ImportFiles(ImportFilesRequest) returns (JobAccepted);
   rpc ImportMail(ImportMailRequest) returns (JobAccepted);
+  // Installs an app from an app pack in a new website (docs/packs.md#the-app-contract-cf-app1).
+  // The agent downloads the archives of the pack, unpacks them as the Unix user of the website,
+  // and runs the commands of the pack in containers of the website.
+  rpc InstallApp(InstallAppRequest) returns (JobAccepted);
   rpc InstallDependencies(InstallDependenciesRequest) returns (JobAccepted);
   rpc InstallHostUpdates(HostRequest) returns (JobAccepted);
   // Installs WordPress in the document root of a running PHP website (FR-206). The agent makes
@@ -82,6 +101,8 @@ service AgentService {
   rpc OpenTerminal(OpenTerminalRequest) returns (JobAccepted);
   rpc PrepareMailNode(PrepareMailNodeRequest) returns (JobAccepted);
   rpc PruneBackups(PruneBackupsRequest) returns (JobAccepted);
+  // Makes the static copy of a WordPress site with Staatic (edge.proto).
+  rpc PublishStaticCopy(PublishStaticCopyRequest) returns (JobAccepted);
   rpc PurgeWebsiteCache(PurgeWebsiteCacheRequest) returns (JobAccepted);
   rpc Reboot(HostRequest) returns (JobAccepted);
   rpc ReceiveDatabaseServer(ReceiveDatabaseServerRequest) returns (JobAccepted);
@@ -106,6 +127,9 @@ service AgentService {
   rpc ScanWebsite(ScanWebsiteRequest) returns (JobAccepted);
   rpc SendDatabaseServer(SendDatabaseServerRequest) returns (JobAccepted);
   rpc SendWebsite(SendWebsiteRequest) returns (JobAccepted);
+  // Blocks or unblocks the public web traffic of a website that used the bandwidth of its plan
+  // in the month (bandwidth.proto). The container of the website does not restart.
+  rpc SetBandwidthBlock(BandwidthBlockRequest) returns (JobAccepted);
   // Sets the certificates from the panel on the edge proxy of the server: the certificates
   // that a customer uploaded, and the certificates that the panel got from an ACME CA with
   // DNS validation. The list is complete. A certificate that the edge proxy has and that is not
@@ -113,13 +137,19 @@ service AgentService {
   // does not get a certificate for the host itself.
   rpc SetCertificates(SetCertificatesRequest) returns (JobAccepted);
   rpc SetCronJobs(SetCronJobsRequest) returns (JobAccepted);
+  rpc SetDatabaseExtensions(SetDatabaseExtensionsRequest) returns (JobAccepted);
   rpc SetDatabaseServer(DatabaseServerRequest) returns (JobAccepted);
   rpc SetDatabaseUser(SetDatabaseUserRequest) returns (JobAccepted);
   rpc SetDnsSecondaries(SetDnsSecondariesRequest) returns (JobAccepted);
   rpc SetDnsZones(SetDnsZonesRequest) returns (JobAccepted);
   rpc SetLimits(SetLimitsRequest) returns (JobAccepted);
+  // Sets the log forwarders of a website (logforwarding.proto). The agent keeps them in a file of
+  // the worker and sends the new entries of the logs of the website.
+  rpc SetLogForwarding(SetLogForwardingRequest) returns (JobAccepted);
   rpc SetMailAlias(SetMailAliasRequest) returns (JobAccepted);
   rpc SetMailDomain(MailDomainRequest) returns (JobAccepted);
+  // Sets the catch-all address and the sender rules of a mail domain.
+  rpc SetMailDomainPolicy(SetMailDomainPolicyRequest) returns (JobAccepted);
   rpc SetMailNode(SetMailNodeRequest) returns (JobAccepted);
   rpc SetMailServer(SetMailServerRequest) returns (JobAccepted);
   rpc SetMailSettings(SetMailSettingsRequest) returns (JobAccepted);
@@ -135,8 +165,13 @@ service AgentService {
   rpc SetRuntime(WebsiteRequest) returns (JobAccepted);
   rpc SetSftp(SetSftpRequest) returns (JobAccepted);
   // Storage servers (storage.proto).
+  rpc SetStorageBucket(SetStorageBucketRequest) returns (JobAccepted);
   rpc SetStorageInstance(SetStorageInstanceRequest) returns (JobAccepted);
+  rpc SetStorageKeys(SetStorageKeysRequest) returns (JobAccepted);
   rpc SetStorageServer(SetStorageServerRequest) returns (JobAccepted);
+  // Turns the visitor statistics of a website on or off (visitorstats.proto). Off removes the
+  // days of the website.
+  rpc SetVisitorStats(SetVisitorStatsRequest) returns (JobAccepted);
   // Sets the settings of a website in the edge proxy that are not its protection: the
   // maintenance mode and the page of a stopped website (WebsiteEdge). The agent keeps the value
   // with the website and changes only the edge route. The container does not restart.
@@ -151,6 +186,10 @@ service AgentService {
   // index the copy.
   rpc StageWordPress(StageWordPressRequest) returns (JobAccepted);
   rpc UpdateAgent(UpdateAgentRequest) returns (JobAccepted);
+  // Updates the panel on the panel server to the version of this agent: it copies the units,
+  // the settings and the database of the panel, installs the new panel and checks it. When a
+  // step fails, it puts back the copy.
+  rpc UpdatePanel(UpdatePanelRequest) returns (JobAccepted);
   // Saves a restore point, then updates WordPress, plugins and themes, then does a health
   // check. When an update or the health check fails, the agent puts back the restore point.
   rpc UpdateWordPress(UpdateWordPressRequest) returns (JobAccepted);
@@ -170,8 +209,13 @@ service AgentService {
   // The last requests of a website that the firewall of the edge proxy blocked or detected.
   // This method does not make a job.
   rpc GetFirewallEvents(GetFirewallEventsRequest) returns (FirewallEvents);
+  // The state of each log forwarder of a website: the entries that it sent and dropped, and the
+  // last error. This method does not make a job.
+  rpc GetLogForwarding(GetLogForwardingRequest) returns (LogForwardingState);
   // Returns the actual state of the server.
   rpc GetStatus(GetStatusRequest) returns (HostStatus);
+  // The visitor statistics of a website for a range of days. This method does not make a job.
+  rpc GetVisitorStats(GetVisitorStatsRequest) returns (VisitorStats);
   rpc ListFiles(FileRequest) returns (FileList);
   rpc MakeDirectory(FileRequest) returns (FileEntry);
   rpc MoveFile(MoveFileRequest) returns (FileEntry);
@@ -188,6 +232,9 @@ service AgentService {
   rpc SearchMailLogs(SearchMailLogsRequest) returns (MailLogSearchResult);
   rpc SetAutoresponder(SetAutoresponderRequest) returns (Autoresponder);
   rpc SetFileMode(SetFileModeRequest) returns (FileModeSet);
+  // Sends one test entry to a log forwarder now, with a short time limit. The result has the
+  // error, or no error. This method does not make a job.
+  rpc TestLogForwarder(TestLogForwarderRequest) returns (TestLogForwarderResult);
   rpc WriteFile(WriteFileRequest) returns (FileEntry);
 }
 
@@ -233,6 +280,9 @@ message Website {
   bool worker_mode = 7;
   repeated string extensions = 8;
   map<string, string> php_ini = 9;
+  // A PHP runtime: the largest number of PHP workers, the PHP-FPM processes or the FrankenPHP
+  // threads. Each worker answers one request at a time. 0 means DefaultPHPWorkers.
+  uint32 php_workers = 21;
   Limits limits = 10;
   repeated Domain domains = 11;
   // Runtime "custom": the port in the container that serves HTTP. 0 means 8080 (FR-307).
@@ -298,6 +348,10 @@ message WebsiteSecurity {
   // paths. The edge proxy answers more requests with status 429. 0 means no limit.
   int32 sign_in_limit = 7;
   repeated string sign_in_paths = 8;
+  // IP addresses and ranges that can open the administration of WordPress: /wp-admin/ and
+  // /wp-login.php, in the document root or in a directory. admin-ajax.php and admin-post.php
+  // stay open, because the pages of the site use them. No value: each address can open them.
+  repeated string admin_allow = 9;
 }
 
 message ProtectedPath {
@@ -663,6 +717,10 @@ message CreateDatabaseRequest {
   // "website": only the website container can connect. "anywhere": any address, with TLS.
   string access = 8;
   DatabaseServer database_server = 9;
+  // PostgreSQL only: the extensions of the database (the set postgresExtensions of
+  // schema/input-rules.json, docs/databases.md). The agent makes them in the step that makes
+  // the database.
+  repeated string extensions = 10;
 }
 
 message DeleteDatabaseRequest {
@@ -678,6 +736,30 @@ message DeleteDatabaseRequest {
   // The ID of the customer of the website. It is necessary for a website of a different
   // server, which connects through the network of the customer.
   string customer = 8;
+}
+
+// Turns on and turns off the extensions of a PostgreSQL database (docs/databases.md). The
+// agent makes each extension of the list, and removes each extension of remove, in one
+// transaction. The job fails, and the database keeps its extensions, when objects of the
+// database use an extension of remove.
+message SetDatabaseExtensionsRequest {
+  string job_id = 1;
+  string website_id = 2;
+  string unix_user = 3;
+  // "postgresql". The other engines have no extensions.
+  string engine = 4;
+  string name = 5;
+  // All the extensions that the database has after the job, from the set postgresExtensions of
+  // schema/input-rules.json.
+  repeated string extensions = 6;
+  // The extensions that the user turned off. An extension that the website made itself, and
+  // that is not in this list, stays.
+  repeated string remove = 7;
+  // The ID of the database server of the database.
+  string database_server = 8;
+  // The ID of the customer of the website. It is necessary for a website of a different
+  // server, which connects through the network of the customer.
+  string customer = 9;
 }
 
 message DatabaseGrant {
@@ -704,6 +786,9 @@ message SetDatabaseUserRequest {
   // to the others.
   repeated string website_databases = 10;
   DatabaseServer database_server = 11;
+  // G15: the password hash from a backup, in place of a password. The user then has the
+  // password that it had at the time of the backup.
+  string password_hash = 12;
 }
 
 message DeleteDatabaseUserRequest {
@@ -747,6 +832,13 @@ message BackupRequest {
   // The ID of the customer of the website. It is necessary with databases_only: the agent
   // has no record of a website of a different server.
   string customer = 10;
+  // The paths in the website that the backup leaves out, for example "/wp-content/cache".
+  // Each path starts with "/".
+  repeated string excludes = 11;
+  // G15: the database users of the website in the database servers of the backup. The
+  // result of the job has the password hash of each user, so that the panel can make the
+  // user again with the same password.
+  repeated DatabaseRef users = 12;
 }
 
 // The snapshots of a website or a mailbox that the agent keeps. The policy applies to the
@@ -758,6 +850,10 @@ message Retention {
   int32 monthly = 3;
   // When more than 0, the agent also keeps this number of the newest snapshots.
   int32 last = 4;
+  // When more than 0, the agent also keeps each snapshot of this number of hours before the
+  // newest snapshot (restic --keep-within-hourly), for a website with more than one backup
+  // each day.
+  int32 hourly = 5;
 }
 
 // Removes the data that no snapshot uses from the repository (FR-902).
@@ -788,6 +884,9 @@ message RestoreRequest {
   string target = 7;
   // Scope "database": the SHA-256 hash of the dump at backup time.
   string dump_sha256 = 8;
+  // Scope "database": the extensions that the dump does not have, from the result of the
+  // backup ("extensions"). The superuser makes them before the load.
+  repeated string extensions = 14;
   map<string, string> credentials = 9;
   // Scope "website": the agent removes the files of the website that are not in the snapshot.
   bool delete_extra = 10;
@@ -810,6 +909,9 @@ message DatabaseRestore {
   string dump_sha256 = 3;
   // The ID of its database server.
   string database_server = 4;
+  // The PostgreSQL extensions that the dump does not have, from the result of the backup
+  // ("extensions"). The superuser makes them before the load.
+  repeated string extensions = 5;
 }
 
 // G05: a backup of the panel. The repository has its own password: the recovery key in a file
@@ -824,6 +926,14 @@ message BackupPanelRequest {
   map<string, string> credentials = 4;
   // When set, the agent removes the snapshots of this kind that the policy does not keep.
   Retention retention = 5;
+}
+
+// G20: the check of an update of the panel. The agent pulls the images of the version with the
+// signature policy, and compares them with the images of the panel that operates.
+message CheckPanelUpdateRequest {
+  string job_id = 1;
+  // The release, for example "0.5.0".
+  string version = 2;
 }
 
 // Makes a backup of one mailbox. The snapshot has the tags "mailbox=<mailbox_id>" and
@@ -914,6 +1024,13 @@ message ExportWebsiteRequest {
   // The ID of the customer of the website. It is necessary with databases_only: the agent
   // has no record of a website of a different server.
   string customer = 7;
+  // The download of a backup (G18): the ID of a snapshot of the website. The parts come from
+  // the snapshot, not from the website, and the website can be on a different server. Empty:
+  // the parts come from the website and its databases on this server.
+  string snapshot_id = 8;
+  // The backup storage of the snapshot and its credentials, as in BackupRequest.
+  string target = 9;
+  map<string, string> credentials = 10;
 }
 
 message ExportDatabase {
@@ -1116,6 +1233,9 @@ message ReceiveWebsiteRequest {
   repeated string sftp_keys = 8;
   // The cron jobs of the website, as for SetCronJobs.
   repeated CronJob cron_jobs = 9;
+  // True when the website has a bandwidth block (SetBandwidthBlock). The edge proxy of this
+  // server blocks the website from the first route.
+  bool bandwidth_blocked = 10;
 }
 
 message HostRequest {
@@ -1130,6 +1250,17 @@ message UpdateAgentRequest {
   string version = 2;
   // The agent refuses a version that is older than its own version, unless this is true.
   bool allow_downgrade = 3;
+}
+
+// G20: an update of the panel on the panel server. The version must be the version of the
+// agent: the agent of the new release installs its own panel.
+message UpdatePanelRequest {
+  string job_id = 1;
+  string version = 2;
+  // True when the panel updated the agent for this update. When the update of the panel fails,
+  // the agent then also puts back the previous agent binary, so that the agent and the panel
+  // have the same release.
+  bool rollback_agent = 3;
 }
 
 message GetStatusRequest {}
@@ -1152,15 +1283,15 @@ message Service {
 message DnsRecord {
   // The name in the zone: "@" for the zone itself, or labels such as "www" and "_dmarc".
   string name = 1;
-  // "A", "AAAA", "CNAME", "MX", "TXT", "SRV", "CAA" or "NS".
+  // One of the set "dnsRecordTypes" of schema/input-rules.json, for example "A" or "MX".
   string type = 2;
   // In seconds, from 60 to 604800.
   int32 ttl = 3;
-  // A: an IPv4 address. AAAA: an IPv6 address. CNAME, MX and NS: a host name with no dot at
-  // the end. TXT: the text, with no quotation marks around it. SRV: "weight port target".
-  // CAA: 'flags tag "value"'.
+  // The value in the form of its type (docs/dns.md#record-types), for example an IPv4 address
+  // for A, or a host name with no dot at the end for CNAME.
   string value = 4;
-  // MX and SRV only.
+  // Only for the types with a priority, for example MX. For HTTPS and SVCB, it is the
+  // SvcPriority: 0 is the alias mode.
   int32 priority = 5;
 }
 
@@ -1612,9 +1743,15 @@ message InstallWordPressRequest {
   // the name later, when the owner verifies the domain.
   string url = 12;
   // The slugs of the plugins from WordPress.org that the agent installs and activates after
-  // WordPress, for example "woocommerce". Up to 10. A plugin that does not install does not stop
-  // the install: the result gives its error.
+  // WordPress, for example "woocommerce". Up to 20: the plugins of the plan, then the plugins
+  // of the request. A plugin that does not install does not stop the install: the result gives
+  // its error.
   repeated string plugins = 13;
+  // The slug of a theme from WordPress.org that the agent installs and activates after the
+  // plugins: the theme of the plan. When WordPress does not load with the theme, the agent
+  // activates the previous theme again. A theme that does not install does not stop the
+  // install: the result gives its error.
+  string theme = 14;
 }
 
 message CheckWordPressRequest {

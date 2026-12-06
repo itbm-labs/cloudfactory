@@ -11,9 +11,10 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 /**
  * An account export (docs/account-export.md): an archive of the account of a customer that its
- * users download. App\Services\Exports\AccountExports makes it.
+ * users download. App\Services\Exports\AccountExports makes it. With website_id and
+ * snapshot_id, it is the download of a backup of one website (App\Services\Backups\BackupDownloads).
  */
-#[Fillable(['customer_id', 'user_id', 'state', 'files', 'databases', 'description', 'size_bytes', 'error', 'finished_at', 'expires_at'])]
+#[Fillable(['customer_id', 'user_id', 'website_id', 'snapshot_id', 'state', 'files', 'databases', 'description', 'size_bytes', 'error', 'finished_at', 'expires_at'])]
 #[Hidden(['description'])]
 class AccountExport extends Model
 {

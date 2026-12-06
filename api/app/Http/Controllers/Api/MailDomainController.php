@@ -169,6 +169,9 @@ class MailDomainController extends Controller
             'dnsCheckedAt' => $d->dns_checked_at?->toIso8601String(),
             'mailboxes' => $d->mailboxes_count ?? $d->mailboxes()->count(),
             'aliases' => $d->aliases_count ?? $d->aliases()->count(),
+            // The local part of the address that gets the mail for each address of the domain
+            // that does not exist. Null: the mail server refuses that mail.
+            'catchAll' => $d->catch_all,
             'createdAt' => $d->created_at?->toIso8601String(),
         ];
     }

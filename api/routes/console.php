@@ -5,6 +5,9 @@ use Illuminate\Support\Facades\Schedule;
 // FR-1110: check the registry of each image for a new signed version.
 Schedule::command('cloudfactory:check-images')->hourly()->withoutOverlapping();
 
+// G20: check the registry for a new signed release of the panel.
+Schedule::command('cloudfactory:check-release')->daily()->withoutOverlapping();
+
 // FR-901 and FR-902: the command starts the nightly backups once, at the time of the policy.
 Schedule::command('cloudfactory:backups')->everyMinute()->withoutOverlapping();
 

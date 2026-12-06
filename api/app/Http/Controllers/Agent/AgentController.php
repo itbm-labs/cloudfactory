@@ -15,12 +15,14 @@ use App\Models\Mailbox;
 use App\Models\Server;
 use App\Services\Certificates\Certificates;
 use App\Services\DatabaseEngines;
+use App\Services\Dns\Proxy;
 use App\Services\Dns\Secondaries;
 use App\Services\Dns\Zones;
 use App\Services\JobOutcome;
 use App\Services\Mesh;
 use App\Services\Packs\Packs;
 use App\Services\PanelCertificate;
+use App\Services\PanelUpdates;
 use App\Services\UsageRecorder;
 use App\Validation\InputRules;
 use Illuminate\Http\JsonResponse;
@@ -57,7 +59,7 @@ class AgentController extends Controller
         if ($data['state'] === 'running') {
             $this->outcome->progress($job, $data['step'] ?? $job->step);
         } else {
-            $this->outcome->finish($job, JobState::from($data['state']), $data['error'] ?? null, $data['result'] ?? []);
+            $this->outcome->finish($job, JobState::from($data['state']), $data['error'] ?? null, $data['result'] ?? [], $data['step'] ?? null);
         }
 
         return response()->json(['ok' => true]);
@@ -102,6 +104,9 @@ class AgentController extends Controller
             'websites.*.processes' => ['integer', 'between:0,4194304'],
             'websites.*.bytesIn' => ['integer', 'between:0,1125899906842624'],
             'websites.*.bytesOut' => ['integer', 'between:0,1125899906842624'],
+            // The limits that the server does not apply to the website now (UsageRecorder).
+            'websites.*.limitsNotApplied' => ['nullable', 'array', 'max:20'],
+            'websites.*.limitsNotApplied.*' => ['string', 'max:64'],
             // FR-402 and FR-403: the DNS and the certificate of each domain on the server.
             'domains' => ['nullable', 'array', 'max:1000000'],
             'domains.*.name' => ['required', 'string', 'max:253'],
@@ -269,7 +274,7 @@ class AgentController extends Controller
         }
         // FR-203: the current resource use of each website.
         foreach ($data['websites'] ?? [] as $use) {
-            $server->websites()->whereKey($use['id'])->update(['usage' => json_encode(collect($use)->except(['id', 'bytesIn', 'bytesOut']))]);
+            $server->websites()->whereKey($use['id'])->update(['usage' => json_encode(collect($use)->except(['id', 'bytesIn', 'bytesOut', 'limitsNotApplied']))]);
         }
         // The usage history, and the alerts of the resources that are near their limits.
         app(UsageRecorder::class)->record($server, $data);
@@ -282,6 +287,8 @@ class AgentController extends Controller
                 'certificate_expires_at' => isset($d['expiresAt']) ? Carbon::parse($d['expiresAt']) : null,
             ]);
         }
+        // A domain behind the proxy of a DNS provider, for example Cloudflare (Proxy).
+        app(Proxy::class)->reported($server, $data['domains'] ?? []);
         foreach ($data['databases'] ?? [] as $d) {
             // Valkey has no size in bytes. Its report has the database number and the number of keys.
             $values = $d['engine'] === Database::VALKEY
@@ -329,6 +336,10 @@ class AgentController extends Controller
         // CF-10: only the panel server has the panel and its edge proxy.
         if ($server->local && isset($data['panelCertificate'])) {
             PanelCertificate::record($data['panelCertificate']);
+        }
+        // G20: the new agent of the panel server started. It installs its own panel now.
+        if ($server->local) {
+            PanelUpdates::reported($server, $data['agentVersion']);
         }
 
         // Each agent trusts the CA of the panel, also when the panel has a certificate from

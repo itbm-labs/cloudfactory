@@ -41,7 +41,7 @@ final class DemoWordPress
         $p = $job->payload;
 
         return match ($job->action) {
-            AgentAction::InstallWordPress => ['wordpress' => self::withPlugins(self::withUrl(self::NEW_SITE, $job), (array) ($p['plugins'] ?? []))],
+            AgentAction::InstallWordPress => ['wordpress' => DemoWordPressTools::withTheme(self::withPlugins(self::withUrl(self::NEW_SITE, $job), (array) ($p['plugins'] ?? [])), $p['theme'] ?? null)],
             AgentAction::CheckWordPress, AgentAction::RestoreWordPress => ['wordpress' => $current],
             AgentAction::UpdateWordPress => ['before' => $current, 'wordpress' => self::updated($current, (string) ($p['core'] ?? ''), (array) ($p['plugins'] ?? []), (array) ($p['themes'] ?? []))],
             AgentAction::RunWpCli => ['exitCode' => 0, 'output' => self::output($current, $job), 'ranAt' => now()->toIso8601String(), 'wordpress' => $current],
@@ -52,11 +52,13 @@ final class DemoWordPress
     }
 
     /** @return array<string, mixed> */
-    private static function inventoryOf(WordPressSite $site): array
+    public static function inventoryOf(WordPressSite $site): array
     {
         return [
             'version' => $site->version, 'coreMinor' => $site->core_minor, 'coreLatest' => $site->core_latest,
             'siteUrl' => $site->site_url, 'plugins' => $site->plugins ?? [], 'themes' => $site->themes ?? [],
+            // The users and the debug mode, when the panel knows them (WordPressTools).
+            ...array_filter(['users' => $site->users, 'debug' => $site->debug], fn ($v) => $v !== null),
             'checkedAt' => now()->toIso8601String(),
         ];
     }

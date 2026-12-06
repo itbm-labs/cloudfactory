@@ -41,6 +41,14 @@ class DemoAgentClient extends AgentClient
             ]), (array) ($payload['checks'] ?? []))];
         }
 
+        if (in_array($method, DemoLogForwarding::METHODS, true)) {
+            return DemoLogForwarding::call($method, $payload);
+        }
+
+        if (in_array($method, DemoVisitorStats::METHODS, true)) {
+            return DemoVisitorStats::call($method, $payload);
+        }
+
         if ($method === 'SearchMailLogs') {
             return DemoMailLogs::search($server, $payload);
         }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bytes, daysUntil, percent, relativeTime, shortAgo } from "./format";
+import { bytes, daysUntil, nextMonthUtc, percent, relativeTime, shortAgo } from "./format";
 
 const now = new Date("2026-10-25T12:00:00Z").getTime();
 const at = (ms: number) => new Date(now + ms).toISOString();
@@ -34,5 +34,12 @@ describe("format", () => {
   it("formats percentages", () => {
     expect(percent(0.4)).toBe("<1%");
     expect(percent(14)).toBe("14%");
+  });
+
+  it("gives the first day of the next month in UTC", () => {
+    expect(nextMonthUtc(new Date(now))).toBe("1\u00a0November\u00a02026");
+    expect(nextMonthUtc(new Date("2026-12-31T23:30:00Z"))).toBe("1\u00a0January\u00a02027");
+    // 00:30 on 1 December in UTC is still 30 November in a time zone west of UTC.
+    expect(nextMonthUtc(new Date("2026-12-01T00:30:00Z"))).toBe("1\u00a0January\u00a02027");
   });
 });

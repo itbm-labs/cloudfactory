@@ -14,7 +14,8 @@
                 "attempts": 1,
                 "sentBy": "panel",
                 "createdAt": "2026-11-14T09:11:00+00:00",
-                "sentAt": "2026-11-14T09:11:04+00:00"
+                "sentAt": "2026-11-14T09:11:04+00:00",
+                "channel": null
             },
             {
                 "id": "01m7cqzs80a7a82a000000000b",
@@ -27,7 +28,8 @@
                 "attempts": 1,
                 "sentBy": "panel",
                 "createdAt": "2026-11-14T02:00:00+00:00",
-                "sentAt": "2026-11-14T02:00:04+00:00"
+                "sentAt": "2026-11-14T02:00:04+00:00",
+                "channel": null
             },
             {
                 "id": "01m7cqzs80a7a82a000000000a",
@@ -40,7 +42,8 @@
                 "attempts": 1,
                 "sentBy": "panel",
                 "createdAt": "2026-11-14T02:00:00+00:00",
-                "sentAt": "2026-11-14T02:00:04+00:00"
+                "sentAt": "2026-11-14T02:00:04+00:00",
+                "channel": null
             },
             {
                 "id": "01m7cqzs80a7a82a0000000009",
@@ -53,7 +56,8 @@
                 "attempts": 1,
                 "sentBy": "panel",
                 "createdAt": "2026-11-12T10:00:00+00:00",
-                "sentAt": "2026-11-12T10:00:04+00:00"
+                "sentAt": "2026-11-12T10:00:04+00:00",
+                "channel": null
             }
         ],
         "meta": {

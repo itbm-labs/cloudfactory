@@ -20,6 +20,11 @@ func envPanel(t *testing.T) (*httptest.Server, *[]string) {
 			w.Write([]byte(`{"data":[{"id":"W1","name":"app.example","status":"running","command":"npm start","installCommand":"npm ci","environment":["DATABASE_URL","NODE_ENV"],"runtime":{"version":"24"}}]}`))
 			return
 		}
+		// The website has no references to a secret manager (secretmanagers_test.go).
+		if r.Method == http.MethodGet && r.URL.Path == "/api/v1/websites/W1/secret-references" {
+			w.Write([]byte(`{"data":[]}`))
+			return
+		}
 		calls = append(calls, r.Method+" "+r.URL.Path+" "+strings.TrimSpace(string(body)))
 		w.WriteHeader(http.StatusAccepted)
 		w.Write([]byte(`{"job":null}`))

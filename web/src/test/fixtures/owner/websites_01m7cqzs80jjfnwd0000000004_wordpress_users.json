@@ -1,0 +1,7 @@
+{
+    "request": "GET /websites/01m7cqzs80jjfnwd0000000004/wordpress/users",
+    "status": 404,
+    "body": {
+        "message": "Not found."
+    }
+}

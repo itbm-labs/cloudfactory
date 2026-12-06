@@ -180,6 +180,21 @@
                     "accountId": "01m7cqzs806nsqez0000000001",
                     "accountName": "Panel Cloudflare",
                     "name": "Cloudflare",
+                    "types": [
+                        "A",
+                        "AAAA",
+                        "CNAME",
+                        "HTTPS",
+                        "SVCB",
+                        "MX",
+                        "TXT",
+                        "SRV",
+                        "CAA",
+                        "TLSA",
+                        "NS",
+                        "DS"
+                    ],
+                    "proxy": true,
                     "state": "ok",
                     "error": null,
                     "active": false,
@@ -229,6 +244,11 @@
             "ns1.northwind.example.com",
             "ns2.northwind.example.com",
             "ns3.backup-dns.example"
-        ]
+        ],
+        "templateRecords": {
+            "01m7cqzs80h56kh10000000001": 5,
+            "01m7cqzs80h56kh10000000002": 5,
+            "01m7cqzs80h56kh10000000003": 5
+        }
     }
 }

@@ -1,0 +1,7 @@
+{
+    "request": "GET /brand/default/dns-template",
+    "status": 403,
+    "body": {
+        "message": "Only administrators can do this."
+    }
+}

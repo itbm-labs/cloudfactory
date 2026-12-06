@@ -10,6 +10,7 @@ use App\Models\AgentJob;
 use App\Models\AuditEntry;
 use App\Models\CronJob;
 use App\Models\Customer;
+use App\Models\DnsTemplate;
 use App\Models\DnsZone;
 use App\Models\Image;
 use App\Models\Import;
@@ -149,6 +150,8 @@ class ImportTest extends TestCase
 
     public function test_the_import_makes_the_records_and_then_copies_the_content(): void
     {
+        // The records of a zone come from the account, not from the DNS template.
+        DnsTemplate::create(['reseller_id' => null, 'records' => [['name' => 'template', 'type' => 'TXT', 'ttl' => 3600, 'value' => 'x', 'priority' => null, 'proxied' => null]]]);
         $import = $this->ready();
         $this->start($import)->assertAccepted()->assertJsonPath('status', Import::RUNNING);
 
