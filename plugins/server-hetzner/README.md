@@ -5,7 +5,8 @@ installs Cloudfactory with cloud-init and joins the panel. The panel keeps the r
 server. The plugin keeps no data.
 
 The plugin uses the contract `cf-server-provider/1` (trial). Refer to
-[docs/plugins.md](../../docs/plugins.md#server-providers).
+[docs/plugins.md](../../docs/plugins.md#server-providers). For the steps in the panel, refer to
+[Create a server at a provider](../../docs/installation.md#create-a-server-at-a-provider).
 
 | File | Function |
 | ---- | -------- |
