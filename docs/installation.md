@@ -917,6 +917,7 @@ The panel does not start an update in these conditions:
 - The panel server has a job that changes the server, its agent or the panel, for example a
   reboot or host updates.
 - A backup of the panel is in progress.
+- An update of the agents of the servers is in progress.
 - The panel cannot make a backup, for example because no backup target is set. Set the backup
   storage, or select **Update with no backup** (`cf panel update --no-backup`).
 
@@ -1001,7 +1002,40 @@ backup, restore the backup of the kind "Before an update". Refer to
 If you updated the agent on the panel server in a different way, run `cf-agent panel update`
 as root there. This command changes the panel to the version of the agent.
 
-After the update of the panel, update the agent of each other server:
+After the update of the panel, update the agents of the other servers. To update all agents in
+stages:
+
+1. In the panel, go to **Images and updates**. The card **Agents** shows the servers with an
+   older agent.
+2. Select **Update all agents**.
+3. Read the steps, then select **Update N servers**.
+
+With the CLI, run `cf servers update-agents`. The command waits until the update is complete.
+To see the state of the update, run `cf servers agent-rollout`.
+
+The update includes each server apart from the panel server that is healthy or degraded and has
+an older agent. It updates one server first: the server with the fewest websites. It then
+updates 10%, 50% and all servers. A stage starts when each server of the earlier stages has the
+new agent. A server is complete when its new agent reports the new version. The job of the
+update ends before the new agent starts, so the panel waits for the report for 10 minutes at
+most. The update skips a server that you remove from the panel, or that is lost. A skipped
+server does not pause the update, and the next server takes its place in its stage. A server
+with a newer agent than the panel is complete too.
+
+If the update of a server fails, or its new agent does not report in 10 minutes, the update
+pauses. The servers that update at that time complete their update. Find the cause in the error
+of the server, then do one of these steps:
+
+- To try the failed servers again and continue, select **Resume**
+  (`cf servers agent-rollout resume`).
+- To end the update, select **Stop** (`cf servers agent-rollout stop`). The servers that did not
+  start keep their agent. A server that has a job of the update completes its update. Only the
+  job of a server that is offline does not run.
+
+You can also pause the update at any time (`cf servers agent-rollout pause`). An update of the
+panel does not start while an update of the agents is in progress, and the reverse.
+
+To update the agent of one server:
 
 1. In the panel, go to **Servers**.
 2. Open the server, and select **Update agent**. With the CLI: `cf servers update-agent SERVER`.

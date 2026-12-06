@@ -8,6 +8,7 @@ use App\Http\Controllers\Agent\SshSessionController;
 use App\Http\Controllers\Agent\TerminalController;
 use App\Http\Controllers\Api\AccountController;
 use App\Http\Controllers\Api\AccountExportController;
+use App\Http\Controllers\Api\AgentRolloutController;
 use App\Http\Controllers\Api\AuditController;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\BackupController;
@@ -384,6 +385,12 @@ Route::prefix('v1')->group(function () {
         Route::post('panel/update/check', [PanelUpdateController::class, 'check'])->middleware(['admin', 'scope:platform', 'throttle:10,1,post-panel-update-check']);
 
         Route::middleware(['admin', 'scope:servers'])->group(function () {
+            // G20: the update of the agents of all servers in stages.
+            Route::get('agent-rollout', [AgentRolloutController::class, 'show']);
+            Route::post('agent-rollout', [AgentRolloutController::class, 'store'])->middleware('throttle:10,1,post-agent-rollout');
+            Route::post('agent-rollout/pause', [AgentRolloutController::class, 'pause']);
+            Route::post('agent-rollout/resume', [AgentRolloutController::class, 'resume']);
+            Route::post('agent-rollout/stop', [AgentRolloutController::class, 'stop']);
             Route::get('servers', [ServerController::class, 'index']);
             Route::post('servers/join-tokens', [ServerController::class, 'joinToken']);
             Route::get('servers/{id}', [ServerController::class, 'show']);

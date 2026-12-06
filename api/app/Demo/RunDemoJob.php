@@ -11,6 +11,7 @@ use App\Models\Mailbox;
 use App\Models\MailboxSnapshot;
 use App\Models\Pack;
 use App\Models\Website;
+use App\Services\AgentRollouts;
 use App\Services\Certificates\Certificates;
 use App\Services\JobOutcome;
 use App\Services\Mesh;
@@ -321,6 +322,11 @@ class RunDemoJob implements ShouldQueue
         // The new agent of the panel server reports when it starts, and an update of the panel continues.
         if ($job->action === AgentAction::UpdateAgent && $job->server->local) {
             PanelUpdates::reported($job->server, (string) ($job->payload['version'] ?? ''));
+        }
+        // The new agent of a different server reports its version, and an update of the agents continues.
+        if ($job->action === AgentAction::UpdateAgent && ! $job->server->local) {
+            $job->server->update(['agent_version' => (string) ($job->payload['version'] ?? '')]);
+            AgentRollouts::reported($job->server, (string) ($job->payload['version'] ?? ''));
         }
         if ($job->action === AgentAction::CreateWebsite && $job->website_id) {
             Website::whereKey($job->website_id)->update(['usage' => json_encode([

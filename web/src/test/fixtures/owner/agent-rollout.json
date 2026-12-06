@@ -1,0 +1,7 @@
+{
+    "request": "GET /agent-rollout",
+    "status": 403,
+    "body": {
+        "message": "Only administrators can do this."
+    }
+}

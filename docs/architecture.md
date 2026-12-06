@@ -3477,7 +3477,12 @@ updated websites back to the old tag.
   release, so that an operator can roll back with `cf-agent gvisor rollback`.
 - **Agent.** The agent downloads the new binary and its signature. It verifies the signature
   with the release public key. It keeps the previous binary. If the new agent does not start,
-  the service `cf-agent-rollback` puts the previous binary back.
+  the service `cf-agent-rollback` puts the previous binary back. An administrator updates the
+  agents of all servers apart from the panel server in the stages of a rollout
+  (`App\Services\AgentRollouts`): one server, then 10%, 50% and all servers. The panel sends
+  `UpdateAgent` to the servers of a stage. A server is complete when its new agent reports the
+  new version, at most 10 minutes after the job. A failure pauses the rollout. The table
+  `agent_rollouts` keeps the state of each server.
 - **Edge proxy and SFTP.** A new agent version brings new images for the edge proxy and the
   SFTP container. The agent starts each of them again when its unit changed.
 - **Panel.** The installation script of a new release, or `cf-agent panel update`, changes the

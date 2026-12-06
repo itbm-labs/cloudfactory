@@ -574,6 +574,14 @@ Usage:
                                            domain of --domain. The oldest entry comes first.
   cf servers reboot SERVER
   cf servers update-agent SERVER [--version VERSION] [--allow-downgrade]
+  cf servers update-agents                 Update the agents of all servers to the agent version of the panel in
+                                           stages, and wait until the update is complete. A failure pauses the
+                                           update. The panel server is not in the update: "cf panel update"
+                                           updates its agent.
+  cf servers agent-rollout                 The servers with an older agent and the last update of the agents.
+  cf servers agent-rollout pause|resume|stop
+                                           Pause, continue or stop the update of the agents. Resume tries the
+                                           failed servers again.
   cf servers join-token [--group GROUP] [--location LOCATION]   The new server gets the group and the location.
   cf servers check SERVER                  Tests the connection from the panel to the server.
   cf servers remove SERVER                 Removes a server that has no websites from the panel.
@@ -2052,6 +2060,8 @@ func (a *app) servers(ctx context.Context, sub string, args []string) error {
 		return a.simpleList(ctx, "/servers", []string{"name", "state", "roles", "agentVersion", "rebootRequired", "id"})
 	case "get", "set", "mail", "mail-settings", "mail-logs", "update", "reboot", "update-agent", "check", "remove", "rm", "access-log":
 		return a.server(ctx, sub, args)
+	case "agent-rollout", "update-agents":
+		return a.agentRollouts(ctx, sub, args)
 	case "recover", "recovery", "recover-again":
 		return a.serverRecovery(ctx, sub, args)
 	case "join-token":

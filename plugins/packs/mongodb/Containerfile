@@ -1,0 +1,45 @@
+# MongoDB image of the example database pack (pack.json), with no new agent code. Build it with:
+#   podman build --build-arg MONGO_VERSION=9.0 -t ghcr.io/example/cf-mongodb:9.0 -f plugins/packs/mongodb/Containerfile plugins/packs/mongodb
+#
+# The image obeys the database contract cf-database/1 (docs/packs.md):
+# - The engine listens on port 27017 and keeps its data in /data/db.
+# - The agent starts the container as the user 999, with a read-only root file system. Only
+#   /tmp and the data directory are writable.
+# - The agent gives the password of the administrator in CF_SUPERUSER_PASSWORD.
+# - The program /cf/manage makes databases and users, and makes and loads dumps.
+#
+# MongoDB Community Server uses the Server Side Public License (SSPL). The release of
+# Cloudfactory does not publish this image (README.md).
+# SPDX-License-Identifier: AGPL-3.0-only
+ARG MONGO_VERSION=9.0
+FROM docker.io/library/golang:1.27-trixie AS manage
+WORKDIR /src
+COPY manage/go.mod manage/go.sum ./
+RUN go mod download
+COPY manage/main.go manage/mongo.go ./
+RUN CGO_ENABLED=0 go build -trimpath -ldflags=-s -o /cf-manage .
+
+FROM docker.io/library/mongo:${MONGO_VERSION}
+# The user mongodb of the base image owns the data files. The agent starts the container as 999.
+# cf-start and /cf/manage make the administrator, so the pack does not use the entrypoint of
+# the base image, its YAML parser, or the MongoDB Shell (mongosh, a Node.js program of about
+# 200 MB). The pack also does not use mongos, the router of a sharded cluster, or gosu, because
+# the container never starts as root. Remove them, so that the image has fewer programs that
+# can have vulnerabilities. The tools mongodump and mongorestore stay.
+RUN test "$(id -u mongodb):$(id -g mongodb)" = 999:999 \
+ && apt-get purge -y mongodb-org mongodb-org-database mongodb-org-shell mongodb-mongosh mongodb-org-mongos \
+ && rm -rf /var/lib/apt/lists/* /usr/local/bin/gosu /usr/local/bin/docker-entrypoint.sh /js-yaml.js \
+ && test ! -e /usr/bin/mongosh && test ! -e /usr/bin/mongos \
+ && test -x /usr/bin/mongod && test -x /usr/bin/mongodump && test -x /usr/bin/mongorestore
+COPY mongod.conf /etc/cloudfactory/mongod.conf
+COPY --chmod=0755 cf-start /usr/local/bin/cf-start
+COPY --from=manage --chmod=0755 /cf-manage /cf/manage
+USER 999:999
+EXPOSE 27017
+# The base image also has the volume /data/configdb. Only the config server of a sharded
+# cluster uses it, so the standalone server of the pack writes nothing there.
+ENTRYPOINT ["/usr/local/bin/cf-start"]
+CMD []
+LABEL org.opencontainers.image.source="https://github.com/itbm/cloudfactory" \
+      org.opencontainers.image.licenses="AGPL-3.0-only AND SSPL-1.0" \
+      org.opencontainers.image.description="MongoDB for Cloudfactory (example database pack)"

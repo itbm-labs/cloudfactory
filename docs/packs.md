@@ -12,7 +12,8 @@ the install of an app.
 
 This document is the contract between a publisher and Cloudfactory. The example runtime pack
 is in [plugins/packs/golang](../plugins/packs/golang/README.md). The example database pack is
-in [plugins/packs/mysql](../plugins/packs/mysql/README.md). The example app pack is in
+in [plugins/packs/mysql](../plugins/packs/mysql/README.md), and a second one, for MongoDB, is in
+[plugins/packs/mongodb](../plugins/packs/mongodb/README.md). The example app pack is in
 [plugins/packs/example-app](../plugins/packs/example-app/README.md). The packs of
 Cloudfactory for older versions of PHP are in [plugins/packs](../plugins/packs/README.md).
 Refer to [The packs of Cloudfactory](#the-packs-of-cloudfactory).

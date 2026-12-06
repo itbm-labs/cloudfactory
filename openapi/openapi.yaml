@@ -8790,6 +8790,78 @@ paths:
                   data: { $ref: '#/components/schemas/Job' }
         '404': { $ref: '#/components/responses/NotFound' }
 
+  /v1/agent-rollout:
+    get:
+      tags: [Servers]
+      summary: Get the servers with an older agent and the last update of the agents
+      description: >-
+        Administrators only. The update of the agents gives each server apart from the panel
+        server the agent version of the panel, in stages: one server, then 10%, 50% and all
+        servers. "blocked" tells why an update cannot start now.
+      responses:
+        '200':
+          description: The servers with an older agent and the last update.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AgentRolloutState' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [Servers]
+      summary: Update the agents of all servers in stages
+      description: >-
+        Administrators only. The update includes each server apart from the panel server that is
+        healthy or degraded and has an older agent. The server with the fewest websites comes
+        first. A server is complete when its new agent reports the new version. A failure
+        pauses the update. The panel refuses the update while a different update of the agents
+        or an update of the panel runs.
+      responses:
+        '202':
+          description: The update started.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [rollout]
+                properties:
+                  rollout: { $ref: '#/components/schemas/AgentRollout' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/Invalid' }
+
+  /v1/agent-rollout/pause:
+    post:
+      tags: [Servers]
+      summary: Pause the update of the agents
+      description: Administrators only. The servers that update now complete their update. The next servers do not start.
+      responses:
+        '200': { $ref: '#/components/responses/AgentRolloutOnly' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { description: The update of the agents cannot change from its state to the new state. }
+        '422': { $ref: '#/components/responses/Invalid' }
+
+  /v1/agent-rollout/resume:
+    post:
+      tags: [Servers]
+      summary: Continue a paused update of the agents
+      description: Administrators only. The servers that failed get the update again.
+      responses:
+        '200': { $ref: '#/components/responses/AgentRolloutOnly' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { description: The update of the agents cannot change from its state to the new state. }
+        '422': { $ref: '#/components/responses/Invalid' }
+
+  /v1/agent-rollout/stop:
+    post:
+      tags: [Servers]
+      summary: Stop the update of the agents
+      description: >-
+        Administrators only. A job that the agent did not start does not run. A server that
+        updates now completes its update. The servers that did not start keep their agent.
+      responses:
+        '200': { $ref: '#/components/responses/AgentRolloutOnly' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { description: The update of the agents cannot change from its state to the new state. }
+        '422': { $ref: '#/components/responses/Invalid' }
+
   /v1/servers:
     get:
       tags: [Servers]
@@ -12326,6 +12398,15 @@ components:
       content:
         application/json:
           schema: { $ref: '#/components/schemas/ValidationError' }
+    AgentRolloutOnly:
+      description: The update of the agents after the change.
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [rollout]
+            properties:
+              rollout: { $ref: '#/components/schemas/AgentRollout' }
     JobOnly:
       description: The job is in the queue.
       content:
@@ -14742,6 +14823,65 @@ components:
         sizeBytes: { type: integer }
         target: { type: string, description: The restic repository of the backup. }
         createdAt: { type: string, format: date-time }
+    AgentRolloutState:
+      type: object
+      required: [version, outdated, rollout, blocked]
+      properties:
+        version: { type: string, description: The agent version of the panel, for example "0.5.0". Each agent gets this version. }
+        outdated:
+          type: array
+          description: The servers apart from the panel server with an older agent. The first server updates first.
+          items:
+            type: object
+            required: [id, name, agentVersion, state, inRollout]
+            properties:
+              id: { type: string }
+              name: { type: string }
+              agentVersion: { type: string }
+              state: { type: string }
+              inRollout: { type: boolean, description: False when the server is not healthy or degraded. An update of the agents does not include it. }
+        rollout:
+          description: The last update of the agents. Null when there was none.
+          oneOf:
+            - { $ref: '#/components/schemas/AgentRollout' }
+            - { type: 'null' }
+        blocked: { type: [string, 'null'], description: Why an update cannot start now. Null when an update can start. }
+    AgentRollout:
+      type: object
+      required: [id, toVersion, state, stages, servers, updated, failed, startedAt, finishedAt]
+      properties:
+        id: { type: string }
+        toVersion: { type: string }
+        state: { type: string, enum: [running, paused, done, stopped], description: 'A failure changes `running` to `paused`.' }
+        stages:
+          type: array
+          items:
+            type: object
+            required: [name, servers, state]
+            properties:
+              name: { type: string, description: 'For example "Canary" or "10%".' }
+              servers: { type: integer, description: The number of servers that have the new agent, or failed, at the end of the stage. }
+              state: { type: string, enum: [done, in_progress, waiting] }
+        servers:
+          type: array
+          description: The servers in the order of the update.
+          items:
+            type: object
+            required: [id, name, fromVersion, state, jobId, error]
+            properties:
+              id: { type: string }
+              name: { type: string }
+              fromVersion: { type: string }
+              state:
+                type: string
+                enum: [pending, updating, waiting, done, failed, skipped]
+                description: '`updating`: the job runs. `waiting`: the panel waits for the report of the new agent (10 minutes at most). `skipped`: the server is not in the panel now, or is lost. A skipped server does not pause the update.'
+              jobId: { type: [string, 'null'] }
+              error: { type: [string, 'null'], description: Why the update of the server failed, or why the update skipped it. }
+        updated: { type: integer }
+        failed: { type: integer }
+        startedAt: { type: string, format: date-time }
+        finishedAt: { type: [string, 'null'], format: date-time }
     PanelUpdateState:
       type: object
       required: [currentVersion, release, update, backupUnavailable, blocked]

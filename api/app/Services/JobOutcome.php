@@ -143,8 +143,9 @@ class JobOutcome
             GitHubFeedback::jobFinished($job, $state === JobState::Succeeded);
             // The storage servers and the storage instances of the customers.
             StorageOutcome::jobFinished($job, $state === JobState::Succeeded, $result);
-            // G20: the next stage of an update of the panel.
+            // G20: the next stage of an update of the panel, and of an update of the agents.
             PanelUpdates::jobFinished($job, $state === JobState::Succeeded, $error);
+            AgentRollouts::jobFinished($job, $state === JobState::Succeeded, $error);
             // The visitor statistics of a website are on or off.
             VisitorStats::jobFinished($job, $state === JobState::Succeeded);
             if (in_array($job->action, [AgentAction::SetDnsZones, AgentAction::DeleteDnsZones], true)) {

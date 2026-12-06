@@ -1,0 +1,23 @@
+{
+  "contract": "cf-pack/2",
+  "kind": "database",
+  "slug": "mongodb",
+  "name": "MongoDB",
+  "version": "1.0.0",
+  "publisher": "Example Packs Ltd",
+  "description": "MongoDB database servers. The image starts from the official MongoDB image and adds the program /cf/manage of the contract cf-database/1.",
+  "database": {
+    "contract": "cf-database/1",
+    "port": "27017",
+    "dataDir": "/data/db"
+  },
+  "images": [
+    {
+      "version": "9.0",
+      "ref": "ghcr.io/example/cf-mongodb:9.0",
+      "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000090",
+      "supportEndsAt": "2031-10-31"
+    }
+  ],
+  "x-source": "https://github.com/itbm/cloudfactory/tree/main/plugins/packs/mongodb"
+}

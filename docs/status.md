@@ -578,6 +578,17 @@ one feature. In the list **Where**, put one path on each line.
   - `cli/cmd/cf/dbdumps.go`
   - `docs/databases.md`
 
+- MongoDB example database pack: `plugins/packs/mongodb` adds MongoDB 9.0 as a database pack (`cf-pack/2`, `cf-database/1`) for publishers. The image starts from the official image `mongo` with no MongoDB Shell, and runs a standalone server with access control. At the first start, `cf-start` makes the administrator on a server on 127.0.0.1 only, and the administrator can authenticate only on 127.0.0.1 in the container. The program `/cf/manage` in Go uses the official MongoDB driver: each website user is in the database with its own name and gets the role `read` or `readWrite`, a list in the database `admin` keeps the empty databases, a dump is an archive of `mongodump` with no compression, and a restore loads the archive into a database of any name and replaces each collection immediately before it loads it, also while the website writes. The users have only SCRAM-SHA-256 credentials, also after a password change. `mongod.conf` sets the WiredTiger caches to 256 MB and 100 MB, because `mongod` in the gVisor sandbox does not see the memory limit of the plan. A contract test starts the image as the agent starts a database server, and runs each operation against a real MongoDB server (`test.sh`). The release does not publish the pack, because MongoDB Community Server uses the SSPL. Not done yet: a replica set (transactions and change streams) and sharding. The panel does not show the `authSource` of a user whose name is not the name of the database, and the contract `cf-database/1` gives a pack no way to add it. Not tested on a real server: the image in gVisor with Podman, the memory use of `mongod` under the memory limit of the plan in gVisor, and the agent with the pack
+
+  Where:
+
+  - `plugins/packs/mongodb/Containerfile`
+  - `plugins/packs/mongodb/cf-start`
+  - `plugins/packs/mongodb/mongod.conf`
+  - `plugins/packs/mongodb/manage/main.go`
+  - `plugins/packs/mongodb/test.sh`
+  - `plugins/packs/mongodb/README.md`
+
 - OpenAPI 3.1 document, with a test that compares it to the routes
 
   Where: `openapi/`, `api/tests/Feature/OpenApiTest.php`
@@ -777,6 +788,14 @@ one feature. In the list **Where**, put one path on each line.
   - `api/app/Services/ReleaseChecker.php`
   - `cli/cmd/cf/panel.go`
   - `web/src/features/PanelUpdateCard.tsx`
+
+- An update of the agents of all servers in stages: an administrator selects **Update all agents** on the page **Images and updates**, or runs `cf servers update-agents`. The panel updates the agent of each server apart from the panel server: one server, then 10%, 50% and all servers. A server is complete when its new agent reports the new version. A failure pauses the update. Resume tries the failed servers again, and stop ends the update. Not tested on a real server: an update of the agents of many servers
+
+  Where:
+
+  - `api/app/Services/AgentRollouts.php`
+  - `cli/cmd/cf/agentrollout.go`
+  - `web/src/features/AgentRolloutCard.tsx`
 
 - Account import from cPanel, DirectAdmin, Plesk and HestiaCP (and VestaCP), and from the account export of a different Cloudfactory panel: the agent reads a backup (an upload in parts, or a download from an HTTPS URL) and gives a plan. An administrator selects the parts, and the panel makes the websites, domains, databases with their dumps, cron jobs (turned off), mail domains, mailboxes with their password hashes and messages, aliases, forwarders and DNS records with its own API. The page **Imports**, `cf imports` and `/v1/imports`. Not done yet: CyberPanel and Virtualmin backups, Plesk for Windows backups, and PostgreSQL databases. Not tested on a real server: refer to [imports.md](imports.md#not-tested-on-a-real-server)
 
