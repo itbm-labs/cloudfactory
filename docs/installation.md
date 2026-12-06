@@ -981,8 +981,8 @@ A transfer gives a website to a different customer. The website stays on its ser
 a different server is a different function (see the section above).
 
 An administrator can transfer each website to each customer. A reseller can transfer a website
-of a customer below it to a different customer below it, at all depths. An owner cannot
-transfer a website.
+of a customer below it to a different customer below it, at all depths. The account of the
+reseller is not below it. An owner cannot transfer a website.
 
 The website keeps its ID, its Unix user, its domains, its databases, its backups, its cron
 jobs, its Git source and its uptime checks. These go with the website:
@@ -998,7 +998,13 @@ jobs, its Git source and its uptime checks. These go with the website:
 These do not go with the website:
 
 - The SFTP keys. SFTP goes off. The new customer adds its own keys.
+- The access key of a panel-only website. The website gets a new key, and each user must
+  sign in to the website again.
+- The lists of websites of the team members of the old customer. The website is not in these
+  lists after the transfer.
 - The certificates that the old customer uploaded, and the DNS accounts of the old customer.
+- The container images of the old customer. The panel refuses the transfer of a website that
+  runs one.
 - The named networks of the old customer. The website and its database servers join the
   network `default` of the new customer.
 - The records of the website in a DNS zone that stays with the old customer. They become
@@ -1018,31 +1024,34 @@ Before you transfer a website:
    do transfers.
 2. Make sure that the old customer and the new customer are not suspended. A customer below a
    suspended reseller is also suspended.
-3. Make sure that no other website uses a database server of the website.
-4. Move or remove the databases of the other websites in those database servers.
-5. Make sure that no other website of the old customer has a name in a DNS zone of the website.
-6. Make sure that no other website of the old customer has the name of a mail domain of the
+3. Change the runtime of each website that runs a container image of the old customer to an
+   image of the panel. A container image stays with its customer. This also applies to the
+   staging copies and the previews.
+4. Make sure that no other website uses a database server of the website.
+5. Move or remove the databases of the other websites in those database servers.
+6. Make sure that no other website of the old customer has a name in a DNS zone of the website.
+7. Make sure that no other website of the old customer has the name of a mail domain of the
    website.
-7. Transfer those other websites first, or remove their domains.
-8. Make sure that each alias and its mailbox go together, or stay together. Change or remove
+8. Transfer those other websites first, or remove their domains.
+9. Make sure that each alias and its mailbox go together, or stay together. Change or remove
    an alias that sends to a mailbox on the other side. A forwarder can stay.
-9. Move a DNS zone at a DNS account of the old customer to the DNS servers of the panel. A
-   DNS account stays with its customer.
-10. Stop the zone transfers of each DNS zone that goes with the website. The new customer can
+10. Move a DNS zone at a DNS account of the old customer to the DNS servers of the panel. A
+    DNS account stays with its customer.
+11. Stop the zone transfers of each DNS zone that goes with the website. The new customer can
     set them up again.
-11. Make sure that the mail domains of the website are on the mail server of the new customer.
+12. Make sure that the mail domains of the website are on the mail server of the new customer.
     A customer has all its mail domains on one server.
-12. Make sure that the plan of the new customer has the room for the websites, the database
+13. Make sure that the plan of the new customer has the room for the websites, the database
     servers, the mailboxes, the mail storage and the DNS zones that go with the website. The
     plans of the resellers above the new customer must also have the room.
-13. Make sure that the new plan of each database server allows the number of its databases.
-14. Make sure that the plans include the features that the website uses, for example WordPress,
+14. Make sure that the new plan of each database server allows the number of its databases.
+15. Make sure that the plans include the features that the website uses, for example WordPress,
     deploys from Git, staging copies, email and DNS.
-15. Wait until all changes of the website, its database servers, its mail and its DNS zones are
+16. Wait until all changes of the website, its database servers, its mail and its DNS zones are
     complete. The website must run or be stopped.
-16. Wait until each backup or restore of a mailbox that goes with the website is complete.
-17. Close the terminal sessions of the website.
-18. Wait until the imports of the old customer and the sign-ins of the database tool to the
+17. Wait until each backup or restore of a mailbox that goes with the website is complete.
+18. Close the terminal sessions of the website.
+19. Wait until the imports of the old customer and the sign-ins of the database tool to the
     database servers are complete.
 
 To transfer a website:

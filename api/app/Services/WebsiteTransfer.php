@@ -51,8 +51,10 @@ use Illuminate\Validation\ValidationException;
  *
  * The rows that hang on the website go with it: domains, databases, database users, backups,
  * cron jobs, the Git source, uptime checks, releases and the command log. The website leaves the
- * named networks of the old customer (Website::booted). The SFTP keys of the old customer and
- * its open usage alerts go. The certificates and the DNS accounts stay with the old customer.
+ * named networks of the old customer (Website::booted). The SFTP keys of the old customer, its
+ * open usage alerts, the lists of websites of its team members and the access key of a
+ * panel-only website go. The certificates, the DNS accounts and the container images stay with
+ * the old customer.
  * The records of the website in a DNS zone that stays become records of the old customer.
  *
  * After the transaction, the agents get SetDatabaseServer and SetRuntime with "transfer": the
@@ -300,6 +302,11 @@ class WebsiteTransfer
                     .' Wait until the current change is complete.']);
             }
             self::requireFeature($each->server->name, $each->server->hasAgentFeature(self::FEATURE));
+            // A container image of a customer, and its sign-in to the registry, are only for the
+            // websites of that customer (docs/container-images.md). The image stays.
+            if ($each->image?->ofCustomer()) {
+                throw ValidationException::withMessages(['website' => "The website {$each->name} runs the container image {$each->image->name} of {$from->name}. A container image stays with its customer. Change the runtime of the website to an image of the panel first."]);
+            }
         }
         if (TerminalSession::whereIn('website_id', $ids)->active()->exists()) {
             throw ValidationException::withMessages(['website' => 'A terminal session of this website is open. Close it, or wait until it ends.']);
@@ -692,6 +699,9 @@ class WebsiteTransfer
         // The jobs of the website are its history. The new customer sees them, the old one does not.
         AgentJob::where(fn ($q) => $q->whereIn('website_id', $ids)->orWhereIn('database_server_id', $servers)->orWhereIn('dns_zone_id', $moving['zones']->pluck('id')))
             ->update(['customer_id' => $to->id]);
+        // A member of the old customer with a list of websites must not get the website again
+        // when it comes back to the old customer later.
+        DB::table('user_websites')->whereIn('website_id', $ids)->delete();
         // The new customer gets new alerts when a resource is still near its limit.
         UsageAlert::where('customer_id', $from->id)->whereNull('resolved_at')
             ->where(fn ($q) => $q->where(fn ($q) => $q->where('subject_type', UsageAlert::WEBSITE)->whereIn('subject_id', $ids))
@@ -702,19 +712,23 @@ class WebsiteTransfer
 
     /**
      * Gives one website to the new customer, with its plan, and makes its jobs. The SFTP keys
-     * are keys of the old customer, so SFTP goes off until the new customer adds its keys.
+     * are keys of the old customer, so SFTP goes off until the new customer adds its keys. The
+     * users of the old customer have access cookies of a panel-only website, so the website
+     * gets a new access key (WebsiteAccess).
      *
      * @return list<AgentJob>
      */
     private function moveWebsite(Website $website, Customer $to, Plan $plan): array
     {
         $sftp = $website->sftp_enabled || ! empty($website->sftp_keys);
+        $edge = WebsiteEdge::of($website);
         $website->update([
             'customer_id' => $to->id,
             'plan_id' => $plan->id,
             // SetRuntime gives the agent only the PHP extensions that the new plan allows.
             'extensions' => array_values(array_intersect($website->extensions, $plan->php_extensions)),
             ...($sftp ? ['sftp_enabled' => false, 'sftp_keys' => [], 'sftp_closed_by_suspension' => false] : []),
+            ...($edge['access']['key'] !== null ? ['edge' => [...$edge, 'access' => WebsiteAccess::withNewKey($website)]] : []),
         ]);
         $newPlan = $website->wasChanged('plan_id');
         $website->setRelation('customer', $to);
@@ -736,6 +750,14 @@ class WebsiteTransfer
                 'enabled' => false,
                 'authorizedKeys' => [],
             ], 'Remove the SFTP keys of the old customer', $website);
+        }
+        // SetRuntime does not change the edge route of a stopped website. The page of the stop
+        // gets the brand of the new customer, and the edge proxy gets the new access key.
+        if ($website->status === WebsiteStatus::Stopped && $website->isPublic()) {
+            $jobs[] = $this->jobs->dispatch($website->server, AgentAction::SetWebsiteEdge, [
+                'websiteId' => $website->id,
+                'unixUser' => $website->unix_user,
+            ], 'Set the pages of the website', $website);
         }
 
         return $jobs;

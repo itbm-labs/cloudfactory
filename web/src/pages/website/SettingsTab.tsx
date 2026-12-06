@@ -86,8 +86,9 @@ export function SettingsTab({ website }: { website: Website }) {
         </div>
       </Card>
       <MaintenanceCard website={website} />
-      {/* G33: an administrator, or a reseller, gives the website to a different customer. */}
-      {(isAdmin || state.session.user.role === "reseller") && (
+      {/* G33: an administrator, or a reseller, gives the website to a different customer. A
+          reseller transfers only the websites of the customers below it. */}
+      {(isAdmin || (state.session.user.role === "reseller" && website.customerId !== state.session.contextId)) && (
         <Card title="Customer">
           <div className="card-body">
             <p>This website is a website of <strong>{state.customers.find((c) => c.id === website.customerId)?.name ?? "a customer"}</strong>.</p>

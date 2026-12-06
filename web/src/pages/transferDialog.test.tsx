@@ -49,9 +49,9 @@ describe("the transfer of a website to a different customer", () => {
     fireEvent.click(screen.getByRole("button", { name: "Transfer to a different customer" }));
     const dialog = screen.getByRole("dialog");
 
-    // The reseller sees only the other customers that it controls, and the reseller itself.
+    // The reseller sees only the other customers below it, not its own account.
     expect(within(dialog).getAllByRole("option").filter((o) => o.closest("select") === within(dialog).getByLabelText("New customer")).map((o) => o.textContent))
-      .toEqual(["Harbour Books", "Northwind Agency · reseller"]);
+      .toEqual(["Harbour Books"]);
     // The user reads what goes with the website.
     await waitFor(() => expect(dialog.textContent).toContain("The database server mariadb-1 goes with it."));
     expect(dialog.textContent).toContain("The mail domain goes with it, with its mailboxes and aliases: cornerbakery.example.org.");
@@ -66,6 +66,11 @@ describe("the transfer of a website to a different customer", () => {
     expect(api.changes.find((c) => c.path === `/websites/${site.id}/transfer`)).toEqual({ method: "POST", path: `/websites/${site.id}/transfer`, body: { customerId: customer("Harbour Books").id } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Done" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  it("is not for a website in the account of the reseller", async () => {
+    await open("reseller", "northwind.example.com");
+    expect(screen.queryByRole("button", { name: "Transfer to a different customer" })).toBeNull();
   });
 
   it("sends the plan and shows the error of the API at its field", async () => {

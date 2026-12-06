@@ -194,7 +194,12 @@ class WordPressController extends Controller
         abort_if($website->status !== WebsiteStatus::Running, 409, 'The website does not run. Start it before you run a WP-CLI command.');
         WordPress::checkWebsite($website);
         $args = array_map(fn ($a) => is_scalar($a) ? (string) $a : "\0", array_values($data['args']));
-        $command = WordPress::run($website, $args, Audit::actorId($request));
+        $command = DB::transaction(function () use ($request, $website, $args) {
+            // A transfer of the website can give it a different customer (WebsiteTransfer).
+            WebsiteTransfer::refuseNewCustomer($website);
+
+            return WordPress::run($website, $args, Audit::actorId($request));
+        });
         Audit::record($request, 'Ran WP-CLI command', "{$website->name}: {$command->command}", $website->customer_id);
 
         return response()->json(['command' => $this->presentCommands($request, collect([$command->load('user')]))[0], 'job' => new JobResource(AgentJob::findOrFail($command->agent_job_id))], 202);

@@ -44,8 +44,9 @@ export async function transferWebsite(websiteId: string, customerId: string, pla
 }
 
 /**
- * The customers that can get the website: not its customer, and not a suspended customer. A
- * customer below a suspended reseller is suspended too (Customer::isSuspended in the API).
+ * The customers that can get the website: not its customer, not a suspended customer, and not
+ * the account of the reseller. A customer below a suspended reseller is suspended too
+ * (Customer::isSuspended in the API). A reseller transfers only between the customers below it.
  */
 export function transferTargets(state: State, website: Website): Customer[] {
   const byId = new Map(state.customers.map((c) => [c.id, c]));
@@ -57,7 +58,8 @@ export function transferTargets(state: State, website: Website): Customer[] {
     }
     return false;
   };
-  return state.customers.filter((c) => c.id !== website.customerId && !suspended(c)).sort((a, b) => a.name.localeCompare(b.name));
+  const own = state.session.user.role === "reseller" ? state.session.contextId : undefined;
+  return state.customers.filter((c) => c.id !== website.customerId && c.id !== own && !suspended(c)).sort((a, b) => a.name.localeCompare(b.name));
 }
 
 /**

@@ -37,6 +37,9 @@ class WebsiteTransferController extends Controller
         $website = $this->findWebsite($request, $id);
         $to = Customer::with('plan')->findOrFail($data['customerId']);
         abort_unless($user->canSeeCustomer($to->id), 403, 'You can transfer a website only to a customer that you control.');
+        // The account of the reseller is not below it. Its plans come from its provider.
+        abort_if(! $user->isAdministrator() && in_array($user->customer_id, [$website->customer_id, $to->id], true), 403,
+            'A reseller can transfer a website only between the customers below it.');
         $from = $website->customer;
         [$plan, $moving] = $this->transfer->prepare($user, $website, $to, $data['planId'] ?? null);
         // A transfer moves the data of more areas than the websites.
