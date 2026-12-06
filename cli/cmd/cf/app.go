@@ -431,7 +431,8 @@ Usage:
   cf customers list
   cf customers create --name NAME --email EMAIL --plan ID [--role owner|reseller] [--with-user]
                        --with-user also makes a user with the email of the customer, and shows a temporary password.
-  cf customers set ID [--plan ID] [--suspend | --unsuspend]
+  cf customers set ID [--plan ID] [--allowed-plans ID[,ID]] [--suspend | --unsuspend]
+                       --allowed-plans sets the plans that a reseller can give. Give "" to remove all.
   cf imports list
   cf imports create --customer CUSTOMER --server SERVER (--file FILE | --url URL)
                        Reads a cPanel, DirectAdmin, Plesk or HestiaCP backup, or a Cloudfactory account export.

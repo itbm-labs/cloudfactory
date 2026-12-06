@@ -487,13 +487,13 @@ func (a *app) sftp(ctx context.Context, sub string, args []string) error {
 func (a *app) customers(ctx context.Context, sub string, args []string) error {
 	switch sub {
 	case "list", "ls":
-		return a.list(ctx, "/customers", nil, []string{"name", "email", "role", "planId", "suspended", "id"})
+		return a.list(ctx, "/customers", nil, []string{"name", "email", "role", "resellerName", "planId", "suspended", "id"})
 	case "create":
 		fs := flag.NewFlagSet("create", flag.ContinueOnError)
 		name := fs.String("name", "", "the name of the customer")
 		email := fs.String("email", "", "the email address")
 		plan := fs.String("plan", "", "the plan ID")
-		role := fs.String("role", "owner", "owner or reseller")
+		role := fs.String("role", "owner", "owner or reseller. A reseller adds the customer directly below itself")
 		// Audit finding B5: the panel sends no email, so it makes the first user here.
 		withUser := fs.Bool("with-user", false, "also make a user with the email of the customer")
 		if err := fs.Parse(args); err != nil {
@@ -523,6 +523,7 @@ func (a *app) customers(ctx context.Context, sub string, args []string) error {
 		}
 		fs := flag.NewFlagSet("set", flag.ContinueOnError)
 		plan := fs.String("plan", "", "a plan ID")
+		allowed := fs.String("allowed-plans", "", "the plans that a reseller can give, as plan IDs separated by commas. An empty value removes all")
 		suspend := fs.Bool("suspend", false, "suspend the customer. The panel stops its websites.")
 		unsuspend := fs.Bool("unsuspend", false, "lift the suspension")
 		if err := fs.Parse(args[1:]); err != nil {
@@ -532,6 +533,19 @@ func (a *app) customers(ctx context.Context, sub string, args []string) error {
 		if *plan != "" {
 			body["planId"] = *plan
 		}
+		// An empty --allowed-plans sends an empty list, which removes all allowed plans
+		// (docs/resellers.md#plans).
+		fs.Visit(func(f *flag.Flag) {
+			if f.Name == "allowed-plans" {
+				ids := []string{}
+				for _, id := range strings.Split(*allowed, ",") {
+					if id = strings.TrimSpace(id); id != "" {
+						ids = append(ids, id)
+					}
+				}
+				body["allowedPlanIds"] = ids
+			}
+		})
 		if *suspend || *unsuspend {
 			if *suspend && *unsuspend {
 				return errors.New("give --suspend or --unsuspend, not both")
@@ -539,7 +553,7 @@ func (a *app) customers(ctx context.Context, sub string, args []string) error {
 			body["suspended"] = *suspend
 		}
 		if len(body) == 0 {
-			return errors.New("give --plan, --suspend or --unsuspend")
+			return errors.New("give --plan, --allowed-plans, --suspend or --unsuspend")
 		}
 		if err := a.api.Do(ctx, http.MethodPatch, "/customers/"+url.PathEscape(args[0]), nil, body, nil); err != nil {
 			return err
