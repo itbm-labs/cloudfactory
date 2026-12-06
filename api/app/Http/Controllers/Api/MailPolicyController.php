@@ -43,6 +43,7 @@ class MailPolicyController extends Controller
         self::refuseChange($domain);
         $to = $data['localPart'];
         $job = Mail::locked($domain->customer, function () use ($domain, $to) {
+            Mail::refuseNewCustomer($domain, 'mailDomainId');
             $from = $domain->refresh()->catch_all;
             Mail::refuseOpenChange($domain, 'mailDomainId', 'mail domain');
             if ($to !== null) {
@@ -87,11 +88,7 @@ class MailPolicyController extends Controller
         self::refuseChange($domain);
         $senders = array_values($data['senders']);
         [$rules, $job] = Mail::locked($domain->customer, function () use ($domain, $data, $senders) {
-            // A transfer of a website can give the mail domain to a different customer. The lock
-            // on the customer waits for it (WebsiteTransfer).
-            if (MailDomain::whereKey($domain->id)->value('customer_id') !== $domain->customer_id) {
-                throw ValidationException::withMessages(['mailDomainId' => 'The mail domain went to a different customer. Reload the page and try again.']);
-            }
+            Mail::refuseNewCustomer($domain, 'mailDomainId');
             Mail::refuseOpenChange($domain, 'mailDomainId', 'mail domain');
             $mailbox = null;
             if (($data['mailboxId'] ?? null) !== null) {
@@ -124,6 +121,7 @@ class MailPolicyController extends Controller
         self::refuseInactive($domain);
         $target = $rule->address().' '.$rule->action.' '.$rule->sender;
         $job = Mail::locked($domain->customer, function () use ($domain, $rule) {
+            Mail::refuseNewCustomer($rule, 'mailDomainId');
             Mail::refuseOpenChange($domain, 'mailDomainId', 'mail domain');
             $removed = Arr::only($rule->getAttributes(), ['id', 'customer_id', 'mail_domain_id', 'mailbox_id', 'sender', 'action', 'created_at']);
             $rule->delete();

@@ -157,7 +157,12 @@ class DeployController extends Controller
         if ($this->source($website)->usesGitHubApp()) {
             throw ValidationException::withMessages(['trigger' => 'This website gets the events of GitHub from the GitHub App. It has no webhook address of its own.']);
         }
-        $this->source($website)->update(GitSource::newWebhook());
+        DB::transaction(function () use ($website) {
+            // The reply has the new address and secret. A transfer of the website can give it a
+            // different customer and a new webhook at the same time (WebsiteTransfer).
+            WebsiteTransfer::refuseNewCustomer($website, 'trigger');
+            GitSource::where('website_id', $website->id)->firstOrFail()->update(GitSource::newWebhook());
+        });
         Audit::record($request, 'Changed webhook address', $website->name, $website->customer_id);
 
         return response()->json(self::resource($request, $website->refresh()));

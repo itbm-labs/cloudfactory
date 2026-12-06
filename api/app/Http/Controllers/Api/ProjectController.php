@@ -399,12 +399,21 @@ class ProjectController extends Controller
     {
         $rows = [];
         foreach ($changes as $row) {
-            $rows[$row[0]->id] = $row;
+            // A website that went to a different customer left the project (WebsiteTransfer).
+            if ($row[0]->customer_id === $customer->id) {
+                $rows[$row[0]->id] = $row;
+            }
         }
         $ids = array_keys($rows);
         $sources = Preview::where(fn (Builder $q) => $q->whereIn('website_id', [...$ids, ...$more])->orWhereIn('preview_website_id', $ids))->distinct()->pluck('website_id');
         foreach (Website::whereIn('id', $sources)->orderBy('name')->get() as $source) {
-            foreach (Previews::realign($source) as [$site, $before, $after]) {
+            // A transfer can give the website and its previews to a different customer at the
+            // same time. The lock waits for it. Then the previews left the project with their
+            // website, and they stay as the transfer left them.
+            if (Website::whereKey($source->id)->lockForUpdate()->value('customer_id') !== $customer->id) {
+                continue;
+            }
+            foreach (Previews::realign($source->refresh()) as [$site, $before, $after]) {
                 $rows[$site->id] = [$site, $rows[$site->id][1] ?? $before, $after];
             }
         }

@@ -1373,39 +1373,47 @@ Before you transfer a website:
    image of the panel. A container image stays with its customer. This also applies to the
    staging copies and the previews.
 4. Connect each Git source that deploys from a GitHub account of the old customer with a
-   deploy key, or disconnect it. A GitHub account stays with its customer.
+   deploy key, or disconnect it. A GitHub account stays with its customer. During the
+   transfer, each preview gets the Git source of its website again.
 5. Remove the secret references of the websites and of their Git sources. A secret manager
-   account stays with its customer.
+   account stays with its customer. A preview that gets the environment variables of its
+   website also gets its secret references again during the transfer.
 6. Remove the credentials of the old customer from the environment variables and the build
-   secrets of the websites, for example an S3 key. They go with the website.
+   secrets of the websites, for example an S3 key. They go with the website. A preview that
+   gets the environment variables of its website also gets them again during the transfer.
 7. Make sure that no other website uses a database server of the website.
 8. Move or remove the databases of the other websites in those database servers.
-9. Make sure that no other website of the old customer has a name in a DNS zone of the website.
-10. Make sure that no other website of the old customer has the name of a mail domain of the
+9. Make sure that no deleted website of the old customer had databases in those database
+   servers. A restore of a deleted website makes its databases again in the same database
+   servers.
+10. Restore that deleted website, and move or remove its databases. Or wait until the panel
+    removes the backups of the deleted website.
+11. Make sure that no other website of the old customer has a name in a DNS zone of the website.
+12. Make sure that no other website of the old customer has the name of a mail domain of the
     website.
-11. Transfer those other websites first, or remove their domains.
-12. Make sure that each alias and its mailbox go together, or stay together. Change or remove
+13. Transfer those other websites first, or remove their domains.
+14. Make sure that each alias and its mailbox go together, or stay together. Change or remove
     an alias that sends to a mailbox on the other side. A forwarder can stay.
-13. Restore each deleted mailbox of the mail domains that the old customer needs again.
-14. Move a DNS zone at a DNS account of the old customer to the DNS servers of the panel. A
+15. Restore each deleted mailbox of the mail domains that the old customer needs again.
+16. Move a DNS zone at a DNS account of the old customer to the DNS servers of the panel. A
     DNS account stays with its customer.
-15. Stop the zone transfers of each DNS zone that goes with the website. The new customer can
+17. Stop the zone transfers of each DNS zone that goes with the website. The new customer can
     set them up again.
-16. Make sure that the mail domains of the website are on the mail server of the new customer.
+18. Make sure that the mail domains of the website are on the mail server of the new customer.
     A customer has all its mail domains on one server.
-17. Make sure that the plan of the new customer has the room for the websites, the websites
+19. Make sure that the plan of the new customer has the room for the websites, the websites
     with an app, the database servers, the mailboxes, the mail storage and the DNS zones that
     go with the website. The plans of the resellers above the new customer must also have the
     room.
-18. Make sure that the new plan of each database server allows the number of its databases.
-19. Make sure that the plans include the features that the website uses, for example WordPress,
+20. Make sure that the new plan of each database server allows the number of its databases.
+21. Make sure that the plans include the features that the website uses, for example WordPress,
     deploys from Git, staging copies, visitor statistics, email and DNS.
-20. Wait until all changes of the website, its database servers, its mail and its DNS zones are
+22. Wait until all changes of the website, its database servers, its mail and its DNS zones are
     complete. The website must run or be stopped.
-21. Complete each restore of the website from the deleted websites.
-22. Wait until each backup or restore of a mailbox that goes with the website is complete.
-23. Close the terminal sessions of the website.
-24. Wait until the imports of the old customer and the sign-ins of the database tool to the
+23. Complete each restore of the website from the deleted websites.
+24. Wait until each backup or restore of a mailbox that goes with the website is complete.
+25. Close the terminal sessions of the website.
+26. Wait until the imports of the old customer and the sign-ins of the database tool to the
     database servers are complete.
 
 To transfer a website:

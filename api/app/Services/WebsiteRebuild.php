@@ -216,6 +216,12 @@ final class WebsiteRebuild
             if (! $db || ! in_array($db->server?->state, Server::WORKING, true)) {
                 throw ValidationException::withMessages(['website' => "The database server of {$item['name']} is gone or not available. The panel cannot restore this website."]);
             }
+            // The data of the customer never goes into a database server of a different customer.
+            // A transfer refuses a database server with the databases of a deleted website
+            // (WebsiteTransfer), so this is a second check.
+            if ($db->customer_id !== $deleted->customer_id) {
+                throw ValidationException::withMessages(['website' => "The database server of {$item['name']} is a database server of a different customer now. The panel cannot restore this website."]);
+            }
             $servers[$db->id] = $db;
         }
         app(Hooks::class)->check('website.creating', [

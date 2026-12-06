@@ -45,10 +45,12 @@ use App\Models\WordPressSite;
 use App\Services\EdgePages;
 use App\Services\JobDispatcher;
 use App\Services\JobOutcome;
+use App\Services\Mail;
 use App\Services\Plugins\Outbound;
 use App\Services\Projects\Variables;
 use App\Services\WebsiteAccess;
 use App\Services\WebsiteEdge;
+use App\Services\WebsiteRebuild;
 use App\Services\WebsiteTransfer;
 use App\Services\WordPress;
 use Illuminate\Http\Client\Request as HttpRequest;
@@ -503,6 +505,95 @@ class WebsiteTransferTest extends TestCase
         $this->transfer($this->stranger)->assertAccepted();
     }
 
+    public function test_the_previews_get_the_current_settings_of_their_website(): void
+    {
+        $this->actingWith($this->user());
+        $vault = $this->vault();
+        $storage = StorageInstance::create(['customer_id' => $this->bottom->id, 'server_id' => $this->web->id, 'port' => 18000, 'limits' => ['vcpus' => 1, 'memoryBytes' => 512 * 1024 ** 2, 'diskBytes' => 1024 ** 3], 'status' => 'running']);
+        StorageKey::create(['customer_id' => $this->bottom->id, 'storage_instance_id' => $storage->id, 'name' => 'shop-uploads', 'access_key' => 'CFAKBOTTOM0000000001', 'secret_key' => 'secret', 'status' => StorageKey::ACTIVE, 'version' => 1]);
+        // The preview has copies of the settings of shop.example from its last deploy: a GitHub
+        // account, secret references and an S3 key of Bottom.
+        $installation = $this->githubInstallation($this->githubApp(), $this->bottom);
+        $source = $this->githubSource($this->website, $installation, ['previews' => true, 'preview_domain' => 'shop.example']);
+        $preview = $this->website($this->bottom, $this->web, $this->website->image, 'pr-3.shop.example', ['environment' => ['APP_ENV' => 'preview', 'AWS_ACCESS_KEY_ID' => 'CFAKBOTTOM0000000001']]);
+        Preview::create(['website_id' => $this->website->id, 'preview_website_id' => $preview->id, 'number' => 3, 'branch' => 'feature']);
+        $copy = $this->githubSource($preview, $installation, ['branch' => 'feature', 'trigger' => GitSource::MANUAL]);
+        SecretRef::create(['secret_account_id' => $vault->id, 'website_id' => $preview->id, 'name' => 'DB_PASSWORD', 'path' => 'shop', 'key' => 'password']);
+        SecretRef::create(['secret_account_id' => $vault->id, 'git_source_id' => $copy->id, 'name' => 'NPM_TOKEN', 'path' => 'shop', 'key' => 'npm']);
+        // Then the owner connected shop.example with a deploy key, and removed its references
+        // and the variable.
+        $source->update(['repository' => 'git@git.example.com:bottom/shop.git', 'github_installation_id' => null, 'github_repository_id' => null, 'github_repository' => null]);
+        $this->website->update(['environment' => ['APP_ENV' => 'production']]);
+        AgentJob::query()->update(['state' => JobState::Succeeded->value]);
+
+        // A preview that does not get the variables of its website keeps its own variables.
+        $this->transfer($this->stranger)->assertJsonValidationErrors(['website' => 'The variable AWS_ACCESS_KEY_ID of the website pr-3.shop.example has the access key ID of the S3 key shop-uploads of Bottom. An S3 key stays with its customer. Remove the variable first.']);
+        $source->update(['preview_environment' => true]);
+
+        $this->transfer($this->stranger)->assertAccepted()->assertJsonPath('moved.websites', ['shop.example', 'pr-3.shop.example']);
+        // The preview has the current settings of its website, with no account of Bottom.
+        $copy->refresh();
+        $this->assertSame(['git@git.example.com:bottom/shop.git', null, null], [$copy->repository, $copy->github_installation_id, $copy->github_repository]);
+        $this->assertSame([$this->stranger->id, ['APP_ENV' => 'production']], [$preview->fresh()->customer_id, $preview->fresh()->variables()]);
+        $this->assertFalse(SecretRef::exists());
+    }
+
+    public function test_a_database_server_with_the_databases_of_a_deleted_website_stays(): void
+    {
+        Setting::put('backup_policy', ['daily' => 7, 'weekly' => 4, 'monthly' => 6, 'time' => '03:00', 'target' => 's3:s3.example.com/bucket']);
+        $this->actingWith($this->user());
+        // Bottom deleted the website blog.example. It had a database in the database server of shop.example.
+        $blog = $this->website($this->bottom, $this->web, $this->website->image, 'blog.example');
+        Database::create(['website_id' => $blog->id, 'engine' => 'mariadb', 'name' => $blog->unix_user.'_blog', 'database_server_id' => $this->databaseServer->id]);
+        Snapshot::create(['website_id' => $blog->id, 'kind' => 'scheduled', 'restic_id' => str_repeat('b', 64), 'server_id' => $this->web->id, 'part' => Snapshot::WEBSITE, 'size_bytes' => 1, 'databases' => [], 'mailboxes' => []]);
+        WebsiteRebuild::recordDeleted($blog);
+        $blog->delete();
+        $deleted = DeletedWebsite::findOrFail($blog->id);
+
+        // A restore makes the database again in the same database server.
+        $this->transfer($this->stranger)->assertJsonValidationErrors(['website' => 'The database server shop-db also has databases of the deleted website blog.example. A restore of that website makes them again in this database server. '
+            ."A database server goes with the website only when no other website uses it. Restore that website, then move or remove its databases. Or wait until the panel removes its backups on {$deleted->remove_after->toDateString()}."]);
+        $this->assertSame($this->bottom->id, $this->databaseServer->fresh()->customer_id);
+        // A restore never puts the data of a customer in a database server of a different customer.
+        $this->databaseServer->update(['customer_id' => $this->stranger->id]);
+        $this->postJson("/api/v1/deleted-websites/{$deleted->id}/restore")
+            ->assertJsonValidationErrors(['website' => "The database server of {$blog->unix_user}_blog is a database server of a different customer now. The panel cannot restore this website."]);
+        $this->assertFalse(Website::whereKey($blog->id)->exists());
+        $this->databaseServer->update(['customer_id' => $this->bottom->id]);
+
+        // Nobody can restore the website when the panel removes its backups.
+        $deleted->update(['remove_after' => now()->subMinute()]);
+        $this->transfer($this->stranger)->assertAccepted();
+    }
+
+    public function test_a_project_change_that_read_the_website_before_a_transfer_does_not_move_its_previews(): void
+    {
+        $project = Project::create(['customer_id' => $this->bottom->id, 'name' => 'Shop', 'environment' => ['API_KEY' => 'bottom-secret']]);
+        $production = $project->environments()->create(['name' => 'production']);
+        $staging = $project->environments()->create(['name' => 'staging']);
+        $this->website->update(['project_environment_id' => $production->id]);
+        $this->website->gitSource()->create(['repository' => 'git@git.example.com:bottom/shop.git', 'branch' => 'main', 'public_key' => 'ssh-ed25519 AAAAold bottom', 'private_key' => 'old-private-key',
+            'build_commands' => [], 'secrets' => [], 'previews' => true, 'preview_domain' => 'shop.example'] + GitSource::newWebhook());
+        $preview = $this->website($this->bottom, $this->web, $this->website->image, 'pr-3.shop.example');
+        Preview::create(['website_id' => $this->website->id, 'preview_website_id' => $preview->id, 'number' => 3, 'branch' => 'feature']);
+        AgentJob::query()->update(['state' => JobState::Succeeded->value]);
+        $this->actingWith($this->user(Role::Owner, $this->bottom));
+        $transferred = false;
+        Website::retrieved(function (Website $read) use (&$transferred) {
+            if (! $transferred && $read->id === $this->website->id) {
+                $transferred = true;
+                app(WebsiteTransfer::class)->run(Website::findOrFail($read->id), $this->stranger, null);
+            }
+        });
+
+        // A new environment "preview" gets the previews of the websites of the project. The
+        // website and its preview left the project with the transfer.
+        $this->patchJson("/api/v1/project-environments/{$staging->id}", ['name' => 'preview'])->assertOk();
+        $this->assertTrue($transferred);
+        $this->assertSame([null, null], [$this->website->fresh()->project_environment_id, $preview->fresh()->project_environment_id]);
+        $this->assertFalse(AgentJob::where('website_id', $preview->id)->where('title', 'Apply environment variables')->exists());
+    }
+
     public function test_the_log_forwarders_and_the_deleted_mailboxes_of_the_old_customer_go(): void
     {
         $this->actingWith($this->user());
@@ -779,7 +870,8 @@ class WebsiteTransferTest extends TestCase
     /**
      * The method, the path below the website, the body and the field of the error. {database},
      * {environment} and {account} are a database, an environment of a project and a secret
-     * manager account of the old customer.
+     * manager account of the old customer. The website has a Git source for the paths below
+     * "deploy/" and for "previews".
      *
      * @return array<string, array{0: string, 1: string, 2: array<string, mixed>, 3: string}>
      */
@@ -792,6 +884,8 @@ class WebsiteTransferTest extends TestCase
             'a database user' => ['POST', 'database-users', ['engine' => 'mariadb', 'name' => 'app'], 'name'],
             'a database export' => ['POST', 'databases/{database}/dumps', [], 'database'],
             'deploy settings' => ['PUT', 'deploy', ['repository' => 'git@git.example.com:bottom/shop.git', 'branch' => 'main'], 'repository'],
+            'a new webhook' => ['POST', 'deploy/webhook', [], 'trigger'],
+            'preview settings' => ['PUT', 'previews', ['enabled' => false, 'copyEnvironment' => true], 'enabled'],
             'a project' => ['PUT', 'project', ['environmentId' => '{environment}'], 'environmentId'],
             'secret references' => ['PATCH', 'secret-references', ['references' => ['DB_PASSWORD' => ['accountId' => '{account}', 'path' => 'shop', 'key' => 'password']]], 'references'],
             'visitor statistics' => ['PUT', 'visitor-stats', ['enabled' => false], 'enabled'],
@@ -812,16 +906,23 @@ class WebsiteTransferTest extends TestCase
             'name' => 'other-db', 'port' => 3307, 'status' => DatabaseServer::RUNNING, 'limits' => ['vcpus' => 1, 'memoryBytes' => 1024 ** 3, 'diskBytes' => 5 * 1024 ** 3]]);
         $body += $path === 'database-users' ? ['databaseServerId' => $other->id] : [];
         $environment = Project::create(['customer_id' => $this->bottom->id, 'name' => 'Shop'])->environments()->create(['name' => 'production']);
+        if (str_starts_with($path, 'deploy/') || $path === 'previews') {
+            $this->website->gitSource()->create(['repository' => 'git@git.example.com:bottom/shop.git', 'branch' => 'main', 'public_key' => 'ssh-ed25519 AAAAold bottom', 'private_key' => 'old-private-key',
+                'build_commands' => [], 'secrets' => []] + GitSource::newWebhook());
+        }
         $values = ['{database}' => Database::sole()->id, '{environment}' => $environment->id, '{account}' => $this->vault()->id];
         $path = strtr($path, $values);
         $body = json_decode(strtr(json_encode($body), $values), true);
         $this->web->update(['agent_features' => ['transfers', WordPress::FEATURE]]);
         $this->actingWith($this->user(Role::Owner, $this->bottom));
         $transferred = false;
-        Website::retrieved(function (Website $read) use (&$transferred) {
+        $source = fn () => GitSource::where('website_id', $this->website->id)->first()?->only(['webhook_token_hash', 'webhook_secret', 'preview_environment']);
+        $renewed = null;
+        Website::retrieved(function (Website $read) use (&$transferred, &$renewed, $source) {
             if (! $transferred && $read->id === $this->website->id) {
                 $transferred = true;
                 app(WebsiteTransfer::class)->run(Website::findOrFail($read->id), $this->stranger, null);
+                $renewed = $source();
             }
         });
 
@@ -831,9 +932,10 @@ class WebsiteTransferTest extends TestCase
         $this->assertSame($this->stranger->id, $this->website->fresh()->customer_id);
         $this->assertFalse(AgentJob::where('customer_id', $this->bottom->id)->whereIn('action', [AgentAction::OpenTerminal->value, AgentAction::RunCommand->value, AgentAction::RunWpCli->value,
             AgentAction::SetDatabaseUser->value, AgentAction::ExportDatabase->value, AgentAction::SetRuntime->value, AgentAction::SetVisitorStats->value])->exists());
-        // The request did not link the website to data of the old customer.
-        $website = $this->website->fresh();
-        $this->assertSame([null, null, false], [$website->project_environment_id, $website->gitSource, SecretRef::exists()]);
+        // The request did not link the website to data of the old customer, and the old
+        // customer did not get the webhook that the transfer made for the new customer.
+        $this->assertSame([null, false], [$this->website->fresh()->project_environment_id, SecretRef::exists()]);
+        $this->assertSame($renewed, $source());
     }
 
     public function test_a_project_change_of_a_database_server_that_went_to_a_different_customer_stops(): void
@@ -852,5 +954,63 @@ class WebsiteTransferTest extends TestCase
             ->assertJsonValidationErrors(['environmentId' => 'The database server went to a different customer. Reload the page and try again.']);
         $this->assertTrue($transferred);
         $this->assertSame([$this->stranger->id, null], [$this->databaseServer->fresh()->customer_id, $this->databaseServer->fresh()->project_environment_id]);
+    }
+
+    /**
+     * The method, the path, the body and the field of the error. {domain}, {mailbox}, {alias}
+     * and {rule} are the mail domain shop.example, its mailbox, its alias and its sender rule.
+     * {failed} is the mail domain lists.shop.example, which the panel could not add.
+     *
+     * @return array<string, array{0: string, 1: string, 2: array<string, mixed>, 3: string}>
+     */
+    public static function mailRequestsOfTheOldCustomer(): array
+    {
+        return [
+            'a mailbox' => ['POST', 'mail/mailboxes', ['domainId' => '{domain}', 'localPart' => 'ceo', 'quotaBytes' => 1073741824], 'domainId'],
+            'a mailbox change' => ['PATCH', 'mail/mailboxes/{mailbox}', ['newPassword' => true], 'mailboxId'],
+            'a mailbox removal' => ['DELETE', 'mail/mailboxes/{mailbox}', [], 'mailboxId'],
+            'a forwarder' => ['POST', 'mail/aliases', ['domainId' => '{domain}', 'localPart' => 'ceo', 'kind' => 'forwarder', 'destinations' => ['boss@elsewhere.example']], 'domainId'],
+            'an alias removal' => ['DELETE', 'mail/aliases/{alias}', [], 'mailAliasId'],
+            'the catch-all address' => ['PUT', 'mail/domains/{domain}/catch-all', ['localPart' => 'info'], 'mailDomainId'],
+            'sender rules' => ['POST', 'mail/domains/{domain}/sender-rules', ['senders' => ['@spam.example'], 'action' => 'block'], 'mailDomainId'],
+            'a sender rule removal' => ['DELETE', 'mail/sender-rules/{rule}', [], 'mailDomainId'],
+            'a mail domain again' => ['POST', 'mail/domains/{failed}/retry', [], 'mailDomainId'],
+            'a mail domain removal' => ['DELETE', 'mail/domains/{failed}', [], 'mailDomainId'],
+        ];
+    }
+
+    /**
+     * A request of the old customer reads a mail domain, and a transfer gives the domain to the
+     * new customer before the request locks the old customer. The request must not make or
+     * change an address or a rule in the domain of the new customer.
+     *
+     * @param  array<string, mixed>  $body
+     */
+    #[DataProvider('mailRequestsOfTheOldCustomer')]
+    public function test_a_mail_request_that_read_the_domain_before_a_transfer_stops(string $method, string $path, array $body, string $field): void
+    {
+        $domain = MailDomain::where('name', 'shop.example')->sole();
+        $failed = MailDomain::create(['customer_id' => $this->bottom->id, 'server_id' => $this->web->id, 'name' => 'lists.shop.example', 'status' => MailDomain::FAILED, 'records' => []]);
+        $rule = MailSenderRule::create(['customer_id' => $this->bottom->id, 'mail_domain_id' => $domain->id, 'sender' => '@ads.example', 'action' => MailSenderRule::BLOCK]);
+        $values = ['{domain}' => $domain->id, '{mailbox}' => Mailbox::sole()->id, '{alias}' => MailAlias::sole()->id, '{rule}' => $rule->id, '{failed}' => $failed->id];
+        $path = strtr($path, $values);
+        $body = json_decode(strtr(json_encode($body), $values), true);
+        $this->actingWith($this->user(Role::Owner, $this->bottom));
+        $transferred = false;
+        MailDomain::retrieved(function (MailDomain $read) use (&$transferred, $domain, $failed) {
+            if (! $transferred && in_array($read->id, [$domain->id, $failed->id], true)) {
+                $transferred = true;
+                app(WebsiteTransfer::class)->run(Website::findOrFail($this->website->id), $this->stranger, null);
+            }
+        });
+
+        $this->json($method, "/api/v1/{$path}", $body)
+            ->assertJsonValidationErrors([$field => 'The mail domain went to a different customer. Reload the page and try again.']);
+        $this->assertTrue($transferred);
+        $this->assertFalse(MailDomain::where('customer_id', $this->bottom->id)->exists());
+        // Bottom has no address or rule in the domains of Stranger, and nothing changed.
+        $this->assertSame([false, false, false], [Mailbox::where('customer_id', $this->bottom->id)->exists(), MailAlias::where('customer_id', $this->bottom->id)->exists(), MailSenderRule::where('customer_id', $this->bottom->id)->exists()]);
+        $this->assertSame([null, 'active', 'active', MailDomain::FAILED, 1], [$domain->fresh()->catch_all, Mailbox::sole()->status, MailAlias::sole()->status, $failed->fresh()->status, MailSenderRule::count()]);
+        $this->assertFalse(AgentJob::where('customer_id', $this->bottom->id)->whereIn('action', array_map(fn (AgentAction $a) => $a->value, Mail::ACTIONS))->exists());
     }
 }

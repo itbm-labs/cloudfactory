@@ -131,6 +131,7 @@ class WebsiteTransfer
             // transfer sees it.
             Website::whereIn('id', self::family($website)->pluck('id'))->orderBy('id')->lockForUpdate()->get(['id']);
             $moving = $this->check($website, $from, $to, $requested, true);
+            self::realignPreviews($moving['websites']);
             $jobs = [];
             $this->releaseRecords($moving, $from);
             $servers = $this->moveDatabaseServers($moving['databaseServers'], $to, $moving['plan']);
@@ -308,6 +309,13 @@ class WebsiteTransfer
 
         $websites = self::family($website);
         $ids = $websites->pluck('id')->all();
+        $sources = GitSource::with('githubInstallation')->whereIn('website_id', $ids)->get();
+        // A preview has a copy of the Git source of its website. With the setting
+        // preview_environment, it also has copies of the variables and of the secret references
+        // of its website (Previews). The copies can be older than the website. The transfer
+        // copies them again (realignPreviews), so these checks use the website.
+        $parents = Preview::whereIn('preview_website_id', $ids)->pluck('website_id', 'preview_website_id');
+        $copies = $parents->filter(fn (string $parent) => (bool) $sources->firstWhere('website_id', $parent)?->preview_environment)->keys()->all();
         $storageKeys = StorageKey::where('customer_id', $from->id)->pluck('name', 'access_key')->all();
         foreach ($websites as $each) {
             if (! in_array($each->status, [WebsiteStatus::Running, WebsiteStatus::Stopped], true)) {
@@ -321,20 +329,20 @@ class WebsiteTransfer
                 throw ValidationException::withMessages(['website' => "The website {$each->name} runs the container image {$each->image->name} of {$from->name}. A container image stays with its customer. Change the runtime of the website to an image of the panel first."]);
             }
             // An S3 key of the old customer in a variable gives the new customer its buckets.
-            $variable = collect($each->variables())->search(fn ($value) => is_string($value) && isset($storageKeys[$value]));
+            $variable = in_array($each->id, $copies, true) ? false : collect($each->variables())->search(fn ($value) => is_string($value) && isset($storageKeys[$value]));
             if ($variable !== false) {
                 throw ValidationException::withMessages(['website' => "The variable {$variable} of the website {$each->name} has the access key ID of the S3 key {$storageKeys[$each->variables()[$variable]]} of {$from->name}. An S3 key stays with its customer. Remove the variable first."]);
             }
         }
-        $sources = GitSource::with('githubInstallation')->whereIn('website_id', $ids)->get();
+        $own = $sources->reject(fn (GitSource $s) => $parents->has($s->website_id));
         // A GitHub account of a customer is only for the websites of that customer
         // (GitHubApp::installationOf). The account stays.
-        if ($source = $sources->first(fn (GitSource $s) => $s->usesGitHubApp())) {
+        if ($source = $own->first(fn (GitSource $s) => $s->usesGitHubApp())) {
             throw ValidationException::withMessages(['website' => "The website {$websites->firstWhere('id', $source->website_id)?->name} deploys from the GitHub account {$source->githubInstallation?->account_login} of {$from->name}. A GitHub account stays with its customer. Connect the repository with a deploy key, or disconnect it first."]);
         }
         // A secret manager account gives values only to the websites of its customer
-        // (Variables::forAgent). The account stays. The previews have copies of the references.
-        $ref = SecretRef::with(['account', 'website', 'gitSource.website'])->where(fn ($q) => $q->whereIn('website_id', $ids)->orWhereIn('git_source_id', $sources->pluck('id')))
+        // (Variables::forAgent). The account stays.
+        $ref = SecretRef::with(['account', 'website', 'gitSource.website'])->where(fn ($q) => $q->whereIn('website_id', array_values(array_diff($ids, $copies)))->orWhereIn('git_source_id', $own->pluck('id')))
             ->orderBy('name')->get()->first(fn (SecretRef $r) => ! $r->account?->usableBy($to->id));
         if ($ref) {
             throw ValidationException::withMessages(['website' => "The variable {$ref->name} of {$ref->ownerName()} gets its value from the secret manager account {$ref->account?->name} of {$from->name}. A secret manager account stays with its customer. Remove the secret references first."]);
@@ -408,9 +416,10 @@ class WebsiteTransfer
 
     /**
      * The database servers of the databases and of the database users of the websites. Each
-     * one goes with the websites, so no other website can use it. With $locked, the rows of
-     * the database servers are locked. A request that makes a database locks the customer
-     * first (lockCustomerOf): it waits for the transfer, or the transfer sees its database.
+     * one goes with the websites, so no other website can use it, also not a deleted website
+     * that a user can restore. With $locked, the rows of the database servers are locked. A
+     * request that makes a database locks the customer first (lockCustomerOf): it waits for
+     * the transfer, or the transfer sees its database.
      *
      * @param  list<string>  $ids  The websites.
      * @return Collection<int, DatabaseServer>
@@ -422,6 +431,9 @@ class WebsiteTransfer
         $serverIds = Database::whereIn('website_id', $ids)->whereNotNull('database_server_id')->pluck('database_server_id')
             ->concat(DatabaseUser::whereIn('website_id', $ids)->whereNotNull('database_server_id')->pluck('database_server_id'))->unique()->values();
         $servers = DatabaseServer::with(['plan', 'server'])->whereIn('id', $serverIds)->orderBy('id')->when($locked, fn ($q) => $q->lockForUpdate())->get();
+        // A restore of a deleted website makes its databases and its users again in the database
+        // servers that they were in (WebsiteRebuild). The record is encrypted.
+        $deleted = DeletedWebsite::whereIn('customer_id', $servers->pluck('customer_id')->unique())->whereNotIn('id', $ids)->where('remove_after', '>', now())->orderBy('name')->get();
         foreach ($servers as $server) {
             if (! in_array($server->status, [DatabaseServer::RUNNING, DatabaseServer::STOPPED], true)) {
                 throw ValidationException::withMessages(['website' => "The database server {$server->name} of this website is {$server->status}. Wait until its current change is complete."]);
@@ -434,6 +446,11 @@ class WebsiteTransfer
             if ($others->isNotEmpty()) {
                 throw ValidationException::withMessages(['website' => "The database server {$server->name} also has databases of ".($others->count() === 1 ? 'the website ' : 'the websites ')
                     .$others->implode(', ').'. A database server goes with the website only when no other website uses it. Move or remove those databases first.']);
+            }
+            $restorable = $deleted->first(fn (DeletedWebsite $d) => collect([...($d->record['databases'] ?? []), ...($d->record['users'] ?? [])])->contains('database_server_id', $server->id));
+            if ($restorable) {
+                throw ValidationException::withMessages(['website' => "The database server {$server->name} also has databases of the deleted website {$restorable->name}. A restore of that website makes them again in this database server. "
+                    ."A database server goes with the website only when no other website uses it. Restore that website, then move or remove its databases. Or wait until the panel removes its backups on {$restorable->remove_after->toDateString()}."]);
             }
             // A sign-in of the database tool of the old customer has a temporary user in the
             // database server. The panel removes it with the customer of the tool.
@@ -761,9 +778,27 @@ class WebsiteTransfer
     }
 
     /**
+     * The previews get the current copies of the variables and of the secret references of
+     * their websites, which the checks used (Previews::realign). renewGitSources() copies the
+     * repository. The next deploy of a preview copies all of them again.
+     *
+     * @param  Collection<int, Website>  $websites
+     */
+    private static function realignPreviews(Collection $websites): void
+    {
+        $parents = Preview::whereIn('preview_website_id', $websites->pluck('id'))->pluck('website_id', 'preview_website_id');
+        foreach ($websites->whereIn('id', $parents->unique()->values()) as $website) {
+            Previews::realign($website);
+        }
+        // The jobs of the transfer have the variables of the previews.
+        $websites->whereIn('id', $parents->keys())->each(fn (Website $preview) => $preview->refresh());
+    }
+
+    /**
      * The old customer has the webhook address, its secret and the deploy key of each Git
-     * source in its Git host, so each source gets new ones. A preview gets the deploy key of
-     * its website, as Previews::copySource does.
+     * source in its Git host, so each source gets new ones. A preview gets the deploy key and
+     * the repository of its website, as Previews::copySource does: its copy can have the
+     * GitHub account of the old customer.
      *
      * @param  Collection<int, Website>  $websites
      */
@@ -773,9 +808,11 @@ class WebsiteTransfer
         $of = Preview::whereIn('preview_website_id', $sources->pluck('website_id'))->pluck('website_id', 'preview_website_id');
         $keys = [];
         foreach ($sources->sortBy(fn (GitSource $s) => isset($of[$s->website_id]) ? 1 : 0) as $source) {
+            $parent = isset($of[$source->website_id]) ? $sources->firstWhere('website_id', $of[$source->website_id]) : null;
             $key = $keys[$of[$source->website_id] ?? ''] ?? SshKey::generate('cloudfactory-'.$websites->firstWhere('id', $source->website_id)->unix_user);
             $keys[$source->website_id] = $key;
-            $source->update(GitSource::newWebhook() + ['public_key' => $key['public'], 'private_key' => $key['private']]);
+            $source->update(GitSource::newWebhook() + ['public_key' => $key['public'], 'private_key' => $key['private']]
+                + ($parent ? $parent->only(['repository', 'github_installation_id', 'github_repository_id', 'github_repository']) : []));
         }
     }
 
