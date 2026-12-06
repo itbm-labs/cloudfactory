@@ -13,8 +13,9 @@ use Illuminate\Validation\ValidationException;
  * The manifest of a plugin (plugin.json). It gives the name of the plugin, the scopes that its
  * token gets, the events that it receives, its pages, its actions and its before hooks. A
  * manifest with an image can also run in a container that the panel operates (Hosting). A
- * plugin can also offer external DNS providers (App\Services\Dns\Providers). The
- * image has a digest, so the signature of the manifest also covers the image. The paths are relative to the
+ * plugin can also offer external DNS providers (App\Services\Dns\Providers) and cloud
+ * providers of new servers (App\Services\ServerProviders\Providers). The image has a digest,
+ * so the signature of the manifest also covers the image. The paths are relative to the
  * address where the administrator runs the plugin.
  *
  * The panel reads the manifest only as data. It never runs code from a plugin.
@@ -30,7 +31,7 @@ class Manifest
     /** A path of the plugin: it starts with "/" and has no "..", no query and no fragment. */
     public const PATH = '#^/[A-Za-z0-9._~/-]{0,199}$#D';
 
-    /** The ID of a credential of a DNS provider: a letter, then letters and digits, up to 40 characters. */
+    /** The ID of a credential of a provider: a letter, then letters and digits, up to 40 characters. */
     public const CREDENTIAL = '/^[A-Za-z][A-Za-z0-9]{0,39}$/D';
 
     public const VERSION = '/^\d{1,6}\.\d{1,6}\.\d{1,6}([-+][0-9A-Za-z.-]{1,30})?$/D';
@@ -148,6 +149,16 @@ class Manifest
             'dnsProviders.*.credentials.*.secret' => ['sometimes', 'boolean'],
             'dnsProviders.*.credentials.*.optional' => ['sometimes', 'boolean'],
             'dnsProviders.*.credentials.*.hint' => ['nullable', 'string', 'max:200'],
+            'serverProviders' => ['sometimes', 'array', 'max:10'],
+            'serverProviders.*.id' => ['required', 'string', 'regex:'.self::SLUG, 'distinct'],
+            'serverProviders.*.name' => ['required', 'string', 'max:40'],
+            'serverProviders.*.path' => ['required', 'string', 'regex:'.self::PATH, 'not_regex:#\.\.#'],
+            'serverProviders.*.credentials' => ['sometimes', 'array', 'max:10'],
+            'serverProviders.*.credentials.*.id' => ['required', 'string', 'regex:'.self::CREDENTIAL],
+            'serverProviders.*.credentials.*.label' => ['required', 'string', 'max:60'],
+            'serverProviders.*.credentials.*.secret' => ['sometimes', 'boolean'],
+            'serverProviders.*.credentials.*.optional' => ['sometimes', 'boolean'],
+            'serverProviders.*.credentials.*.hint' => ['nullable', 'string', 'max:200'],
             'commands' => ['sometimes', 'array', 'max:20'],
             'commands.*.name' => ['required', 'string', 'regex:'.self::SLUG, 'distinct'],
             'commands.*.description' => ['nullable', 'string', 'max:200'],
@@ -173,6 +184,9 @@ class Manifest
             'dnsProviders.*.path.not_regex' => 'A path cannot have "..".',
             'dnsProviders.*.types.*.in' => 'The record type ":input" is not known. Use some of: '.implode(', ', InputRules::DNS_RECORD_TYPES).'.',
             'dnsProviders.*.credentials.*.id.regex' => 'The ID of a credential has letters and digits, and starts with a letter, for example apiToken.',
+            'serverProviders.*.path.regex' => 'Give a path that starts with "/", for example /servers/hetzner.',
+            'serverProviders.*.path.not_regex' => 'A path cannot have "..".',
+            'serverProviders.*.credentials.*.id.regex' => 'The ID of a credential has letters and digits, and starts with a letter, for example apiToken.',
         ]);
         $v->validate();
         foreach ($data['dnsProviders'] ?? [] as $provider) {
@@ -180,6 +194,12 @@ class Manifest
             $types = $provider['types'] ?? [];
             if (count($ids) !== count(array_unique($ids)) || count($types) !== count(array_unique($types))) {
                 throw ValidationException::withMessages(['dnsProviders' => "The DNS provider \"{$provider['id']}\" has a credential or a record type two times."]);
+            }
+        }
+        foreach ($data['serverProviders'] ?? [] as $provider) {
+            $ids = array_column($provider['credentials'] ?? [], 'id');
+            if (count($ids) !== count(array_unique($ids))) {
+                throw ValidationException::withMessages(['serverProviders' => "The server provider \"{$provider['id']}\" has a credential two times."]);
             }
         }
         foreach ([...array_map(fn ($e) => ['events', $e], $data['events'] ?? []), ...array_map(fn ($h) => ['hooks', $h['event']], $data['hooks'] ?? [])] as [$field, $event]) {
@@ -223,6 +243,13 @@ class Manifest
                     'optional' => (bool) ($c['optional'] ?? false), 'hint' => $c['hint'] ?? '',
                 ], array_values($p['credentials'] ?? [])),
             ], array_values($data['dnsProviders'] ?? [])),
+            'serverProviders' => array_map(fn (array $p) => [
+                'id' => $p['id'], 'name' => $p['name'], 'path' => $p['path'],
+                'credentials' => array_map(fn (array $c) => [
+                    'id' => $c['id'], 'label' => $c['label'], 'secret' => (bool) ($c['secret'] ?? false),
+                    'optional' => (bool) ($c['optional'] ?? false), 'hint' => $c['hint'] ?? '',
+                ], array_values($p['credentials'] ?? [])),
+            ], array_values($data['serverProviders'] ?? [])),
         ];
         sort($out['scopes']);
 

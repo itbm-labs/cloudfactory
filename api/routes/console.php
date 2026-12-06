@@ -24,6 +24,9 @@ Schedule::command('cloudfactory:check-branches')->everyMinute()->withoutOverlapp
 // Batch 1, finding 2: servers that do not report, and jobs with no result.
 Schedule::command('cloudfactory:check-jobs')->everyMinute()->withoutOverlapping();
 
+// Servers at cloud providers: the state of each new server until it joins (docs/plugins.md#server-providers).
+Schedule::command('cloudfactory:check-provider-servers')->everyMinute()->withoutOverlapping()->runInBackground();
+
 // The database tool: remove the temporary database users of Adminer that expired.
 Schedule::command('cloudfactory:expire-adminer-logins')->everyMinute()->withoutOverlapping();
 

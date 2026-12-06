@@ -21,6 +21,7 @@ use App\Services\Plugins\Events;
 use App\Services\Plugins\Hosting;
 use App\Services\Plugins\Manifest;
 use App\Services\Plugins\Signatures;
+use App\Services\ServerProviders\Providers as ServerProviders;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -174,6 +175,7 @@ class PluginController extends Controller
                 throw ValidationException::withMessages(['manifest' => "The new version does not offer the DNS provider \"{$used}\". DNS accounts use it. Remove the accounts first."]);
             }
         }
+        ServerProviders::refuseUpgrade($plugin, $spec['serverProviders']);
         if ($plugin->hosted() && empty($spec['image'])) {
             throw ValidationException::withMessages(['manifest' => 'The panel runs this plugin, so its manifest must have an image.']);
         }
@@ -253,6 +255,7 @@ class PluginController extends Controller
         if ($accounts > 0) {
             throw ValidationException::withMessages(['plugin' => "{$accounts} DNS ".($accounts === 1 ? 'account uses' : 'accounts use').' this plugin. Move their zones to a different DNS provider, and remove the accounts, first.']);
         }
+        ServerProviders::refusePluginRemoval($plugin);
         if ($plugin->hosted() && $plugin->server) {
             // The agent removes the container, its Unix user and its route.
             $this->hosting->remove($plugin);
@@ -617,6 +620,7 @@ class PluginController extends Controller
             'hooks' => $p->hooks(),
             'commands' => $spec['commands'] ?? [],
             'dnsProviders' => $p->dnsProviders(),
+            'serverProviders' => $p->serverProviders(),
             'image' => $spec['image'] ?? null,
             'hosting' => $p->hosted() ? [
                 'serverId' => $p->server_id,
