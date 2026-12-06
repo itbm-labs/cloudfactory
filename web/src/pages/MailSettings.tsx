@@ -3,6 +3,7 @@ import { useAction } from "../api/hooks";
 import { setServerMailSettings } from "../api/store";
 import type { MailSettings, Server } from "../api/types";
 import { Field, FormError, Modal } from "../components/ui";
+import { count } from "../lib/format";
 
 /** The ports of a relay. 465 uses TLS from the start. The other ports use STARTTLS. */
 const RELAY_PORTS: { port: number; label: string }[] = [
@@ -30,9 +31,14 @@ export function virusText(s: MailSettings): string {
   return "On. The mail server refuses a message from the internet with malware.";
 }
 
+export function sendsText(s: MailSettings): string {
+  if (s.sendsPerHour <= 0) return "No limit for the server. The plans of the customers give the limits of the mailboxes and the mail domains.";
+  return `${count(s.sendsPerHour)} emails each hour from all the mailboxes of the server.`;
+}
+
 /**
- * The spam filter, the outbound relay and the virus scan of the mail server of a server. Only
- * an administrator sees the page of a server.
+ * The spam filter, the outbound relay, the virus scan and the sending limit of the mail server
+ * of a server. Only an administrator sees the page of a server.
  */
 export function MailSettingsPanel({ server, busy }: { server: Server; busy: boolean }) {
   const [editing, setEditing] = useState(false);
@@ -49,6 +55,7 @@ export function MailSettingsPanel({ server, busy }: { server: Server; busy: bool
           <tr><th scope="row">Spam filter</th><td>{spamText(settings)}</td></tr>
           <tr><th scope="row">Virus scan</th><td>{virusText(settings)}</td></tr>
           <tr><th scope="row">Outgoing mail</th><td>{relayText(settings)}</td></tr>
+          <tr><th scope="row">Sending limit</th><td>{sendsText(settings)}</td></tr>
         </tbody>
       </table>
       {editing && <MailSettingsDialog server={server} settings={settings} onClose={() => setEditing(false)} />}
@@ -67,6 +74,8 @@ function MailSettingsDialog({ server, settings, onClose }: { server: Server; set
   const [port, setPort] = useState(settings.relay?.port ?? 587);
   const [username, setUsername] = useState(settings.relay?.username ?? "");
   const [password, setPassword] = useState("");
+  // Empty or 0: no limit.
+  const [sends, setSends] = useState(settings.sendsPerHour > 0 ? String(settings.sendsPerHour) : "");
   const save = useAction(setServerMailSettings);
   const keepsPassword = settings.relay?.hasPassword === true && username.trim() === (settings.relay?.username ?? "");
   const fields = save.error?.fields ?? {};
@@ -92,10 +101,13 @@ function MailSettingsDialog({ server, settings, onClose }: { server: Server; set
             ...(password !== "" || !keepsPassword ? { password: user === "" ? null : password } : {}),
           } : null,
           virusScan,
+          // The request replaces all the settings, so it always has the limit.
+          sendsPerHour: sends.trim() === "" ? 0 : Number(sends),
         });
+        // A change of only the limit gives no job. That is not an error.
         if (r.ok) onClose();
       }}>
-        <FormError error={save.error} shown={["spamScore", "rejectScore", "relay.host", "relay.port", "relay.username", "relay.password"]} />
+        <FormError error={save.error} shown={["spamScore", "rejectScore", "relay.host", "relay.port", "relay.username", "relay.password", "sendsPerHour"]} />
         <fieldset className="form-section" style={{ marginTop: 0 }}>
           <legend>Spam filter</legend>
           <label className="check" style={{ display: "flex", gap: 8, alignItems: "flex-start" }}>
@@ -172,6 +184,11 @@ function MailSettingsDialog({ server, settings, onClose }: { server: Server; set
               </Field>
             </div>
           )}
+          <div className="form-grid" style={{ marginTop: 14 }}>
+            <Field label="Emails each hour from this server" hint="The total of all the mailboxes of the server. Each recipient counts as one email. Leave empty or give 0 for no limit. The plans of the customers give the limits of each mailbox and each mail domain." error={fields.sendsPerHour}>
+              {(p) => <input {...p} className="input" type="number" min={0} max={1000000} step={1} inputMode="numeric" value={sends} onChange={(e) => setSends(e.target.value)} placeholder="No limit" />}
+            </Field>
+          </div>
         </fieldset>
       </form>
     </Modal>

@@ -697,6 +697,11 @@ terminal. These rules apply:
   job. The API never shows it again.
 - The mail server refuses mail for a domain that it does not have (no open relay). A mail
   program must sign in to send mail.
+- The sending limits apply only to the mail that a signed-in user sends through the mail
+  server of the panel. A website that sends mail directly to port 25 of other servers (the
+  option `--allow-website-smtp`), or through an external SMTP server, for example on port 587,
+  has no sending limit. The panel does not count this mail. Refer to
+  [architecture.md](architecture.md#sending-limits).
 - The delivery log of a mail server has the mail of all its customers. The panel always sends
   the domains of the user to the agent, and the agent gives only the entries of those
   domains. An entry from a mailbox of a different customer has only the recipients in the

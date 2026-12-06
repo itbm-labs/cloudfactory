@@ -180,3 +180,17 @@ func TestAnEmptyAnswerToAReport(t *testing.T) {
 		t.Errorf("resp = %+v, err = %v", resp, err)
 	}
 }
+
+func TestTheMailReportHasTheCountsOfEachSender(t *testing.T) {
+	r := MailReport{State: "running", Mailboxes: []MailboxUse{}}
+	b, err := json.Marshal(r)
+	if err != nil || string(b) != `{"state":"running","mailboxes":[]}` {
+		t.Errorf("a report with no counts: %s, %v", b, err)
+	}
+	r.Senders = []MailSenderCount{{Address: "ann@shop.example.com", Hour: time.Date(2026, 12, 6, 11, 0, 0, 0, time.UTC), Sent: 2, Refused: 1}}
+	b, err = json.Marshal(r)
+	want := `{"state":"running","mailboxes":[],"senders":[{"address":"ann@shop.example.com","hour":"2026-12-06T11:00:00Z","sent":2,"refused":1}]}`
+	if err != nil || string(b) != want {
+		t.Errorf("a report with counts:\n got %s\nwant %s", b, want)
+	}
+}

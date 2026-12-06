@@ -166,6 +166,12 @@ final class ResellerPlanFit
         foreach (PlanFeatures::all() as $key => $feature) {
             if ($feature instanceof PlanSwitch && $plan->allows($key) && ! $parent->allows($key)) {
                 $errors["features.{$key}"] = "{$whose} does not include {$feature->noun()}.";
+            } elseif ($feature instanceof PlanLimit && $feature->zeroIsNoLimit()) {
+                $allowed = $parent->limit($key);
+                $value = $plan->limit($key);
+                if ($allowed > 0 && ($value === 0 || $value > $allowed)) {
+                    $errors["features.{$key}"] = "{$whose} sets the limit \"{$feature->label()}\" to ".self::featureValue($feature, $allowed).'.'.($value === 0 ? ' Enter a limit: 0 is no limit.' : '');
+                }
             } elseif ($feature instanceof PlanLimit && $plan->limit($key) > $parent->limit($key)) {
                 $errors["features.{$key}"] = "{$whose} sets the limit \"{$feature->label()}\" to ".self::featureValue($feature, $parent->limit($key)).'.';
             }

@@ -559,11 +559,15 @@ Usage:
   cf servers mail-settings SERVER [--spam-filter=true|false] [--spam-score N] [--reject-score N | --no-reject]
                         [--virus-scan=true|false]
                         [--relay HOST:PORT [--relay-user USER [--new-relay-password]] | --no-relay]
-                       The spam filter, the virus scan and the outbound relay of the mail server. Only the given
-                       values change. With --virus-scan=true, ClamAV examines each message from the internet, and
-                       the server refuses a message with malware. The scanner uses about 1 GB of memory on the server,
-                       and up to 3 GB while it examines large messages.
+                        [--sends-per-hour N]
+                       The spam filter, the virus scan, the outbound relay and the sending limit of the mail server.
+                       Only the given values change. With --virus-scan=true, ClamAV examines each message from the
+                       internet, and the server refuses a message with malware. The scanner uses about 1 GB of memory
+                       on the server, and up to 3 GB while it examines large messages.
                        A new user, or --new-relay-password, reads the password from CF_RELAY_PASSWORD or stdin.
+                       --sends-per-hour is the emails each UTC hour from all the mailboxes of the server together.
+                       Each recipient counts as one email. 0 removes the limit. The plans of the customers give the
+                       limits of each mailbox and each mail domain.
   cf servers mail-logs SERVER [--domain DOMAIN] [--address ADDRESS] [--status STATUS,...] [--search WORDS]
                               [--since 15m|2h|7d|TIME] [--until TIME] [--limit N]
                                            The delivery log of the mail server: all its mail domains, or only the

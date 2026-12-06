@@ -30,13 +30,14 @@ class JobDispatcher
      * Runs $fn, and gives each job that it makes the import. The panel then continues the
      * import when the job ends (Imports\Runner::jobFinished). The import uses the controllers
      * of the API to make its websites, databases and mail, so their jobs get the import here.
+     * With null, the jobs that $fn makes get no import.
      *
      * @template T
      *
      * @param  callable(): T  $fn
      * @return T
      */
-    public static function forImport(string $importId, callable $fn): mixed
+    public static function forImport(?string $importId, callable $fn): mixed
     {
         $previous = self::$importId;
         self::$importId = $importId;

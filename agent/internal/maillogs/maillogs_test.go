@@ -116,6 +116,19 @@ func readLog(t *testing.T, path string) []Line {
 	return lines
 }
 
+// one gives the entry of an event that gives at most one entry.
+func one(t *testing.T, entries []Entry) (Entry, bool) {
+	t.Helper()
+	switch len(entries) {
+	case 0:
+		return Entry{}, false
+	case 1:
+		return entries[0], true
+	}
+	t.Fatalf("%d entries for one event: %v", len(entries), entries)
+	return Entry{}, false
+}
+
 func show(e Entry) string {
 	s := fmt.Sprintf("%s %s %s → %s", e.Status, e.Event, e.Sender, strings.Join(e.Recipients, ","))
 	if e.Account != "" {
@@ -168,7 +181,7 @@ func TestTheBuilderGivesTheEntriesOfARealLog(t *testing.T) {
 		if !ok {
 			t.Fatalf("line %d does not parse: %q", i+1, l.Text)
 		}
-		if entry, ok := b.Add(time.UnixMicro(l.At), e); ok {
+		if entry, ok := one(t, b.Add(time.UnixMicro(l.At), e)); ok {
 			got = append(got, show(entry))
 			if entry.At.Location() != time.UTC || entry.At.UnixMicro() != l.At {
 				t.Errorf("line %d: at = %v, want the time of the journal", i+1, entry.At)
@@ -213,7 +226,9 @@ func TestTheBuilderKeepsTheStateOfEachConnection(t *testing.T) {
 		{e: event("smtp.relay-not-allowed", 1000, `to = "q@other.example"`), want: "refused smtp.relay-not-allowed  → q@other.example (192.0.2.7): Text"},
 		{e: event("smtp.mail-from", 1000, `from = "<>"`)},
 		{e: event("smtp.message-too-large", 1000, `size = 99999`), want: "refused smtp.message-too-large  →  (192.0.2.7): Text"},
-		{e: event("smtp.rate-limit-exceeded", 1000, `limit = 25`), want: "refused smtp.rate-limit-exceeded  →  (192.0.2.7): Text: 25 messages"},
+		// A refusal of a throttle writes two lines (ratelimit_test.go).
+		{e: event("smtp.rate-limit-exceeded", 1000, `name = "MtaInboundThrottle with id t1", limit = 25, period = 3600000ms`)},
+		{e: event("smtp.rate-limit-exceeded", 1000, `to = "Q@other.example"`), want: "refused smtp.rate-limit-exceeded  → q@other.example (192.0.2.7): Rate limit: 25 each hour"},
 		{e: event("smtp.ehlo", 2000, `domain = "mx.b.example"`)},
 		{e: event("smtp.too-many-recipients", 2000, ``), want: "refused smtp.too-many-recipients  →  (192.0.2.7): Text"},
 		{e: event("smtp.mail-from-unauthorized", 2000, `from = "Boss@Acme.example.com"`), want: "refused smtp.mail-from-unauthorized boss@acme.example.com →  (192.0.2.7): Text"},
@@ -241,7 +256,7 @@ func TestTheBuilderKeepsTheStateOfEachConnection(t *testing.T) {
 		{e: event("queue.message-queued", 5000, `from = "ann@a.example", to = ["x@acme.example.com"]`), want: "accepted queue.message-queued ann@a.example → x@acme.example.com (192.0.2.7): Text"},
 	}
 	for i, s := range steps {
-		e, ok := b.Add(at, s.e)
+		e, ok := one(t, b.Add(at, s.e))
 		got := ""
 		if ok {
 			got = show(e)
@@ -253,7 +268,7 @@ func TestTheBuilderKeepsTheStateOfEachConnection(t *testing.T) {
 
 	// A connection with no line for sessionAge starts again with no state.
 	b.Add(at, event("smtp.mail-from", 3000, `from = "old@a.example"`))
-	e, _ := b.Add(at.Add(sessionAge+time.Second), event("milter.action-reject", 3000, `queueId = (null), name = "MtaMilter with id jr17zc7ibbqa", elapsed = 0ms`))
+	e, _ := one(t, b.Add(at.Add(sessionAge+time.Second), event("milter.action-reject", 3000, `queueId = (null), name = "MtaMilter with id jr17zc7ibbqa", elapsed = 0ms`)))
 	if e.Sender != "" {
 		t.Errorf("sender after sessionAge = %q, want none", e.Sender)
 	}
@@ -287,7 +302,7 @@ func TestTheBuilderGivesNoEntryForAPermanentErrorThatABounceFollows(t *testing.T
 			t.Fatalf("no event: %s", c.line)
 		}
 		got := ""
-		if entry, ok := b.Add(e.At, e); ok {
+		if entry, ok := one(t, b.Add(e.At, e)); ok {
 			got = show(entry)
 		}
 		if got != c.want {
@@ -561,7 +576,7 @@ func TestTheBuilderKeepsTheAddressesOfEachMessage(t *testing.T) {
 		if !ok {
 			t.Fatalf("no event: %s", line)
 		}
-		if entry, ok := b.Add(e.At, e); ok {
+		if entry, ok := one(t, b.Add(e.At, e)); ok {
 			got = append(got, entry)
 		}
 	}
@@ -616,7 +631,7 @@ func TestTheSenderSeesOnlyTheDomainOfTheCatchAllAddressOfADifferentCustomer(t *t
 			if !ok {
 				t.Fatalf("no event: %s", line)
 			}
-			if entry, ok := b.Add(e.At, e); ok {
+			if entry, ok := one(t, b.Add(e.At, e)); ok {
 				got = append(got, entry)
 			}
 		}

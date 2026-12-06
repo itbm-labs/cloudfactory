@@ -129,6 +129,8 @@ class JobOutcome
             if (isset($job->payload['mailClusterId']) && in_array($job->action, [AgentAction::PrepareMailNode, AgentAction::SetMailNode, AgentAction::SetMailServer], true)) {
                 app(MailClusters::class)->finished($job, $state === JobState::Succeeded, $result);
             }
+            // The mail server gets the sending limits of its mail domains.
+            MailLimits::jobFinished($job, $state === JobState::Succeeded);
             // The export or the import of a database dump.
             DatabaseDumps::jobFinished($job, $state === JobState::Succeeded, $error, $result);
             // The container of Adminer and its temporary database users.

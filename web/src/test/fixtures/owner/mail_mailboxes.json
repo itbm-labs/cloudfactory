@@ -14,6 +14,10 @@
                 "usedBytes": 222298112,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 12,
+                    "limitPerHour": 200
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -27,6 +31,10 @@
                 "usedBytes": 1321205760,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 142,
+                    "limitPerHour": 200
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -49,6 +57,10 @@
                 "privateKey": {
                     "passwordCurrent": true
                 },
+                "sending": {
+                    "sentThisHour": 71,
+                    "limitPerHour": 200
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -62,6 +74,10 @@
                 "usedBytes": 2040528896,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 188,
+                    "limitPerHour": 200
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             }
         ]

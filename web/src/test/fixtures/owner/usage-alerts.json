@@ -4,6 +4,42 @@
     "body": {
         "data": [
             {
+                "id": "01m7cqzs80pzbm8k000000000d",
+                "subjectType": "mail_domain",
+                "subjectId": "01m7cqzs80bccfqj0000000001",
+                "subjectName": "acme.example.com",
+                "customerId": "01m7cqzs80h56kh10000000004",
+                "serverId": "01m7cqzs807rnxfq0000000004",
+                "resource": "sends",
+                "level": "warning",
+                "used": 413,
+                "limit": 500,
+                "percent": 82.6,
+                "usedText": "413 emails",
+                "limitText": "500 emails",
+                "openedAt": "2026-11-14T09:35:00+00:00",
+                "updatedAt": "2026-11-14T10:00:00+00:00",
+                "resolvedAt": null
+            },
+            {
+                "id": "01m7cqzs80pzbm8k000000000e",
+                "subjectType": "mailbox",
+                "subjectId": "01m7cqzs80ytymcv0000000002",
+                "subjectName": "sales@acme.example.com",
+                "customerId": "01m7cqzs80h56kh10000000004",
+                "serverId": "01m7cqzs807rnxfq0000000004",
+                "resource": "sends",
+                "level": "warning",
+                "used": 188,
+                "limit": 200,
+                "percent": 94,
+                "usedText": "188 emails",
+                "limitText": "200 emails",
+                "openedAt": "2026-11-14T09:25:00+00:00",
+                "updatedAt": "2026-11-14T10:00:00+00:00",
+                "resolvedAt": null
+            },
+            {
                 "id": "01m7cqzs80pzbm8k0000000002",
                 "subjectType": "website",
                 "subjectId": "01m7cqzs80jjfnwd0000000002",

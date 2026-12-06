@@ -54,7 +54,7 @@ func mailPanel(t *testing.T) (*httptest.Server, *[]string) {
 		case r.URL.Path == "/api/v1/mail/aliases" && r.Method == http.MethodGet:
 			w.Write([]byte(`{"data":[{"id":"MA1","address":"sales@acme.example.com","kind":"alias","destinations":["info@acme.example.com","jo@acme.example.com"],"status":"active"}]}`))
 		case r.URL.Path == "/api/v1/servers" && r.Method == http.MethodGet:
-			w.Write([]byte(`{"data":[{"id":"S1","name":"mail-1","mail":{"settings":{"spamFilter":true,"spamScore":5,"rejectScore":15,"relay":{"host":"smtp.relay.example.net","port":587,"username":"mail-1","hasPassword":true},"virusScan":false}}},{"id":"S2","name":"mail-2"},{"id":"S3","name":"mail-3"}]}`))
+			w.Write([]byte(`{"data":[{"id":"S1","name":"mail-1","mail":{"settings":{"spamFilter":true,"spamScore":5,"rejectScore":15,"relay":{"host":"smtp.relay.example.net","port":587,"username":"mail-1","hasPassword":true},"virusScan":false,"sendsPerHour":2000}}},{"id":"S2","name":"mail-2"},{"id":"S3","name":"mail-3"}]}`))
 		case r.URL.Path == "/api/v1/mail-clusters" && r.Method == http.MethodGet:
 			w.Write([]byte(`{"data":[{"id":"MC1","name":"eu","hostname":"mail.example.net","status":"failed","phase":"join","error":"mail-2: the agent stopped","domains":0,` +
 				`"members":[{"number":1,"serverName":"mail-1","hostname":"m1.example.net","endpoint":"192.0.2.1","address":"10.77.16.1","region":0,"step":"joined","serverState":"online"}],` +
@@ -170,8 +170,9 @@ func TestMailboxesAndAliases(t *testing.T) {
 			t.Fatalf("%v: %v", args, err)
 		}
 	}
-	// The spam filter, the virus scan and the relay: only the given values change. An empty
-	// password keeps the password of the same user. A new user needs a password.
+	// The spam filter, the virus scan, the relay and the sending limit: only the given values
+	// change. An empty password keeps the password of the same user. A new user needs a
+	// password. --sends-per-hour 0 removes the limit.
 	a.in = strings.NewReader("new-secret\n")
 	for _, args := range [][]string{
 		{"servers", "mail-settings", "mail-1", "--spam-score", "6.5", "--no-reject"},
@@ -179,6 +180,8 @@ func TestMailboxesAndAliases(t *testing.T) {
 		{"servers", "mail-settings", "mail-1", "--relay", "relay.example.org:2525", "--relay-user", "other"},
 		{"servers", "mail-settings", "mail-1", "--spam-filter=false", "--no-relay"},
 		{"servers", "mail-settings", "mail-1", "--virus-scan=true"},
+		{"servers", "mail-settings", "mail-1", "--sends-per-hour", "500"},
+		{"servers", "mail-settings", "mail-1", "--sends-per-hour", "0"},
 	} {
 		if err := a.dispatch(ctx, args); err != nil {
 			t.Fatalf("%v: %v", args, err)
@@ -208,6 +211,8 @@ func TestMailboxesAndAliases(t *testing.T) {
 		{"servers", "mail-settings", "mail-1", "--relay-user", "x"},
 		{"servers", "mail-settings", "mail-1", "--spam-filter", "maybe"},
 		{"servers", "mail-settings", "mail-1", "--virus-scan", "maybe"},
+		{"servers", "mail-settings", "mail-1", "--sends-per-hour", "-1"},
+		{"servers", "mail-settings", "mail-1", "--sends-per-hour", "1000001"},
 		{"mail", "lists", "list"},
 	} {
 		if err := a.dispatch(ctx, args); err == nil {
@@ -227,11 +232,13 @@ func TestMailboxesAndAliases(t *testing.T) {
 		`POST /api/v1/mail/aliases {"destinations":["jo@example.org"],"domainId":"MD1","kind":"forwarder","localPart":"away"}`,
 		"DELETE /api/v1/mail/aliases/MA1",
 		`PUT /api/v1/servers/S1/mail {"hostname":"mail.example.net"}`,
-		`PUT /api/v1/servers/S1/mail/settings {"rejectScore":null,"relay":{"host":"smtp.relay.example.net","port":587,"username":"mail-1"},"spamFilter":true,"spamScore":6.5,"virusScan":false}`,
-		`PUT /api/v1/servers/S1/mail/settings {"rejectScore":15,"relay":{"host":"smtp.relay.example.net","port":465,"username":"mail-1"},"spamFilter":true,"spamScore":5,"virusScan":false}`,
-		`PUT /api/v1/servers/S1/mail/settings {"rejectScore":15,"relay":{"host":"relay.example.org","password":"new-secret","port":2525,"username":"other"},"spamFilter":true,"spamScore":5,"virusScan":false}`,
-		`PUT /api/v1/servers/S1/mail/settings {"rejectScore":15,"relay":null,"spamFilter":false,"spamScore":5,"virusScan":false}`,
-		`PUT /api/v1/servers/S1/mail/settings {"rejectScore":15,"relay":{"host":"smtp.relay.example.net","port":587,"username":"mail-1"},"spamFilter":true,"spamScore":5,"virusScan":true}`,
+		`PUT /api/v1/servers/S1/mail/settings {"rejectScore":null,"relay":{"host":"smtp.relay.example.net","port":587,"username":"mail-1"},"sendsPerHour":2000,"spamFilter":true,"spamScore":6.5,"virusScan":false}`,
+		`PUT /api/v1/servers/S1/mail/settings {"rejectScore":15,"relay":{"host":"smtp.relay.example.net","port":465,"username":"mail-1"},"sendsPerHour":2000,"spamFilter":true,"spamScore":5,"virusScan":false}`,
+		`PUT /api/v1/servers/S1/mail/settings {"rejectScore":15,"relay":{"host":"relay.example.org","password":"new-secret","port":2525,"username":"other"},"sendsPerHour":2000,"spamFilter":true,"spamScore":5,"virusScan":false}`,
+		`PUT /api/v1/servers/S1/mail/settings {"rejectScore":15,"relay":null,"sendsPerHour":2000,"spamFilter":false,"spamScore":5,"virusScan":false}`,
+		`PUT /api/v1/servers/S1/mail/settings {"rejectScore":15,"relay":{"host":"smtp.relay.example.net","port":587,"username":"mail-1"},"sendsPerHour":2000,"spamFilter":true,"spamScore":5,"virusScan":true}`,
+		`PUT /api/v1/servers/S1/mail/settings {"rejectScore":15,"relay":{"host":"smtp.relay.example.net","port":587,"username":"mail-1"},"sendsPerHour":500,"spamFilter":true,"spamScore":5,"virusScan":false}`,
+		`PUT /api/v1/servers/S1/mail/settings {"rejectScore":15,"relay":{"host":"smtp.relay.example.net","port":587,"username":"mail-1"},"sendsPerHour":0,"spamFilter":true,"spamScore":5,"virusScan":false}`,
 	}
 	if strings.Join(*calls, "\n") != strings.Join(want, "\n") {
 		t.Errorf("calls:\n%s", strings.Join(*calls, "\n"))

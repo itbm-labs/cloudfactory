@@ -766,6 +766,19 @@ export interface MailDomain {
   aliases: number;
   /** The local part of the address that gets the mail for each address that does not exist, for example "info". Null: no catch-all address. */
   catchAll: string | null;
+  /** The emails that all the mailboxes of the domain sent in this hour, and the limit of the domain. */
+  sending: MailSending;
+}
+
+/**
+ * The sending limit of a mailbox or a mail domain, from the plan of the customer, and the emails
+ * that it sent in the current UTC hour. Each recipient counts as one email. The count comes from
+ * the reports of the agents, so it can be some minutes old.
+ */
+export interface MailSending {
+  sentThisHour: number;
+  /** 0: no limit. */
+  limitPerHour: number;
 }
 
 export interface Mailbox {
@@ -786,6 +799,8 @@ export interface Mailbox {
    * has an older password.
    */
   privateKey?: { passwordCurrent: boolean } | null;
+  /** The emails that the mailbox sent in this hour, and the limit of each mailbox of the customer. */
+  sending: MailSending;
 }
 
 /**
@@ -865,7 +880,7 @@ export interface ServerMail {
   domains: number;
   /** Set when the server is a member of this mail cluster. The cluster controls its mail server. */
   clusterId?: string | null;
-  /** The spam filter and the outbound relay. A new mail server has the default settings. */
+  /** The spam filter, the outbound relay, the virus scan and the sending limit. A new mail server has the default settings. */
   settings: MailSettings;
 }
 
@@ -878,7 +893,7 @@ export interface ServerStorage {
   instances: number;
 }
 
-/** The spam filter, the outbound relay and the virus scan of a mail server. An administrator sets them. */
+/** The spam filter, the outbound relay, the virus scan and the sending limit of a mail server. An administrator sets them. */
 export interface MailSettings {
   /** True: the mail server gives each new message a spam score. */
   spamFilter: boolean;
@@ -890,15 +905,21 @@ export interface MailSettings {
   relay: { host: string; port: number; username: string | null; hasPassword: boolean } | null;
   /** True: ClamAV examines each message from the internet, and the mail server refuses a message with malware. */
   virusScan: boolean;
+  /** The emails each UTC hour from all the mailboxes of the server together. Each recipient counts as one email. 0: no limit. */
+  sendsPerHour: number;
 }
 
-/** The values that change the settings. Leave out the password of the relay to keep it. */
+/**
+ * The values that change the settings. The request replaces all the settings, so it has each
+ * value. Leave out the password of the relay to keep it.
+ */
 export interface MailSettingsInput {
   spamFilter: boolean;
   spamScore: number;
   rejectScore: number | null;
   relay: { host: string; port: number; username: string | null; password?: string | null } | null;
   virusScan: boolean;
+  sendsPerHour: number;
 }
 
 /** The step of a member in the setup of its mail cluster. */
@@ -2102,9 +2123,12 @@ export interface PluginPageSession {
 // Usage history and usage alerts. The panel reads the history when the user opens a graph.
 
 export type UsageRange = "24h" | "7d" | "30d" | "90d" | "1y";
-export type UsageSubject = "website" | "server" | "database_server" | "mailbox";
-/** "storage" is the size of a mailbox (FR-603). */
-export type UsageResource = "cpu" | "memory" | "disk" | "bandwidth" | "processes" | "storage";
+export type UsageSubject = "website" | "server" | "database_server" | "mailbox" | "mail_domain";
+/**
+ * "storage" is the size of a mailbox (FR-603). "sends" is the emails that a mailbox or a mail
+ * domain sent in one UTC hour, for its sending limit.
+ */
+export type UsageResource = "cpu" | "memory" | "disk" | "bandwidth" | "processes" | "storage" | "sends";
 
 /** One point of a graph. A value is null when no report is in the point. */
 export interface UsagePoint {

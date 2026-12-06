@@ -1,0 +1,25 @@
+syntax = "proto3";
+
+// The sending limits of the signed-in senders of a mail server.
+package cloudfactory.agent.v1;
+
+option go_package = "github.com/itbm/cloudfactory/agent/gen/cloudfactory/agent/v1;agentv1";
+
+// SetMailLimitsRequest has all of the sending limits of the mail server, so the job can run
+// again with the same result. A limit is a number of recipients in each UTC clock hour: each
+// accepted recipient counts as one email. The agent removes the limits of the other domains.
+message SetMailLimitsRequest {
+  string job_id = 1;
+  // The limit of all the signed-in senders of the server together, each hour. 0: no limit.
+  int32 server_per_hour = 2;
+  repeated MailDomainLimits domains = 3;
+}
+
+// MailDomainLimits are the sending limits of the mailboxes of a mail domain.
+message MailDomainLimits {
+  string domain = 1;
+  // The limit of each mailbox of the domain, each hour. 0: no limit.
+  int32 mailbox_per_hour = 2;
+  // The limit of all the mailboxes of the domain together, each hour. 0: no limit.
+  int32 domain_per_hour = 3;
+}

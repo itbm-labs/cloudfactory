@@ -849,8 +849,9 @@ func hasPurpose(records []Record, purpose string) bool {
 	return false
 }
 
-// DeleteDomain removes a mail domain with its DKIM keys and its sender rules. The domain must
-// have no mailbox and no other address. A domain that the server does not have is not an error.
+// DeleteDomain removes a mail domain with its DKIM keys, its sender rules and its sending
+// limits. The domain must have no mailbox and no other address. A domain that the server does
+// not have is not an error.
 func (c *Client) DeleteDomain(ctx context.Context, name string) error {
 	id, err := c.domainID(ctx, name)
 	if err != nil || id == "" {
@@ -864,6 +865,9 @@ func (c *Client) DeleteDomain(ctx context.Context, name string) error {
 		return fmt.Errorf("the domain %s has %d mailboxes on the mail server", name, len(accounts))
 	}
 	if err := c.removeSenderRules(ctx, func(target string) bool { return inDomain(target, name) }); err != nil {
+		return err
+	}
+	if err := c.removeSendLimits(ctx, name); err != nil {
 		return err
 	}
 	keys, err := c.get(ctx, "x:DkimSignature", nil, "domainId")

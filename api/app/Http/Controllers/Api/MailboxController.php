@@ -14,6 +14,7 @@ use App\Services\Audit;
 use App\Services\JobDispatcher;
 use App\Services\Mail;
 use App\Services\MailboxRestore;
+use App\Services\MailLimits;
 use App\Services\MailPolicy;
 use App\Services\OpenPgpKey;
 use App\Validation\Input;
@@ -54,10 +55,14 @@ class MailboxController extends Controller
     {
         $request->validate(['customerId' => ['nullable', 'string'], 'domainId' => ['nullable', 'string']]);
 
-        return response()->json(['data' => $this->visible($request)
+        $mailboxes = $this->visible($request)
             ->when($request->query('customerId'), fn ($q, $id) => $q->where('customer_id', $id))
             ->when($request->query('domainId'), fn ($q, $id) => $q->where('mail_domain_id', $id))
-            ->get()->sortBy(fn (Mailbox $m) => $m->domain->name.' '.$m->local_part)->values()->map(fn (Mailbox $m) => self::present($m))]);
+            ->get()->sortBy(fn (Mailbox $m) => $m->domain->name.' '.$m->local_part)->values();
+        // The sending limits and the counts of all the mailboxes in a few queries.
+        $sending = MailLimits::forMailboxes($mailboxes);
+
+        return response()->json(['data' => $mailboxes->map(fn (Mailbox $m) => self::present($m, $sending[$m->id]))]);
     }
 
     public function store(Request $request): JsonResponse
@@ -316,8 +321,13 @@ class MailboxController extends Controller
         'encrypt.prohibits' => 'Give a public key of your own, or let the panel make the keys. Do not do the two in one request.',
     ];
 
-    public static function present(Mailbox $m): array
+    /**
+     * @param  array{limitPerHour: int, sentThisHour: int}|null  $sending  the sending limit and the count of the mailbox (MailLimits::forMailboxes)
+     */
+    public static function present(Mailbox $m, ?array $sending = null): array
     {
+        $sending ??= MailLimits::forMailboxes([$m])[$m->id];
+
         return [
             'id' => $m->id,
             'address' => $m->address(),
@@ -333,6 +343,9 @@ class MailboxController extends Controller
             // Not null: the panel made the keys of the mailbox and has the private key.
             // "passwordCurrent" is false when the private key has an older password.
             'privateKey' => $m->private_key !== null ? ['passwordCurrent' => (bool) ($m->key_password_current ?? true)] : null,
+            // The emails that the mailbox sent in the current UTC hour, and its sending limit (0:
+            // no limit). Each recipient counts as one email.
+            'sending' => MailLimits::present($sending),
             'createdAt' => $m->created_at?->toIso8601String(),
         ];
     }

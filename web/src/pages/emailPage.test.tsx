@@ -501,6 +501,39 @@ describe("the email page", () => {
     expect(boxes()).toHaveLength(25);
   });
 
+  it("shows the emails of this hour of each mailbox and each mail domain with a sending limit", async () => {
+    await open("owner");
+    // The plan of Acme gives each mailbox 200 emails each hour, and the domain 500.
+    expect(screen.getByText(/The sending limit of a mailbox is for each UTC hour\. Each recipient counts as one email\./)).toBeTruthy();
+    const sent = (r: HTMLElement) => [...r.querySelectorAll(".cell-sub")].find((e) => e.textContent?.includes("emails this hour")) as HTMLElement;
+    const info = sent(row("info@acme.example.com"));
+    expect(info.textContent).toBe("142 of 200 emails this hour");
+    expect(info.className).not.toMatch(/text-(warning|danger)/);
+    // At 80% of the limit or more, the text has the colour of a warning.
+    const sales = sent(row("sales@acme.example.com"));
+    expect(sales.textContent).toContain("188 of 200 emails this hour");
+    expect(sales.className).toContain("text-warning");
+    tab(/^Domains/);
+    const acme = sent(row("acme.example.com"));
+    expect(acme.textContent).toContain("413 of 500 emails this hour");
+    expect(acme.className).toContain("text-warning");
+    expect(screen.getByText(/The sending limit of a domain is for all its mailboxes together/)).toBeTruthy();
+  });
+
+  it("shows no count of the emails for a mail domain with no sending limit", async () => {
+    await open("reseller");
+    tab(/^Domains/);
+    expect(row("northwind.example.com").textContent).not.toContain("emails this hour");
+    expect(row("cornerbakery.example.org").textContent).toContain("18 of 300 emails this hour");
+  });
+
+  it("opens the mailboxes of the mail domain of a sending alert", async () => {
+    await signedIn("owner");
+    render(<MemoryRouter initialEntries={["/email?mailbox=%40acme.example.com"]}><EmailPage /></MemoryRouter>);
+    expect(boxes()).toHaveLength(4);
+    for (const name of boxes()) expect(name).toMatch(/@acme\.example\.com$/);
+  });
+
   it("opens the mailbox of a usage alert", async () => {
     await signedIn("owner");
     render(<MemoryRouter initialEntries={["/email?mailbox=sales%40acme.example.com"]}><EmailPage /></MemoryRouter>);
@@ -548,6 +581,7 @@ describe("email on a server", () => {
     expect(card.textContent).toContain("On. Junk folder at score 5. Refused at score 15.");
     expect(card.textContent).toContain("On. The mail server refuses a message from the internet with malware.");
     expect(card.textContent).toContain("Through the relay smtp.relay.example.net:587, as mail-1.");
+    expect(card.textContent).toContain("2,000 emails each hour from all the mailboxes of the server.");
     api.on(`PUT /servers/${id}/mail/settings`, () => [202, { job: apiJob({ id: "job-settings", action: "SetMailSettings", serverId: id }) }]);
 
     // The same user keeps the password: the request has no password.
@@ -558,7 +592,7 @@ describe("email on a server", () => {
     fireEvent.change(within(dialog).getByLabelText("Port"), { target: { value: "465" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Save settings" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    expect(api.changes.at(-1)).toEqual({ method: "PUT", path: `/servers/${id}/mail/settings`, body: { spamFilter: true, spamScore: 6.5, rejectScore: 15, relay: { host: "smtp.relay.example.net", port: 465, username: "mail-1" }, virusScan: true } });
+    expect(api.changes.at(-1)).toEqual({ method: "PUT", path: `/servers/${id}/mail/settings`, body: { spamFilter: true, spamScore: 6.5, rejectScore: 15, relay: { host: "smtp.relay.example.net", port: 465, username: "mail-1" }, virusScan: true, sendsPerHour: 2000 } });
 
     // A different user needs its password. With no refusal and no relay, the request has null.
     fireEvent.click(within(card).getByRole("button", { name: "Change" }));
@@ -584,6 +618,42 @@ describe("email on a server", () => {
     fireEvent.click(scan);
     fireEvent.click(within(dialog).getByRole("button", { name: "Save settings" }));
     await waitFor(() => expect(api.changes.at(-1)).toMatchObject({ body: { spamFilter: true, virusScan: false } }));
+  });
+
+  it("changes only the sending limit of the server, with no job", async () => {
+    const { api, id } = await openServer("mail-1");
+    const card = screen.getByRole("heading", { name: "Email" }).closest(".card") as HTMLElement;
+    // A change of only the limit gives no job, and the answer is not an error.
+    api.on(`PUT /servers/${id}/mail/settings`, () => [200, { server: getState().servers.find((s) => s.id === id), job: null }]);
+    fireEvent.click(within(card).getByRole("button", { name: "Change" }));
+    let dialog = screen.getByRole("dialog");
+    const limit = within(dialog).getByLabelText("Emails each hour from this server") as HTMLInputElement;
+    expect(limit.value).toBe("2000");
+    expect(dialog.textContent).toContain("The total of all the mailboxes of the server. Each recipient counts as one email.");
+    fireEvent.change(limit, { target: { value: "500" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save settings" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(api.changes.at(-1)).toEqual({ method: "PUT", path: `/servers/${id}/mail/settings`, body: { spamFilter: true, spamScore: 5, rejectScore: 15, relay: { host: "smtp.relay.example.net", port: 587, username: "mail-1" }, virusScan: true, sendsPerHour: 500 } });
+
+    // An empty field removes the limit: the request has 0.
+    fireEvent.click(within(card).getByRole("button", { name: "Change" }));
+    dialog = screen.getByRole("dialog");
+    fireEvent.change(within(dialog).getByLabelText("Emails each hour from this server"), { target: { value: "" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save settings" }));
+    await waitFor(() => expect(api.changes.at(-1)).toMatchObject({ body: { sendsPerHour: 0 } }));
+  });
+
+  it("shows the error of the sending limit at its field", async () => {
+    const { api, id } = await openServer("mail-1");
+    const card = screen.getByRole("heading", { name: "Email" }).closest(".card") as HTMLElement;
+    const error = "The sends per hour field must not be greater than 1000000.";
+    api.on(`PUT /servers/${id}/mail/settings`, () => [422, { message: error, errors: { sendsPerHour: [error] } }]);
+    fireEvent.click(within(card).getByRole("button", { name: "Change" }));
+    const dialog = screen.getByRole("dialog");
+    fireEvent.change(within(dialog).getByLabelText("Emails each hour from this server"), { target: { value: "2000000" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save settings" }));
+    expect(await within(dialog).findByText(error)).toBeTruthy();
+    expect(screen.getByRole("dialog")).toBe(dialog);
   });
 
   it("tells why the panel refuses the mail settings while a change of the mail server is in progress", async () => {

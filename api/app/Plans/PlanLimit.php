@@ -22,6 +22,15 @@ abstract class PlanLimit extends PlanFeature
         return 1000000;
     }
 
+    /**
+     * True when 0 is no limit. A plan of a reseller then needs a limit when the plan of the
+     * reseller has one (ResellerPlanFit).
+     */
+    public function zeroIsNoLimit(): bool
+    {
+        return false;
+    }
+
     public function kind(): string
     {
         return 'limit';

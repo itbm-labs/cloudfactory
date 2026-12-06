@@ -21,6 +21,7 @@ use App\Services\Dns\Zones;
 use App\Services\DomainPolicy;
 use App\Services\EdgePages;
 use App\Services\JobDispatcher;
+use App\Services\MailLimits;
 use App\Services\Networks;
 use App\Services\Notifications\Notifier;
 use App\Services\PanelCertificate;
@@ -198,6 +199,11 @@ class CustomerController extends Controller
         }
         if (isset($data['branding'])) {
             $this->brandChanged($brandBefore, $customer->fresh());
+        }
+        // The plan gives the sending limits of the mail. The plan of a reseller also limits the
+        // customers below it.
+        if ($changesPlan) {
+            app(MailLimits::class)->syncCustomers($customer->treeIds());
         }
         Audit::record($request, 'Changed customer', $customer->name, $customer->id);
 

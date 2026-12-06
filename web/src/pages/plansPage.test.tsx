@@ -78,6 +78,25 @@ describe("the features of a plan", () => {
     // The form also keeps the values of the plan for the features of the panel.
     expect((change.body as { features: unknown }).features).toMatchObject({ example_switch: true, example_bytes: 5 * GB });
   });
+
+  it("shows and saves the sending limits of the mail, with the fields from the panel", async () => {
+    const api = await open();
+    const starter = getState().plans.find((p) => p.name === "Starter")!;
+    api.on("PATCH /plans/*", () => ({ plan: starter }));
+    const row = within(screen.getByRole("main")).getByText("Starter").closest("tr")!;
+    fireEvent.click(within(row).getByRole("button", { name: "Edit" }));
+    const dialog = screen.getByRole("dialog");
+    const mailbox = await within(dialog).findByLabelText("Emails each hour from a mailbox") as HTMLInputElement;
+    const domain = within(dialog).getByLabelText("Emails each hour from a mail domain") as HTMLInputElement;
+    expect([mailbox.value, domain.value]).toEqual(["100", "300"]);
+    expect(dialog.textContent).toContain("Each recipient counts as one email. 0: no limit.");
+    fireEvent.change(mailbox, { target: { value: "150" } });
+    fireEvent.change(domain, { target: { value: "0" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save plan" }));
+    await waitFor(() => expect(api.changes.some((c) => c.method === "PATCH")).toBe(true));
+    const change = api.changes.find((c) => c.method === "PATCH")!;
+    expect((change.body as { features: unknown }).features).toMatchObject({ mail_sends_per_hour: 150, mail_domain_sends_per_hour: 0 });
+  });
 });
 
 describe("the disk limits of a plan", () => {

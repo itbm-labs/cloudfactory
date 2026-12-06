@@ -171,17 +171,35 @@ type PackState struct {
 	Version string `json:"version"`
 }
 
-// MailReport is the state of the mail server and the size of each mailbox.
+// MailReport is the state of the mail server, the size of each mailbox and the mail that each
+// mailbox sent.
 type MailReport struct {
 	// State is "running" or "stopped".
 	State     string       `json:"state"`
 	Mailboxes []MailboxUse `json:"mailboxes"`
+	// Senders are the counts of the mail of each sender in the current and in the previous
+	// UTC hour, for the sending limits. The agent sends them only after it has read the log of
+	// the mail server up to the time of a report once since its start.
+	Senders []MailSenderCount `json:"senders,omitempty"`
 }
 
 // MailboxUse is the size of the messages of one mailbox.
 type MailboxUse struct {
 	Address   string `json:"address"`
 	UsedBytes int64  `json:"usedBytes"`
+}
+
+// MailSenderCount is the mail of one sender in one UTC hour. The counts are the totals of the
+// hour, not the change since the last report.
+type MailSenderCount struct {
+	// Address is the mailbox, in lower case.
+	Address string `json:"address"`
+	// Hour is the start of the UTC hour.
+	Hour time.Time `json:"hour"`
+	// Sent is the number of accepted recipients. Each recipient counts as one email.
+	Sent int `json:"sent"`
+	// Refused is the number of recipients and messages that a sending limit refused.
+	Refused int `json:"refused"`
 }
 
 // CronRun is the result of one run of a cron job of a website.

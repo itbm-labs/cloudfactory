@@ -59,6 +59,24 @@
                 "max": 10
             },
             {
+                "key": "mail_domain_sends_per_hour",
+                "kind": "limit",
+                "label": "Emails each hour from a mail domain",
+                "description": "Each recipient counts as one email. 0: no limit.",
+                "default": 0,
+                "unit": "count",
+                "max": 1000000
+            },
+            {
+                "key": "mail_sends_per_hour",
+                "kind": "limit",
+                "label": "Emails each hour from a mailbox",
+                "description": "Each recipient counts as one email. 0: no limit.",
+                "default": 0,
+                "unit": "count",
+                "max": 1000000
+            },
+            {
                 "key": "page_cache",
                 "kind": "switch",
                 "label": "Page cache",

@@ -950,6 +950,7 @@ job only for a domain of that customer.
 | Catch-all addresses and sender rules | `catch_all` of `mail_domains` and the table `mail_sender_rules` in the panel, and the data store of the mail server | The panel is the source. Refer to [Catch-all address and sender rules](#catch-all-address-and-sender-rules). |
 | Spam filter and outbound relay | `mail_settings` of the server in the panel, and the data store of the mail server | An administrator sets them (`PUT /v1/servers/{id}/mail/settings`, or `cf servers mail-settings SERVER`). The panel keeps the password of the relay encrypted, and adds it to the `SetMailSettings` job each time that it sends the job. |
 | Virus scan of incoming mail | `virusScan` in `mail_settings` of the server in the panel, the file `/etc/cloudfactory/mail/virus-scan`, and the milter of the mail server | An administrator turns it on with the other mail settings. The file tells the agent that the virus scan is on. Refer to [Virus scan of incoming mail](#virus-scan-of-incoming-mail). |
+| Sending limits | The plans of the customers, `sendsPerHour` in `mail_settings` of the server, and the lookups and the rate limits of the mail server | The panel is the source. Refer to [Sending limits](#sending-limits). |
 
 The first start of the mail server is in the recovery mode of Stalwart, which has only the
 management API. The agent sets the listeners, the host name and the certificate, and then
@@ -1164,6 +1165,153 @@ The state:
 A mail cluster has no virus scan. The members have one data store, so one milter applies to
 each member. Each member then needs its own scanner. The panel refuses the mail settings of a
 member of a cluster, and a server with a mail server cannot join a cluster.
+
+### Sending limits
+
+The sending limits stop a mailbox, a mail domain or a server that sends too much mail, for
+example a mailbox with a stolen password. A limit is a number of emails in one UTC clock hour.
+Each recipient counts as one email: a message to 3 recipients counts as 3 emails. 0 is no
+limit, and each limit is 0 by default.
+
+| Limit | Where it comes from | What it counts |
+| ----- | ------------------- | -------------- |
+| Each mailbox | The plan feature `mail_sends_per_hour` | The emails of one mailbox. |
+| Each mail domain | The plan feature `mail_domain_sends_per_hour` | The emails of all the mailboxes of the domain together. |
+| The server | `sendsPerHour` in the mail settings of the server: the field **Emails each hour from this server** on the Servers page, `cf servers mail-settings SERVER --sends-per-hour N`, or `PUT /v1/servers/{id}/mail/settings` | The emails of all the mailboxes of the server together. |
+
+The limits of a customer are the smallest limits above 0 of its plan and of the plans of the
+resellers above it ([plans.md](plans.md#features)).
+
+The mail server applies the limits in this way:
+
+- The limits apply only to a sender that signed in: a mail program on port 465 or 587, and the
+  webmail, which sends through JMAP. They do not apply to the mail from the internet, also when
+  a forwarder sends it to a different mail server.
+- The mail server checks the limits at each `RCPT TO`. Over a limit, it refuses the recipient
+  with `452 4.4.5`. This is a temporary error, so the mail program can send again later. The
+  other recipients of the message get it.
+- The mail server counts in fixed windows of one UTC clock hour. Thus a sender can send up to
+  two times the limit around the start of an hour: the limit at the end of one hour, and the
+  limit again at the start of the next hour.
+- The mail server counts each recipient that it accepts at `RCPT TO`, also when the client
+  sends no message after it (no `DATA`). Thus the mail server can refuse before the count in
+  the panel gets to the limit.
+- The webmail can show a message as sent when the limits refused all its recipients. A test
+  with Stalwart 1.1.1 showed that the answer to the JMAP submission is "created". The delivery
+  log shows the refusal.
+
+The order of the limits:
+
+- Each limit is a rate limit of the mail server (`x:MtaInboundThrottle`). The mail server
+  checks the rate limits in the order in which it made them, and stops at the first rate limit
+  that refuses. Each rate limit that it checked before that one also counts the refused
+  recipient.
+- Thus the agent keeps this order: the limits of the mailboxes, then the limits of the
+  domains, then the limit of the server. A mailbox that continues to send after its limit does
+  not use the limit of its domain or of the server.
+- A recipient that the limit of the domain or of the server refuses still counts against the
+  limit of the mailbox. A recipient that the limit of the server refuses still counts against
+  the limit of the domain.
+- When the agent adds a rate limit, it also removes the rate limits that must come after it,
+  and makes them again in the correct order. The mail server keeps the counter of a rate limit
+  with the values of its key and its rate, not with the rate limit. Thus the counters do not
+  go back to 0. The agent never changes a rate limit: it removes it and makes a new one.
+
+The limits get to the mail server in this way:
+
+- All the mailboxes of a mail domain belong to one customer, so they have the same limit. The
+  panel sends the limits of each mail domain, not of each mailbox. Thus a new mailbox needs no
+  job.
+- The agent keeps the limits in two lookups of the mail server (`x:MemoryLookupKeyValue`):
+  `cf-send-mailbox` and `cf-send-domain`. The key of an entry is `@` and the domain, for
+  example `@acme.example.com`. The value is the limit. The agent makes one rate limit for each
+  different value in each lookup, and one rate limit for the server. Each lookup can have at
+  most 100 different values. The descriptions of these rate limits start with `cf-send-`
+  (`agent/internal/stalwart/limits.go`).
+- The panel sends all the limits of a mail server in one job, `SetMailLimits`, with the step
+  "Set sending limits". Each job has all the limits, so the job can run again. The agent always
+  loads the settings and the lookups again. Thus a job after a failed job repairs the mail
+  server. The agent removes the entries of a mail domain when it removes the domain.
+- The panel keeps the hash of the limits of the last job that succeeded (`mail_limits_hash` of
+  the server, or of the mail cluster for a member of a cluster). It sends a job only when the
+  limits have a different hash, and only one job at a time for a mail server. A mail server
+  with no limits gets no job.
+- The panel compares the limits after each change that can change them: the plan of a
+  customer, the limits of a plan, the mail settings of the server, a new or a removed mail
+  domain, and a new mail server. It also compares them at each report of the agent, so it
+  repairs the mail server after a failed job (`App\Services\MailLimits::sync`).
+- After a failed job, the panel waits 15 minutes before it sends the same limits again. The
+  time doubles after each failed job, to 1 day at most. When the limits change, the panel sends
+  them at once.
+- A change of only the limit of the server sends no `SetMailSettings` job. The answer of the
+  API is 200 with `job` null. When a `SetMailSettings` job fails, the limit of the server keeps
+  its new value.
+
+Where the mail server keeps the counters:
+
+- On a single server, the counters are in the memory of the mail server. A restart of the mail
+  server sets them to 0.
+- In a mail cluster, the counters are in the cluster store (`cf-mail-keep`), which all the
+  members share. Thus each limit is for all the members of the cluster together. The limits are
+  in the shared data store, so one member applies the job for the cluster. A member of a
+  cluster has no mail settings, so a cluster has no limit of the server. Nobody has tested the
+  limits on a real cluster yet.
+
+The counts:
+
+- The agent reads the log of the mail server from the journal, as for the
+  [delivery log](#delivery-log). It counts the emails of each signed-in sender in the current
+  and in the previous UTC hour. The status report of the agent has these totals
+  (`mail.senders`).
+- An email is a recipient that the mail server accepted for a message that it put in its
+  queue. The agent counts the `RCPT TO` lines of the message, not the recipients of the queue
+  entry, because the queue entry has the destinations of the aliases.
+- The webmail sends through JMAP on the mail host name. These lines have no SMTP session. The
+  agent counts them by the sender of the message. The mail server lets a user send only from an
+  address of the signed-in account. Two messages from the webmail at the same time can mix
+  their counts.
+- The panel keeps only the counts of the addresses of the mailboxes. Thus a message from the
+  webmail with the address of an alias as the sender is not counted. The limits of the mail
+  server still apply to it.
+- The agent also counts the recipients that a sending limit refused. It does not count the
+  refusals of the default rate limits of the mail server.
+- After a start, the agent reads the log from the start of the previous UTC hour. The report
+  has no counts until the agent has read the log up to the time of a report. Thus the counts
+  can be late after a start of the agent.
+- The panel keeps the counts of the mailboxes of the mail domains of the server, or of all the
+  members of its mail cluster, for the current and the previous hour. It keeps the larger value
+  of each hour. In a mail cluster, the count of a mailbox is the sum of all the members. The
+  count of a mail domain is the sum of its mailboxes. The panel removes the counts after 2 days.
+- The Email page shows "N of M emails this hour" for each mailbox and each mail domain with a
+  limit. At 80% of the limit, the text has the colour of a warning. The API gives the field
+  `sending` with each mailbox and each mail domain. The count comes from the reports, so it can
+  be some minutes old.
+- The delivery log shows each refusal of a rate limit as one `refused` entry, with the refused
+  recipient. The detail tells which limit, for example "Sending limit of the mailbox: 200
+  emails each hour". For a different rate limit, the detail is "Rate limit: N each hour".
+
+The alerts:
+
+- At 80% of the limit of a mailbox or a mail domain in the current or in the previous UTC hour,
+  the panel opens a usage alert with the resource `sends`. At 100%, or when the limit refused a
+  recipient in the current hour, the alert becomes critical. These values are fixed: the
+  thresholds of the usage alerts do not change them.
+- The alert closes when the two hours are below 80% and the limit refused no recipient in them.
+  It also closes when its mailbox or its domain is removed, or when its limit is 0. While the
+  alert is open, it shows the larger value of the two hours.
+- The report of a server checks only the mail domains of that server and their mailboxes. Thus
+  each alert has one server, also in a mail cluster.
+- The users get the usage alert email of a mailbox only when the domain of the mailbox has no
+  open sending alert. The email of the domain alert is for all its mailboxes. Thus one problem
+  gives one email. This also helps to keep the emails below the limit of the panel: 20 emails
+  of one event to one user in one hour.
+- The link of a domain alert on the **Usage alerts** page opens the mailboxes of the domain on
+  the Email page.
+
+The limits apply only to the mail that goes through the mail server of the panel. A website
+that sends mail directly to port 25 of other servers (the option `--allow-website-smtp` of the
+installation script), or through an external SMTP server, for example on port 587, has no
+limit. The panel does not count this mail.
 
 ### Catch-all address and sender rules
 

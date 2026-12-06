@@ -8,9 +8,15 @@ import { Topbar } from "../components/Layout";
 import { ALERT_ADVICE, RESOURCE_LABEL } from "../components/UsageCharts";
 import { Card, Empty, Field, FormError, PageHeader, TableWrap, Tabs } from "../components/ui";
 import { longDate, relativeTime } from "../lib/format";
-import { MAILBOX_CRITICAL_PERCENT, MAILBOX_WARNING_PERCENT } from "../lib/labels";
+import { MAILBOX_CRITICAL_PERCENT, MAILBOX_WARNING_PERCENT, SENDING_WARNING_PERCENT } from "../lib/labels";
 
-const SUBJECT_LABEL: Record<UsageAlert["subjectType"], string> = { website: "Website", server: "Server", database_server: "Database server", mailbox: "Mailbox" };
+const SUBJECT_LABEL: Record<UsageAlert["subjectType"], string> = {
+  website: "Website",
+  server: "Server",
+  database_server: "Database server",
+  mailbox: "Mailbox",
+  mail_domain: "Mail domain",
+};
 
 function Level({ alert }: { alert: UsageAlert }) {
   const critical = alert.level === "critical";
@@ -29,7 +35,9 @@ function Subject({ alert }: { alert: UsageAlert }) {
   const href = alert.subjectType === "website" ? `/websites/${alert.subjectId}/usage`
     : alert.subjectType === "server" ? (admin ? `/servers/${alert.subjectId}` : null)
       : alert.subjectType === "mailbox" ? `/email?mailbox=${encodeURIComponent(name)}`
-        : "/databases";
+        // The search of the mailboxes finds each address of the domain.
+        : alert.subjectType === "mail_domain" ? `/email?mailbox=${encodeURIComponent(`@${name}`)}`
+          : "/databases";
   return (
     <>
       {href ? <Link to={href}>{name}</Link> : name}
@@ -122,7 +130,7 @@ export function AlertsPage() {
       <main id="main" className="content content-wide">
         <PageHeader
           title="Usage alerts"
-          description={`An alert opens when a website${role === "administrator" ? ", a database server or a server" : " or a database server"} uses ${warningPercent}% of a limit, and becomes critical at ${criticalPercent}%. CPU and memory use the average of the last 30 minutes. A mailbox alert opens when a mailbox is ${MAILBOX_WARNING_PERCENT}% full, and becomes critical at ${MAILBOX_CRITICAL_PERCENT}%.`}
+          description={`An alert opens when a website${role === "administrator" ? ", a database server or a server" : " or a database server"} uses ${warningPercent}% of a limit, and becomes critical at ${criticalPercent}%. CPU and memory use the average of the last 30 minutes. A mailbox alert opens when a mailbox is ${MAILBOX_WARNING_PERCENT}% full, and becomes critical at ${MAILBOX_CRITICAL_PERCENT}%. A sending alert opens when a mailbox or a mail domain sends ${SENDING_WARNING_PERCENT}% of its sending limit in one hour, and becomes critical at the limit.`}
         />
         <Tabs label="Alerts" current={tab} onSelect={(t) => setTab(t as "open" | "resolved")} items={[{ id: "open", label: `Open (${open.length})` }, { id: "resolved", label: "Closed" }]} />
         <div className="stack">
@@ -138,7 +146,7 @@ export function AlertsPage() {
           </Card>
           {role === "administrator" && <ThresholdsCard />}
           <p className="muted small">
-            The panel does not stop a website because of an alert. At the bandwidth limit, visitors see a page that says that the website is not available, until the next month starts. A full mailbox refuses new mail. When the panel can send email, the users who keep the usage email on also get an email when an alert opens or becomes critical.
+            The panel does not stop a website because of an alert. At the bandwidth limit, visitors see a page that says that the website is not available, until the next month starts. A full mailbox refuses new mail. At the sending limit, the mail server refuses more recipients until the next UTC hour starts. When the panel can send email, the users who keep the usage email on also get an email when an alert opens or becomes critical.
           </p>
         </div>
       </main>

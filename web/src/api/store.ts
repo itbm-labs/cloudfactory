@@ -1396,7 +1396,10 @@ export function setServerMail(serverId: string, hostname: string) {
   return call(() => live.request<JobAnswer>("PUT", `/servers/${serverId}/mail`, { hostname: hostname.trim().toLowerCase() })).then((r) => track(r.job).then(() => refresh()));
 }
 
-/** Sets the spam filter and the outbound relay of the mail server of a server. */
+/**
+ * Sets the spam filter, the outbound relay, the virus scan and the sending limit of the mail
+ * server of a server. A change of only the sending limit gives no job (job null).
+ */
 export function setServerMailSettings(serverId: string, settings: MailSettingsInput) {
   return call(async () => {
     const r = await live.request<JobAnswer>("PUT", `/servers/${serverId}/mail/settings`, settings);

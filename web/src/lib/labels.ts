@@ -177,6 +177,12 @@ export const DATABASE_PORT = { mariadb: 3306, postgresql: 5432, valkey: 6379 } a
 export const MAILBOX_WARNING_PERCENT = 90;
 export const MAILBOX_CRITICAL_PERCENT = 98;
 
+/**
+ * The panel shows a warning when a mailbox or a mail domain sent 80% of its sending limit in
+ * the current hour. The panel API opens an alert at the same value (MailLimits::WARNING_PERCENT).
+ */
+export const SENDING_WARNING_PERCENT = 80;
+
 export const MAIL_STATUS: Record<MailStatus, { label: string; tone: Tone }> = {
   pending: { label: "Setting up", tone: "info" },
   active: { label: "Active", tone: "success" },

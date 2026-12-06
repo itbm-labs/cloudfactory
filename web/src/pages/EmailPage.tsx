@@ -7,11 +7,11 @@ import {
   MailVerificationError, checkMailDomain, createMailAlias, createMailDomain, createMailbox, deleteMailAlias, deleteMailDomain, deleteMailbox, encryptMailbox, mailboxPrivateKey, retryMailDomain, setMailbox, setMailboxEncryption,
   type MailVerification,
 } from "../api/store";
-import type { MailAlias, MailDomain, MailRecord, Mailbox, State } from "../api/types";
+import type { MailAlias, MailDomain, MailRecord, MailSending, Mailbox, State } from "../api/types";
 import { Topbar } from "../components/Layout";
 import { Card, Field, FormError, Meter, Modal, PageHeader, RowMenu, Status, TableWrap, Tabs } from "../components/ui";
-import { bytes, GB, MB } from "../lib/format";
-import { MAILBOX_CRITICAL_PERCENT, MAILBOX_WARNING_PERCENT, MAIL_STATUS } from "../lib/labels";
+import { bytes, count, GB, MB } from "../lib/format";
+import { MAILBOX_CRITICAL_PERCENT, MAILBOX_WARNING_PERCENT, MAIL_STATUS, SENDING_WARNING_PERCENT } from "../lib/labels";
 import { AutoresponderDialog } from "./Autoresponder";
 import { FilterRulesDialog } from "./FilterRules";
 import { MailboxBackupsDialog } from "./MailboxBackups";
@@ -31,6 +31,23 @@ const PURPOSE: Record<string, string> = {
 const fullness = (m: Mailbox) => (m.quotaBytes > 0 ? m.usedBytes / m.quotaBytes : 0);
 const tone = (ratio: number) => (ratio * 100 >= MAILBOX_CRITICAL_PERCENT ? "danger" : ratio * 100 >= MAILBOX_WARNING_PERCENT ? "warning" : undefined);
 const almostFull = (m: Mailbox) => m.status === "active" && fullness(m) * 100 >= MAILBOX_WARNING_PERCENT;
+
+/**
+ * The emails of the current UTC hour of a mailbox or a mail domain with a sending limit: "188 of
+ * 200 emails this hour". At 80% of the limit, the text has the colour of a warning. With no
+ * limit, it shows nothing.
+ */
+function Sending({ sending }: { sending?: MailSending }) {
+  if (!sending || sending.limitPerHour <= 0) return null;
+  const used = (sending.sentThisHour / sending.limitPerHour) * 100;
+  const text = `${count(sending.sentThisHour)} of ${count(sending.limitPerHour)} emails this hour`;
+  if (used < SENDING_WARNING_PERCENT) return <span className="cell-sub">{text}</span>;
+  return (
+    <span className={`cell-sub ${used >= 100 ? "text-danger" : "text-warning"}`}>
+      <AlertTriangle size={12} aria-hidden="true" /> {text}
+    </span>
+  );
+}
 
 /** The mail domains of the selected account that can get a new mailbox or address. */
 const usable = (state: State) => state.mailDomains.filter((d) => inContext(state, d.customerId) && d.status === "active").sort((a, b) => a.name.localeCompare(b.name));
@@ -199,11 +216,15 @@ function DomainsCard({ domains, onShowMailboxes, onShowLogs }: { domains: MailDo
   const catchAllOf = domains.find((d) => d.id === catchAll);
   const senderRulesOf = domains.find((d) => d.id === senderRules);
   const list = usePaged(domains, (d, q) => d.name.includes(q) || (customer(d.customerId)?.name ?? "").toLowerCase().includes(q));
+  const limited = domains.some((d) => (d.sending?.limitPerHour ?? 0) > 0);
 
   return (
     <Card title="Mail domains">
       <div className="card-body" style={{ paddingBottom: 12 }}>
-        <p className="muted">A mail domain is the part of an address after the @ sign. Each domain needs DNS records for MX, SPF, DKIM and DMARC. Without them, other mail servers do not deliver mail to the domain, or they put its mail in the spam folder.</p>
+        <p className="muted">
+          A mail domain is the part of an address after the @ sign. Each domain needs DNS records for MX, SPF, DKIM and DMARC. Without them, other mail servers do not deliver mail to the domain, or they put its mail in the spam folder.
+          {limited && <> The sending limit of a domain is for all its mailboxes together, in each UTC hour. Each recipient counts as one email.</>}
+        </p>
         <FormError error={check.error ?? retry.error ?? remove.error} />
         <ListTools list={list} label="Search domains" action={<button type="button" className="btn btn-primary" onClick={() => setCreating(true)}>Add mail domain</button>} />
       </div>
@@ -229,6 +250,7 @@ function DomainsCard({ domains, onShowMailboxes, onShowLogs }: { domains: MailDo
                     <strong>{d.name}</strong>
                     {d.catchAll && <span className="cell-sub">Catch-all: {d.catchAll}@{d.name}</span>}
                     {showCustomer && <span className="cell-sub">{customer(d.customerId)?.name ?? "Removed customer"}</span>}
+                    <Sending sending={d.sending} />
                   </td>
                   <td><Status tone={status.tone}>{status.label}</Status>{d.status === "failed" && <span className="cell-sub">The server could not add the domain. Try again.</span>}</td>
                   <td>
@@ -484,6 +506,7 @@ function MailboxesCard({ boxes, aliases, domains, domainId, onDomain, search = "
   const customer = (id: string) => state.customers.find((c) => c.id === id)?.name ?? "Removed customer";
   // FR-603: the mailboxes that are 90% full or more. "onlyFull" shows only these mailboxes.
   const full = useMemo(() => boxes.filter(almostFull), [boxes]);
+  const limited = boxes.some((m) => (m.sending?.limitPerHour ?? 0) > 0);
   const [onlyFull, setOnlyFull] = useState(false);
   const inDomain = useMemo(() => boxes.filter((m) => (!domainId || m.domainId === domainId) && (!onlyFull || almostFull(m))), [boxes, domainId, onlyFull]);
   // The search finds a mailbox by its address, and also by the address of one of its aliases.
@@ -500,6 +523,7 @@ function MailboxesCard({ boxes, aliases, domains, domainId, onDomain, search = "
           A mailbox keeps the mail of one address. Its user name is the full address. An alias is one more address of a mailbox.
           {only && plan && <> {only.name} has {own.length} of {plan.mailboxes} mailboxes, and {bytes(reserved)} of {bytes(plan.mailStorageBytes)} of mail storage.</>}
           {active.length === 0 && <> You can make a mailbox when a mail domain is active.</>}
+          {limited && <> The sending limit of a mailbox is for each UTC hour. Each recipient counts as one email.</>}
         </p>
         <FormError error={change.error ?? remove.error} />
         {full.length > 0 && (
@@ -539,6 +563,7 @@ function MailboxesCard({ boxes, aliases, domains, domainId, onDomain, search = "
                       {m.encryption && <span className="badge badge-success" title="The mail server encrypts new mail with the OpenPGP key of the owner"><Lock size={12} aria-hidden="true" /> Encrypted</span>}
                     </span>
                     {showCustomer && <span className="cell-sub">{customer(m.customerId)}</span>}
+                    <Sending sending={m.sending} />
                     <button type="button" className="alias-toggle" aria-expanded={expanded} onClick={() => toggle(m.id)}>
                       {expanded ? <ChevronDown size={14} aria-hidden="true" /> : <ChevronRight size={14} aria-hidden="true" />}
                       {own.length === 0 ? "No aliases" : own.length === 1 ? "1 alias" : `${own.length} aliases`}

@@ -63,6 +63,8 @@ type Query struct {
 	// the mail server changes an address that does not exist to the catch-all address, and
 	// the log has only the catch-all address. The sender sees "@" and the domain in its place.
 	CatchAll map[string]bool
+	// Throttle gives the description of an inbound throttle from its ID (Builder.Throttle).
+	Throttle func(id string) string
 }
 
 // Cursor is a place in the journal: the next search gives the lines before it.
@@ -192,19 +194,21 @@ func skip(lines []Line, pos Cursor) []Line {
 // the cursor of lines[first]. The lines before first only give the state of the SMTP
 // connections.
 func chunk(lines []Line, first int, pos Cursor, q *Query) ([]Found, Cursor) {
-	var b Builder
+	b := Builder{Throttle: q.Throttle}
 	var found []Found
 	for i, l := range lines {
 		e, ok := Parse(l.Text)
 		if !ok {
 			continue
 		}
-		entry, ok := b.Add(time.UnixMicro(l.At), e)
-		if !ok || i < first {
+		entries := b.Add(time.UnixMicro(l.At), e)
+		if i < first {
 			continue
 		}
-		if entry, ok = q.match(entry); ok {
-			found = append(found, Found{Entry: entry, Cursor: cursorAt(lines, i, pos).Encode()})
+		for _, entry := range entries {
+			if entry, ok = q.match(entry); ok {
+				found = append(found, Found{Entry: entry, Cursor: cursorAt(lines, i, pos).Encode()})
+			}
 		}
 	}
 	if first >= len(lines) {
