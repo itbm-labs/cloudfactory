@@ -812,6 +812,7 @@ each row of each table.
 | Secret | How the panel keeps it |
 | --- | --- |
 | Credentials of the backup storage, for example the S3 keys: the shared key, and the key of each server | Encrypted with `APP_KEY`. The API does not show them again. The panel sends the key of a server only to that server. |
+| Credentials of server provider accounts | Encrypted with `APP_KEY`. The API never gives a secret back. Only the plugin of the provider gets them, in a signed request. |
 | restic repository passwords, one for each server | Encrypted with `APP_KEY`. The panel sends a password only to its server. Only an administrator can show the passwords, and the audit log records each view. |
 | TOTP secret of a user | Encrypted with `APP_KEY`. A secret that is not set up yet is encrypted in the cache. |
 | Job data, which can hold database passwords for the agent | Encrypted with `APP_KEY`. The panel removes the passwords when the job is complete. |

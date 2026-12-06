@@ -212,6 +212,9 @@ Before you start, make sure of these items:
   name that ends in `.localhost`, cannot add a server. Refer to
   [A panel on localhost](#a-panel-on-localhost).
 - The plugin of the provider is installed and on. Refer to the README of the plugin.
+- If the provider has its own firewall, open these ports there: port 443 to the panel, ports
+  80, 443 and 2200 for the websites and SFTP, port 7443 from the panel, and UDP port 51820
+  between the servers. Refer to [Ports](#ports).
 
 The provider charges for each new server from the moment that the panel creates it. This
 applies also to a server that does not join.
@@ -296,8 +299,11 @@ server goes into **All servers**. The page of the server then has the card **Pro
 the provider, the account, the server type, the image, the location, the ID at the provider and
 the link **Open in the console of Hetzner**.
 
-The panel accepts up to 10 new servers that wait to join at the same time. The name of a new
-server that did not join stays in use until you remove the server from the panel.
+The panel accepts up to 10 new servers that did not join at the same time. A server counts
+until it joins, until the provider deletes it at the request of the panel, or until 60 minutes
+after its creation. A server that you remove only from the panel continues to run at the
+provider, so it continues to count for this time. The name of a new server that did not join
+stays in use until you remove the server from the panel.
 
 With the CLI, read the catalogue first. Then create the server:
 
@@ -326,6 +332,8 @@ The server continues to run at the provider, and the provider continues to charg
 | Hetzner did not make the server. Delete it here, and try again. | The panel did not get a correct answer to the request to create the server. 5 minutes later, the provider has no server with the reference of the panel. |
 | The server is not at Hetzner now. Somebody deleted it there. | A person deleted the server at the provider before it joined. |
 | The join token of the server is gone. Delete the server, and create a new one. | The panel does not have the join token of the server now. |
+| The server tried to join, but the panel has a different server with the name web-4 now. Remove the server, and create it again with a different name. | A different server took the name in the panel before the new server joined. The server fails at once, because its agent does not try again. |
+| The panel stopped the join token, because you asked to delete the server. Hetzner did not delete the server. Remove the server again. | You removed the server with **Also delete the server at Hetzner**, but the plugin did not delete it. The dialog showed the error of the plugin. |
 
 While a server waits, the card can show one of these warnings under the status:
 
@@ -333,7 +341,6 @@ While a server waits, the card can show one of these warnings under the status:
 | ------- | ---------- |
 | The plugin of Hetzner did not answer. The panel asks Hetzner for the server again in one minute. | Wait. The panel looks for the server with its reference. |
 | The panel could not get the state of the server from Hetzner: ... | Read the error of the plugin. For example, correct the API token of the account. |
-| The server tried to join, but the panel has a different server with the name web-4 now. | Remove the server, and create it again with a different name. |
 
 To find the cause, do these steps:
 
@@ -345,7 +352,7 @@ To find the cause, do these steps:
 4. Correct the cause. These are frequent causes:
    - The server cannot connect to the panel domain on port 443. Make sure that the DNS record
      of the panel domain points to the panel. Make sure that a firewall of the provider lets
-     the server connect.
+     the server connect. Refer to [Ports](#ports).
    - The installation script stopped at a check. The log shows each problem.
    - The server cannot download the installation script from GitHub.
    - The installation took more than 60 minutes, so the join token expired.
@@ -361,6 +368,10 @@ To remove the server, do these steps:
 Then create the server again. When you clear **Also delete the server at Hetzner**, the server
 continues to run at the provider. Its join token stops working, so it cannot join the panel. To
 add it to the panel, run a new join command on it. Refer to [Add a server](#add-a-server).
+
+The join token stops before the panel asks the provider to delete the server. When the provider
+does not delete the server, the dialog shows the error. The server stays in the card with the
+status **Did not join**, because its token does not work now. Remove it again.
 
 For 5 minutes after you create a server, the button **Remove** is off until the provider gives
 the ID of the server. The provider can still make the server in this time.

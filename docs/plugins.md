@@ -34,9 +34,9 @@ A plugin cannot do these things:
   `plugins:write`. With these scopes, a plugin could make tokens, take a user account or
   change its own access.
 - Read the password of the backup repository or the private key of a mailbox, make a join
-  token for a server, make a tunnel, or change the tunnel key of a server. The panel refuses
-  these requests from the token of a plugin, with all scopes, and from the token of a page or
-  an action.
+  token for a server, make a tunnel, change the tunnel key of a server, or create or delete a
+  server at a cloud provider. The panel refuses these requests from the token of a plugin, with
+  all scopes, and from the token of a page or an action.
 - Get an event or a before hook when it does not have the scope to read that data. See
   [Events](#events) and [Before hooks](#before-hooks).
 
@@ -350,8 +350,9 @@ that you received before.
 
 ### Addresses that the panel refuses
 
-These rules apply to each request to a plugin: the webhook, the actions and the before hooks.
-The panel resolves the host name one time, and connects to the address that it checked. It refuses these addresses:
+These rules apply to each request to a plugin: the webhook, the actions, the before hooks, and
+the requests to DNS providers and server providers. The panel resolves the host name one time,
+and connects to the address that it checked. It refuses these addresses:
 
 - the loopback interface, except in the developer mode,
 - link-local addresses, which include the private service address `169.254.77.1` and the
@@ -903,6 +904,7 @@ The status of the answer tells the panel if the provider made a server:
 | ------------------ | ------------------- |
 | A status from 200 to 299 with a correct server | It keeps the ID, the state, the addresses and the console link. The server waits for its agent. |
 | 400, 401, 403, 404, 413 or 422 | The provider made no server. The panel removes the record of the server and its join token. It shows the error in the dialog. |
+| No request, because the host name of the plugin has no address or the panel refuses the address | The provider made no server. The panel removes the record and the token, and shows "The panel cannot connect to the address of the plugin of Hetzner. The log of the panel has the details." |
 | A different status, for example 409, 429, 500 or 502, no answer in 30 seconds, or no correct server | The panel does not know if the provider made a server. It keeps the record and shows a warning. One minute later, it sends `status` with the reference and no ID. |
 
 Answer with 422 only when you are sure that the provider made no server. When the provider does
@@ -930,7 +932,10 @@ The panel sends `remove` when an administrator removes a server and selects
 - Do not delete a server that does not have the reference. Give an error.
 - Do not wait until the provider has deleted the server.
 
-When `remove` fails, the panel shows the error and keeps the server.
+For a server that did not join, the panel stops the join token before it sends `remove`. Thus
+no agent can join while the provider deletes the server. When `remove` fails, the panel shows
+the error and keeps the server. A server that did not join then has the state `failed`, because
+its token does not work now.
 
 ### Errors of a server provider
 
@@ -957,7 +962,7 @@ For `create`, the status of the error tells the panel if the provider made a ser
 | `catalogue` | The dialog needs the catalogue of an account, and the panel does not keep it. The panel keeps the answer for 10 minutes. | The dialog shows the error and **Try again**. |
 | `create` | An administrator creates a server. | Refer to [The operation create](#the-operation-create). |
 | `status` | Each minute, for each server that waits for its agent. | The panel shows a warning, and asks again one minute later. |
-| `remove` | An administrator removes a server, and selects **Also delete the server at Hetzner**. | The panel shows the error, and keeps the server. |
+| `remove` | An administrator removes a server, and selects **Also delete the server at Hetzner**. | The panel shows the error, and keeps the server. A server that did not join gets the state `failed`. |
 
 The command `cloudfactory:check-provider-servers` sends `status`. The scheduler of the panel
 runs it each minute. Each run checks up to 100 servers, and each server at most one time in 50
@@ -985,6 +990,11 @@ The answer to `status` can change the state:
 60 minutes after `create`, a server that did not join fails. The panel stops its join token. The
 server continues to run at the provider. The panel does not delete it.
 
+A server also fails at once when its agent tries to join, but the panel has a different server
+with its name now. The agent does not try again. The error is "The server tried to join, but
+the panel has a different server with the name web-4 now. Remove the server, and create it
+again with a different name."
+
 ### Security of a server provider
 
 - The panel keeps the credentials of an account encrypted. The API never gives a secret back.
@@ -996,9 +1006,20 @@ server continues to run at the provider. The panel does not delete it.
     plugin. The API never gives them.
   - The token works one time, for 60 minutes. When the server fails, or when an administrator
     removes it, the token stops at once.
+  - The token stays in the user data after `create`. The metadata service of the provider
+    gives the user data to the server for the life of the server. Some providers also show
+    the user data in their console, for example Vultr. On the server, cloud-init keeps copies
+    in `/var/lib/cloud/instance/`, which only root can read. This is acceptable, because the
+    token has no use after the join or after 60 minutes. The websites on the server cannot
+    connect to the metadata service: the firewall refuses link-local addresses. Refer to
+    [Connections from the websites](installation.md#connections-from-the-websites).
   - A machine that joins with the token gets the name and the roles that the administrator
     selected, and the group and the location of the token. The panel ignores the name and the
     roles of the join request.
+- Give the plugin of a server provider an address with `https://`. The requests have the
+  credentials and the user data with the join token. The developer mode permits an address with
+  `http://` (refer to [The developer mode](#the-developer-mode)). Use such an address only for
+  tests with a fake provider, not with a real account.
 - Send the user data only to the provider. Do not keep it, and do not write it to a log.
   Remove the API token, the user data and each join token (`cfj_...`) from each error text and
   from your log.
@@ -1020,8 +1041,11 @@ server continues to run at the provider. The panel does not delete it.
   or remove a server. The panel answers "A plugin cannot make this request." Thus a plugin
   cannot get a join token in this way.
 - The provider charges for a new server from `create`, also when the server does not join. At
-  most 10 new servers can wait for their agent at the same time. The API accepts 10 requests
-  to create a server in one minute from each user.
+  most 10 new servers that did not join can count at the same time. A server counts from
+  `create` until it joins, until the provider deletes it at the request of the panel, or until
+  60 minutes after `create`. A server that an administrator removes only from the panel
+  continues to count for this time, because it continues to run at the provider. The API also
+  accepts only 10 requests to create a server in one minute from each user.
 
 ## Security
 

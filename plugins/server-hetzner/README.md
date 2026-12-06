@@ -134,6 +134,9 @@ Cloudflare DNS plugin. The steps are the same.
   Hetzner. It does not keep it and does not write it to the log.
 - The plugin removes the API token, the user data and each join token from its error texts and
   from its log.
+- Give the plugin an address with `https://`. The requests have the API token and the user
+  data. The developer mode of the panel permits an address with `http://`. Use it only for
+  tests with a fake Hetzner API.
 - The plugin refuses a request with a signature that is not correct, or that is older than 5
   minutes. It also refuses a request with an ID that it received before.
 - No credential is an address. The plugin sends requests only to the Hetzner Cloud API.
