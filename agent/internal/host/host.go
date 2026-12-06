@@ -40,6 +40,10 @@ const DnsUser = "cf-dns"
 // in a container, and owns the signatures, which each website user can read.
 const ScanUser = "cf-scan"
 
+// MailScanUser is the Unix user of the virus scan of incoming mail. It runs clamd and
+// clamav-milter in a container. It reads the signatures of ScanUser, but cannot change them.
+const MailScanUser = "cf-mail-scan"
+
 // AgentUser is the Unix user of the worker of the agent. The worker has the connection to
 // the panel and the jobs. It is not root: the root helper of the agent does the work that
 // needs root (package gate).

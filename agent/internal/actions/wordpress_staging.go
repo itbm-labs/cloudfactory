@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"log/slog"
 	"net/url"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -57,7 +56,8 @@ func setWPConfigDatabase(config string, values map[string]string) (string, error
 }
 
 // checkWordPressCopy checks the WordPress site of a staging copy: its database is a MariaDB
-// database copy, and its user is a MariaDB user of the copy in the same database server.
+// database copy, its user is a MariaDB user of the copy in the same database server, and its
+// object cache is a Valkey user of the copy.
 func checkWordPressCopy(req *agentv1.WebsiteRequest) error {
 	wp := req.GetCopyWordpress()
 	if wp == nil {
@@ -80,6 +80,9 @@ func checkWordPressCopy(req *agentv1.WebsiteRequest) error {
 	if wordPressCopyUser(req) == nil || !strings.EqualFold(wordPressCopyUser(req).GetDatabaseServer(), server) {
 		return errors.New("the user of the WordPress copy is not a MariaDB user of the copy in the database server of its database")
 	}
+	if wp.GetObjectCache() != "" && objectCacheCopyUser(req) == nil {
+		return errors.New("the object cache of the WordPress copy is not a Valkey user of the copy")
+	}
 	return nil
 }
 
@@ -93,6 +96,18 @@ func wordPressCopyUser(req *agentv1.WebsiteRequest) *agentv1.DatabaseUserCopy {
 	return nil
 }
 
+// objectCacheCopyUser gives the Valkey user of the object cache of the WordPress copy in
+// copy_users, or nil.
+func objectCacheCopyUser(req *agentv1.WebsiteRequest) *agentv1.DatabaseUserCopy {
+	name := req.GetCopyWordpress().GetObjectCache()
+	for _, u := range req.GetCopyUsers() {
+		if name != "" && u.GetEngine() == "valkey" && u.GetName() == name {
+			return u
+		}
+	}
+	return nil
+}
+
 // wpConfigScript prints the path and the text of the first file that exists. WordPress reads
 // wp-config.php in its directory, or in the directory above it.
 const wpConfigScript = `for f do
@@ -100,30 +115,21 @@ if [ -f "$f" ]; then printf '%s\n' "$f"; exec cat -- "$f"; fi
 done
 exit 3`
 
-// connectWordPressCopy sets the database copy and its user in wp-config.php of a staging copy.
-// The website user of the copy reads and writes the file (CF-05). The password goes on stdin.
-func (d *Deps) connectWordPressCopy(ctx context.Context, req *agentv1.WebsiteRequest) error {
+// connectWordPressCopy sets the database copy and its user in wp-config.php of a staging copy,
+// and the Valkey database of its object cache. The website user of the copy reads and writes
+// the file (CF-05). The passwords go on stdin.
+func (d *Deps) connectWordPressCopy(ctx context.Context, req *agentv1.WebsiteRequest, valkeyNumbers map[string]any) error {
 	wp := req.GetCopyWordpress()
 	if wp == nil {
 		return nil
 	}
 	w := req.GetWebsite()
-	app := d.Host.AppDir(w.GetUnixUser())
-	root := filepath.Join(app, strings.TrimPrefix(documentRoot(w), "/app"))
-	paths := []string{filepath.Join(root, "wp-config.php")}
-	if root != app {
-		paths = append(paths, filepath.Join(filepath.Dir(root), "wp-config.php"))
+	path, config, err := d.readWPConfig(ctx, w)
+	if errors.Is(err, errNoWPConfig) {
+		return fmt.Errorf("the copy has no wp-config.php in %s, so the agent cannot connect the copy to its database copy", documentRoot(w))
 	}
-	out, err := d.asUser(ctx, w.GetUnixUser(), "", append([]string{"sh", "-c", wpConfigScript, "sh"}, paths...)...)
 	if err != nil {
-		if strings.Contains(err.Error(), "exit status 3") {
-			return fmt.Errorf("the copy has no wp-config.php in %s, so the agent cannot connect the copy to its database copy", documentRoot(w))
-		}
-		return commandError("read wp-config.php", err)
-	}
-	path, config, _ := strings.Cut(out, "\n")
-	if !slices.Contains(paths, path) {
-		return errors.New("the agent could not read wp-config.php of the copy")
+		return err
 	}
 	config, err = setWPConfigDatabase(config, map[string]string{
 		"DB_NAME": wp.GetDatabase(), "DB_USER": wp.GetUser(), "DB_PASSWORD": wordPressCopyUser(req).GetPassword(),
@@ -131,10 +137,33 @@ func (d *Deps) connectWordPressCopy(ctx context.Context, req *agentv1.WebsiteReq
 	if err != nil {
 		return err
 	}
-	if _, err := d.asUser(ctx, w.GetUnixUser(), config, "sh", "-c", `cat > "$1"`, "sh", path); err != nil {
-		return commandError("write wp-config.php", err)
+	if config, err = copyObjectCache(req, config, valkeyNumbers); err != nil {
+		return err
 	}
-	return nil
+	return d.writeWPConfig(ctx, w.GetUnixUser(), path, config)
+}
+
+// copyObjectCache gives wp-config.php of a staging copy with the Valkey database of the copy in
+// the block of the object cache. A copy with no Valkey database for the object cache gets
+// WP_REDIS_DISABLED, when the block of the panel is there: the drop-in of the copy then does
+// not use Valkey. When wp-config.php sets the connection outside the block, the first
+// definition wins in PHP, so the copy also gets WP_REDIS_DISABLED. The copy never uses the
+// object cache of the live site.
+func copyObjectCache(req *agentv1.WebsiteRequest, config string, valkeyNumbers map[string]any) (string, error) {
+	u := objectCacheCopyUser(req)
+	if u == nil && !objectCacheBlock.MatchString(config) {
+		return config, nil
+	}
+	lines := objectCacheLines("", "", 0, 0)
+	if u != nil && foreignObjectCacheSetting(config) == "" {
+		number, _ := valkeyNumbers[u.GetName()].(int)
+		i := slices.IndexFunc(req.GetDatabaseServers(), func(s *agentv1.DatabaseServer) bool { return strings.EqualFold(s.GetId(), u.GetDatabaseServer()) })
+		if number < 1 || i < 0 {
+			return "", errors.New("the agent does not know the Valkey database of the object cache of the copy")
+		}
+		lines = objectCacheLines(u.GetName(), u.GetPassword(), req.GetDatabaseServers()[i].GetPort(), number)
+	}
+	return putObjectCacheBlock(config, lines)
 }
 
 // wpHost gives the host of an address of a WordPress site, for example acme.example from
@@ -220,6 +249,12 @@ func (d *Deps) StageWordPress(req *agentv1.StageWordPressRequest) (jobs.Job, err
 				if _, err := d.wp(ctx, site, "", "config", "set", name, next, "--type=constant"); err != nil {
 					return err
 				}
+			}
+			// The commands above read options through the object cache of the copy, and the
+			// replace changed them in the database only. An object cache that does not
+			// connect has nothing to flush, so a failed flush does not stop the job.
+			if _, err := d.wp(ctx, site, "", append([]string{"cache", "flush"}, wpMaintenance...)...); err != nil {
+				slog.Warn("no flush of the object cache of the staging copy", "website", req.GetWebsiteId(), "err", err)
 			}
 			return nil
 		}},

@@ -19,6 +19,10 @@ use Illuminate\Support\Str;
  * app sends its events (docs/github-app.md).
  */
 #[Fillable(['website_id', 'repository', 'github_installation_id', 'github_repository_id', 'github_repository', 'branch', 'web_directory', 'trigger', 'check_minutes', 'deploy_queued', 'queued_commit', 'checked_at', 'check_error', 'build_commands', 'migration_command', 'public_key', 'private_key', 'webhook_token', 'webhook_token_hash', 'webhook_secret', 'secrets',
+    'build_context',
+    'build_mode',
+    'container_port',
+    'dockerfile',
     'previews', 'preview_domain', 'preview_limit', 'preview_environment'])]
 #[Hidden(['private_key', 'webhook_token', 'webhook_token_hash', 'webhook_secret', 'secrets'])]
 class GitSource extends Model
@@ -36,6 +40,14 @@ class GitSource extends Model
 
     public const TRIGGERS = [self::MANUAL, self::WEBHOOK, self::SCHEDULE];
 
+    /** A deploy runs the build commands in the image of the website. */
+    public const BUILD_COMMANDS = 'commands';
+
+    /** A deploy builds the image of the website from a Dockerfile (ImageBuilds). */
+    public const BUILD_DOCKERFILE = 'dockerfile';
+
+    public const BUILD_MODES = [self::BUILD_COMMANDS, self::BUILD_DOCKERFILE];
+
     /** The default interval of the branch check, in minutes (FR-1004). */
     public const CHECK_MINUTES = 5;
 
@@ -44,6 +56,7 @@ class GitSource extends Model
         return [
             'build_commands' => 'array',
             'check_minutes' => 'integer',
+            'container_port' => 'integer',
             'github_repository_id' => 'integer',
             'deploy_queued' => 'boolean',
             'checked_at' => 'datetime',
@@ -73,6 +86,12 @@ class GitSource extends Model
     public function website(): BelongsTo
     {
         return $this->belongsTo(Website::class);
+    }
+
+    /** True when a deploy builds the image of the website from a Dockerfile. */
+    public function buildsImage(): bool
+    {
+        return $this->build_mode === self::BUILD_DOCKERFILE;
     }
 
     /** The GitHub account of the source, or null. */

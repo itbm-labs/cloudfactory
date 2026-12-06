@@ -16,6 +16,10 @@
                 "ln -s /app/shared/.env .env"
             ],
             "migrationCommand": "php artisan migrate --force",
+            "buildMode": "commands",
+            "dockerfile": "Dockerfile",
+            "buildContext": ".",
+            "containerPort": 8080,
             "deployKey": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBGFsicoOPB94GHXd46pGtXfJNWuJHkgvh2yjrCBcolx cloudfactory-apiacme_97c4",
             "webhookUrl": "http://localhost/api/v1/hooks/deploy/16H7ykJdTkG5pMRXURFTceWP4rPcblfCfP2PsKTbVQSmNGHN",
             "webhookSecret": "CWYWfUWzCKFxVe0G3chkF5xBJWYFyHB4Is7ufXoM",
@@ -38,6 +42,7 @@
                 "migration": true,
                 "healthError": null,
                 "durationSeconds": 375,
+                "imageId": null,
                 "error": null,
                 "jobId": null,
                 "createdAt": "2026-11-13T09:00:00+00:00"
@@ -53,6 +58,7 @@
                 "migration": false,
                 "healthError": null,
                 "durationSeconds": 22,
+                "imageId": null,
                 "error": "a build command failed: exit status 2: Installing dependencies from lock file\nYour lock file does not contain a compatible set of packages. Please run composer update.\n\n  Problem 1\n    - laravel/framework is locked to version v13.2.0 and an update of this package was not requested.",
                 "jobId": null,
                 "createdAt": "2026-11-13T08:00:00+00:00"
@@ -68,6 +74,7 @@
                 "migration": false,
                 "healthError": null,
                 "durationSeconds": 352,
+                "imageId": null,
                 "error": "the health check failed after the switch: 9 of 30 checks failed, last error: status 500",
                 "jobId": null,
                 "createdAt": "2026-11-12T08:00:00+00:00"
@@ -83,6 +90,7 @@
                 "migration": true,
                 "healthError": null,
                 "durationSeconds": 369,
+                "imageId": null,
                 "error": null,
                 "jobId": null,
                 "createdAt": "2026-11-11T10:00:00+00:00"
@@ -98,6 +106,7 @@
                 "migration": false,
                 "healthError": null,
                 "durationSeconds": 364,
+                "imageId": null,
                 "error": null,
                 "jobId": null,
                 "createdAt": "2026-11-07T08:00:00+00:00"
@@ -113,10 +122,12 @@
                 "migration": true,
                 "healthError": null,
                 "durationSeconds": 371,
+                "imageId": null,
                 "error": null,
                 "jobId": null,
                 "createdAt": "2026-10-28T18:00:00+00:00"
             }
-        ]
+        ],
+        "canBuildImage": false
     }
 }

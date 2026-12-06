@@ -7,6 +7,7 @@ use App\Enums\JobState;
 use App\Enums\Role;
 use App\Models\AgentJob;
 use App\Models\AuditEntry;
+use App\Models\TerminalSession;
 use App\Models\Website;
 use App\Models\WebsiteCommand;
 use App\Services\JobOutcome;
@@ -62,7 +63,7 @@ class WebsiteCommandTest extends TestCase
         $this->assertSame(['php -v', 'php artisan migrate --force'], array_column($list, 'command'));
         $this->assertArrayNotHasKey('output', $list[0]);
         $this->getJson("{$base}?q=migrate")->assertJsonCount(1, 'data')->assertJsonPath('data.0.exitCode', 1);
-        $this->getJson("{$base}?source=ssh")->assertJsonValidationErrors('source');
+        $this->getJson("{$base}?source=nope")->assertJsonValidationErrors('source');
 
         // A later result of the same job does not change a complete entry.
         $this->finish($job->id, JobState::Succeeded, ['exitCode' => 0, 'output' => 'again']);
@@ -119,6 +120,25 @@ class WebsiteCommandTest extends TestCase
         $this->actingWith($this->user(Role::Owner, $website->customer), ['websites:read']);
         $this->getJson($base)->assertOk();
         $this->postJson($base, ['command' => 'true'])->assertForbidden();
+    }
+
+    public function test_the_command_log_has_the_commands_of_the_ssh_sessions(): void
+    {
+        $website = $this->site();
+        $this->actingWith($this->user(Role::Owner, $website->customer));
+        $base = "/api/v1/websites/{$website->id}/commands";
+        $this->postJson($base, ['command' => 'php -v'])->assertAccepted();
+        $session = TerminalSession::create(['website_id' => $website->id, 'kind' => 'ssh', 'mode' => 'exec', 'actor' => 'SSH key', 'ip' => '198.51.100.7',
+            'state' => 'ended', 'cols' => 0, 'rows' => 0, 'exit_code' => 0]);
+        $website->commands()->create(['terminal_session_id' => $session->id, 'actor' => 'SSH key', 'ip' => '198.51.100.7', 'source' => 'ssh',
+            'command' => 'git-receive-pack \'/app/repo.git\'', 'state' => 'done', 'exit_code' => 0]);
+
+        $this->getJson("{$base}?source=ssh")->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.source', 'ssh')
+            ->assertJsonPath('data.0.sessionId', $session->id)->assertJsonPath('data.0.actor', 'SSH key')->assertJsonPath('data.0.exitCode', 0);
+        $this->getJson("{$base}?source=run")->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.command', 'php -v');
+        $this->getJson($base)->assertOk()->assertJsonCount(2, 'data');
+        // An SSH command does not count as a command that runs now.
+        $this->postJson($base, ['command' => 'php -v'])->assertAccepted();
     }
 
     public function test_a_customer_does_not_see_the_name_and_the_address_of_an_administrator_in_the_command_log(): void

@@ -505,7 +505,7 @@ func TestDeployBuildsInAContainerAndSwitchesWithNoStop(t *testing.T) {
 	var fetch, build string
 	for _, c := range f.Calls {
 		if strings.HasPrefix(c, buildStart) {
-			if strings.Contains(c, "git clone") {
+			if strings.Contains(c, "git init") {
 				fetch = c
 			} else {
 				build = c
@@ -516,12 +516,19 @@ func TestDeployBuildsInAContainerAndSwitchesWithNoStop(t *testing.T) {
 		"-p CPUQuota=100% -p MemoryMax=1073741824 -p MemorySwapMax=0 -p TasksMax=100 -- podman --runtime=/usr/local/bin/runsc --runtime-flag=platform=systrap --runtime-flag=network=sandbox --runtime-flag=ignore-cgroups run --rm --pull=never --network=pasta --userns=keep-id --cap-drop=all --security-opt=no-new-privileges --read-only --tmpfs=/tmp --env=HOME=/tmp",
 		"--volume=" + app + ":/app:Z --workdir=/app/releases/" + releaseID,
 		"--volume=" + home + "/.cf-deploy/" + releaseID + ".key:/run/cf-deploy-key:ro,Z",
-		siteImage + " sh -c set -e\ngit clone",
+		// The Git directory is not in the release, where the website can write a hook or a
+		// configuration file of Git.
+		"--volume=" + home + "/.cf-deploy/" + releaseID + ".git:/run/cf-git:Z --env=GIT_DIR=/run/cf-git",
+		siteImage + " sh -c set -e\nexport GIT_WORK_TREE",
+		"git -c core.hooksPath=/dev/null checkout --quiet --force FETCH_HEAD",
 		" sh main git@github.com:acme/shop.git",
 	} {
 		if !strings.Contains(fetch, want) {
 			t.Errorf("the fetch command has no %q:\n%s", want, fetch)
 		}
+	}
+	if !f.Called(asSite+"sh -c umask 077 && rm -rf -- \"$1\" && mkdir -p -- \"$1\" sh "+home+"/.cf-deploy/"+releaseID+".git") || !f.Called(asSite+"rm -rf -- "+home+"/.cf-deploy/"+releaseID+".git") {
+		t.Errorf("the agent did not make and remove the Git directory: %v", f.Calls)
 	}
 	if !strings.Contains(build, "--env-file="+home+"/.cf-deploy/"+releaseID+".env") || !strings.Contains(build, "set -e\nexec 1>&2\ncomposer install --no-dev\nphp artisan migrate --force sh") || strings.Contains(build, "cf-deploy-key") {
 		t.Errorf("build = %s", build)
@@ -563,7 +570,7 @@ func TestDeployBuildsInAContainerAndSwitchesWithNoStop(t *testing.T) {
 func buildCalls(f *execx.Fake) []string {
 	var out []string
 	for _, c := range f.Calls {
-		if strings.HasPrefix(c, buildStart) && !strings.Contains(c, "git clone") {
+		if strings.HasPrefix(c, buildStart) && !strings.Contains(c, "git init") {
 			out = append(out, c)
 		}
 	}

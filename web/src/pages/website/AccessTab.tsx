@@ -10,6 +10,11 @@ function sftpUrl(sftp: SftpAccess) {
   return `sftp://${sftp.username}@${sftp.host}${sftp.port === 22 ? "" : `:${sftp.port}`}`;
 }
 
+/** The command that opens the SSH shell, for example "ssh -p 2222 acme_x7k2@web-1.example". */
+export function sshCommand(sftp: SftpAccess) {
+  return `ssh ${sftp.port === 22 ? "" : `-p ${sftp.port} `}${sftp.username}@${sftp.host}`;
+}
+
 export function CopyField({ value, label }: { value: string; label: string }) {
   const [copied, setCopied] = useState(false);
   return (
@@ -30,16 +35,21 @@ export function CopyField({ value, label }: { value: string; label: string }) {
   );
 }
 
-/** The SFTP card on the overview. */
+/** The SFTP card on the overview. It also shows the SSH command when the SSH shell is on. */
 export function SshCard({ website }: { website: Website }) {
   const sftp = website.sftp;
   if (!sftp) return null;
   return (
-    <Card title="SFTP">
+    <Card title={sftp.enabled && sftp.shell ? "SFTP and SSH" : "SFTP"}>
       <div className="card-body">
-        {sftp.enabled ? <CopyField value={sftpUrl(sftp)} label="SFTP address" /> : <p>SFTP is off.</p>}
+        {sftp.enabled ? (
+          <div className="copy-fields">
+            <CopyField value={sftpUrl(sftp)} label="SFTP address" />
+            {sftp.shell && <CopyField value={sshCommand(sftp)} label="SSH command" />}
+          </div>
+        ) : <p>SFTP is off.</p>}
         <p className="muted small" style={{ marginTop: 14 }}>
-          {sftp.authorizedKeys.length} SSH {sftp.authorizedKeys.length === 1 ? "key" : "keys"}. Sign in with an SSH key. Passwords are not accepted. <Link to={`/websites/${website.id}/access`}>Manage SFTP</Link>
+          {sftp.authorizedKeys.length} SSH {sftp.authorizedKeys.length === 1 ? "key" : "keys"}. Sign in with an SSH key. Passwords are not accepted. <Link to={`/websites/${website.id}/access`}>Manage SFTP and SSH</Link>
         </p>
       </div>
     </Card>
@@ -79,14 +89,19 @@ function KeyRow({ value, onRemove, busy }: { value: string; onRemove: () => void
 }
 
 /**
- * Spec section 10: the owner signs in with SFTP as the Unix user of the website, with
- * an SSH key. The server refuses passwords, and allows only SFTP, in the directory of the website.
+ * Spec section 10: the owner signs in with SFTP as the Unix user of the website, with an SSH
+ * key. The server refuses passwords. With no SSH shell, it allows only SFTP, in the directory of
+ * the website. With the SSH shell, a shell, commands such as rsync and Git, and SFTP run in the
+ * container of the website (docs/security.md#the-ssh-shell).
  */
 function SftpTab({ website, sftp }: { website: Website; sftp: SftpAccess }) {
   const state = useStore();
   const [key, setKey] = useState("");
-  // The panel saves a change when the agent has applied it. Until then, a second change would start from the old state.
-  const applying = state.jobs.some((j) => j.websiteId === website.id && jobActive(j) && j.title.endsWith("SFTP access"));
+  // The panel saves a change when the agent has applied it. Until then, a second change would
+  // start from the old state. A change of the plan or of the image can also turn off the shell.
+  const applying = state.jobs.some((j) => j.websiteId === website.id && jobActive(j) && j.action === "SetSftp");
+  // Only the switch of the shell sends the shell. Thus SFTP can go on again when the plan or the
+  // image no longer permits the shell: the API then turns off the shell.
   const action = useAction((next: Partial<Parameters<typeof setSftp>[1]>) => setSftp(website.id, { enabled: sftp.enabled, authorizedKeys: sftp.authorizedKeys, ...next }));
   // SFTP accepts keys only. The last key cannot go while SFTP is on.
   const lastKey = sftp.enabled && sftp.authorizedKeys.length === 1;
@@ -102,7 +117,10 @@ function SftpTab({ website, sftp }: { website: Website; sftp: SftpAccess }) {
           <div className="card-body">
             <FormError error={change.error && !change.error.fields.key ? change.error : null} />
             {applying && <p className="alert alert-info" role="status" style={{ marginBottom: 12 }}>The server is applying the change. This takes some seconds.</p>}
-            <CopyField value={sftpUrl(sftp)} label="SFTP address" />
+            <div className="copy-fields">
+              <CopyField value={sftpUrl(sftp)} label="SFTP address" />
+              {sftp.enabled && sftp.shell && <CopyField value={sshCommand(sftp)} label="SSH command" />}
+            </div>
             <table className="kv" style={{ marginTop: 14 }}>
               <tbody>
                 <tr><th scope="row">Host</th><td><code>{sftp.host}</code></td></tr>
@@ -113,9 +131,16 @@ function SftpTab({ website, sftp }: { website: Website; sftp: SftpAccess }) {
             </table>
             <div style={{ marginTop: 16 }} className="section-gap">
               <Toggle checked={sftp.enabled} label="SFTP" disabled={change.busy || (!sftp.enabled && sftp.authorizedKeys.length === 0)} onChange={(v) => void change.run({ enabled: v })}>
-                SFTP: {sftp.enabled ? "on" : "off"}. Only SFTP is allowed. There is no shell.
+                SFTP: {sftp.enabled ? "on" : "off"}.{sftp.shell ? "" : " Only SFTP is allowed. There is no shell."}
               </Toggle>
               <p className="muted small" style={{ marginTop: 8 }}>{sftp.authorizedKeys.length === 0 ? "Add an SSH key, then turn on SFTP." : "Sign in with one of the SSH keys. The server does not accept passwords."}</p>
+            </div>
+            <div style={{ marginTop: 16 }}>
+              {/* While SFTP is off, the user can turn off the shell, but not turn it on. */}
+              <Toggle checked={sftp.shell} label="SSH shell" disabled={change.busy || (!sftp.enabled && !sftp.shell)} onChange={(v) => void change.run({ shell: v })}>
+                SSH shell: {sftp.shell ? "on" : "off"}. A shell, commands such as rsync, Git, Composer and WP-CLI, and SFTP run in the container of the website. The command log keeps the command line of each SSH session and the commands typed in a terminal.
+              </Toggle>
+              <p className="muted small" style={{ marginTop: 8 }}>{shellHint(sftp)}</p>
             </div>
           </div>
         </Card>
@@ -144,7 +169,13 @@ function SftpTab({ website, sftp }: { website: Website; sftp: SftpAccess }) {
   );
 }
 
-/** SFTP access (FR-801). The SSH shell is for a later release. */
+/** The hint under the switch of the SSH shell. */
+function shellHint(sftp: SftpAccess): string {
+  if (sftp.enabled) return "The website must run for SSH, and for SFTP while the shell is on.";
+  return sftp.shell ? "The SSH shell has no effect while SFTP is off." : "The SSH shell uses the SSH keys of SFTP. Turn on SFTP first.";
+}
+
+/** SFTP access (FR-801) and the SSH shell (docs/security.md#the-ssh-shell). */
 export function AccessTab({ website }: { website: Website }) {
   if (!website.sftp) return <p className="muted">The server of this website does not report its SFTP access.</p>;
   return <SftpTab website={website} sftp={website.sftp} />;

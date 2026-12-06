@@ -39,6 +39,13 @@
                     "status": "active",
                     "version": "8.1.0",
                     "update": "8.1.2"
+                },
+                {
+                    "name": "redis-cache",
+                    "title": "Redis Object Cache",
+                    "status": "active",
+                    "version": "3.0.2",
+                    "update": null
                 }
             ],
             "themes": [
@@ -58,6 +65,11 @@
                 }
             ],
             "debug": false,
+            "objectCache": {
+                "on": true,
+                "databaseId": "01m7cqzs803h34e2000000000e",
+                "database": "acmeexam_322a_wpcache"
+            },
             "checkedAt": "2026-11-14T07:00:00+00:00",
             "autoUpdates": {
                 "core": "minor",

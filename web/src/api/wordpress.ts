@@ -80,6 +80,13 @@ export const signIn = (websiteId: string, userId?: number): Promise<WordPressSig
 export const setDebug = (websiteId: string, debug: boolean) =>
   call(() => live.request<{ wordpress: WordPressSite; job: live.ApiJob | null }>("PATCH", base(websiteId), { debug })).then((r) => track(r.job));
 
+/**
+ * Turns the object cache on or off. The job also makes or removes the Valkey database of the
+ * object cache (docs/wordpress.md#object-cache).
+ */
+export const setObjectCache = (websiteId: string, objectCache: boolean) =>
+  call(() => live.request<{ wordpress: WordPressSite; job: live.ApiJob }>("PATCH", base(websiteId), { objectCache })).then((r) => track(r.job));
+
 /** The IP addresses and ranges that open wp-admin. An empty list opens it to all addresses. */
 export const setAdminAllow = (websiteId: string, allow: string[]): Promise<WebsiteSecurity> =>
   setSecurity(websiteId, { wordpressAdmin: { allow } });

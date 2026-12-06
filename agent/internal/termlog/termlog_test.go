@@ -175,7 +175,7 @@ func TestOutputWithEscapeSequencesAndSplitCharacters(t *testing.T) {
 
 func TestARecordingIsAnAsciicast(t *testing.T) {
 	start := time.Unix(1_800_000_000, 0)
-	r := NewRecorder(start, 120, 30, 400)
+	r := NewRecorder(start, "screen-256color", 120, 30, 400)
 	r.Output(start.Add(time.Second), []byte("hello \xc3"))
 	r.Output(start.Add(1500*time.Millisecond), []byte("\xa9\r\n"))
 	r.Resize(start.Add(2*time.Second), 100, 40)
@@ -184,8 +184,11 @@ func TestARecordingIsAnAsciicast(t *testing.T) {
 		t.Fatal("the recording is not at its limit")
 	}
 	lines := bytes.Split(bytes.TrimSpace(rec), []byte("\n"))
-	var head map[string]any
-	if err := json.Unmarshal(lines[0], &head); err != nil || head["version"] != 2.0 || head["width"] != 120.0 || head["height"] != 30.0 {
+	var head struct {
+		Version, Width, Height int
+		Env                    map[string]string
+	}
+	if err := json.Unmarshal(lines[0], &head); err != nil || head.Version != 2 || head.Width != 120 || head.Height != 30 || head.Env["TERM"] != "screen-256color" {
 		t.Fatalf("header %s: %v", lines[0], err)
 	}
 	want := []string{`[1.000000,"o","hello "]`, `[1.500000,"o","é\r\n"]`, `[2.000000,"r","100x40"]`}

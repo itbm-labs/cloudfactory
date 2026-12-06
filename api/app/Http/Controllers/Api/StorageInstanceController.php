@@ -80,6 +80,7 @@ class StorageInstanceController extends Controller
 
         $instance = StorageInstances::make($customer, $server, $limits);
         $job = $this->dispatch($instance, ['create' => true], "Create storage instance of {$customer->name}");
+        StorageKeys::writeAgain($instance, null, "Write the keys of the storage instance of {$customer->name}");
         Audit::record($request, 'Created storage instance', "{$customer->name} {$server->name}", $customer->id);
 
         return response()->json(['storageInstance' => StorageInstances::present($instance->load('server')), 'job' => new JobResource($job)], 202);

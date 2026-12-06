@@ -20,6 +20,11 @@ return new class extends Migration
             // storage instance of a request from the name of the bucket.
             $table->string('name', 63)->unique();
             $table->string('status')->default('creating');
+            // The origins that can send requests to the bucket from a browser (CORS).
+            $table->json('cors_origins')->default('[]');
+            // The website that uses the bucket (docs/storage.md#website-storage). When the
+            // website goes, the bucket stays as a bucket of the customer.
+            $table->foreignUlid('website_id')->nullable()->unique()->constrained()->nullOnDelete();
             $table->timestamps();
         });
 
@@ -35,6 +40,8 @@ return new class extends Migration
             $table->string('status')->default('pending');
             // The keys version of the storage instance at the last change of the key.
             $table->unsignedBigInteger('version')->default(0);
+            // The website that gets the key in its environment variables.
+            $table->foreignUlid('website_id')->nullable()->unique()->constrained()->nullOnDelete();
             $table->timestamps();
             $table->unique(['storage_instance_id', 'name']);
         });

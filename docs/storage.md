@@ -4,12 +4,14 @@ A server with the role `storage` gives the customers S3-compatible object storag
 websites. The storage uses [SeaweedFS](https://github.com/seaweedfs/seaweedfs) (licence
 Apache-2.0).
 
-This release has the storage servers, the storage instances, the buckets and the keys. The
-variables of the websites, the presigned links, the usage alerts and the backups of the buckets
-come in later changes. Refer to [status.md](status.md).
+This release has the storage servers, the storage instances, the buckets, the keys, the
+storage of the websites, the bucket browser, the presigned links and the CORS origins of the
+buckets. The status and usage report of the storage instances, the usage alerts and the backups
+of the buckets come in later changes. Refer to [status.md](status.md).
 
 > Not tested on a real server. The agent, the image and the unit have tests with a fake
-> runner only.
+> runner only. The requests to the S3 API of SeaweedFS (the public access block, the CORS
+> rule, and the requests of the panel) have tests with a fake S3 server only.
 
 ## Overview
 
@@ -24,6 +26,10 @@ come in later changes. Refer to [status.md](status.md).
 - A customer makes its buckets and its keys in the panel. The first bucket of a customer makes
   its storage instance.
 - A key can use only the buckets of its grants, with read access or write access.
+- A website can get a bucket and a key in its environment variables. Refer to
+  [Website storage](#website-storage).
+- The panel shows the objects of a bucket, and makes links that download or upload an object.
+  Refer to [The bucket browser](#the-bucket-browser).
 - The plan of the customer limits the number of buckets and the S3 storage. Refer to
   [Plan limits](#plan-limits).
 
@@ -101,6 +107,10 @@ cf storage create --customer CUSTOMER_ID --vcpus 1 --memory-mb 512 --disk-gb 10
 
 With no limits, the storage instance gets 1 vCPU, 512 MB memory and all the free S3 storage of
 the plan as its disk limit, as for the first bucket.
+
+The panel then starts two jobs: one job for the storage instance and one job that writes its
+keys. The second job gives the storage instance the panel key. Refer to
+[The panel key](#the-panel-key).
 
 The limits have these minimums:
 
@@ -185,7 +195,14 @@ its keys runs. Wait until the job is complete.
 ## Buckets
 
 A bucket holds the objects (the files) of a customer. Each bucket is in one storage instance.
-The buckets are private: only a key with a grant for the bucket can use it.
+The buckets are private. Only these can use a bucket:
+
+- A key with a grant for the bucket.
+- The panel, for the bucket browser. Refer to [The panel key](#the-panel-key).
+- A presigned link, for one object, until the link expires.
+
+Each bucket has a public access block. A key cannot make an object or a bucket public. Refer
+to [ACLs](#acls).
 
 The status of a bucket is one of these:
 
@@ -221,6 +238,7 @@ The CLI has these commands for the buckets. BUCKET is the name or the ID of a bu
 ```text
 cf storage buckets list [--customer ID] [--storage-instance ID]
 cf storage buckets create NAME [--customer ID] [--storage-instance ID]
+cf storage buckets cors BUCKET [--origin ORIGIN]... [--clear]
 cf storage buckets retry BUCKET
 cf storage buckets delete BUCKET
 ```
@@ -245,7 +263,9 @@ If the customer has no storage instance, the first bucket makes one:
 - The storage instance gets 1 vCPU and 512 MB memory.
 - The disk limit of the storage instance is the free S3 storage of the plan of the customer.
 
-The panel then starts two jobs: one job for the storage instance and one job for the bucket.
+The panel then starts three jobs: one job for the storage instance, one job for the bucket,
+and one job that writes the keys of the storage instance. The third job gives the storage
+instance the panel key.
 
 A new bucket goes in the storage instance of the customer. If the customer has more than one
 storage instance, the bucket goes in the oldest storage instance that operates. To select a
@@ -260,6 +280,57 @@ and **Try again** of a bucket or a key fails. An administrator must make the sto
 again first. In the row of the storage instance, open the menu and select **Try again**. With
 the CLI, use `cf storage retry STORAGE_INSTANCE`.
 
+### CORS origins
+
+A web page can send requests to a bucket from a browser only when the bucket permits the
+origin of the page (CORS). For example, a page on `https://shop.example.com` that uploads a
+file with a presigned link needs the origin `https://shop.example.com`. CORS gives no access
+alone: each request also needs a key or a presigned link.
+
+1. Go to **Storage**.
+2. In the card **Buckets**, open the menu in the row of the bucket and select **CORS**.
+3. Select **Add an origin**, and type the origin, for example `https://shop.example.com`.
+4. Select **Save origins**.
+5. Wait for the job **Change bucket NAME**.
+
+With the CLI:
+
+```sh
+cf storage buckets cors acme-photos --origin https://shop.example.com --origin https://*.example.com
+```
+
+With no flags, the command shows the origins. `--origin` replaces all the origins. `--clear`
+removes all the origins. The API also accepts `corsOrigins` when it makes a bucket
+(`POST /v1/storage-buckets`), and changes them with `PATCH /v1/storage-buckets/{id}`.
+
+An origin has these rules:
+
+- It is `*`, or `http://` or `https://` and a host name, with an optional port. For example
+  `https://shop.example.com` or `http://localhost:3000`.
+- `https://*.example.com` agrees with all the subdomains of `example.com`. `*` agrees with all
+  origins.
+- It is in lower case, and it has no path. It has 253 characters or fewer.
+
+A bucket can have 20 origins, with the origins of the panel. The panel uses one or two
+origins: the address of the panel (`CF_PANEL_DOMAIN`), and the panel domain of the reseller of
+the customer. Thus the customer can add 18 or 19 origins. The panel does not keep its own
+origins in the bucket, and the list of the bucket does not show them.
+
+These rules apply to a change:
+
+- The bucket must have the status **Ready**, and its storage instance must operate.
+- The panel makes one change of a storage instance at a time. While a job of the storage
+  instance runs or waits, the panel refuses the change. Wait until the job is complete.
+- If the job fails before the end of the step **Configure bucket**, the bucket gets its old
+  origins again. If the job fails in the step **Configure edge proxy**, the bucket keeps the
+  new origins, because SeaweedFS has them. In the two cases, the bucket keeps the status
+  **Ready**.
+- The audit log records each change.
+
+Each job of a bucket gives the agent the origins of the panel first, then the origins of the
+bucket. The agent gives the bucket one CORS rule. Refer to
+[The configuration of a bucket](#the-configuration-of-a-bucket).
+
 ### Remove a bucket
 
 > The removal of a bucket removes all its objects. You cannot restore them.
@@ -270,7 +341,8 @@ the CLI, use `cf storage retry STORAGE_INSTANCE`.
 
 You cannot remove a bucket while its status is **Creating**. Wait until the job is complete.
 You cannot remove a bucket of a storage instance with the status **Failed**. An administrator
-must make the storage instance again first.
+must make the storage instance again first. You cannot remove the bucket of a website. Turn off
+the storage of the website first. Refer to [Website storage](#website-storage).
 
 With the CLI:
 
@@ -303,18 +375,14 @@ instance.
 
 The access levels are these:
 
-| Access  | S3 actions                 | The client can                                |
-| ------- | -------------------------- | --------------------------------------------- |
-| `read`  | Read, List                 | Download and list the objects.                |
-| `write` | Read, List, Tagging, Write | Also upload, replace, tag and remove objects. |
+| Access  | S3 actions                                    | The client can                                                                  |
+| ------- | --------------------------------------------- | ------------------------------------------------------------------------------- |
+| `read`  | Read, List, ReadAcp                           | Download and list the objects, and read their ACLs.                             |
+| `write` | Read, List, ReadAcp, Tagging, Write, WriteAcp | Also upload, replace, tag and remove objects, and set ACLs that are not public. |
 
-No key gets the S3 action Admin. A key cannot make or remove a bucket. It cannot change the
-ACLs or the policy of a bucket.
-
-> The storage server refuses an upload with an ACL header with the status 403. This is also
-> true for `x-amz-acl: private`. A key has no permission to set ACLs, and SeaweedFS examines
-> this permission for each ACL header. Configure your S3 client to send no ACL headers
-> (`x-amz-acl` and `x-amz-grant-*`). Refer to the list below the client settings.
+No key gets the S3 action Admin or DeleteBucket. A key cannot make or remove a bucket. It
+cannot change the public access block, the CORS rule or the policy of a bucket. A key can set
+only ACLs that are not public. Refer to [ACLs](#acls).
 
 The status of a key is one of these:
 
@@ -377,12 +445,10 @@ yet. Set the addressing style of your client, for example:
 - AWS SDK for PHP: `'use_path_style_endpoint' => true`.
 - AWS CLI: `aws configure set default.s3.addressing_style path`.
 
-The S3 clients must not send ACL headers:
-
-- AWS CLI and AWS SDKs: do not give an ACL (`--acl`, `ACL`). They then send no ACL header.
-- rclone: set `acl` to an empty value. rclone then sends no ACL header.
-- Laravel and other Flysystem clients: the Flysystem S3 adapter sends an ACL with each upload,
-  also with the visibility `private`. These clients cannot upload to the storage server yet.
+The S3 clients can send an ACL that is not public, for example `private`. Do not give a public
+ACL, for example `--acl public-read` or the visibility `public` of Laravel. The storage server
+refuses it with the status 403. Refer to [ACLs](#acls). For Laravel, refer to
+[Laravel](#laravel).
 
 The name of a key has 100 characters or fewer. It is unique in the storage instance. A storage
 instance can have 100 keys, and a key can have 100 grants. A key with no grants is valid, but
@@ -417,6 +483,9 @@ cf storage keys set KEY --grant acme-photos=read
 A new name does not start a job. New grants start a job that writes the keys. The key has the
 status **Pending** until the job is complete. Until then, the key operates with its old grants.
 
+You cannot change the grants of the key of a website. It can use only the bucket of the
+website. Refer to [Website storage](#website-storage).
+
 ### Remove a key
 
 1. Go to **Storage**.
@@ -436,6 +505,274 @@ If the job fails, the key keeps the status **Removing**, and the key still opera
 the key shows the error while the job is in the list of the newest jobs. Correct the cause. Then
 open the menu in the row of the key and select **Remove** again. With the CLI, use
 `cf storage keys delete KEY` again.
+
+You cannot remove the key of a website. Turn off the storage of the website first. Refer to
+[Website storage](#website-storage).
+
+### ACLs
+
+SeaweedFS 4.55 examines the action WriteAcp for each upload with an ACL header (`x-amz-acl` or
+`x-amz-grant-*`), also for `x-amz-acl: private`. Laravel and the other Flysystem clients send
+an ACL with each upload, and read the ACL of an object before they copy or move it. Thus the
+access level `write` has WriteAcp, and both access levels have ReadAcp.
+
+Each bucket has a public access block with its four values true (`BlockPublicAcls`,
+`IgnorePublicAcls`, `BlockPublicPolicy` and `RestrictPublicBuckets`). The agent sets it when
+it makes the bucket. Thus:
+
+- An ACL that is not public operates, for example `private` or `bucket-owner-full-control`.
+- The storage server refuses a public ACL with the status 403 (`AccessDenied`). A public ACL
+  gives access to `AllUsers` or `AuthenticatedUsers`, for example `public-read`,
+  `public-read-write` or `authenticated-read`. This applies to uploads, copies, multipart
+  uploads and changes of the ACL of an object or a bucket.
+- SeaweedFS ignores the public ACLs when it reads an object.
+- The edge proxy also refuses each request for a bucket with no signature. Refer to
+  [The edge proxy](#the-edge-proxy).
+
+A key thus cannot make an object or a bucket public. To give an object to a browser, make a
+presigned link.
+
+> Not tested on a real server. The ACL rules come from the source of SeaweedFS 4.55. Nobody
+> has sent an ACL to a real storage server yet.
+
+## Website storage
+
+A website with a runtime can get a bucket and a key in its environment variables. The key has
+a write grant for the bucket. The S3 libraries and the `s3` disk of Laravel then operate with
+no other settings.
+
+A website has a maximum of one bucket and one key. A bucket and a key have a maximum of one
+website. The routes of the storage of a website have the access rules of the website and the
+API scope `websites`. To turn the storage on or off, the user needs write access to the
+websites and to the storage (API scopes `websites:write` and `storage:write`), because the
+change makes or removes a bucket and a key of the customer. Of the team roles, only Manager has
+the two scopes. Thus the team roles Support, Operator, Collaborator and Viewer cannot turn the
+storage of a website on or off. A team member with a list of websites cannot turn it on or off,
+but can see the storage of a website of the list.
+
+### Turn on the storage of a website
+
+1. Open the page of the website.
+2. Select the tab **Storage**.
+3. Select **Turn on storage**.
+4. If the customer has a bucket that no website uses, select **A new bucket** or **A bucket
+   that no website uses**.
+5. For a new bucket, you can type a name. With no name, the panel makes a name from the name
+   of the website, for example `shop-example-com-k3x9`.
+6. Select **Turn on storage**.
+7. Wait for the jobs. When the key is **Active**, the website starts again with the storage
+   variables.
+
+With the CLI:
+
+```sh
+cf storage website on shop.example.com --name acme-shop
+```
+
+The CLI has these commands for the storage of a website. WEBSITE is the name or the ID of a
+website. BUCKET is the name or the ID of a bucket.
+
+```text
+cf storage website show WEBSITE
+cf storage website on WEBSITE [--bucket BUCKET] [--name NAME]
+cf storage website off WEBSITE
+```
+
+The API has the routes `GET`, `POST` and `DELETE /v1/websites/{websiteId}/storage`. `POST`
+takes `{bucketId}` for a bucket that no website uses, or `{name}` for a new bucket, or no
+value.
+
+The panel does these steps:
+
+1. With a new bucket, it makes the bucket as **New bucket** does, with the same plan limits.
+   If the customer has no storage instance, the panel makes one. With a bucket that no website
+   uses (`--bucket`), it uses a bucket of the same customer with the status **Ready** or
+   **Creating**. The website can then read, change and remove all the objects of that bucket.
+2. It makes the key `Website <name of the website>` with a write grant for the bucket, and
+   starts the job **Create key NAME**.
+3. When the agent wrote the key, the key is **Active**. The panel then starts the job **Apply
+   storage variables** for the website. The website starts again with the variables.
+
+The jobs of the bucket and of the key are jobs of the storage instance. Only a user who can
+read the storage (API scope `storage:read`) can see them. Only **Apply storage variables** is a
+job of the website.
+
+The panel refuses to turn on the storage in these cases:
+
+- The website is static. A static website has no environment variables.
+- The storage of the website is on.
+- A variable of the website has the name of a storage variable. This applies also to a
+  reference to a secret manager.
+- The panel removes the website.
+- The variables of the project, of the environment and of the website, with the 9 storage
+  variables, are more than 50.
+- The website has the status **Failed**, or its customer is suspended.
+
+### The variables
+
+| Variable                      | Value                                                    |
+| ----------------------------- | -------------------------------------------------------- |
+| `AWS_ACCESS_KEY_ID`           | The access key ID of the key of the website.             |
+| `AWS_BUCKET`                  | The name of the bucket.                                  |
+| `AWS_DEFAULT_REGION`          | `us-east-1`.                                             |
+| `AWS_ENDPOINT`                | The S3 endpoint, for example `https://s3.example.net`.   |
+| `AWS_ENDPOINT_URL_S3`         | The S3 endpoint.                                         |
+| `AWS_REGION`                  | `us-east-1`.                                             |
+| `AWS_SECRET_ACCESS_KEY`       | The secret key of the key of the website.                |
+| `AWS_USE_PATH_STYLE_ENDPOINT` | `true`.                                                  |
+| `S3_BUCKET`                   | The name of the bucket.                                  |
+
+- The panel adds the variables each time that it sends a job with the website, and only while
+  the key of the website is **Active**. SeaweedFS does not know a key before the agent wrote
+  it.
+- The panel does not keep the variables in the variables of the website. The tab **Runtime**,
+  the exports, the previews and the staging copies do not have them. The API and the tab
+  **Storage** give only their names.
+- The panel never shows the secret key of the key of a website.
+- While the storage is on, a variable of the website cannot have one of these names. This
+  applies also to a reference to a secret manager. A variable of the project or of the
+  environment of the website can have one of these names. The storage variable then replaces
+  it.
+- While the storage is on, the storage variables count in the 50 variables of the website, with
+  the variables of its project and of its environment. A change of the variables that gives the
+  website more than 50 variables gets the status 422.
+- A website with the status **Failed**, a website that moves, and a website of a suspended
+  customer do not get **Apply storage variables**. They get the variables with their next job.
+
+### Laravel
+
+The default `config/filesystems.php` of Laravel reads `AWS_ACCESS_KEY_ID`,
+`AWS_SECRET_ACCESS_KEY`, `AWS_DEFAULT_REGION`, `AWS_BUCKET`, `AWS_ENDPOINT` and
+`AWS_USE_PATH_STYLE_ENDPOINT` for the disk `s3`.
+
+1. Install the S3 adapter of Flysystem in the application:
+
+   ```sh
+   composer require league/flysystem-aws-s3-v3 "^3.0" --with-all-dependencies
+   ```
+
+2. On the tab **Runtime**, add the variable `FILESYSTEM_DISK` with the value `s3`. Or use
+   `Storage::disk('s3')` in the code.
+3. Keep the visibility `private`, the default. The storage server refuses the visibility
+   `public`, because it is a public ACL.
+4. To give an object to a browser, use `Storage::temporaryUrl()`. A URL from `Storage::url()`
+   has no signature, and the storage server refuses it with the status 403.
+
+Flysystem sends `x-amz-acl: private` with each upload, and reads the ACL before a copy or a
+move. The key of the website has the actions WriteAcp and ReadAcp for this. Refer to
+[ACLs](#acls).
+
+> Not tested on a real server. Nobody has run a Laravel website with the storage variables
+> on a real storage server yet.
+
+### Turn off the storage of a website
+
+1. Open the page of the website.
+2. Select the tab **Storage**.
+3. Select **Turn off storage**.
+4. Select **Turn off storage** again.
+
+With the CLI:
+
+```sh
+cf storage website off shop.example.com
+```
+
+The panel refuses this for a website with the status **Failed** and for a suspended customer.
+
+The panel removes the key of the website with the job **Remove key NAME**. It also starts the
+job **Remove storage variables**: the website starts again with no storage variables. The
+bucket and its objects stay. The bucket is then a bucket of the customer. You can remove it on
+the page **Storage**.
+
+If the storage instance has the status **Failed** or **Removing**, the panel does not remove
+the key. The key stays as a key of the customer, with no website. Remove it on the page
+**Storage** later.
+
+When a website goes, the panel removes the key of the website in the same way. This applies
+to each removal, also to the removal of a preview when its pull request closes. The bucket
+stays. The panel removes the key at the start of the removal. While the removal runs, the
+panel refuses to turn on the storage of the website. When the agent has removed the website,
+the panel removes a key of the website again, if one is there.
+
+On the page **Storage**, the row of the bucket shows the website. You cannot remove the bucket
+or the key of a website there, and you cannot change the grants of the key. Turn off the
+storage of the website first.
+
+## The bucket browser
+
+The panel shows the folders and the objects of a bucket. A folder is a part of the keys of the
+objects that ends with `/`, for example `uploads/`.
+
+1. Go to **Storage**.
+2. In the card **Buckets**, open the menu in the row of the bucket and select **Browse**. The
+   bucket must have the status **Ready**.
+3. To open a folder, select it. To go back, select **.. (up one folder)**.
+4. The panel shows 1000 objects at a time. To see more objects, select **Load more**.
+
+The browser has these actions:
+
+- **Upload**: select one or more files. The browser uploads them to the open folder, with the
+  name of each file.
+- **Download**: the browser opens a new window with a link that is valid for 15 minutes.
+- **Copy link**: select the time, **15 minutes**, **1 hour**, **1 day** or **7 days**, and
+  select **Make link**. Then copy the link.
+- **Delete**: select **Delete object**. You cannot restore the object.
+
+With the CLI:
+
+```sh
+cf storage objects link acme-photos uploads/cat.jpg --expires 1h
+```
+
+The CLI has these commands for the objects. KEY is the full key of an object, for example
+`uploads/cat.jpg`. DURATION is from 1m to 7d, for example 15m (the default), 1h or 7d.
+
+```text
+cf storage objects list BUCKET [--prefix PREFIX]
+cf storage objects link BUCKET KEY [--put] [--expires DURATION]
+cf storage objects rm BUCKET KEY
+```
+
+The API has these routes:
+
+- `GET /v1/storage-buckets/{id}/objects?prefix=&token=`: one page of the objects and the
+  folders. `nextToken` gives the next page.
+- `DELETE /v1/storage-buckets/{id}/objects` with `{key}`: removes an object.
+- `POST /v1/storage-buckets/{id}/links` with `{key, method, expiresIn}`: makes a presigned
+  link. `method` is `get` (download) or `put` (upload). `expiresIn` is from 60 to 604800
+  seconds. The default is 900 seconds.
+
+These rules apply:
+
+- A user that can read the storage can list the objects (API scope `storage:read`). A download,
+  an upload, a link and a removal need write access (`storage:write`), because each one makes a
+  change or a link.
+- The bucket must have the status **Ready**, its storage instance must operate, and the storage
+  server must have a host name.
+- The key of an object has 1 to 1024 bytes of UTF-8. It has no control characters, and it does
+  not start with `/`. It has no `//`, and no part `.` or `..`. The edge proxy cleans a path with
+  these parts, and could send the request to a different bucket.
+- A key and a prefix can start or end with a space. The panel does not remove these spaces, so
+  that it uses the object that you selected.
+- The audit log records each removal and each link.
+- Anyone with a link can use it until it expires. A link with `put` lets anyone upload that
+  object. The panel cannot cancel a link. Give a link the shortest time that operates.
+
+### How the bucket browser operates
+
+- The panel lists and removes the objects with the panel key of the storage instance. It sends
+  the requests to the S3 endpoint `https://<host name>`, with a signature in the headers. Thus
+  the panel server must be able to connect to the S3 endpoint on port 443. The requests have a
+  time limit of 15 seconds. When SeaweedFS refuses a request, the panel answers with the status
+  502 and the S3 error code.
+- A download and an upload use a presigned link: the browser sends the request to the S3
+  endpoint, not to the panel. An upload sends the file in a `PUT` request with no other
+  headers.
+- The browser can send an upload only when the bucket permits the origin of the panel (CORS).
+  The panel adds its origin to each bucket. Refer to [CORS origins](#cors-origins).
+- The panel signs the links with SigV4 (`App\Services\Storage\SigV4`). A link signs only the
+  `Host` header, and not the body.
 
 ## Plan limits
 
@@ -509,10 +846,12 @@ The files of a storage instance are in the directory of the database servers
 | `storage/<id>/disk/data`| The data of SeaweedFS. The Unix user owns it, with the mode 0700.          |
 | `storage/<id>/disk.img` | The disk image. Only on a file system with no user quotas.                 |
 | `storage/<id>/config`   | `s3.json`, the S3 identities. Root owns the file. Only the group of the Unix user can read it. |
+| `storage/<id>/config/cf-agent.json` | The key of the identity `cf-agent`. Root owns the file, with the mode 0600. |
 | `homes/s3-<id>`         | The home directory of the Unix user, with its Podman storage.              |
 
-A new storage instance has an empty identity file. SeaweedFS then refuses each request,
-also a request with no signature.
+The first identity file of a new storage instance has only the identity `cf-agent`, and no key
+of a customer. SeaweedFS refuses each request that has no key of this file. Refer to
+[The key of the agent](#the-key-of-the-agent).
 
 ### The container
 
@@ -543,6 +882,10 @@ The agent starts `weed server` with these settings:
   this file.
 - `-s3.autoCreateBucket=false`: an upload to a bucket that does not exist does not make the
   bucket. Only the panel makes buckets.
+- `-s3.allowedOrigins=` with no value: a bucket with no CORS configuration gives no access to
+  a browser on a different origin. The default of SeaweedFS is all origins (`*`). The agent
+  gives each bucket a CORS rule with the origins from the panel. Refer to
+  [CORS origins](#cors-origins).
 - `-volume.max=256`: a storage instance has a maximum of 256 volumes. A volume uses disk
   space only when it gets data.
 - `-master.volumeSizeLimitMB`: 1/16 of the disk limit, from 64 MB to 1024 MB. A small volume
@@ -574,17 +917,97 @@ make or change a key.
   panel sends late can write newer keys than the version of the job. The panel then uses the
   version of the server to find the keys that are on the server.
 - The agent refuses more than 100 keys for a storage instance, and more than 1000 grants for a
-  key (one grant for each bucket of a customer). The worker and the root helper of the agent
-  both do this check.
+  key (one grant for each bucket of a customer). The panel key does not count in the 100 keys.
+  The worker and the root helper of the agent both do this check.
 - After the write, the agent sends `SIGHUP` to SeaweedFS. SeaweedFS then reads the file again.
   When SeaweedFS cannot read the file, it keeps its old keys.
-- The secret keys are never in a command line. The worker of the agent gives the keys to the
-  root helper on its socket. The root helper writes the file.
-- Each key is one identity in `s3.json`. The identity gets the S3 actions of the grants of the
-  key, for its buckets only, for example `Read:acme-photos` and `List:acme-photos`.
+- The secret keys are never in a command line. The worker of the agent gives the keys and the
+  panel key to the root helper on its socket. The root helper writes the file.
+- Each key is one identity in `s3.json`, with the ID of the key as its name. The identity gets
+  the S3 actions of the grants of the key, for its buckets only, for example
+  `Read:acme-photos` and `List:acme-photos`.
+- After the keys, `s3.json` has the identity `cf-agent`, and then the identity `cf-panel`. The
+  IDs of the keys are ULIDs, so they cannot have these names. Refer to
+  [The panel key](#the-panel-key) and [The key of the agent](#the-key-of-the-agent).
 - A key is **Pending** until a job with its keys version, or a newer version, is complete. The
   key is then **Active**. If the job of the key fails, the key is **Failed**.
 - A removed key stays in `s3.json` until a newer job writes the other keys.
+
+### The panel key
+
+Each storage instance has a panel key. The panel uses it for the bucket browser: it lists and
+removes the objects, and it signs the presigned links. Refer to
+[The bucket browser](#the-bucket-browser).
+
+- The panel makes the panel key when it makes the storage instance. The access key ID has 20
+  characters: `CP` and 18 capital letters and digits. The keys of the customers start with
+  `CF`. The secret key has 40 letters and digits.
+- The panel keeps the secret key encrypted with `APP_KEY`. No API answer has the panel key.
+- The panel adds the panel key to each job that writes the keys (`SetStorageKeys` and
+  `DeleteStorageBucket`), in `storageKeys.panel`. It is not one of the keys of the customer.
+- The agent writes it as the identity `cf-panel`, with the actions List, Read, Tagging and
+  Write. These actions have no bucket name, so they apply to all the buckets of the storage
+  instance. A storage instance has the buckets of one customer only, so a new bucket needs no
+  new keys.
+- The panel key has no Admin, DeleteBucket, ReadAcp or WriteAcp action. It cannot make or
+  remove a bucket, and it cannot set an ACL.
+- A new storage instance has no keys of the customer. Thus the panel also starts a job that
+  writes the keys when it makes a storage instance, and when it makes a storage instance again
+  (**Try again**).
+
+### The key of the agent
+
+The keys of the customers and the panel key cannot change the public access block or the CORS
+rule of a bucket. SeaweedFS lets an identity with the S3 action Admin change them. Thus each
+storage instance has the identity `cf-agent`, with the action Admin for all its buckets. Only
+the root helper of the agent uses it.
+
+- The root helper makes the key one time, with `crypto/rand`, when it prepares the storage
+  instance. It keeps the key in `config/cf-agent.json`. Root owns the file, with the mode
+  0600. SeaweedFS runs as a different user and cannot read this file.
+- The root helper adds the identity to each `s3.json` that it writes. The first identity file
+  of a new storage instance already has it. Thus the agent can configure a bucket before the
+  first job of the keys.
+- The worker of the agent and the panel never get the secret key. The secret key is never in a
+  command line.
+- SeaweedFS has the key in `s3.json`. A request with this key also operates through the edge
+  proxy. Keep `s3.json` and `cf-agent.json` as secrets.
+
+### The configuration of a bucket
+
+The step **Configure bucket** of the job of a bucket comes after **Create bucket** and before
+**Configure edge proxy**. Thus a bucket has its public access block before the edge proxy has
+a route to it.
+
+- The worker gives the root helper the ID of the storage instance, the port, the bucket and the
+  CORS origins (`storage.bucket.config`). The root helper examines them again.
+- The root helper sends the requests with the key of the agent to the S3 port of the storage
+  instance, on the private service address (`http://169.254.77.1:<port>`). The requests have a
+  SigV4 signature (region `us-east-1`, service `s3`) with the SHA-256 hash of the body
+  (`agent/internal/actions/storagesigv4.go`).
+- `PUT /<bucket>?publicAccessBlock`: the four values are true.
+- With origins, `PUT /<bucket>?cors` with one CORS rule:
+
+  | Part            | Value                          |
+  | --------------- | ------------------------------ |
+  | `AllowedOrigin` | The origins from the panel.    |
+  | `AllowedMethod` | GET, HEAD, PUT, POST, DELETE.  |
+  | `AllowedHeader` | `*`.                           |
+  | `ExposeHeader`  | `ETag`.                        |
+  | `MaxAgeSeconds` | 3600.                          |
+
+- With no origins, `DELETE /<bucket>?cors`. The answer `NoSuchCORSConfiguration` is a success.
+- SeaweedFS reads a new `s3.json` a short time after the signal, and learns about a new bucket
+  from the metadata of the filer. Thus the root helper tries a request again for up to 15
+  seconds when SeaweedFS answers `InvalidAccessKeyId`, `SignatureDoesNotMatch` or
+  `NoSuchBucket`. It does not try again after a different error.
+- The worker and the root helper refuse more than 20 origins, an origin that is not valid, and
+  an origin that is in the list two times.
+- The step makes no change when it runs again with the same values.
+
+> Not tested on a real server. A fake S3 server examined the requests and their signatures,
+> with the XML types of SeaweedFS 4.55. Nobody has sent these requests to a real SeaweedFS
+> yet.
 
 ### The buckets in SeaweedFS
 
@@ -622,7 +1045,8 @@ storage instance one at a time. The jobs have these steps:
 
 - `DeleteStorageInstance`: **Stop SeaweedFS**, **Remove data** and **Configure edge proxy**.
 
-- `SetStorageBucket`: **Start SeaweedFS**, **Create bucket** and **Configure edge proxy**.
+- `SetStorageBucket`: **Start SeaweedFS**, **Create bucket**, **Configure bucket** and
+  **Configure edge proxy**.
 
 - `SetStorageInstance`: **Start SeaweedFS**.
 
@@ -634,6 +1058,8 @@ The edge proxy of the storage server has the route `cf-storage` for the host nam
 endpoint. The edge proxy gets the TLS certificate for the name. The route has these parts, in
 this order:
 
+- When the server has buckets, a route that refuses the requests for a bucket with no
+  signature. Refer to [Requests with no signature](#requests-with-no-signature).
 - One route for each bucket, for the paths `/<bucket>` and `/<bucket>/*`. It sends the request
   to the S3 port of the storage instance of the bucket, on the private service address. The
   connection to the storage instance has a time limit of 3 seconds. The body of a request has
@@ -656,7 +1082,47 @@ These requests do not operate:
   clients must use path-style addresses.
 
 > Not tested on a real server. A check with a real build of Caddy 2.11.7 and fake upstreams
-> examined the routes.
+> examined the routes of the buckets. The route for the requests with no signature has a test
+> of its configuration only. Its matcher `vars_regexp` comes from the source of Caddy 2.11.7.
+> Nobody has examined it with a real Caddy yet.
+
+#### Requests with no signature
+
+The first route refuses a request for a bucket when all these conditions are true:
+
+- The method is not `OPTIONS` or `POST`.
+- The request has no `Authorization` header.
+- The query has no parameter `X-Amz-Credential` (a presigned link of Signature Version 4) and
+  no parameter `AWSAccessKeyId` (Version 2), or the query has 1000 parameters or more.
+
+The route reads the raw query. A parameter counts when it is at the start of the query or after
+`&`, and its value has only valid escapes (`%` and two hexadecimal digits) and no `;`. SeaweedFS
+reads the same parameters to select a presigned link. A request with only `X-Amz-Signature` or
+`Signature` is not presigned for SeaweedFS: it is a request with no signature. A presigned link
+with a `;` in a different parameter, for example `X-Amz-SignedHeaders=content-type;host`, goes
+to SeaweedFS.
+
+The query parser of Go reads no parameter of a query with more than 10000 parameters. Thus
+SeaweedFS reads such a request as a request with no signature. The route counts the parameters
+from the `&` characters. A presigned link has fewer than 20 parameters.
+
+The answer has the status 403 and the S3 error `AccessDenied`, with the message *Access Denied.
+The request has no signature.*
+
+- A request with a signature in the headers, and a presigned link, go to SeaweedFS.
+- A preflight request of a browser (`OPTIONS`) has no signature. SeaweedFS answers it with the
+  CORS rule of the bucket.
+- A form upload of a browser (`POST`) has its signature in the body. SeaweedFS examines it.
+- The edge proxy does not examine a signature. SeaweedFS examines each signature.
+- The route does not change the `Host` header or the path of a request, because the signature
+  includes them.
+- The route removes the `Connection` header before it sends a request to SeaweedFS. The proxy
+  removes each header that the `Connection` header names, for example `Connection:
+  Authorization`. Without this step, SeaweedFS would get a request with no `Authorization`
+  header.
+
+Thus a request with no signature cannot read an object through the edge proxy, also when the
+object has a public ACL. This check does not depend on the access control of SeaweedFS.
 
 ## The image
 
@@ -753,6 +1219,47 @@ Do these checks on a test server after a change to the image, the unit or the ar
     ```sh
     aws --endpoint-url https://<host name> s3 ls s3://<bucket of the other customer>/
     ```
+
+17. Give the key with write access to the AWS CLI again, as in step 8.
+18. Make sure that an upload with a private ACL operates:
+
+    ```sh
+    aws --endpoint-url https://<host name> s3 cp test.txt s3://<bucket>/private.txt --acl private
+    ```
+
+19. Make sure that an upload with a public ACL fails with the error `AccessDenied`:
+
+    ```sh
+    aws --endpoint-url https://<host name> s3 cp test.txt s3://<bucket>/public.txt --acl public-read
+    ```
+
+20. Make sure that a request with no signature gets the error `AccessDenied` with the message
+    *The request has no signature*:
+
+    ```sh
+    curl -s https://<host name>/<bucket>/test.txt
+    ```
+
+21. Make sure that a presigned link gets the status 200:
+
+    ```sh
+    curl -s -o /dev/null -w '%{http_code}\n' "$(aws --endpoint-url https://<host name> s3 presign s3://<bucket>/test.txt --expires-in 60)"
+    ```
+
+22. Make sure that a preflight request from the origin of the panel gets the status 200:
+
+    ```sh
+    curl -s -o /dev/null -w '%{http_code}\n' -X OPTIONS -H 'Origin: https://<panel domain>' -H 'Access-Control-Request-Method: PUT' https://<host name>/<bucket>/test.txt
+    ```
+
+23. Make sure that a preflight request from a different origin gets the status 403. Use the
+    command of step 22 with `Origin: https://example.com`.
+24. In the panel, open the bucket browser of the bucket. Upload a file, download it, copy a
+    link and remove the file. Refer to [The bucket browser](#the-bucket-browser).
+25. Make a PHP website, and turn on its storage. Refer to
+    [Website storage](#website-storage).
+26. Wait until the job **Apply storage variables** is complete. Then, on the website, use **Run
+    a command** with `printenv AWS_BUCKET`. The output must be the name of the bucket.
 
 ## Security
 

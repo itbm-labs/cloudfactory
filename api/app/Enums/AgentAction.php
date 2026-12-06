@@ -98,6 +98,7 @@ enum AgentAction: string
     case SetWebsiteEdge = 'SetWebsiteEdge';
     case SetWebsitePower = 'SetWebsitePower';
     case SetWebsiteSecurity = 'SetWebsiteSecurity';
+    case SetWordPressObjectCache = 'SetWordPressObjectCache';
     case StageWordPress = 'StageWordPress';
     case UpdateAgent = 'UpdateAgent';
     case UpdatePanel = 'UpdatePanel';
@@ -189,7 +190,7 @@ enum AgentAction: string
             self::SetMailDomainPolicy => ['Set catch-all address', 'Set sender rules'],
             self::SetMailNode => ['Make private network', 'Start cluster store', 'Start database'],
             self::SetMailServer => ['Start mail server', 'Start webmail', 'Open mail ports', 'Get TLS certificate'],
-            self::SetMailSettings => ['Set spam filter', 'Set outbound relay'],
+            self::SetMailSettings => ['Set spam filter', 'Set outbound relay', 'Set virus scan'],
             self::SetMailbox => ['Set mailbox'],
             self::SetMesh => ['Set tunnels and firewall', 'Check tunnels'],
             self::SetPacks => ['Check the packs', 'Save the packs and the image policy', 'Load the runtimes'],
@@ -197,7 +198,7 @@ enum AgentAction: string
             self::SetPanelCertificate => ['Change certificate method', 'Get TLS certificate'],
             self::SetRuntime => ['Check image signature', 'Start new container on a copy', 'Health check', 'Switch traffic', 'Stop old container'],
             self::SetSftp => ['Set SFTP access'],
-            self::SetStorageBucket => ['Start SeaweedFS', 'Create bucket', 'Configure edge proxy'],
+            self::SetStorageBucket => ['Start SeaweedFS', 'Create bucket', 'Configure bucket', 'Configure edge proxy'],
             self::SetStorageInstance => ['Start SeaweedFS'],
             self::SetStorageKeys => ['Start SeaweedFS', 'Write keys'],
             self::SetStorageServer => ['Check SeaweedFS image', 'Configure edge proxy', 'Get TLS certificate'],
@@ -205,6 +206,9 @@ enum AgentAction: string
             self::SetWebsiteEdge => ['Set edge proxy settings'],
             self::SetWebsitePower => ['Change container state', 'Health check'],
             self::SetWebsiteSecurity => ['Set edge proxy rules'],
+            // The steps to turn the object cache on. WordPressObjectCache::OFF_STEPS are the
+            // steps to turn it off.
+            self::SetWordPressObjectCache => ['Create the Valkey database', 'Connect WordPress to Valkey', 'Turn on the object cache', 'Check WordPress'],
             // FR-205: the WordPress site of a new staging copy gets the address of the copy.
             self::StageWordPress => ['Replace the site address', 'Hide from search engines', 'Check WordPress'],
             self::UpdateAgent => ['Download agent binary', 'Check signature', 'Keep previous binary for rollback', 'Restart agent'],

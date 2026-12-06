@@ -78,26 +78,27 @@ class Networks
      * The plan of a customer limits the number of its named networks. The network "default"
      * does not count. As for websites, the named networks of the customers below a reseller
      * count against the plan of the reseller, with the networks of the reseller itself. The
-     * caller holds the locks of Customer::lockForLimits().
+     * caller holds the locks of Customer::lockForLimits(). $new is the number of the new
+     * networks.
      *
      * @throws ValidationException
      */
-    public static function checkLimit(Customer $customer): void
+    public static function checkLimit(Customer $customer, int $new = 1, string $field = 'name'): void
     {
         $allowed = (int) $customer->plan->networks;
         if ($allowed === 0) {
-            throw ValidationException::withMessages(['name' => "The {$customer->plan->name} plan does not include named networks. ".ProviderNames::askForPlan($customer)]);
+            throw ValidationException::withMessages([$field => "The {$customer->plan->name} plan does not include named networks. ".ProviderNames::askForPlan($customer)]);
         }
-        if (Network::where('customer_id', $customer->id)->where('is_default', false)->count() >= $allowed) {
-            throw ValidationException::withMessages(['name' => "The {$customer->plan->name} plan allows {$allowed} named ".self::plural($allowed).'.']);
+        if (Network::where('customer_id', $customer->id)->where('is_default', false)->count() + $new > $allowed) {
+            throw ValidationException::withMessages([$field => "The {$customer->plan->name} plan allows {$allowed} named ".self::plural($allowed).'.']);
         }
         // The named networks of the customers below a reseller count against the plan of the
         // reseller. The message names only the resellers that the reader knows (TreeTotals::refusal).
         $holders = $customer->role === 'reseller' ? [$customer, ...$customer->ancestors()->load('plan')->all()] : $customer->ancestors()->load('plan')->all();
         foreach ($holders as $reseller) {
             $total = (int) $reseller->plan->networks;
-            if (self::countFor($reseller) >= $total) {
-                throw ValidationException::withMessages(['name' => TreeTotals::refusal($customer, $reseller, "allows {$total} named ".self::plural($total), 'named networks')]);
+            if (self::countFor($reseller) + $new > $total) {
+                throw ValidationException::withMessages([$field => TreeTotals::refusal($customer, $reseller, "allows {$total} named ".self::plural($total), 'named networks')]);
             }
         }
     }
@@ -194,6 +195,24 @@ class Networks
         if ($member instanceof DatabaseServer) {
             self::addressFor($member);
         }
+    }
+
+    /**
+     * Makes a website or a database server a member of a network. The caller checks that the
+     * member and the network have the same customer.
+     */
+    public static function addMember(Network $network, Website|DatabaseServer $member): void
+    {
+        NetworkMember::firstOrCreate(['network_id' => $network->id, $member instanceof Website ? 'website_id' : 'database_server_id' => $member->id]);
+        if ($member instanceof DatabaseServer) {
+            self::addressFor($member);
+        }
+    }
+
+    /** Removes a website or a database server from one network. */
+    public static function removeMember(Network $network, Website|DatabaseServer $member): void
+    {
+        NetworkMember::where(['network_id' => $network->id, $member instanceof Website ? 'website_id' : 'database_server_id' => $member->id])->delete();
     }
 
     /** Removes a website or a database server from each network. */

@@ -42,6 +42,12 @@ class StorageTest extends TestCase
         return $job->fresh();
     }
 
+    /** The newest job that writes the keys of a storage instance. */
+    private function keysJob(string $instanceId): AgentJob
+    {
+        return AgentJob::where(['action' => AgentAction::SetStorageKeys->value, 'ref' => "storage-instance:{$instanceId}"])->orderByDesc('id')->firstOrFail();
+    }
+
     public function test_an_administrator_sets_up_storage_on_a_server_with_the_storage_role(): void
     {
         $this->actingWith($this->user());
@@ -144,6 +150,10 @@ class StorageTest extends TestCase
         $this->assertSame($customer->id, $job->customer_id);
         $this->assertEquals(['storageInstance' => ['id' => $id, 'customer' => $customer->id, 'port' => 18000, 'limits' => ['vcpus' => 1, 'memoryBytes' => 512 * 1024 ** 2, 'diskBytes' => 10 * self::GB]], 'create' => true], $job->payload);
         $this->finish($job->id);
+        // A new storage instance has no keys. A second job writes its keys: the panel key.
+        $keys = $this->keysJob($id);
+        $this->assertSame("Write the keys of the storage instance of {$customer->name}", $keys->title);
+        $this->finish($keys->id);
         $this->getJson("/api/v1/storage-instances/{$id}")->assertJsonPath('status', 'running');
 
         // One storage instance for each customer on each server. The next port of the server.
@@ -190,9 +200,16 @@ class StorageTest extends TestCase
             ->assertJsonValidationErrors(['storageInstance' => 'in progress']);
         $this->finish($response->json('job.id'), JobState::Failed);
         $this->assertSame('failed', StorageInstance::findOrFail($id)->status);
+        // The job that writes the keys of the new storage instance fails too.
+        $this->finish($this->keysJob($id)->id, JobState::Failed);
 
         $retry = $this->postJson("/api/v1/storage-instances/{$id}/retry")->assertAccepted()->assertJsonPath('storageInstance.status', 'starting');
         $this->finish($retry->json('job.id'));
+        // The panel also writes the keys again, also with no keys of the customer: the job
+        // writes the panel key.
+        $keys = $this->keysJob($id);
+        $this->assertSame("Write the keys of the storage instance of {$customer->name} again", $keys->title);
+        $this->finish($keys->id);
 
         // A disk limit larger than the S3 storage of the plan is refused.
         $this->patchJson("/api/v1/storage-instances/{$id}", ['limits' => ['vcpus' => 1, 'memoryBytes' => self::GB, 'diskBytes' => 20 * self::GB]])
@@ -218,6 +235,7 @@ class StorageTest extends TestCase
         $response = $this->postJson('/api/v1/storage-instances', ['customerId' => $customer->id])->assertAccepted();
         $id = $response->json('storageInstance.id');
         $this->finish($response->json('job.id'));
+        $this->finish($this->keysJob($id)->id);
 
         // The server keeps its role, its host name and its record while it has storage instances.
         $this->patchJson("/api/v1/servers/{$server->id}", ['roles' => ['web']])->assertJsonValidationErrors(['roles' => 'storage instances']);

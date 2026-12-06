@@ -89,14 +89,15 @@ class DatabaseServers
 
     /**
      * The plan of a customer limits the number of its database servers, as it limits the
-     * number of its websites. The caller holds the locks of Customer::lockForLimits().
+     * number of its websites. The caller holds the locks of Customer::lockForLimits(). $new is
+     * the number of the new database servers, for example of a stack file.
      *
      * @throws ValidationException
      */
-    public static function checkLimit(Customer $customer, string $field = 'engine'): void
+    public static function checkLimit(Customer $customer, string $field = 'engine', int $new = 1): void
     {
         $allowed = $customer->plan->database_servers;
-        if ($customer->databaseServers()->count() >= $allowed) {
+        if ($customer->databaseServers()->count() + $new > $allowed) {
             throw ValidationException::withMessages([$field => "The {$customer->plan->name} plan allows {$allowed} ".self::plural($allowed).'.']);
         }
         // As for websites, the database servers of the customers below a reseller count against
@@ -105,7 +106,7 @@ class DatabaseServers
         $holders = $customer->role === 'reseller' ? [$customer, ...$customer->ancestors()->load('plan')->all()] : $customer->ancestors()->load('plan')->all();
         foreach ($holders as $reseller) {
             $total = $reseller->plan->database_servers;
-            if (self::countFor($reseller) >= $total) {
+            if (self::countFor($reseller) + $new > $total) {
                 throw ValidationException::withMessages([$field => TreeTotals::refusal($customer, $reseller, 'allows '.$total.' '.self::plural($total), 'database servers')]);
             }
         }

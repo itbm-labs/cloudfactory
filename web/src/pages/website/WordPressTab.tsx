@@ -18,6 +18,7 @@ import { planDefaultsText } from "../../features/PlanWordPressFields";
 import { jobActive } from "../../lib/labels";
 import { CopyField } from "./AccessTab";
 import { MaintenanceCard } from "./MaintenanceCard";
+import { ObjectCacheCard } from "./ObjectCacheCard";
 import { PanelOnlyCard } from "./PanelOnlyCard";
 import { StaticCopyCard } from "./StaticCopyCard";
 import { AddItemButton, AdminAccessCard, DebugCard, FailureNotice, ItemActions, SignInButton, UsersCard, type Failure } from "./WordPressTools";
@@ -316,6 +317,7 @@ function ReadySite({ website, site, disabled, reload }: { website: Website; site
         <DebugCard website={website} site={site} disabled={disabled} />
         <AdminAccessCard website={website} />
       </div>
+      <ObjectCacheCard website={website} site={site} disabled={disabled} />
     </>
   );
 }

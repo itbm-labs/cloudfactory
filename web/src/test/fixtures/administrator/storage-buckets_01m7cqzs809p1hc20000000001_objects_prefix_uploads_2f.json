@@ -1,0 +1,22 @@
+{
+    "request": "GET /storage-buckets/01m7cqzs809p1hc20000000001/objects?prefix=uploads%2F",
+    "status": 200,
+    "body": {
+        "data": [
+            {
+                "key": "uploads/banner.jpg",
+                "size": 731904,
+                "lastModified": "2026-11-25T10:02:33Z",
+                "etag": "4255e5962848f129eefe9a67ed212df5"
+            },
+            {
+                "key": "uploads/team.jpg",
+                "size": 402177,
+                "lastModified": "2026-11-25T10:02:41Z",
+                "etag": "5bdf2c970c1bea22b8f38b69f3c91ad3"
+            }
+        ],
+        "prefixes": [],
+        "nextToken": null
+    }
+}

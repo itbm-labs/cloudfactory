@@ -178,8 +178,8 @@ If the job `SetBandwidthBlock` fails, the agent keeps the state that it had:
 
 ## Features
 
-A plan has a switch for each of these features. Each switch is on in a new plan. Each item
-gives what occurs when the switch is off.
+A plan has a switch for each of these features. Each switch is on in a new plan, except
+`ssh_shell`. Each item gives what occurs when the switch is off.
 
 - **DNS hosting** (`dns`): the customer cannot make a DNS zone or change a zone. The panel
   still changes the records of the websites in the zones.
@@ -192,6 +192,16 @@ gives what occurs when the switch is off.
 
 - **Restore by owners** (`self_restore`): an owner cannot restore a website or a mailbox from
   a backup. Administrators and resellers can always restore.
+
+- **SSH shell** (`ssh_shell`): nobody can turn on the SSH shell of a website. When a website
+  gets a plan with the switch off, or the plan of the website loses the switch, the panel
+  turns off the SSH shell of the website. When the plan of a reseller does not have the
+  switch, the websites of its customers keep the setting, but the panel refuses their SSH
+  sessions and closes the open sessions in 30 seconds. SFTP continues to operate. Such a
+  website also keeps the setting when it gets a different plan with the switch, and when it
+  moves to a different server. When SFTP of such a website goes on again, the panel turns off
+  its SSH shell. A suspension of the customer turns off SFTP, but the websites keep the
+  setting. Refer to [security.md](security.md#the-ssh-shell).
 
 - **Staging copies** (`staging`): nobody can make a staging copy of a website.
 

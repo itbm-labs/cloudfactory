@@ -16,6 +16,10 @@
                 "ln -s /app/shared/.env .env"
             ],
             "migrationCommand": "php artisan migrate --force",
+            "buildMode": "commands",
+            "dockerfile": "Dockerfile",
+            "buildContext": ".",
+            "containerPort": 8080,
             "deployKey": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBGFsicoOPB94GHXd46pGtXfJNWuJHkgvh2yjrCBcolx cloudfactory-apiacme_97c4",
             "webhookUrl": "http://localhost/api/v1/hooks/deploy/G6mt5KmRycsDBSMMYLLgnRniZtanaanOr6V5GyXkL5c3djlK",
             "webhookSecret": "CWYWfUWzCKFxVe0G3chkF5xBJWYFyHB4Is7ufXoM",
@@ -35,6 +39,7 @@
                 "migration": false,
                 "healthError": null,
                 "durationSeconds": 58,
+                "imageId": null,
                 "error": null,
                 "jobId": null,
                 "createdAt": "2026-11-14T08:00:00+00:00"
@@ -50,10 +55,12 @@
                 "migration": false,
                 "healthError": null,
                 "durationSeconds": 62,
+                "imageId": null,
                 "error": null,
                 "jobId": null,
                 "createdAt": "2026-11-14T05:00:00+00:00"
             }
-        ]
+        ],
+        "canBuildImage": false
     }
 }

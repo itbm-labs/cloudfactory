@@ -44,10 +44,10 @@ class DatabasePackTest extends TestCase
         $this->website = $this->website($this->customer, $this->host, $this->image());
     }
 
-    /** The example database pack of the repository, with changes. */
-    private function manifest(array $changes = []): string
+    /** An example database pack of the repository, with changes. */
+    private function manifest(array $changes = [], string $slug = 'mysql'): string
     {
-        $m = json_decode((string) file_get_contents(base_path('../plugins/packs/mysql/pack.json')), true);
+        $m = json_decode((string) file_get_contents(base_path("../plugins/packs/{$slug}/pack.json")), true);
 
         return json_encode(array_merge($m, $changes), JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES)."\n";
     }
@@ -103,11 +103,12 @@ class DatabasePackTest extends TestCase
             collect($engines['mysql'])->only(['name', 'port', 'versions', 'users', 'moves', 'adminer', 'anywhere'])->all());
         $this->assertNull($engines['mariadb']['pack']);
 
-        // A second database pack gets the next block.
-        $other = $this->install($this->manifest(['slug' => 'mongodb', 'name' => 'MongoDB', 'images' => [
-            ['version' => '8.0', 'ref' => 'ghcr.io/example/cf-mongodb:8.0', 'digest' => 'sha256:'.str_repeat('8', 64)],
-        ]]));
+        // A second database pack, the example MongoDB pack, gets the next block.
+        $other = $this->install($this->manifest([], 'mongodb'));
         $this->assertSame(20050, $other->database_port);
+        $engines = collect($this->getJson('/api/v1/database-engines')->assertOk()->json('data'))->keyBy('engine');
+        $this->assertSame(['name' => 'MongoDB', 'port' => 27017, 'versions' => [['version' => '9.0', 'supportEndsAt' => '2031-10-31']], 'users' => true, 'adminer' => false],
+            collect($engines['mongodb'])->only(['name', 'port', 'versions', 'users', 'adminer'])->all());
     }
 
     public function test_a_database_server_of_a_pack_engine(): void

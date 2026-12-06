@@ -16,6 +16,7 @@ use App\Services\Audit;
 use App\Services\Deploys\PullRequest;
 use App\Services\Previews;
 use App\Services\Projects\Projects;
+use App\Services\WebsiteTransfer;
 use App\Validation\Input;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -66,6 +67,10 @@ class PreviewController extends Controller
         // The previews go off: the panel removes them after the change.
         $removes = $was && ! $enabled;
         DB::transaction(function () use ($source, $enabled, $domain, $data, $copy, $realign, $removes, $website) {
+            // The previews follow the project of the website. A transfer of the website can give
+            // it and its previews a different customer at the same time (WebsiteTransfer).
+            WebsiteTransfer::refuseNewCustomer($website, 'enabled');
+            $website->refresh();
             $source->update([
                 'previews' => $enabled,
                 'preview_domain' => $domain ?: null,

@@ -1,0 +1,114 @@
+{
+    "request": "GET /projects/01m7cqzs80e97cx40000000001/stack",
+    "status": 200,
+    "body": {
+        "projectId": "01m7cqzs80e97cx40000000001",
+        "appliedAt": "2026-11-14T10:00:00+00:00",
+        "environment": "production",
+        "file": {
+            "network": "shop",
+            "websites": {
+                "web": {
+                    "kind": "public",
+                    "domain": "shop.acme.example.com",
+                    "runtime": {
+                        "family": "frankenphp",
+                        "version": "8.4"
+                    },
+                    "application": "WooCommerce",
+                    "environment": []
+                },
+                "orders": {
+                    "kind": "private",
+                    "runtime": {
+                        "family": "frankenphp",
+                        "version": "8.5"
+                    },
+                    "application": "Orders API",
+                    "environment": {
+                        "DB_HOST": null,
+                        "DB_PORT": null,
+                        "REDIS_HOST": null,
+                        "REDIS_PORT": null
+                    }
+                },
+                "queue": {
+                    "kind": "worker",
+                    "runtime": {
+                        "family": "frankenphp",
+                        "version": "8.5"
+                    },
+                    "application": "Queue worker",
+                    "command": "php artisan queue:work --tries=3",
+                    "environment": {
+                        "REDIS_HOST": null,
+                        "REDIS_PORT": null
+                    }
+                }
+            },
+            "databaseServers": {
+                "mariadb-1": {
+                    "engine": "mariadb"
+                },
+                "valkey-1": {
+                    "engine": "valkey"
+                }
+            }
+        },
+        "members": [
+            {
+                "type": "website",
+                "name": "web",
+                "id": "01m7cqzs80jjfnwd0000000002",
+                "resourceName": "shop.acme.example.com",
+                "status": "running",
+                "job": {
+                    "id": "01m7cqzs802ghns6000000000a",
+                    "title": "Create database",
+                    "state": "succeeded",
+                    "error": null
+                }
+            },
+            {
+                "type": "website",
+                "name": "orders",
+                "id": "01m7cqzs80jjfnwd000000000b",
+                "resourceName": "orders-1c16.internal",
+                "status": "running",
+                "job": null
+            },
+            {
+                "type": "website",
+                "name": "queue",
+                "id": "01m7cqzs80jjfnwd000000000c",
+                "resourceName": "queue-00b1.internal",
+                "status": "running",
+                "job": null
+            },
+            {
+                "type": "databaseServer",
+                "name": "mariadb-1",
+                "id": "01m7cqzs80df38970000000001",
+                "resourceName": "mariadb-1",
+                "status": "running",
+                "job": null
+            },
+            {
+                "type": "databaseServer",
+                "name": "valkey-1",
+                "id": "01m7cqzs80df38970000000002",
+                "resourceName": "valkey-1",
+                "status": "running",
+                "job": null
+            },
+            {
+                "type": "network",
+                "name": "shop",
+                "id": "01m7cqzs80cvkd1b0000000007",
+                "resourceName": "shop",
+                "status": null,
+                "job": null
+            }
+        ]
+    }
+}

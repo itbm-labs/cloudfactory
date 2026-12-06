@@ -8,6 +8,7 @@ This directory has the input rules that the panel API (PHP) and the agent (Go) s
 | `dns-record-vectors.json` | Valid and invalid DNS records that one rule cannot check, for example the SvcParams of an HTTPS record. The tests of the two components run them. Refer to [docs/dns.md](../docs/dns.md#record-types). |
 | `input-vectors.json` | Valid and invalid examples for each rule. The tests of the two components run them. |
 | `pack-vectors.json`  | Valid and invalid changes to the example pack manifest. The tests of the two components run them. Refer to [docs/packs.md](../docs/packs.md#test-cases). |
+| `stack.schema.json`  | The JSON Schema of the stack file. Editors use it. The panel checks the file with its own rules, and `StackSchemaTest` keeps the two the same. Refer to [docs/stacks.md](../docs/stacks.md). |
 
 Do not change the generated files by hand. Refer to
 [docs/development.md](../docs/development.md#input-rules) for the procedure to change a rule.

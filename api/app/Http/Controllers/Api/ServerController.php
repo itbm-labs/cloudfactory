@@ -136,11 +136,13 @@ class ServerController extends Controller
     }
 
     /**
-     * Sets the spam filter and the outbound relay of the mail server of a server. A message
-     * with the spam score or more goes to the junk folder of the mailbox. With a reject score,
-     * the mail server refuses a message with that score or more. With a relay, the mail server
-     * sends the outgoing mail through it, for example when the provider of the server blocks
-     * port 25. Leave out "relay.password" to keep the password.
+     * Sets the spam filter, the outbound relay and the virus scan of the mail server of a
+     * server. A message with the spam score or more goes to the junk folder of the mailbox.
+     * With a reject score, the mail server refuses a message with that score or more. With a
+     * relay, the mail server sends the outgoing mail through it, for example when the provider
+     * of the server blocks port 25. Leave out "relay.password" to keep the password. With the
+     * virus scan, ClamAV examines each message from the internet, and the mail server refuses
+     * a message with malware.
      */
     public function setMailSettings(Request $request, string $id): JsonResponse
     {
@@ -154,6 +156,7 @@ class ServerController extends Controller
             'relay.port' => ['required_with:relay', 'integer', Rule::in(MailSettings::RELAY_PORTS)],
             'relay.username' => ['nullable', 'string', 'max:500', 'regex:/^[^\x00-\x1f\x7f]*$/'],
             'relay.password' => ['sometimes', 'nullable', 'string', 'max:500', 'regex:/^[^\x00-\x1f\x7f]*$/'],
+            'virusScan' => ['required', 'boolean'],
         ], [
             'rejectScore.gt' => 'The reject score must be more than the spam score.',
             'relay.port.in' => 'Use one of the ports 25, 465, 587 or 2525.',
@@ -183,14 +186,18 @@ class ServerController extends Controller
             }
         }
         $previous = $server->mail_settings;
+        // The panel does not keep the old password. When the job fails before the step of the
+        // relay, the old relay comes back with no password (MailSettings::failed).
+        $passwordChanged = $password !== $server->mail_relay_password;
         $settings = [
             'spamFilter' => (bool) $data['spamFilter'],
             'spamScore' => round((float) $data['spamScore'], 1),
             'rejectScore' => isset($data['rejectScore']) ? round((float) $data['rejectScore'], 1) : null,
             'relay' => $relay,
+            'virusScan' => (bool) $data['virusScan'],
         ];
         $server->update(['mail_settings' => $settings, 'mail_relay_password' => $password]);
-        $job = $this->jobs->dispatch($server, AgentAction::SetMailSettings, [...MailSettings::payload($settings), 'revert' => ['mail_settings' => $previous]], "Change spam filter and relay of {$server->name}");
+        $job = $this->jobs->dispatch($server, AgentAction::SetMailSettings, [...MailSettings::payload($settings), 'revert' => ['mail_settings' => $previous, 'relayPasswordChanged' => $passwordChanged]], "Change mail settings of {$server->name}");
         Audit::record($request, 'Changed mail settings', $server->name.($relay ? " relay {$relay['host']}:{$relay['port']}" : ''));
 
         return response()->json(['server' => self::present($server), 'job' => new JobResource($job)], 202);

@@ -12,6 +12,7 @@
                 "region": "us-east-1",
                 "accessKey": "CFSFWASDZSCKORDERDQP",
                 "status": "active",
+                "websiteId": null,
                 "grants": [
                     {
                         "bucketId": "01m7cqzs809p1hc20000000002",
@@ -35,10 +36,30 @@
                 "region": "us-east-1",
                 "accessKey": "CF6GZQIZ17KBPMD6URXB",
                 "status": "active",
+                "websiteId": null,
                 "grants": [
                     {
                         "bucketId": "01m7cqzs809p1hc20000000001",
                         "bucketName": "acme-media",
+                        "access": "write"
+                    }
+                ],
+                "createdAt": "2026-11-14T10:00:00+00:00"
+            },
+            {
+                "id": "01m7cqzs80yt73zs0000000004",
+                "name": "Website api.acme.example.com",
+                "customerId": "01m7cqzs80h56kh10000000004",
+                "storageInstanceId": "01m7cqzs8093r7v60000000001",
+                "endpoint": "https://s3.panel.example",
+                "region": "us-east-1",
+                "accessKey": "CFV7341MJUDNRNUSIJCU",
+                "status": "active",
+                "websiteId": "01m7cqzs80jjfnwd0000000003",
+                "grants": [
+                    {
+                        "bucketId": "01m7cqzs809p1hc20000000004",
+                        "bucketName": "api-acme-example-com-k7q2",
                         "access": "write"
                     }
                 ],

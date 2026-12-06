@@ -258,7 +258,7 @@ describe("the GitHub accounts of a customer", () => {
     fireEvent.click(screen.getByRole("button", { name: "Connect repository" }));
 
     expect(await screen.findByRole("link", { name: /acme-example\/storefront/ })).toBeTruthy();
-    expect(sent).toEqual({ repository: "acme-example/storefront", githubInstallationId: ACCOUNT.id, branch: "develop", webDirectory: "public", trigger: "manual", checkMinutes: 5, buildCommands: [], migrationCommand: null });
+    expect(sent).toEqual({ repository: "acme-example/storefront", githubInstallationId: ACCOUNT.id, branch: "develop", webDirectory: "public", trigger: "manual", checkMinutes: 5, buildCommands: [], migrationCommand: null, buildMode: "commands" });
   });
 
   it("shows a GitHub source with no deploy key and no webhook", async () => {

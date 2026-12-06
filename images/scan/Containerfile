@@ -1,17 +1,23 @@
-# The malware scanner (docs/architecture.md#malware-scan). It has two uses:
+# The malware scanner (docs/architecture.md#malware-scan). It has three uses:
 # - The Unix user cf-scan runs freshclam in it to update the ClamAV signatures of the server.
 # - The Unix user of a website runs clamscan in it to scan the files of the website, with the
 #   signatures and the files of the website mounted read-only, and with no network.
+# - The Unix user cf-mail-scan runs clamd and clamav-milter in it with the start script
+#   cf-mail-scan (mail-scan.sh), with the signatures mounted read-only. The mail server sends
+#   each message from the internet to clamav-milter
+#   (docs/architecture.md#virus-scan-of-incoming-mail).
 #   podman build -t scan images/scan
 # SPDX-License-Identifier: AGPL-3.0-only
 FROM docker.io/library/alpine:3.23
 
-# clamav-scanner has clamscan. The image has no signatures: they change each day, so the
-# server keeps them in /var/lib/cf-scan/signatures. The image does not have the RAR module
-# (clamav-libunrar), because its licence is not a free software licence.
-RUN apk add --no-cache clamav-scanner freshclam \
- && command -v clamscan freshclam >/dev/null \
- && rm -f /etc/clamav/freshclam.conf
+# clamav-scanner has clamscan, and clamav-daemon has clamd. The start script uses clamdscan
+# (clamav-clamdscan) to find out when clamd is ready. clamav-milter connects the mail server to
+# clamd. The image has no signatures: they change each day, so the server keeps them in
+# /var/lib/cf-scan/signatures. The image does not have the RAR module (clamav-libunrar),
+# because its licence is not a free software licence.
+RUN apk add --no-cache clamav-scanner clamav-daemon clamav-clamdscan clamav-milter freshclam \
+ && command -v clamscan clamd clamdscan clamav-milter freshclam >/dev/null \
+ && rm -f /etc/clamav/freshclam.conf /etc/clamav/clamd.conf /etc/clamav/clamav-milter.conf
 
 # CVE scan, finding 1: take the Alpine security fixes that are newer than the base image. The
 # release workflow gives CF_REFRESH a new value for each build, so this step never comes from
@@ -20,9 +26,18 @@ ARG CF_REFRESH
 RUN apk upgrade --no-cache
 
 # freshclam runs as the user of the container, which is the Unix user cf-scan on the host. It
-# does not notify a clamd: the server has no clamd.
+# does not notify clamd, because clamd is in a different container and has a different user.
+# clamd finds the new signatures by itself (SelfCheck in clamd.conf).
 COPY freshclam.conf /etc/clamav/freshclam.conf
+# The virus scan of incoming mail. The unit (quadlet.MailScanUnit) runs the start script, not
+# the command of the image. The root file system is read-only, so clamd and clamav-milter keep
+# their socket and their temporary files in /tmp.
+COPY clamd.conf clamav-milter.conf /etc/clamav/
+COPY mail-scan.sh /usr/local/bin/cf-mail-scan
+RUN chmod 0644 /etc/clamav/clamd.conf /etc/clamav/clamav-milter.conf \
+ && chmod 0755 /usr/local/bin/cf-mail-scan
 VOLUME /var/lib/clamav
+EXPOSE 19028
 CMD ["clamscan", "--version"]
 LABEL org.opencontainers.image.source="https://github.com/itbm/cloudfactory" \
       org.opencontainers.image.licenses="AGPL-3.0-only" \

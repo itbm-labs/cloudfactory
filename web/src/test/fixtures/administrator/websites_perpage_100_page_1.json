@@ -28,6 +28,7 @@
                     "image": "ghcr.io/itbm/frankenphp-php8.4:0.1.9",
                     "digest": "sha256:d7d6deae0d2513f9811ddf0ba35dda532d605c37a724c2b090e9591a99d2b88b",
                     "ownImage": false,
+                    "builtRelease": null,
                     "behind": false,
                     "signatureVerified": true,
                     "phpVersion": "8.4",
@@ -117,6 +118,7 @@
                 ],
                 "sftp": {
                     "enabled": true,
+                    "shell": false,
                     "host": "web-1.panel.example",
                     "port": 2222,
                     "username": "acmeexam_322a",
@@ -167,6 +169,7 @@
                     "image": "ghcr.io/itbm/frankenphp-php8.5:0.1.9",
                     "digest": "sha256:afb8d84dc8308b7282ae0ffc18a43ae2964ce03b9b3d5e8dd6297f3203a6bba1",
                     "ownImage": false,
+                    "builtRelease": null,
                     "behind": false,
                     "signatureVerified": true,
                     "phpVersion": "8.5",
@@ -239,6 +242,7 @@
                 ],
                 "sftp": {
                     "enabled": false,
+                    "shell": false,
                     "host": "web-1.panel.example",
                     "port": 2222,
                     "username": "apiacme_97c4",
@@ -275,6 +279,7 @@
                     "image": "ghcr.io/itbm/frankenphp-php8.5:0.1.9",
                     "digest": "sha256:afb8d84dc8308b7282ae0ffc18a43ae2964ce03b9b3d5e8dd6297f3203a6bba1",
                     "ownImage": false,
+                    "builtRelease": null,
                     "behind": false,
                     "signatureVerified": true,
                     "phpVersion": "8.5",
@@ -331,6 +336,7 @@
                 ],
                 "sftp": {
                     "enabled": false,
+                    "shell": false,
                     "host": "web-2.panel.example",
                     "port": 2222,
                     "username": "birchflo_d9c2",
@@ -367,6 +373,7 @@
                     "image": "ghcr.io/itbm/apache-php8.4:0.1.9",
                     "digest": "sha256:2c769f34728835f87dbb42aa4aeb6b443fd1ec20ce7100ba72602ebea79af8d2",
                     "ownImage": false,
+                    "builtRelease": null,
                     "behind": false,
                     "signatureVerified": true,
                     "phpVersion": "8.4",
@@ -436,6 +443,7 @@
                 ],
                 "sftp": {
                     "enabled": true,
+                    "shell": false,
                     "host": "web-2.panel.example",
                     "port": 2222,
                     "username": "cornerba_f8cd",
@@ -484,6 +492,7 @@
                     "image": "ghcr.io/itbm/node24:0.1.9",
                     "digest": "sha256:80bceee760b2d0b9904c41b6dc7939e5116421c2ba15c13c9cfa6a3e723bf777",
                     "ownImage": false,
+                    "builtRelease": null,
                     "behind": false,
                     "signatureVerified": true,
                     "phpVersion": null,
@@ -532,6 +541,7 @@
                 ],
                 "sftp": {
                     "enabled": false,
+                    "shell": false,
                     "host": "web-2.panel.example",
                     "port": 2222,
                     "username": "dashboar_bbf4",
@@ -568,6 +578,7 @@
                     "image": "ghcr.io/itbm/frankenphp-php8.5:0.1.9",
                     "digest": "sha256:afb8d84dc8308b7282ae0ffc18a43ae2964ce03b9b3d5e8dd6297f3203a6bba1",
                     "ownImage": false,
+                    "builtRelease": null,
                     "behind": false,
                     "signatureVerified": true,
                     "phpVersion": "8.5",
@@ -624,6 +635,7 @@
                 ],
                 "sftp": {
                     "enabled": false,
+                    "shell": false,
                     "host": "web-3.panel.example",
                     "port": 2222,
                     "username": "eventsha_08d5",
@@ -668,6 +680,7 @@
                     "image": "ghcr.io/itbm/frankenphp-php8.4:0.1.9",
                     "digest": "sha256:d7d6deae0d2513f9811ddf0ba35dda532d605c37a724c2b090e9591a99d2b88b",
                     "ownImage": false,
+                    "builtRelease": null,
                     "behind": false,
                     "signatureVerified": true,
                     "phpVersion": "8.4",
@@ -724,6 +737,7 @@
                 ],
                 "sftp": {
                     "enabled": false,
+                    "shell": false,
                     "host": "web-2.panel.example",
                     "port": 2222,
                     "username": "harbourb_fe76",
@@ -760,6 +774,7 @@
                     "image": "ghcr.io/itbm/apache-php8.5:0.1.9",
                     "digest": "sha256:707e91ce9f46389590cf776dd5a4c242e6531092036831db7675fe9687db7d6d",
                     "ownImage": false,
+                    "builtRelease": null,
                     "behind": false,
                     "signatureVerified": true,
                     "phpVersion": "8.5",
@@ -819,6 +834,7 @@
                 ],
                 "sftp": {
                     "enabled": false,
+                    "shell": false,
                     "host": "web-1.panel.example",
                     "port": 2222,
                     "username": "lawsonex_cf75",
@@ -855,6 +871,7 @@
                     "image": "ghcr.io/itbm/frankenphp-php8.5:0.1.9",
                     "digest": "sha256:afb8d84dc8308b7282ae0ffc18a43ae2964ce03b9b3d5e8dd6297f3203a6bba1",
                     "ownImage": false,
+                    "builtRelease": null,
                     "behind": false,
                     "signatureVerified": true,
                     "phpVersion": "8.5",
@@ -911,6 +928,7 @@
                 ],
                 "sftp": {
                     "enabled": false,
+                    "shell": false,
                     "host": "web-2.panel.example",
                     "port": 2222,
                     "username": "northwin_8223",
@@ -958,6 +976,7 @@
                     "image": "ghcr.io/itbm/apache-php8.4:0.1.9",
                     "digest": "sha256:2c769f34728835f87dbb42aa4aeb6b443fd1ec20ce7100ba72602ebea79af8d2",
                     "ownImage": false,
+                    "builtRelease": null,
                     "behind": false,
                     "signatureVerified": true,
                     "phpVersion": "8.4",
@@ -1017,6 +1036,7 @@
                 ],
                 "sftp": {
                     "enabled": false,
+                    "shell": false,
                     "host": "web-1.panel.example",
                     "port": 2222,
                     "username": "oldacme_ab58",
@@ -1043,7 +1063,12 @@
                 "kind": "private",
                 "command": null,
                 "installCommand": null,
-                "environment": [],
+                "environment": [
+                    "DB_HOST",
+                    "DB_PORT",
+                    "REDIS_HOST",
+                    "REDIS_PORT"
+                ],
                 "project": {
                     "id": "01m7cqzs80e97cx40000000001",
                     "name": "Shop",
@@ -1065,6 +1090,7 @@
                     "image": "ghcr.io/itbm/frankenphp-php8.5:0.1.9",
                     "digest": "sha256:afb8d84dc8308b7282ae0ffc18a43ae2964ce03b9b3d5e8dd6297f3203a6bba1",
                     "ownImage": false,
+                    "builtRelease": null,
                     "behind": false,
                     "signatureVerified": true,
                     "phpVersion": "8.5",
@@ -1107,6 +1133,7 @@
                 "domains": [],
                 "sftp": {
                     "enabled": false,
+                    "shell": false,
                     "host": "web-2.panel.example",
                     "port": 2222,
                     "username": "orders_1c16",
@@ -1143,6 +1170,7 @@
                     "image": "ghcr.io/itbm/frankenphp-php8.5:0.1.9",
                     "digest": "sha256:afb8d84dc8308b7282ae0ffc18a43ae2964ce03b9b3d5e8dd6297f3203a6bba1",
                     "ownImage": false,
+                    "builtRelease": null,
                     "behind": false,
                     "signatureVerified": true,
                     "phpVersion": "8.5",
@@ -1202,6 +1230,7 @@
                 ],
                 "sftp": {
                     "enabled": false,
+                    "shell": false,
                     "host": "web-1.panel.example",
                     "port": 2222,
                     "username": "pr42prev_4448",
@@ -1234,7 +1263,10 @@
                 "kind": "worker",
                 "command": "php artisan queue:work --tries=3",
                 "installCommand": null,
-                "environment": [],
+                "environment": [
+                    "REDIS_HOST",
+                    "REDIS_PORT"
+                ],
                 "project": {
                     "id": "01m7cqzs80e97cx40000000001",
                     "name": "Shop",
@@ -1256,6 +1288,7 @@
                     "image": "ghcr.io/itbm/frankenphp-php8.5:0.1.9",
                     "digest": "sha256:afb8d84dc8308b7282ae0ffc18a43ae2964ce03b9b3d5e8dd6297f3203a6bba1",
                     "ownImage": false,
+                    "builtRelease": null,
                     "behind": false,
                     "signatureVerified": true,
                     "phpVersion": "8.5",
@@ -1301,6 +1334,7 @@
                 "domains": [],
                 "sftp": {
                     "enabled": false,
+                    "shell": false,
                     "host": "web-1.panel.example",
                     "port": 2222,
                     "username": "queue_00b1",
@@ -1340,6 +1374,7 @@
                     "image": "ghcr.io/itbm/python3.14:0.1.9",
                     "digest": "sha256:289d83678e0d77b4871108c8d8b2039d34fb10292576080e8708592b1993f19f",
                     "ownImage": false,
+                    "builtRelease": null,
                     "behind": false,
                     "signatureVerified": true,
                     "phpVersion": null,
@@ -1391,6 +1426,7 @@
                 ],
                 "sftp": {
                     "enabled": false,
+                    "shell": false,
                     "host": "web-1.panel.example",
                     "port": 2222,
                     "username": "reportsn_bc3b",
@@ -1439,6 +1475,7 @@
                     "image": "ghcr.io/itbm/frankenphp-php8.4:0.1.9",
                     "digest": "sha256:d7d6deae0d2513f9811ddf0ba35dda532d605c37a724c2b090e9591a99d2b88b",
                     "ownImage": false,
+                    "builtRelease": null,
                     "behind": false,
                     "signatureVerified": true,
                     "phpVersion": "8.4",
@@ -1498,6 +1535,7 @@
                 ],
                 "sftp": {
                     "enabled": false,
+                    "shell": false,
                     "host": "web-1.panel.example",
                     "port": 2222,
                     "username": "shopacme_9e69",
@@ -1545,6 +1583,7 @@
                     "image": "registry.example/acme/storefront:stable",
                     "digest": null,
                     "ownImage": false,
+                    "builtRelease": null,
                     "behind": false,
                     "signatureVerified": false,
                     "phpVersion": null,
@@ -1595,6 +1634,7 @@
                 ],
                 "sftp": {
                     "enabled": false,
+                    "shell": false,
                     "host": "web-2.panel.example",
                     "port": 2222,
                     "username": "storefro_a970",

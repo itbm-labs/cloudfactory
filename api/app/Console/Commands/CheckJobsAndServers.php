@@ -6,6 +6,7 @@ use App\Enums\JobState;
 use App\Jobs\SendJobToAgent;
 use App\Models\AgentJob;
 use App\Models\Server;
+use App\Services\AgentRollouts;
 use App\Services\JobOutcome;
 use App\Services\Notifications\Notifier;
 use App\Services\PanelUpdates;
@@ -59,6 +60,8 @@ class CheckJobsAndServers extends Command
         }
         // G20: an update of the panel fails when the new agent of the panel server does not report.
         PanelUpdates::checkWaiting();
+        // G20: a server of an update of the agents fails when its new agent does not report.
+        AgentRollouts::checkWaiting();
 
         return self::SUCCESS;
     }

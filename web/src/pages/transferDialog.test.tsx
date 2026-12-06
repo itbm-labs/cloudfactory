@@ -58,6 +58,9 @@ describe("the transfer of a website to a different customer", () => {
     expect(dialog.textContent).toContain("The mail domain goes with it, with its mailboxes and aliases: cornerbakery.example.org.");
     expect(dialog.textContent).toContain("The DNS zone goes with it: cornerbakery.example.org.");
     expect(dialog.textContent).toContain("SFTP goes off");
+    expect(dialog.textContent).toContain("A Git source gets a new webhook and a new deploy key.");
+    // The website is in no project.
+    expect(dialog.textContent).not.toContain("leaves the project");
     fireEvent.click(within(dialog).getByRole("button", { name: "Transfer website" }));
 
     // The result tells the new name and port of the database server.
@@ -85,6 +88,9 @@ describe("the transfer of a website to a different customer", () => {
     const dialog = screen.getByRole("dialog");
     // The preview of a pull request goes with its website.
     expect(dialog.textContent).toContain("These websites go with it: pr-42.preview.acme.example.com.");
+    // The website leaves the project of the old customer, and keeps its own variables.
+    expect(dialog.textContent).toContain("The website leaves the project Shop of the old customer");
+    expect(dialog.textContent).toContain("Remove the credentials of the old customer first, for example an S3 key.");
     // A suspended customer is not in the list.
     expect(within(dialog).queryByRole("option", { name: "Lawson & Co" })).toBeNull();
 

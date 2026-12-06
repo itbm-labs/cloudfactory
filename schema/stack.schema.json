@@ -1,0 +1,165 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/itbm/cloudfactory/blob/main/schema/stack.schema.json",
+  "title": "Cloudfactory stack file",
+  "description": "The websites, the database servers and the network of one project, made or changed in one step. Refer to docs/stacks.md. The panel is the authority: it also checks the parts of the input rules that this schema does not have, the plan limits and the references.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "$schema": { "type": "string", "maxLength": 200, "description": "Ignored by the panel. Editors use it to find this schema." },
+    "network": { "$ref": "#/$defs/networkName" },
+    "websites": {
+      "type": "object",
+      "maxProperties": 20,
+      "propertyNames": { "$ref": "#/$defs/memberName" },
+      "additionalProperties": { "$ref": "#/$defs/website" }
+    },
+    "databaseServers": {
+      "type": "object",
+      "maxProperties": 10,
+      "propertyNames": { "$ref": "#/$defs/databaseServerName" },
+      "additionalProperties": { "$ref": "#/$defs/databaseServer" }
+    }
+  },
+  "anyOf": [
+    { "required": ["websites"], "properties": { "websites": { "minProperties": 1 } } },
+    { "required": ["databaseServers"], "properties": { "databaseServers": { "minProperties": 1 } } }
+  ],
+  "$defs": {
+    "memberName": {
+      "description": "The name of the member in the stack. Stacks::MEMBER_NAME, the same as WebsiteController::SHORT_NAME.",
+      "type": "string",
+      "pattern": "^[a-z]([a-z0-9-]{0,38}[a-z0-9])?$"
+    },
+    "databaseServerName": {
+      "description": "Also the name of the database server (DatabaseServers::NAME). Not a name of Networks::RESERVED.",
+      "allOf": [
+        { "$ref": "#/$defs/memberName" },
+        { "not": { "enum": ["mariadb", "postgres", "valkey", "localhost"] } }
+      ]
+    },
+    "networkName": {
+      "description": "A named network of the customer (Network::NAME). Not \"default\".",
+      "type": "string",
+      "pattern": "^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$",
+      "not": { "const": "default" }
+    },
+    "planName": { "type": "string", "minLength": 1, "maxLength": 100 },
+    "commandLine": {
+      "type": "string",
+      "x-input-rule": "commandLine",
+      "pattern": "^[^\\x00-\\x1f\\x7f]+$",
+      "maxLength": 1000
+    },
+    "website": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind"],
+      "properties": {
+        "kind": { "enum": ["public", "private", "worker"] },
+        "domain": {
+          "type": "string",
+          "x-input-rule": "domain",
+          "pattern": "^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$",
+          "maxLength": 253,
+          "not": { "pattern": "\\.[0-9]+$" }
+        },
+        "runtime": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["family", "version"],
+          "properties": {
+            "family": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,39}$" },
+            "version": { "type": "string", "minLength": 1, "maxLength": 16 }
+          }
+        },
+        "image": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "plan": { "$ref": "#/$defs/planName" },
+        "application": { "type": "string", "maxLength": 100 },
+        "command": { "$ref": "#/$defs/commandLine" },
+        "installCommand": {
+          "anyOf": [{ "const": "" }, { "$ref": "#/$defs/commandLine" }]
+        },
+        "documentRoot": {
+          "type": "string",
+          "x-input-rule": "documentRoot",
+          "pattern": "^(\\.|[A-Za-z0-9_-][A-Za-z0-9._-]{0,99}(/[A-Za-z0-9_-][A-Za-z0-9._-]{0,99}){0,7})$",
+          "maxLength": 200
+        },
+        "environment": {
+          "type": "object",
+          "maxProperties": 50,
+          "propertyNames": {
+            "x-input-rule": "envName",
+            "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,63}$",
+            "not": {
+              "anyOf": [
+                { "pattern": "^(PORT|HOST|HOME|PATH|PWD|SERVER_NAME)$" },
+                { "pattern": "^(CF|FRANKENPHP|CADDY|XDG|APACHE)_" }
+              ]
+            }
+          },
+          "additionalProperties": {
+            "description": "A value, or null to keep the current value of an existing website.",
+            "anyOf": [
+              { "type": "null" },
+              { "type": "string", "x-input-rule": "envValue", "pattern": "^[^\\x00\\n\\r]*$", "maxLength": 4096 }
+            ]
+          }
+        },
+        "git": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["repository", "branch"],
+          "properties": {
+            "repository": {
+              "type": "string",
+              "x-input-rule": "gitRepository",
+              "pattern": "^(https://[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?(:[0-9]{1,5})?/[A-Za-z0-9_][A-Za-z0-9._~/-]{0,199}|ssh://[a-z0-9_][a-z0-9_-]{0,31}@[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?(:[0-9]{1,5})?/[A-Za-z0-9_][A-Za-z0-9._~/-]{0,199}|[a-z0-9_][a-z0-9_-]{0,31}@[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?:[A-Za-z0-9_][A-Za-z0-9._~/-]{0,199})$",
+              "maxLength": 300,
+              "not": { "anyOf": [{ "pattern": "\\.\\." }, { "pattern": "//[^/]*//" }] }
+            },
+            "branch": {
+              "type": "string",
+              "x-input-rule": "gitBranch",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._/-]{0,99}$",
+              "not": { "anyOf": [{ "pattern": "\\.\\." }, { "pattern": "//" }, { "pattern": "[/.]$" }, { "pattern": "\\.lock$" }] }
+            },
+            "webDirectory": {
+              "type": "string",
+              "x-input-rule": "documentRoot",
+              "pattern": "^(\\.|[A-Za-z0-9_-][A-Za-z0-9._-]{0,99}(/[A-Za-z0-9_-][A-Za-z0-9._-]{0,99}){0,7})$",
+              "maxLength": 200
+            },
+            "trigger": { "enum": ["manual", "webhook", "schedule"] },
+            "checkMinutes": { "type": "integer", "minimum": 1, "maximum": 1440 },
+            "buildCommands": { "type": "array", "maxItems": 10, "items": { "$ref": "#/$defs/commandLine" } },
+            "migrationCommand": { "anyOf": [{ "type": "null" }, { "const": "" }, { "$ref": "#/$defs/commandLine" }] }
+          }
+        }
+      },
+      "allOf": [
+        { "oneOf": [{ "required": ["runtime"] }, { "required": ["image"] }] },
+        {
+          "if": { "properties": { "kind": { "const": "public" } } },
+          "then": { "required": ["domain"] },
+          "else": { "not": { "required": ["domain"] } }
+        },
+        {
+          "if": { "properties": { "kind": { "const": "worker" } } },
+          "then": { "required": ["command"] }
+        }
+      ]
+    },
+    "databaseServer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["engine"],
+      "properties": {
+        "engine": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,39}$", "description": "mariadb, postgresql, valkey, or the engine of a database pack (GET /v1/database-engines)." },
+        "version": { "type": "string", "minLength": 1, "maxLength": 16, "description": "Only for the engine of a database pack." },
+        "plan": { "$ref": "#/$defs/planName" }
+      }
+    }
+  }
+}

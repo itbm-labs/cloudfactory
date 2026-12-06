@@ -60,6 +60,9 @@ A **private website** has no domain. It answers only in its networks, for exampl
 internal API. A **worker** runs a command, for example a queue worker, and serves no HTTP. A
 worker can connect to the other members, but the other members cannot connect to it.
 
+A stack file can give the network name and the port of a member to the environment variables
+of a website, for example `DB_HOST=${shop-db.host}`. Refer to [stacks.md](stacks.md).
+
 ## Keep websites and database servers apart
 
 Your plan can let you make named networks, for example `backend`. A website connects to a

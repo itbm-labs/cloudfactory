@@ -1,0 +1,13 @@
+{
+    "request": "GET /websites/01m7cqzs80jjfnwd0000000006/storage",
+    "status": 200,
+    "body": {
+        "storage": {
+            "bucket": null,
+            "key": null,
+            "endpoint": null,
+            "region": "us-east-1",
+            "variables": []
+        }
+    }
+}

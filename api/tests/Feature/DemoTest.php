@@ -195,10 +195,20 @@ class DemoTest extends TestCase
         $this->assertSame(JobState::Succeeded, $this->runJob($backup)->state);
         $this->assertSame($snapshots + 1, $website->snapshots()->count());
 
-        // Valkey: the agent gives the database number. The numbers 1 and 2 are in use on this server.
+        // Valkey: the agent gives the database number. The numbers 1, 2 and 3 are in use on this server.
         $database = $this->postJson("/api/v1/websites/{$website->id}/databases", ['engine' => 'valkey', 'name' => 'sessions'])->assertStatus(202)->json('job.id');
         $this->assertSame(JobState::Succeeded, $this->runJob($database)->state);
-        $this->assertSame(3, $website->databases()->where('engine', 'valkey')->value('number'));
+        $this->assertSame(4, $website->databases()->where(['engine' => 'valkey', 'name' => $website->unix_user.'_sessions'])->value('number'));
+
+        // The object cache of WordPress: the agent deactivates the plugin, and turns it on again
+        // with a free number.
+        $url = "/api/v1/websites/{$website->id}/wordpress";
+        $this->assertSame(JobState::Succeeded, $this->runJob($this->patchJson($url, ['objectCache' => false])->assertStatus(202)->json('job.id'))->state);
+        $this->getJson($url)->assertJsonPath('wordpress.objectCache.on', false)
+            ->assertJsonPath('wordpress.plugins', fn (array $p) => collect($p)->firstWhere('name', 'redis-cache')['status'] === 'inactive');
+        $this->assertSame(JobState::Succeeded, $this->runJob($this->patchJson($url, ['objectCache' => true])->assertStatus(202)->json('job.id'))->state);
+        $this->getJson($url)->assertJsonPath('wordpress.objectCache.on', true)->assertJsonPath('wordpress.objectCache.database', $website->unix_user.'_wpcache');
+        $this->assertSame(3, $website->databases()->where(['engine' => 'valkey', 'name' => $website->unix_user.'_wpcache'])->value('number'));
 
         $failed = $this->postJson("/api/v1/websites/{$website->id}/databases", ['engine' => 'mariadb', 'name' => 'will_fail'])->assertStatus(202)->json('job.id');
         $this->assertSame(JobState::Failed, $this->runJob($failed)->state);

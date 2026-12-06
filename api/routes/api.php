@@ -4,9 +4,11 @@ use App\Http\Controllers\Agent\AgentController;
 use App\Http\Controllers\Agent\DatabaseDumpFileController;
 use App\Http\Controllers\Agent\ExportPartController;
 use App\Http\Controllers\Agent\JoinController;
+use App\Http\Controllers\Agent\SshSessionController;
 use App\Http\Controllers\Agent\TerminalController;
 use App\Http\Controllers\Api\AccountController;
 use App\Http\Controllers\Api\AccountExportController;
+use App\Http\Controllers\Api\AgentRolloutController;
 use App\Http\Controllers\Api\AuditController;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\BackupController;
@@ -386,6 +388,12 @@ Route::prefix('v1')->group(function () {
         Route::post('panel/update/check', [PanelUpdateController::class, 'check'])->middleware(['admin', 'scope:platform', 'throttle:10,1,post-panel-update-check']);
 
         Route::middleware(['admin', 'scope:servers'])->group(function () {
+            // G20: the update of the agents of all servers in stages.
+            Route::get('agent-rollout', [AgentRolloutController::class, 'show']);
+            Route::post('agent-rollout', [AgentRolloutController::class, 'store'])->middleware('throttle:10,1,post-agent-rollout');
+            Route::post('agent-rollout/pause', [AgentRolloutController::class, 'pause']);
+            Route::post('agent-rollout/resume', [AgentRolloutController::class, 'resume']);
+            Route::post('agent-rollout/stop', [AgentRolloutController::class, 'stop']);
             Route::get('servers', [ServerController::class, 'index']);
             Route::post('servers/join-tokens', [ServerController::class, 'joinToken']);
             Route::get('servers/{id}', [ServerController::class, 'show']);
@@ -571,6 +579,9 @@ Route::prefix('agent/v1')->group(function () {
         // (DatabaseDumpFileController).
         Route::put('database-dumps/{id}/file', [DatabaseDumpFileController::class, 'upload']);
         Route::get('database-dumps/{id}/file', [DatabaseDumpFileController::class, 'download']);
+        // The agent asks to open each SSH session (docs/security.md#the-ssh-shell). The limit
+        // "ssh-sessions" is for each website and for each server (AppServiceProvider).
+        Route::post('ssh-sessions', [SshSessionController::class, 'store'])->middleware('throttle:ssh-sessions');
         Route::post('terminal-sessions/{id}/commands', [TerminalController::class, 'commands']);
         Route::post('terminal-sessions/{id}/end', [TerminalController::class, 'end']);
         // The uploaded archive of an import, for a server with a download job of the import.

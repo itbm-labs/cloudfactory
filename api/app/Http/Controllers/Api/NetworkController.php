@@ -6,7 +6,6 @@ use App\Http\Controllers\Controller;
 use App\Models\Customer;
 use App\Models\DatabaseServer;
 use App\Models\Network;
-use App\Models\NetworkMember;
 use App\Models\Website;
 use App\Services\Audit;
 use App\Services\Mesh;
@@ -157,20 +156,21 @@ class NetworkController extends Controller
     {
         $websiteIds = array_values(array_unique($websiteIds));
         $databaseServerIds = array_values(array_unique($databaseServerIds));
-        if (Website::whereIn('id', $websiteIds)->where('customer_id', $network->customer_id)->count() !== count($websiteIds)) {
+        $websites = Website::whereIn('id', $websiteIds)->where('customer_id', $network->customer_id)->get()->keyBy('id');
+        if ($websites->count() !== count($websiteIds)) {
             throw ValidationException::withMessages(['websiteIds' => 'Select only websites of the customer of the network.']);
         }
-        if (DatabaseServer::whereIn('id', $databaseServerIds)->where('customer_id', $network->customer_id)->count() !== count($databaseServerIds)) {
+        $databaseServers = DatabaseServer::whereIn('id', $databaseServerIds)->where('customer_id', $network->customer_id)->get()->keyBy('id');
+        if ($databaseServers->count() !== count($databaseServerIds)) {
             throw ValidationException::withMessages(['databaseServerIds' => 'Select only database servers of the customer of the network.']);
         }
         $network->members()->whereNotNull('website_id')->whereNotIn('website_id', $websiteIds)->delete();
         $network->members()->whereNotNull('database_server_id')->whereNotIn('database_server_id', $databaseServerIds)->delete();
         foreach ($websiteIds as $id) {
-            NetworkMember::firstOrCreate(['network_id' => $network->id, 'website_id' => $id]);
+            Networks::addMember($network, $websites[$id]);
         }
         foreach ($databaseServerIds as $id) {
-            NetworkMember::firstOrCreate(['network_id' => $network->id, 'database_server_id' => $id]);
-            Networks::addressFor(DatabaseServer::findOrFail($id));
+            Networks::addMember($network, $databaseServers[$id]);
         }
     }
 

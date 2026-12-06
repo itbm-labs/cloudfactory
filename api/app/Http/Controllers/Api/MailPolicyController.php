@@ -43,6 +43,7 @@ class MailPolicyController extends Controller
         self::refuseChange($domain);
         $to = $data['localPart'];
         $job = Mail::locked($domain->customer, function () use ($domain, $to) {
+            Mail::refuseNewCustomer($domain, 'mailDomainId');
             $from = $domain->refresh()->catch_all;
             Mail::refuseOpenChange($domain, 'mailDomainId', 'mail domain');
             if ($to !== null) {
@@ -87,6 +88,7 @@ class MailPolicyController extends Controller
         self::refuseChange($domain);
         $senders = array_values($data['senders']);
         [$rules, $job] = Mail::locked($domain->customer, function () use ($domain, $data, $senders) {
+            Mail::refuseNewCustomer($domain, 'mailDomainId');
             Mail::refuseOpenChange($domain, 'mailDomainId', 'mail domain');
             $mailbox = null;
             if (($data['mailboxId'] ?? null) !== null) {
@@ -119,6 +121,7 @@ class MailPolicyController extends Controller
         self::refuseInactive($domain);
         $target = $rule->address().' '.$rule->action.' '.$rule->sender;
         $job = Mail::locked($domain->customer, function () use ($domain, $rule) {
+            Mail::refuseNewCustomer($rule, 'mailDomainId');
             Mail::refuseOpenChange($domain, 'mailDomainId', 'mail domain');
             $removed = Arr::only($rule->getAttributes(), ['id', 'customer_id', 'mail_domain_id', 'mailbox_id', 'sender', 'action', 'created_at']);
             $rule->delete();

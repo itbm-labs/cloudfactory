@@ -9,6 +9,7 @@ use App\Models\Customer;
 use App\Models\MailAlias;
 use App\Models\Mailbox;
 use App\Models\MailDomain;
+use App\Models\MailSenderRule;
 use App\Models\Server;
 use App\Models\User;
 use App\Plans\MailTotals;
@@ -215,6 +216,22 @@ class Mail
     {
         if ($record->status === MailDomain::REMOVING) {
             throw ValidationException::withMessages([$key => "The panel removes this {$what}."]);
+        }
+    }
+
+    /**
+     * A transfer of a website can give a mail domain, with its addresses and its sender rules,
+     * to a different customer (WebsiteTransfer). The lock of locked() waits for the transfer.
+     * Then a request that read the domain or a row of it before the transfer stops. Call this
+     * in the function of locked().
+     *
+     * @throws ValidationException
+     */
+    public static function refuseNewCustomer(MailDomain|Mailbox|MailAlias|MailSenderRule $record, string $key): void
+    {
+        $domainId = $record instanceof MailDomain ? $record->id : $record->mail_domain_id;
+        if (MailDomain::whereKey($domainId)->value('customer_id') !== $record->customer_id) {
+            throw ValidationException::withMessages([$key => 'The mail domain went to a different customer. Reload the page and try again.']);
         }
     }
 

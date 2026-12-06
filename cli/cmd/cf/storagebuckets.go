@@ -74,6 +74,8 @@ func (a *app) storageBuckets(ctx context.Context, args []string) error {
 		}
 		// The agent makes the storage instance first, and then the bucket.
 		return a.storageJobs(ctx, out["instanceJob"], out["job"])
+	case "cors":
+		return a.storageBucketCors(ctx, args)
 	case "retry", "delete", "rm":
 		ref, rest, err := storageArg(args, "a bucket")
 		if err != nil {

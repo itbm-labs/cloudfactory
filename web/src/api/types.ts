@@ -92,8 +92,10 @@ export interface Runtime {
   digest?: string;
   /** The website runs a container image of its customer (docs/container-images.md). */
   ownImage?: boolean;
-  /** The website runs an older version of its own container image: its last update failed, or it moved during the update. */
+  /** The website runs an older version of its own container image: its last update failed, or it moved or deployed during the update. */
   behind?: boolean;
+  /** The release whose image the website runs: a deploy built that image from a Dockerfile. */
+  builtRelease?: string;
   signatureVerified?: boolean;
 }
 
@@ -205,6 +207,11 @@ export interface ResourceUse {
 
 export interface SftpAccess {
   enabled: boolean;
+  /**
+   * The SSH shell: a shell, commands such as rsync and Git, and SFTP run in the container of
+   * the website. It has effect only when SFTP is on and the plan includes the SSH shell.
+   */
+  shell: boolean;
   host: string;
   port: number;
   username: string;
@@ -873,7 +880,7 @@ export interface ServerStorage {
   instances: number;
 }
 
-/** The spam filter and the outbound relay of a mail server. An administrator sets them. */
+/** The spam filter, the outbound relay and the virus scan of a mail server. An administrator sets them. */
 export interface MailSettings {
   /** True: the mail server gives each new message a spam score. */
   spamFilter: boolean;
@@ -883,6 +890,8 @@ export interface MailSettings {
   rejectScore: number | null;
   /** Null: the mail server sends each message to the mail server of the recipient (port 25). */
   relay: { host: string; port: number; username: string | null; hasPassword: boolean } | null;
+  /** True: ClamAV examines each message from the internet, and the mail server refuses a message with malware. */
+  virusScan: boolean;
 }
 
 /** The values that change the settings. Leave out the password of the relay to keep it. */
@@ -891,6 +900,7 @@ export interface MailSettingsInput {
   spamScore: number;
   rejectScore: number | null;
   relay: { host: string; port: number; username: string | null; password?: string | null } | null;
+  virusScan: boolean;
 }
 
 /** The step of a member in the setup of its mail cluster. */
@@ -1727,12 +1737,21 @@ export interface WordPressSite {
   themes: WordPressItem[];
   /** WP_DEBUG in wp-config.php at the last check, or null when the panel does not know it. */
   debug: boolean | null;
+  /** The object cache: Redis Object Cache with a Valkey database of the website (docs/wordpress.md#object-cache). */
+  objectCache: WordPressObjectCache;
   checkedAt: string | null;
   autoUpdates: WordPressAutoUpdates;
   lastUpdate: WordPressUpdate | null;
   /** The files with no uploads, and the database, from before the last update. */
   restorePoint: { at: string; version: string | null; database: boolean } | null;
   error: string | null;
+}
+
+/** The object cache of a WordPress site. The database is there from the request to turn it on until it is off. */
+export interface WordPressObjectCache {
+  on: boolean;
+  databaseId: string | null;
+  database: string | null;
 }
 
 /** One WP-CLI command that a user ran, with its output. */
@@ -1771,9 +1790,11 @@ export interface WebsiteCommand {
   /**
    * "run": the action "Run a command". "terminal": a command that a user typed in the web
    * terminal. It has no exit code and no output: the recording of the session has the output.
+   * "ssh": a command of an SSH session. It has no output. The first command of a session with
+   * no shell gets the exit code of the session when the session ends.
    */
-  source: "run" | "terminal";
-  /** The session of the web terminal of a command from the terminal. */
+  source: "run" | "ssh" | "terminal";
+  /** The session of the web terminal or of SSH of a command from a session. */
   sessionId: string | null;
   command: string;
   /** "done": the command ran. "failed": the command did not start. */
@@ -1794,13 +1815,23 @@ export interface WebsiteCommand {
 }
 
 /** A page of the command log, the newest command first. */
-/** A session of the web terminal of a website. */
+/** A session of the web terminal or of the SSH shell of a website. */
 export interface TerminalSession {
   id: string;
   websiteId: string;
+  /** "web": the web terminal. "ssh": a session of the SSH shell. */
+  kind: "web" | "ssh";
+  /**
+   * The kind of an SSH session: "shell" (a shell with a terminal), "command" (a command with a
+   * terminal), "exec" (a command or a shell with no terminal) or "sftp". Null for the web terminal.
+   */
+  mode: "shell" | "command" | "exec" | "sftp" | null;
   /** "opening": the server connects. "failed": the terminal did not open. */
   state: "opening" | "open" | "ended" | "failed";
-  /** Who opened the terminal. A user who must not see the person gets a role name in its place. */
+  /**
+   * Who opened the terminal. A user who must not see the person gets a role name in its place.
+   * An SSH session has "SSH key", the client address and no job.
+   */
   actor: string;
   ip: string | null;
   jobId: string | null;
@@ -1808,6 +1839,7 @@ export interface TerminalSession {
   endReason: string | null;
   exitCode: number | null;
   commandCount: number;
+  /** A session with no terminal ("exec" and "sftp") has no recording. */
   hasRecording: boolean;
   /** True when the recording stopped at its maximum size (1 MiB). */
   recordingCut: boolean;
@@ -1838,6 +1870,9 @@ export interface CommandLogPage {
 /** How a deploy starts: by hand, with a signed webhook, or with a check of the branch on a schedule. */
 export type DeployTrigger = "manual" | "webhook" | "schedule";
 
+/** "commands": a deploy runs the build commands. "dockerfile": a deploy builds the image of the website from a Dockerfile. */
+export type BuildMode = "commands" | "dockerfile";
+
 export interface GitSource {
   repository: string;
   /** The GitHub account and the repository of a source that deploys with the GitHub App, or null. */
@@ -1854,6 +1889,13 @@ export interface GitSource {
   buildCommands: string[];
   /** A command that changes the database. It runs before the switch. */
   migrationCommand: string | null;
+  buildMode: BuildMode;
+  /** The path of the Dockerfile in the repository, for the build mode "dockerfile". */
+  dockerfile: string;
+  /** The directory of the repository that the build gets. "." is the top. */
+  buildContext: string;
+  /** The HTTP port of the image that the build makes. */
+  containerPort: number;
   /** The public key that gives read access to the repository. Null for a source with a GitHub account. */
   deployKey: string | null;
   /** Only a token that can change websites gets the address and the secret. Null for a source with a GitHub account. */
@@ -1880,6 +1922,8 @@ export interface Release {
   /** The failed health check after a migration. The website kept this release. */
   healthError: string | null;
   durationSeconds: number | null;
+  /** The ID of the image that the deploy built from a Dockerfile. */
+  imageId?: string | null;
   error: string | null;
   jobId: string | null;
   createdAt: string;
@@ -1888,6 +1932,8 @@ export interface Release {
 export interface Deploy {
   source: GitSource | null;
   releases: Release[];
+  /** True when the website can build its image from a Dockerfile: it runs a container image, and its plan permits it. */
+  canBuildImage?: boolean;
 }
 
 /** The pull request of a preview website. The panel removes the preview when the pull request closes. */

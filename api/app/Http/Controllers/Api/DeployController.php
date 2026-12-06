@@ -12,7 +12,9 @@ use App\Models\Release;
 use App\Models\Website;
 use App\Plans\PlanFeatures;
 use App\Services\Audit;
+use App\Services\ContainerImages;
 use App\Services\Deploys\Deploys;
+use App\Services\Deploys\ImageBuilds;
 use App\Services\Deploys\PullRequest;
 use App\Services\Deploys\Webhook;
 use App\Services\Deploys\WebhookEvent;
@@ -22,13 +24,16 @@ use App\Services\JobDispatcher;
 use App\Services\Previews;
 use App\Services\Secrets\Secrets;
 use App\Services\SshKey;
+use App\Services\WebsiteTransfer;
 use App\Validation\Input;
 use App\Validation\InputRules;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
+use Symfony\Component\HttpKernel\Exception\HttpException;
 
 /**
  * The deploys of a website from a Git repository.
@@ -42,6 +47,10 @@ use Illuminate\Validation\ValidationException;
  *
  * A deploy starts by hand, from a signed webhook of the Git host, or from a check of the
  * branch on a schedule (FR-1004, BranchChecks).
+ *
+ * A website that runs a container image can build its image from a Dockerfile in place of the
+ * build commands (ImageBuilds). Then each release has its own image, and the website runs the
+ * image of its release.
  *
  * A source with a GitHub account deploys with a token of the GitHub App and no deploy key, and
  * gets its events from the webhook of the app (App\Services\Git, docs/github-app.md).
@@ -82,8 +91,42 @@ class DeployController extends Controller
             'buildCommands.*' => ['string', Input::rule('commandLine')],
             // FR-1009: a command that changes the database. Empty removes it.
             'migrationCommand' => ['sometimes', 'nullable', 'string', Input::rule('commandLine')],
+            // "commands", or "dockerfile": a deploy builds the image of the website (ImageBuilds).
+            'buildMode' => ['sometimes', Rule::in(GitSource::BUILD_MODES)],
+            'dockerfile' => ['sometimes', 'string', Input::rule('dockerfilePath')],
+            'buildContext' => ['sometimes', 'string', Input::rule('buildContext')],
+            // The HTTP port of the image that the build makes. null is the port of the image that
+            // the website has now.
+            'containerPort' => ['sometimes', 'nullable', 'integer', 'min:1', 'max:65535'],
         ]);
         $source = $website->gitSource;
+        self::saveSource($website, $data, $request);
+        Audit::record($request, $source ? 'Changed deploy settings' : 'Connected Git repository', $website->name, $website->customer_id);
+
+        return response()->json(self::resource($request, $website->refresh()));
+    }
+
+    /**
+     * The values of the deploy settings after a change. A setting that $data does not have
+     * keeps its current value, or gets its default. The keys of the errors are the keys of
+     * $data. With no $request, the user is the user of the current request: a stack file
+     * (docs/stacks.md) has no GitHub account, and a member with a list of websites cannot apply
+     * a stack.
+     *
+     * @param  array<string, mixed>  $data  the checked settings (update)
+     * @return array<string, mixed>
+     *
+     * @throws ValidationException|HttpException
+     */
+    public static function sourceValues(Website $website, array $data, ?Request $request = null): array
+    {
+        $source = $website->gitSource;
+        $imagePort = (int) ContainerImages::pinned($website, 'containerPort', $website->image->container_port) ?: ImageBuilds::DEFAULT_PORT;
+        $port = array_key_exists('containerPort', $data) ? (int) ($data['containerPort'] ?? $imagePort) : ($source?->container_port ?? $imagePort);
+        $buildMode = $data['buildMode'] ?? $source?->build_mode ?? GitSource::BUILD_COMMANDS;
+        if ($buildMode === GitSource::BUILD_DOCKERFILE && ($source?->build_mode !== $buildMode || self::changesBuild($data, $source, $port))) {
+            ImageBuilds::refuse($website);
+        }
         // A Node.js or Python application is usually at the top of its repository.
         $webDirectory = $data['webDirectory'] ?? $source?->web_directory ?? ($website->image->isApp() ? '.' : 'public');
         // The document root of a release has the directory of the release before this directory.
@@ -91,33 +134,58 @@ class DeployController extends Controller
             throw ValidationException::withMessages(['webDirectory' => 'Enter a directory with at most 6 parts, for example public.']);
         }
         $migration = array_key_exists('migrationCommand', $data) ? trim((string) $data['migrationCommand']) : $source?->migration_command;
-        $values = app(GitHubSources::class)->resolve($request, $website, $source, $data) + [
+
+        return app(GitHubSources::class)->resolve($request ?? request(), $website, $source, $data) + [
             'branch' => $data['branch'],
             'web_directory' => $webDirectory,
             'trigger' => $data['trigger'] ?? $source?->trigger ?? GitSource::MANUAL,
             'check_minutes' => (int) ($data['checkMinutes'] ?? $source?->check_minutes ?? GitSource::CHECK_MINUTES),
             'build_commands' => array_values(array_map('trim', $data['buildCommands'] ?? $source?->build_commands ?? [])),
             'migration_command' => $migration === '' ? null : $migration,
+            'build_mode' => $buildMode,
+            'dockerfile' => $data['dockerfile'] ?? $source?->dockerfile ?? 'Dockerfile',
+            'build_context' => $data['buildContext'] ?? $source?->build_context ?? '.',
+            // The port of the own image of the website is a good first value.
+            'container_port' => $port,
         ];
+    }
+
+    /**
+     * Connects the website to a repository, or changes the deploy settings. No deploy starts.
+     *
+     * @param  array<string, mixed>  $data  the checked settings (update)
+     *
+     * @throws ValidationException|HttpException
+     */
+    public static function saveSource(Website $website, array $data, ?Request $request = null): GitSource
+    {
+        $source = $website->gitSource;
+        $values = self::sourceValues($website, $data, $request);
         // A new branch, repository or trigger gets a new check soon. The result of the last
         // check is not about the new settings.
         if ($source && ($source->repository !== $values['repository'] || $source->github_installation_id !== $values['github_installation_id']
             || $source->branch !== $values['branch'] || $source->trigger !== $values['trigger'])) {
             $values += ['checked_at' => null, 'check_error' => null, 'deploy_queued' => false, 'queued_commit' => null];
         }
-        if ($source) {
-            $source->update($values);
-        } else {
+
+        // The checks above used the customer of the website, for example for its GitHub
+        // account. A transfer of the website can give it a different customer at the same time
+        // (WebsiteTransfer).
+        return DB::transaction(function () use ($website, $source, $values) {
+            WebsiteTransfer::lockCustomerOf($website, 'repository');
+            if ($source) {
+                $source->update($values);
+
+                return $source;
+            }
             $key = SshKey::generate('cloudfactory-'.$website->unix_user);
-            $website->gitSource()->create($values + GitSource::newWebhook() + [
+
+            return $website->gitSource()->create($values + GitSource::newWebhook() + [
                 'public_key' => $key['public'],
                 'private_key' => $key['private'],
                 'secrets' => [],
             ]);
-        }
-        Audit::record($request, $source ? 'Changed deploy settings' : 'Connected Git repository', $website->name, $website->customer_id);
-
-        return response()->json(self::resource($request, $website->refresh()));
+        });
     }
 
     /**
@@ -149,7 +217,12 @@ class DeployController extends Controller
         if ($this->source($website)->usesGitHubApp()) {
             throw ValidationException::withMessages(['trigger' => 'This website gets the events of GitHub from the GitHub App. It has no webhook address of its own.']);
         }
-        $this->source($website)->update(GitSource::newWebhook());
+        DB::transaction(function () use ($website) {
+            // The reply has the new address and secret. A transfer of the website can give it a
+            // different customer and a new webhook at the same time (WebsiteTransfer).
+            WebsiteTransfer::refuseNewCustomer($website, 'trigger');
+            GitSource::where('website_id', $website->id)->firstOrFail()->update(GitSource::newWebhook());
+        });
         Audit::record($request, 'Changed webhook address', $website->name, $website->customer_id);
 
         return response()->json(self::resource($request, $website->refresh()));
@@ -197,6 +270,18 @@ class DeployController extends Controller
         return response()->json(self::resource($request, $website->refresh()));
     }
 
+    /**
+     * True when the request changes a setting of the image build.
+     *
+     * @param  array<string, mixed>  $data
+     */
+    private static function changesBuild(array $data, ?GitSource $source, int $port): bool
+    {
+        return isset($data['dockerfile']) && $data['dockerfile'] !== $source?->dockerfile
+            || isset($data['buildContext']) && $data['buildContext'] !== $source?->build_context
+            || $port !== $source?->container_port;
+    }
+
     /** Starts a deploy of the branch. */
     public function start(Request $request, string $websiteId): JsonResponse
     {
@@ -224,8 +309,13 @@ class DeployController extends Controller
             throw ValidationException::withMessages(['release' => $release->live ? 'The website serves this release already.' : 'This release is not on the server.']);
         }
         self::refuseBusy($website);
-        $payload = JobDispatcher::websitePayload($website);
+        // The website runs the image of the release: the image that its deploy built, or the
+        // own image of the website.
+        $payload = JobDispatcher::websitePayload($website, built: false);
         $payload['website']['documentRoot'] = $release->document_root;
+        if ($image = ImageBuilds::ofRelease($release)) {
+            $payload['website'] = ImageBuilds::apply($website, $payload['website'], $release->id, $image['containerPort']);
+        }
         $job = $this->jobs->dispatch($website->server, AgentAction::ActivateRelease, $payload + ['releaseId' => $release->id], 'Go back to release '.self::short($release), $website);
         Audit::record($request, 'Activated release', "{$website->name}: ".self::short($release), $website->customer_id);
 
@@ -299,6 +389,10 @@ class DeployController extends Controller
     public static function deploy(JobDispatcher $jobs, Website $website, GitSource $source, string $trigger, bool $forgetHostKey = false, ?string $commit = null): array
     {
         self::refuseBusy($website);
+        if ($source->buildsImage()) {
+            ImageBuilds::refuse($website);
+        }
+        $commands = $source->buildsImage() ? [] : self::buildCommands($website, $source);
         GitHubSources::requireActive($source);
         $release = new Release(['website_id' => $website->id, 'ref' => $source->branch, 'state' => Release::BUILDING, 'trigger' => $trigger,
             'commit' => $commit !== null && preg_match(Webhook::COMMIT, $commit) ? $commit : null]);
@@ -306,14 +400,19 @@ class DeployController extends Controller
         $release->document_root = $source->documentRootOf($release->id);
         $release->save();
 
-        $payload = JobDispatcher::websitePayload($website);
+        // The new release has its own image, or the website runs its own image with it.
+        $payload = JobDispatcher::websitePayload($website, built: false);
         $payload['website']['documentRoot'] = $release->document_root;
+        if ($source->buildsImage()) {
+            $payload['website'] = ImageBuilds::apply($website, $payload['website'], $release->id, $source->container_port);
+            $payload['imageBuild'] = ImageBuilds::forDeploy($source);
+        }
         $job = $jobs->dispatch($website->server, AgentAction::Deploy, $payload + [
             'releaseId' => $release->id,
             'repository' => $source->repository,
             'branch' => $source->branch,
             // A Node.js or Python website installs its dependencies in the new release first.
-            'buildCommands' => self::buildCommands($website, $source),
+            'buildCommands' => $commands,
             'migrationCommand' => (string) $source->migration_command,
             // FR-1008: the agent checks the website for 5 minutes after the switch, and goes
             // back to the previous release when the check fails.
@@ -413,6 +512,11 @@ class DeployController extends Controller
                 'checkError' => self::visibleError($request, $source->check_error),
                 'buildCommands' => $source->build_commands ?? [],
                 'migrationCommand' => $source->migration_command,
+                // "commands", or "dockerfile": each deploy builds the image of the website.
+                'buildMode' => $source->build_mode,
+                'dockerfile' => $source->dockerfile,
+                'buildContext' => $source->build_context,
+                'containerPort' => $source->container_port,
                 // The owner adds this key to the repository as a read-only deploy key. A source
                 // with a GitHub account has no deploy key and no webhook of its own.
                 'deployKey' => $github ? null : $source->public_key,
@@ -428,6 +532,8 @@ class DeployController extends Controller
                 'secretReferences' => Secrets::listOf($source),
             ] : null,
             'releases' => $website->releases()->limit(20)->get()->map(fn (Release $r) => self::release($request, $r))->all(),
+            // True when the website can build its image from a Dockerfile.
+            'canBuildImage' => ImageBuilds::allowed($website),
         ];
     }
 
@@ -448,6 +554,8 @@ class DeployController extends Controller
             // migration. The website kept this release.
             'healthError' => self::visibleError($request, $r->health_error),
             'durationSeconds' => $r->duration_seconds,
+            // The ID of the image that the deploy built from a Dockerfile, or null.
+            'imageId' => $r->built_image['id'] ?? null,
             'error' => self::visibleError($request, $r->error),
             'jobId' => $r->agent_job_id,
             'createdAt' => $r->created_at?->toIso8601String(),
@@ -465,7 +573,7 @@ class DeployController extends Controller
         if ($error === null || $request->user()?->isAdministrator()) {
             return $error;
         }
-        if (preg_match('/^(a build command failed|the migration command failed|the agent cannot get the code|the agent cannot read the branch): /', $error)) {
+        if (preg_match('/^(a build command failed|the image build failed|the migration command failed|the agent cannot get the code|the agent cannot read the branch): /', $error)) {
             return $error;
         }
         // The panel could not get a token of the GitHub App (SendJobToAgent). The text has no secret.

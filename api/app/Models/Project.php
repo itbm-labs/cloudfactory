@@ -30,7 +30,13 @@ class Project extends Model
 
     protected function casts(): array
     {
-        return ['environment' => 'encrypted:array'];
+        return [
+            'environment' => 'encrypted:array',
+            // The last file of the stack, with no values of the variables (docs/stacks.md). Only
+            // App\Services\Stacks\Stacks writes it and stack_applied_at, with forceFill().
+            'stack_source' => 'array',
+            'stack_applied_at' => 'datetime',
+        ];
     }
 
     public function customer(): BelongsTo
@@ -52,6 +58,12 @@ class Project extends Model
     public function databaseServers(): HasManyThrough
     {
         return $this->hasManyThrough(DatabaseServer::class, ProjectEnvironment::class);
+    }
+
+    /** The members that the stack of the project made (docs/stacks.md), in the order that it made them. */
+    public function stackMembers(): HasMany
+    {
+        return $this->hasMany(StackMember::class)->oldest()->orderBy('id');
     }
 
     /** The shared variables of the project, by name. */

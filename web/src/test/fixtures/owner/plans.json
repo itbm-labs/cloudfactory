@@ -62,6 +62,7 @@
                     "page_cache": true,
                     "php_workers": 10,
                     "self_restore": true,
+                    "ssh_shell": false,
                     "staging": true,
                     "storage_buckets": 5,
                     "storage_bytes": 26843545600,

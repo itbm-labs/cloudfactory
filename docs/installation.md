@@ -919,6 +919,7 @@ The panel does not start an update in these conditions:
 - The panel server has a job that changes the server, its agent or the panel, for example a
   reboot or host updates.
 - A backup of the panel is in progress.
+- An update of the agents of the servers is in progress.
 - The panel cannot make a backup, for example because no backup target is set. Set the backup
   storage, or select **Update with no backup** (`cf panel update --no-backup`).
 
@@ -1003,7 +1004,40 @@ backup, restore the backup of the kind "Before an update". Refer to
 If you updated the agent on the panel server in a different way, run `cf-agent panel update`
 as root there. This command changes the panel to the version of the agent.
 
-After the update of the panel, update the agent of each other server:
+After the update of the panel, update the agents of the other servers. To update all agents in
+stages:
+
+1. In the panel, go to **Images and updates**. The card **Agents** shows the servers with an
+   older agent.
+2. Select **Update all agents**.
+3. Read the steps, then select **Update N servers**.
+
+With the CLI, run `cf servers update-agents`. The command waits until the update is complete.
+To see the state of the update, run `cf servers agent-rollout`.
+
+The update includes each server apart from the panel server that is healthy or degraded and has
+an older agent. It updates one server first: the server with the fewest websites. It then
+updates 10%, 50% and all servers. A stage starts when each server of the earlier stages has the
+new agent. A server is complete when its new agent reports the new version. The job of the
+update ends before the new agent starts, so the panel waits for the report for 10 minutes at
+most. The update skips a server that you remove from the panel, or that is lost. A skipped
+server does not pause the update, and the next server takes its place in its stage. A server
+with a newer agent than the panel is complete too.
+
+If the update of a server fails, or its new agent does not report in 10 minutes, the update
+pauses. The servers that update at that time complete their update. Find the cause in the error
+of the server, then do one of these steps:
+
+- To try the failed servers again and continue, select **Resume**
+  (`cf servers agent-rollout resume`).
+- To end the update, select **Stop** (`cf servers agent-rollout stop`). The servers that did not
+  start keep their agent. A server that has a job of the update completes its update. Only the
+  job of a server that is offline does not run.
+
+You can also pause the update at any time (`cf servers agent-rollout pause`). An update of the
+panel does not start while an update of the agents is in progress, and the reverse.
+
+To update the agent of one server:
 
 1. In the panel, go to **Servers**.
 2. Open the server, and select **Update agent**. With the CLI: `cf servers update-agent SERVER`.
@@ -1047,7 +1081,9 @@ for the administrators. The agent starts the container when it starts. The conta
 OpenSSH in gVisor. It:
 
 - Locks the user in the directory of the website. The user starts in `/app`.
-- Allows only SFTP: no shell, no terminal and no forwarding.
+- Allows only SFTP: no shell, no terminal and no forwarding. The exception is a website with
+  the setting **SSH shell**. Refer to
+  [The SSH shell of a website](#the-ssh-shell-of-a-website).
 - Accepts SSH keys only. Passwords are refused.
 - Reads the SSH keys from `/etc/cloudfactory/sftp/USER.keys`. The agent writes these files.
 - Reads the website users from `/etc/cloudfactory/sftp-users`. The agent writes this
@@ -1075,6 +1111,23 @@ port there.
 Optional: the website users cannot sign in to the SSH service of the host, because they have
 no key there and a locked password. To refuse them on the host in all cases, add
 `DenyGroups cf-sites` to the SSH configuration of the host.
+
+#### The SSH shell of a website
+
+The plan switch `ssh_shell` is off in a new plan. To let the owners use SSH, turn on
+**SSH shell** in the plan (refer to [plans.md](plans.md#features)). Then the owner turns on
+**SSH shell** on the tab **SFTP and SSH** of the website. With the CLI:
+`cf sftp set WEBSITE --shell`. The same key then opens a shell or runs a command in the
+container of the website, as the website user, in `/app`. For example:
+
+```sh
+ssh -p 2200 acme_x7k2@web-01.example.com
+rsync -a -e 'ssh -p 2200' ./public/ acme_x7k2@web-01.example.com:public/
+```
+
+Only a website with a built-in image of Cloudfactory can have the shell. While the shell is
+on, SFTP also runs in the container of the website. Thus SFTP needs the website to run, and
+the agent and the panel to be available. Refer to [security.md](security.md#the-ssh-shell).
 
 ### Database servers
 
@@ -1317,7 +1370,8 @@ of a customer below it to a different customer below it, at all depths. The acco
 reseller is not below it. An owner cannot transfer a website.
 
 The website keeps its ID, its Unix user, its domains, its databases, its backups, its cron
-jobs, its Git source and its uptime checks. These go with the website:
+jobs, its Git source, its environment variables and its uptime checks. These go with the
+website:
 
 - Its staging copies and the previews of its pull requests.
 - Each database server of its databases. No other website can use the database server.
@@ -1330,15 +1384,29 @@ jobs, its Git source and its uptime checks. These go with the website:
 These do not go with the website:
 
 - The SFTP keys. SFTP goes off. The new customer adds its own keys.
+- The log forwarders. The agent stops them. The new customer adds its own log forwarders.
 - The access key of a panel-only website. The website gets a new key, and each user must
   sign in to the website again.
+- The webhook address, the webhook secret and the deploy key of each Git source. Each Git
+  source gets new ones. Deploys from the Git host do not operate until the new customer gives
+  them to the Git host.
 - The lists of websites of the team members of the old customer. The website is not in these
   lists after the transfer.
 - The certificates that the old customer uploaded, and the DNS accounts of the old customer.
 - The container images of the old customer. The panel refuses the transfer of a website that
   runs one.
+- The GitHub accounts of the old customer. The panel refuses the transfer of a website that
+  deploys from one.
+- The secret manager accounts of the old customer. The panel refuses the transfer of a website
+  with a secret reference.
+- The S3 keys of the old customer. The panel refuses the transfer of a website with the access
+  key ID of such a key in a variable.
 - The named networks of the old customer. The website and its database servers join the
   network `default` of the new customer.
+- The projects of the old customer. The website, its staging copies, its previews and its
+  database servers leave the project. The websites lose the shared variables of the project.
+- The deleted mailboxes of the mail domains. Nobody can restore them after the transfer.
+- The backup downloads of the old customer. The new customer makes new downloads.
 - The records of the website in a DNS zone that stays with the old customer. They become
   records of the old customer. The names continue to work, but the panel does not change
   these records again. The old customer changes or removes them.
@@ -1362,31 +1430,48 @@ Before you transfer a website:
 3. Change the runtime of each website that runs a container image of the old customer to an
    image of the panel. A container image stays with its customer. This also applies to the
    staging copies and the previews.
-4. Make sure that no other website uses a database server of the website.
-5. Move or remove the databases of the other websites in those database servers.
-6. Make sure that no other website of the old customer has a name in a DNS zone of the website.
-7. Make sure that no other website of the old customer has the name of a mail domain of the
-   website.
-8. Transfer those other websites first, or remove their domains.
-9. Make sure that each alias and its mailbox go together, or stay together. Change or remove
-   an alias that sends to a mailbox on the other side. A forwarder can stay.
-10. Move a DNS zone at a DNS account of the old customer to the DNS servers of the panel. A
+4. Connect each Git source that deploys from a GitHub account of the old customer with a
+   deploy key, or disconnect it. A GitHub account stays with its customer. During the
+   transfer, each preview gets the Git source of its website again.
+5. Remove the secret references of the websites and of their Git sources. A secret manager
+   account stays with its customer. A preview that gets the environment variables of its
+   website also gets its secret references again during the transfer.
+6. Remove the credentials of the old customer from the environment variables and the build
+   secrets of the websites, for example an S3 key. They go with the website. A preview that
+   gets the environment variables of its website also gets them again during the transfer.
+7. Make sure that no other website uses a database server of the website.
+8. Move or remove the databases of the other websites in those database servers.
+9. Make sure that no deleted website of the old customer had databases in those database
+   servers. A restore of a deleted website makes its databases again in the same database
+   servers.
+10. Restore that deleted website, and move or remove its databases. Or wait until the panel
+    removes the backups of the deleted website.
+11. Make sure that no other website of the old customer has a name in a DNS zone of the website.
+12. Make sure that no other website of the old customer has the name of a mail domain of the
+    website.
+13. Transfer those other websites first, or remove their domains.
+14. Make sure that each alias and its mailbox go together, or stay together. Change or remove
+    an alias that sends to a mailbox on the other side. A forwarder can stay.
+15. Restore each deleted mailbox of the mail domains that the old customer needs again.
+16. Move a DNS zone at a DNS account of the old customer to the DNS servers of the panel. A
     DNS account stays with its customer.
-11. Stop the zone transfers of each DNS zone that goes with the website. The new customer can
+17. Stop the zone transfers of each DNS zone that goes with the website. The new customer can
     set them up again.
-12. Make sure that the mail domains of the website are on the mail server of the new customer.
+18. Make sure that the mail domains of the website are on the mail server of the new customer.
     A customer has all its mail domains on one server.
-13. Make sure that the plan of the new customer has the room for the websites, the database
-    servers, the mailboxes, the mail storage and the DNS zones that go with the website. The
-    plans of the resellers above the new customer must also have the room.
-14. Make sure that the new plan of each database server allows the number of its databases.
-15. Make sure that the plans include the features that the website uses, for example WordPress,
-    deploys from Git, staging copies, email and DNS.
-16. Wait until all changes of the website, its database servers, its mail and its DNS zones are
+19. Make sure that the plan of the new customer has the room for the websites, the websites
+    with an app, the database servers, the mailboxes, the mail storage and the DNS zones that
+    go with the website. The plans of the resellers above the new customer must also have the
+    room.
+20. Make sure that the new plan of each database server allows the number of its databases.
+21. Make sure that the plans include the features that the website uses, for example WordPress,
+    deploys from Git, staging copies, visitor statistics, email and DNS.
+22. Wait until all changes of the website, its database servers, its mail and its DNS zones are
     complete. The website must run or be stopped.
-17. Wait until each backup or restore of a mailbox that goes with the website is complete.
-18. Close the terminal sessions of the website.
-19. Wait until the imports of the old customer and the sign-ins of the database tool to the
+23. Complete each restore of the website from the deleted websites.
+24. Wait until each backup or restore of a mailbox that goes with the website is complete.
+25. Close the terminal sessions of the website.
+26. Wait until the imports of the old customer and the sign-ins of the database tool to the
     database servers are complete.
 
 To transfer a website:
@@ -1418,6 +1503,10 @@ database server until you change it.
 After the transfer, the agent writes the address of the new customer into the units, the
 hosts files and the firewall of the server. The old customer cannot see the website, its
 backups or its jobs.
+
+A website with a Git source gets a new webhook address, a new webhook secret and a new deploy
+key. Add the new deploy key to the repository, and change the webhook in the Git host. The
+deploy settings of the website show them.
 
 If a job of the agent fails, the website stays with the new customer. The panel does not go
 back to the old customer, and it does not send the job again. When the agent kept the old
@@ -1921,7 +2010,9 @@ REDIS_DB=3
 REDIS_CACHE_DB=3
 ```
 
-Example for WordPress with the plugin Redis Object Cache (`wp-config.php`):
+For a WordPress site that is ready, the panel can do this for you: turn on the object cache
+on the **WordPress** tab (refer to [wordpress.md](wordpress.md#object-cache)). To set the
+plugin Redis Object Cache yourself, use this example (`wp-config.php`):
 
 ```php
 define( 'WP_REDIS_HOST', 'valkey.internal' );
@@ -2240,10 +2331,11 @@ before you run the script on a server with websites:
 
 A server is **degraded** when its agent answers but a necessary service does not run. The
 necessary services are the agent (`cf-agent`), SSH (`ssh`), the SFTP container (`cf-sftp`), the
-edge proxy (`cf-edge.service`) and the firewall rules (`firewall`). The page of the server shows
-each service that does not run, the reason, and the command that repairs it when there is one.
-A degraded server continues to do work: it gets new websites when no healthy server is
-available, and it makes backups and installs scheduled updates.
+edge proxy (`cf-edge.service`) and the firewall rules (`firewall`). While the virus scan of
+incoming mail is on, the virus scanner (`mail-virus-scan`) is also necessary. The page of the
+server shows each service that does not run, the reason, and the command that repairs it when
+there is one. A degraded server continues to do work: it gets new websites when no healthy
+server is available, and it makes backups and installs scheduled updates.
 
 A server is also degraded when the panel cannot connect to its agent. The page of the server
 shows the address and the reason. Each job for such a server fails, and a new website goes to a
@@ -2281,7 +2373,11 @@ user cannot have the access "anywhere".
 The firewall has an output rule for the private service address `169.254.77.1`. Only root and
 the edge proxy (`cf-edge`) can open a new connection to a port there. So a website cannot
 connect to a different website on the server. The port of the panel database is different:
-only root and the containers of the panel (`cf-panel`) can connect to it.
+only root and the containers of the panel (`cf-panel`) can connect to it. Each element of
+the set `service_access` is a Unix user and a port there that the user can also connect to.
+The agent writes the elements. With the virus scan of the mail, it adds the mail server
+(`cf-mail`) and the port of its virus scanner (19028). It also refuses the edge proxy for
+that port. Thus only root and the mail server can connect to the virus scanner.
 
 The firewall also has rules for the database network:
 

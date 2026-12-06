@@ -161,6 +161,7 @@ func settings(dir string, run *execx.Fake, edge *fakeEdge) *Deps {
 		DBHome:        filepath.Join(dir, "cf-db"),
 		SftpKeysDir:   filepath.Join(dir, "sftp"),
 		SftpUsersDir:  filepath.Join(dir, "sftp-users"),
+		SSHSocketDir:  filepath.Join(dir, "ssh"),
 		// The tests never read or change the firewall and the units of the computer. With no
 		// firewall file, the agent does not run nft.
 		FirewallFile: filepath.Join(dir, "cloudfactory.nft"),
@@ -182,10 +183,14 @@ func settings(dir string, run *execx.Fake, edge *fakeEdge) *Deps {
 // testUID gives the UID and the GID of each user in the tests. The user of a database server
 // has an ID in the range of these users: 10000 and the last digit of the ID of the database
 // server. The user of a storage instance has an ID in the same range. A service user (mail, webmail, scan) has a system ID. Each other user has the ID of a
-// website user.
+// website user. The user of the virus scanner has a different system ID, so that the tests
+// can find it in the firewall rules.
 func testUID(name string) (int, error) {
 	if name == host.MailUser || name == host.WebmailUser || name == host.ScanUser {
 		return 988, nil
+	}
+	if name == host.MailScanUser {
+		return 987, nil
 	}
 	if id, ok := strings.CutPrefix(name, host.DatabaseUserPrefix); ok && id != "" {
 		return host.DatabaseIDMin + int(id[len(id)-1]-'0'), nil

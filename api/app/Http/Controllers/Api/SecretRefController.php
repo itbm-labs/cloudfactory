@@ -19,6 +19,8 @@ use App\Services\Previews;
 use App\Services\Projects\Projects;
 use App\Services\Projects\Variables;
 use App\Services\Secrets\Secrets;
+use App\Services\Storage\StorageWebsites;
+use App\Services\WebsiteTransfer;
 use App\Validation\Input;
 use App\Validation\InputRules;
 use Illuminate\Http\JsonResponse;
@@ -102,7 +104,10 @@ class SecretRefController extends Controller
         $source = GitSource::where('website_id', $website->id)->first();
         abort_unless($source !== null, 404, 'This website has no Git source.');
         $changes = $this->validated($request, $source, (string) $website->customer_id, 'secretName');
-        DB::transaction(function () use ($source, $changes) {
+        DB::transaction(function () use ($website, $source, $changes) {
+            // The account must be of the customer of the website. A transfer of the website can
+            // give it a different customer at the same time (WebsiteTransfer).
+            WebsiteTransfer::refuseNewCustomer($website, 'references');
             $column = Secrets::ownerColumn($source);
             foreach ($changes as $name => $ref) {
                 if ($ref === null) {
@@ -160,11 +165,19 @@ class SecretRefController extends Controller
     {
         $changes = $this->validated($request, $owner, (string) $customer?->id);
         $jobs = DB::transaction(function () use ($owner, $customer, $websites, $changes) {
+            // As deploy(). A project stays with its customer.
+            if ($owner instanceof Website) {
+                WebsiteTransfer::refuseNewCustomer($owner, 'references');
+            }
             $before = [];
             foreach ($websites as $website) {
                 $before[$website->id] = Variables::forWebsite($website);
             }
             $this->save($owner, $changes);
+            if ($owner instanceof Website) {
+                // The storage of the website sets its own variables (docs/storage.md#the-variables).
+                StorageWebsites::checkVariables($owner, array_filter($changes), 'references');
+            }
             $rows = [];
             foreach (Website::with(['image', 'domains', 'server', 'projectEnvironment.project'])->whereIn('id', array_keys($before))->get() as $website) {
                 $rows[] = [$website, $before[$website->id], Variables::forWebsite($website)];

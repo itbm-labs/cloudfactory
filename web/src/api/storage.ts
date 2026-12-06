@@ -43,12 +43,21 @@ export interface StorageBucket {
   /** The path-style address of the bucket, for example "https://s3.example.net/acme-media". */
   url: string | null;
   status: StorageBucketStatus;
+  /**
+   * The origins that can send requests to the bucket from a browser (CORS), for example
+   * "https://shop.example.com". The panel also gives its own origin access, for the bucket
+   * browser. That origin is not in the list.
+   */
+  corsOrigins: string[];
+  /** The website that uses the bucket (the storage of a website), or null. */
+  websiteId: string | null;
   createdAt: string;
 }
 
 /**
- * The access of a key to a bucket. "read" gives the S3 actions Read and List. "write" also
- * gives Tagging and Write. No key gets Admin: a key cannot make or remove buckets.
+ * The access of a key to a bucket. "read" gives the S3 actions Read, List and ReadAcp. "write"
+ * also gives Tagging, Write and WriteAcp. Each bucket has a public access block, so a key can
+ * set only ACLs that are not public. No key gets Admin: a key cannot make or remove buckets.
  */
 export type StorageAccess = "read" | "write";
 
@@ -72,12 +81,62 @@ export interface StorageKey {
   /** The access key ID. The API gives the secret key only in the answer to a new key. */
   accessKey: string;
   status: StorageKeyStatus;
+  /** The website that uses the key (the storage of a website), or null. The panel manages this key. */
+  websiteId: string | null;
   grants: StorageGrant[];
   createdAt: string;
 }
 
 /** A grant in a request: the bucket and the access. */
 export type StorageGrantInput = Pick<StorageGrant, "bucketId" | "access">;
+
+/** An object of a bucket, in the bucket browser. The key is the full name, with its folders. */
+export interface StorageObject {
+  key: string;
+  size: number;
+  lastModified: string | null;
+  etag: string | null;
+}
+
+/**
+ * One page of a folder of a bucket: the objects, and the folders in it ("uploads/"). With more
+ * objects, nextToken gets the next page.
+ */
+export interface StorageObjectPage {
+  data: StorageObject[];
+  prefixes: string[];
+  nextToken: string | null;
+}
+
+export type StorageLinkMethod = "get" | "put";
+
+/** A presigned link that downloads ("get") or uploads ("put") one object until it expires. */
+export interface StorageLink {
+  url: string;
+  method: StorageLinkMethod;
+  expiresAt: string;
+}
+
+/** The times that a link is valid, in seconds (60 to 604800 in the API). */
+export const STORAGE_LINK_TIMES: readonly { seconds: number; label: string }[] = [
+  { seconds: 900, label: "15 minutes" },
+  { seconds: 3600, label: "1 hour" },
+  { seconds: 86400, label: "1 day" },
+  { seconds: 604800, label: "7 days" },
+];
+
+/**
+ * The storage of a website: a bucket, and a key that can read and write only that bucket.
+ * While the key is active, the website gets the variables. The API never gives their values.
+ */
+export interface WebsiteStorage {
+  bucket: StorageBucket | null;
+  key: StorageKey | null;
+  endpoint: string | null;
+  region: string;
+  /** The names of the environment variables of the storage. Empty when the storage is off. */
+  variables: string[];
+}
 
 /** The limits of the API (App\Models\StorageInstance and App\Services\Storage\StorageInstances). */
 export const STORAGE_LIMITS = {
@@ -158,6 +217,48 @@ export const retryStorageBucket = (id: string) =>
 export const removeStorageBucket = (id: string) =>
   call(() => live.request<{ job: live.ApiJob }>("DELETE", bucketPath(id))).then((r) => { void track(r.job); });
 
+/**
+ * Gives a bucket new CORS origins. The job sets them in SeaweedFS. When nothing changes, the API
+ * makes no job. When the job fails, the bucket gets its old origins again.
+ */
+export const setStorageBucketCors = (id: string, corsOrigins: string[]) =>
+  call(() => live.request<{ storageBucket: StorageBucket; job: live.ApiJob | null }>("PATCH", bucketPath(id), { corsOrigins })).then((r) => { void track(r.job); return r.storageBucket; });
+
+/** One page of the objects and the folders in a folder of a bucket. The prefix of a folder ends with "/". */
+export function listStorageObjects(bucketId: string, prefix = "", token: string | null = null) {
+  const query = [prefix ? `prefix=${encodeURIComponent(prefix)}` : "", token ? `token=${encodeURIComponent(token)}` : ""].filter(Boolean).join("&");
+  return call(() => live.request<StorageObjectPage>("GET", `${bucketPath(bucketId)}/objects${query ? `?${query}` : ""}`));
+}
+
+export const removeStorageObject = (bucketId: string, key: string) =>
+  call(() => live.request<void>("DELETE", `${bucketPath(bucketId)}/objects`, { key }));
+
+/** A presigned link for one object. With no time, the link is valid for 15 minutes. */
+export const makeStorageLink = (bucketId: string, key: string, method: StorageLinkMethod, expiresIn?: number) =>
+  call(() => live.request<StorageLink>("POST", `${bucketPath(bucketId)}/links`, { key, method, ...(expiresIn ? { expiresIn } : {}) }));
+
+/** The code of an S3 error answer, for example "AccessDenied". */
+const s3Code = (text: string) => /<Code>([^<]+)<\/Code>/.exec(text)?.[1];
+
+/**
+ * Uploads a file to a bucket: the panel makes a presigned upload link, and the browser sends the
+ * file to the S3 endpoint with it. The request has no other headers, because the signature
+ * covers only the host. The bucket must accept the origin of the panel (CORS).
+ */
+export async function uploadStorageObject(bucketId: string, key: string, file: Blob) {
+  const link = await makeStorageLink(bucketId, key, "put");
+  let res: Response;
+  try {
+    res = await fetch(link.url, { method: "PUT", body: file });
+  } catch {
+    throw new ApiError(`The browser could not send ${key} to the storage server. Check your connection. The storage server must also accept requests from the address of this panel (CORS).`);
+  }
+  if (!res.ok) {
+    const code = s3Code(await res.text().catch(() => ""));
+    throw new ApiError(`The storage server refused ${key}${code ? `: ${code}` : ""} (status ${res.status}).`);
+  }
+}
+
 export const listStorageKeys = () =>
   call(() => live.request<{ data: StorageKey[] }>("GET", "/storage-keys")).then((r) => r.data);
 
@@ -179,6 +280,28 @@ export const retryStorageKey = (id: string) =>
 
 export const removeStorageKey = (id: string) =>
   call(() => live.request<{ job: live.ApiJob }>("DELETE", keyPath(id))).then((r) => { void track(r.job); });
+
+const websitePath = (websiteId: string) => `/websites/${encodeURIComponent(websiteId)}/storage`;
+
+/**
+ * Follows the jobs of the storage of a website. A member with a list of websites cannot read
+ * the jobs of a storage instance, so a failed wait is not an error.
+ */
+const followAll = (jobs: live.ApiJob[]) => { for (const j of jobs) track(j).catch(() => undefined); };
+
+export const readWebsiteStorage = (websiteId: string) =>
+  call(() => live.request<{ storage: WebsiteStorage }>("GET", websitePath(websiteId))).then((r) => r.storage);
+
+/**
+ * Turns on the storage of a website: with a bucket of the customer that no website uses, or
+ * with a new bucket. With no name, the panel makes a name from the website.
+ */
+export const turnOnWebsiteStorage = (websiteId: string, input: { bucketId: string } | { name?: string }) =>
+  call(() => live.request<{ storage: WebsiteStorage; jobs: live.ApiJob[] }>("POST", websitePath(websiteId), input)).then((r) => { followAll(r.jobs); return r.storage; });
+
+/** Turns off the storage of a website. The key goes. The bucket and its objects stay. */
+export const turnOffWebsiteStorage = (websiteId: string) =>
+  call(() => live.request<{ jobs: live.ApiJob[] }>("DELETE", websitePath(websiteId))).then((r) => { followAll(r.jobs); });
 
 /**
  * Turns on storage on a server: gives the server the storage role if it does not have it, and

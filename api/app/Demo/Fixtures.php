@@ -10,6 +10,7 @@ use App\Models\Import;
 use App\Models\Mailbox;
 use App\Models\MailDomain;
 use App\Models\Project;
+use App\Models\StorageBucket;
 use App\Models\UptimeCheck;
 use App\Models\User;
 use App\Models\Website;
@@ -37,6 +38,7 @@ class Fixtures
      */
     public const PATHS = [
         '/account',
+        '/agent-rollout',
         '/apps',
         '/audit?perPage=100',
         '/backup-policy',
@@ -135,6 +137,7 @@ class Fixtures
         '/websites/{id}/security/events',
         '/websites/{id}/snapshots',
         '/websites/{id}/static-copy',
+        '/websites/{id}/storage',
         '/websites/{id}/terminal-sessions',
         '/websites/{id}/uptime-checks',
         '/websites/{id}/visitor-stats',
@@ -156,6 +159,9 @@ class Fixtures
         '/mail/domains/{id}/logs?limit=50' => MailDomain::class,
         '/mail/domains/{id}/sender-rules' => MailDomain::class,
         '/projects/{id}' => Project::class,
+        '/projects/{id}/stack' => Project::class,
+        '/storage-buckets/{id}/objects' => StorageBucket::class,
+        '/storage-buckets/{id}/objects?prefix=uploads%2F' => StorageBucket::class,
     ];
 
     /**

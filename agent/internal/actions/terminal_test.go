@@ -22,7 +22,7 @@ import (
 
 const (
 	sessionID     = "01m82jppdpt215s2n6f4p03hwd"
-	terminalStart = asSite + "env XDG_RUNTIME_DIR=/run/user/20001 podman exec -it --workdir /app -e TERM=xterm-256color cf-acme_x7k2 sh -c "
+	terminalStart = asSite + "env XDG_RUNTIME_DIR=/run/user/20001 podman exec -it --detach-keys= --workdir /app -e TERM=xterm-256color -e HOME=/tmp cf-acme_x7k2 sh -c "
 	terminalStop  = asSite + "env XDG_RUNTIME_DIR=/run/user/20001 podman exec cf-acme_x7k2 sh -c "
 )
 
@@ -39,6 +39,9 @@ type terminalPanel struct {
 func (p *terminalPanel) TerminalCommands(_ context.Context, id string, commands []panel.TerminalCommand) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if err := panelRefusesCommands(commands); err != nil {
+		return err
+	}
 	if p.refuse {
 		return errors.New("panel: status 503")
 	}
@@ -49,6 +52,9 @@ func (p *terminalPanel) TerminalCommands(_ context.Context, id string, commands 
 }
 
 func (p *terminalPanel) TerminalEnd(_ context.Context, id string, e panel.TerminalEnd) error {
+	if err := panelRefusesEnd(e); err != nil {
+		return err
+	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	for _, c := range e.Commands {
@@ -175,7 +181,7 @@ func TestTheTerminalConnectsTheShellOfTheWebsiteToTheBrowser(t *testing.T) {
 	if c, _ := called(f, terminalStop); c != "" {
 		t.Errorf("call = %q", c)
 	}
-	d.WaitTerminals(time.Second)
+	d.WaitSessions(time.Second)
 	if !d.terminals.start(websiteID, terminalSiteSlots) || !d.terminals.start(websiteID, terminalSiteSlots) {
 		t.Error("the session did not give back its slot")
 	}
