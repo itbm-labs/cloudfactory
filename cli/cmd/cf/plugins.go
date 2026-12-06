@@ -30,6 +30,7 @@ func init() {
 		"exports", "export",
 		"maintenance",
 		"server-groups", "server-group",
+		"server-providers", "server-provider",
 		"storage",
 		"customers", "customer", "users", "user", "plans", "plan", "audit", "account", "rollouts", "rollout", "tokens", "token",
 		"team",
