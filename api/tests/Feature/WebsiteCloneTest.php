@@ -223,6 +223,11 @@ class WebsiteCloneTest extends TestCase
         // The job reads the files and the databases of the source.
         $this->deleteJson("/api/v1/websites/{$source->id}")
             ->assertJsonValidationErrors(['website' => 'The panel makes a staging copy or a clone of this website now. Wait until it is complete.']);
+        $owner = auth()->user();
+        $this->actingWith($this->user(Role::Administrator));
+        $this->postJson("/api/v1/websites/{$source->id}/transfer", ['customerId' => $this->customer()->id])
+            ->assertJsonValidationErrors(['website' => 'The panel makes a staging copy or a clone of the website acme.example now. Wait until it is complete.']);
+        $this->actingWith($owner);
         $this->finish($job, JobState::Succeeded);
         $this->deleteJson("/api/v1/websites/{$source->id}")->assertAccepted();
         // The clone stays when its source goes.

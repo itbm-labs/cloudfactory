@@ -271,6 +271,7 @@ The scope to change data (for example `websites:write`) is also sufficient.
 | `job.finished` | A job of an agent succeeded or failed | `id`, `action`, `title`, `state`, `error`, `serverId`, `websiteId`, `customerId` |
 | `uptime.down` | An uptime check of a website is down: the number of failed requests in a row that the check has | `check` (`id`, `url`), `website` (`id`, `name`, `customerId`), `incident` (`id`, `startedAt`, `resolvedAt`, `durationSeconds`, `error`, `endedByPause`) |
 | `uptime.up` | The address of a check that was down answers correctly again | The same as `uptime.down`. `incident.resolvedAt` has a value |
+| `website.transferred` | A website went to a different customer, with its staging copies and its previews | `id`, `name`, `fromCustomerId`, `toCustomerId`, `planId`, `pluginId` |
 | `plugin.test` | An administrator sends a test event | `message`, `by` |
 
 The named events are changes of the audit log with one action. Use them when your plugin wants
@@ -467,6 +468,7 @@ A before hook needs a scope, as an event does: `websites:read` for `website.*` a
 | ---- | ------ | ---- |
 | `website.creating` | A user makes a website | `name`, `kind`, `customerId`, `customerName`, `planId`, `imageId`, `serverId` |
 | `website.removing` | A user deletes a website | `id`, `name`, `customerId` |
+| `website.transferring` | A user transfers a website to a different customer | `id`, `name`, `fromCustomerId`, `toCustomerId`, `planId` |
 | `domain.adding` | A user adds a domain to a website | `name`, `kind`, `websiteId`, `websiteName`, `customerId` |
 | `database.creating` | A user makes a database | `name`, `engine`, `websiteId`, `websiteName`, `customerId` |
 | `customer.creating` | A user adds a customer | `name`, `email`, `role`, `planId`, `resellerId` |

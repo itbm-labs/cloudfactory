@@ -82,15 +82,47 @@ class Customer extends Model
         return $this->belongsTo(Customer::class, 'reseller_id');
     }
 
+    protected static function booted(): void
+    {
+        // A customer cannot be below itself, and only a reseller has customers (docs/resellers.md).
+        static::saving(function (Customer $customer) {
+            if ($customer->reseller_id === null || ! $customer->isDirty('reseller_id')) {
+                return;
+            }
+            if (static::whereKey($customer->reseller_id)->value('role') !== 'reseller') {
+                throw new \LogicException('The reseller of a customer must be a reseller.');
+            }
+            // treeIds() has the customer itself and each customer below it.
+            if ($customer->exists && in_array($customer->reseller_id, $customer->treeIds(), true)) {
+                throw new \LogicException('A customer cannot be below itself.');
+            }
+        });
+    }
+
     /**
-     * R-07: the plans that this reseller can give to its customers. The administrator sets them.
-     * With no list, the reseller can give only its own plan.
+     * R-07: the plans that this reseller can give to its customers, in addition to its own plan.
+     * An administrator or the direct reseller sets them. For a sub-reseller, only the plans that
+     * its reseller can still give count, at each level (docs/resellers.md#plans).
      *
      * @return list<string>
      */
     public function allowedPlanIds(): array
     {
-        return array_values(array_unique([$this->plan_id, ...($this->plan_ids ?? [])]));
+        $ids = $this->plan_ids ?? [];
+        if ($this->reseller_id !== null && $ids !== []) {
+            // From the top down: each reseller gives its own plan, the allowed plans that its
+            // reseller can still give, and the plans that it made. ancestors() stops at a loop.
+            $line = $this->ancestors()->reverse()->values();
+            $made = Plan::whereIn('reseller_id', $line->pluck('id'))->get(['id', 'reseller_id'])->groupBy('reseller_id');
+            $givable = null;
+            foreach ($line as $reseller) {
+                $allowed = [$reseller->plan_id, ...($givable === null ? ($reseller->plan_ids ?? []) : array_intersect($reseller->plan_ids ?? [], $givable))];
+                $givable = [...$allowed, ...($made->get($reseller->id)?->pluck('id')->all() ?? [])];
+            }
+            $ids = array_intersect($ids, $givable ?? []);
+        }
+
+        return array_values(array_unique([$this->plan_id, ...$ids]));
     }
 
     /**

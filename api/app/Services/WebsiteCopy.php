@@ -110,6 +110,8 @@ final class WebsiteCopy
     {
         $attributes = self::planOf($source, $user) + $attributes;
         [$copy, $copies, $users, $credentials, $servers, $wordpress] = DB::transaction(function () use ($source, $attributes, $domain) {
+            // A transfer can give the source to a different customer at the same time.
+            WebsiteTransfer::lockCustomerOf($source);
             // CF-09: a copy is a website, so the plan limit applies.
             WebsiteController::checkWebsiteLimit($source->customer);
             // replicate() also gives the copy the loaded relations of the source. With the domains

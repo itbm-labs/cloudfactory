@@ -489,7 +489,7 @@ class StackTest extends TestCase
 
         $this->business->update(['websites' => 10, 'networks' => 0, 'database_servers' => 1]);
         $answer = $this->apply(self::shop())->assertStatus(422)->json('errors');
-        $this->assertSame(['The Business plan has only the network "default". Ask your provider for a plan with named networks.'], $answer['network']);
+        $this->assertSame(['The Business plan does not include named networks. Ask your provider for a different plan.'], $answer['network']);
         $this->assertSame(['The Business plan allows 1 database server.'], $answer['databaseServers']);
         $this->assertSame($before, self::rows());
         Queue::assertNothingPushed();
@@ -780,6 +780,31 @@ class StackTest extends TestCase
         $file = self::blog();
         $file['websites']['blog']['plan'] = 'Reseller Gold';
         $message = 'Hosting Reseller Ltd made the Reseller Gold plan. Only the customers of Hosting Reseller Ltd can have it.';
+        $this->preview($file, ['customerId' => $this->acme->id])->assertOk()->assertJsonPath('valid', false)->assertJsonPath('errors', ['websites.blog.plan' => [$message]]);
+        $this->apply($file, ['customerId' => $this->acme->id])->assertStatus(422)->assertJsonValidationErrors(['websites.blog.plan' => $message]);
+        $this->assertSame(0, Website::count());
+    }
+
+    public function test_a_reseller_selects_a_plan_that_it_made_and_a_reseller_further_up_cannot(): void
+    {
+        $top = $this->customer($this->business, ['name' => 'Top Hosting', 'email' => 'ops@top.example', 'role' => 'reseller']);
+        $middle = $this->customer($this->business, ['name' => 'Middle Web', 'email' => 'ops@middle.example', 'role' => 'reseller', 'reseller_id' => $top->id]);
+        $this->acme->update(['reseller_id' => $middle->id]);
+        $this->plan(['name' => 'Middle Gold', 'reseller_id' => $middle->id]);
+        $this->plan(['name' => 'Top Silver', 'reseller_id' => $top->id]);
+        $file = self::blog();
+
+        // Middle made the plan, so Middle can give it to its customer.
+        $this->app['auth']->forgetGuards();
+        $this->actingWith($this->user(Role::Reseller, $middle));
+        $file['websites']['blog']['plan'] = 'Middle Gold';
+        $this->preview($file, ['customerId' => $this->acme->id])->assertOk()->assertJsonPath('valid', true);
+
+        // Only the direct reseller selects a plan for a customer.
+        $this->app['auth']->forgetGuards();
+        $this->actingWith($this->user(Role::Reseller, $top));
+        $file['websites']['blog']['plan'] = 'Top Silver';
+        $message = 'Only an administrator or Middle Web can select the plan of a website of '.$this->acme->name.'.';
         $this->preview($file, ['customerId' => $this->acme->id])->assertOk()->assertJsonPath('valid', false)->assertJsonPath('errors', ['websites.blog.plan' => [$message]]);
         $this->apply($file, ['customerId' => $this->acme->id])->assertStatus(422)->assertJsonValidationErrors(['websites.blog.plan' => $message]);
         $this->assertSame(0, Website::count());

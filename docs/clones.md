@@ -152,5 +152,5 @@ clone, the clone is a usual website. When a later job fails, **Try again** opera
 each website.
 
 The job that makes a clone reads the files and the databases of the source on its server.
-While this job runs, the panel does not move or delete the source. A stack apply with prune
+While this job runs, the panel does not move, transfer or delete the source. A stack apply with prune
 does not delete it either. After the job, you can delete the source. The clone stays.

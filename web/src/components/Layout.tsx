@@ -1,6 +1,7 @@
 import { Bell, ChevronsUpDown, Menu, Search } from "lucide-react";
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
+import { treeIds } from "../api/customerTree";
 import { useStore } from "../api/hooks";
 import { markNotificationsRead, setContext } from "../api/store";
 import type { AccountContext, Tone } from "../api/types";
@@ -53,10 +54,10 @@ function ContextSwitcher() {
     const plan = state.plans.find((p) => p.id === customer?.planId);
     const count = state.websites.filter((w) => w.customerId === c.id).length;
     if (c.role === "reseller") {
-      // Batch 3, issue 2: a reseller also manages the websites of its customers.
-      const customers = state.customers.filter((x) => x.resellerId === c.id).map((x) => x.id);
-      const all = state.websites.filter((w) => w.customerId === c.id || customers.includes(w.customerId)).length;
-      return t("Reseller · {websites, plural, one {# website} other {# websites}} · {customers, plural, one {# customer} other {# customers}}", { websites: all, customers: customers.length });
+      // Batch 3, issue 2: a reseller also manages the websites of the customers below it, at all depths.
+      const tree = new Set(treeIds(state, c.id));
+      const all = state.websites.filter((w) => tree.has(w.customerId)).length;
+      return t("Reseller · {websites, plural, one {# website} other {# websites}} · {customers, plural, one {# customer} other {# customers}}", { websites: all, customers: tree.size - 1 });
     }
     return t("Website owner · {count} of {total, plural, one {# website} other {# websites}}", { count, total: plan?.websites ?? count });
   };

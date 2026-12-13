@@ -25,6 +25,9 @@ class Events
     /** The website of an uptime check that was down answers again. */
     public const UPTIME_UP = 'uptime.up';
 
+    /** A website went to a different customer, with its staging copies and its previews. */
+    public const WEBSITE_TRANSFERRED = 'website.transferred';
+
     /** A test event. The administrator sends it from the page of the plugin. */
     public const TEST = 'plugin.test';
 
@@ -60,6 +63,7 @@ class Events
     public const NAMES = [
         self::AUDIT_RECORDED, self::JOB_FINISHED,
         'website.created', 'website.changed', 'website.removed',
+        self::WEBSITE_TRANSFERRED,
         'domain.added', 'domain.verified', 'domain.removed',
         'database.created', 'database.removed',
         'backup.started', 'restore.started', 'deploy.started',

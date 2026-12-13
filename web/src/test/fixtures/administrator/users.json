@@ -27,6 +27,17 @@
             },
             {
                 "id": 14,
+                "name": "Bo Birch",
+                "email": "bo@birchflorist.example.org",
+                "role": "owner",
+                "teamRole": "manager",
+                "customerId": "01m7cqzs80h56kh10000000007",
+                "totpEnabled": false,
+                "mustChangePassword": false,
+                "createdAt": "2026-11-14T10:00:00+00:00"
+            },
+            {
+                "id": 16,
                 "name": "Dev Freelancer",
                 "email": "dev@freelance.example",
                 "role": "owner",
@@ -35,6 +46,17 @@
                 "totpEnabled": false,
                 "mustChangePassword": false,
                 "createdAt": "2026-11-09T10:00:00+00:00"
+            },
+            {
+                "id": 13,
+                "name": "Freya Fjord",
+                "email": "freya@fjordweb.example.net",
+                "role": "reseller",
+                "teamRole": "manager",
+                "customerId": "01m7cqzs80h56kh10000000006",
+                "totpEnabled": false,
+                "mustChangePassword": false,
+                "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
                 "id": 7,
@@ -48,7 +70,7 @@
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
-                "id": 13,
+                "id": 15,
                 "name": "Jo Support",
                 "email": "helpdesk@example.com",
                 "role": "administrator",

@@ -25,8 +25,9 @@ final class PlanAccess
 {
     /**
      * Audit batch 3, finding 5: the IDs of the plans that a user sees, or null for all plans. An
-     * administrator sees all plans. A reseller sees the plans that it can give, and the plans of
-     * the customers below it. An owner sees only its own plan.
+     * administrator sees all plans. A reseller sees the plans that it can give, the plans of the
+     * customers below it and the plans that the resellers below it made. An owner sees only its
+     * own plan.
      *
      * @return list<string>|null
      */
@@ -43,7 +44,14 @@ final class PlanAccess
             return [$customer->plan_id];
         }
 
-        return array_values(array_unique([...$customer->givablePlanIds(), ...Customer::whereIn('id', $customer->treeIds())->pluck('plan_id')->all()]));
+        $tree = $customer->treeIds();
+
+        return array_values(array_unique([
+            ...$customer->givablePlanIds(),
+            ...Customer::whereIn('id', $tree)->pluck('plan_id')->all(),
+            // A refusal of ResellerPlanFit can name a plan that a reseller below made.
+            ...Plan::whereIn('reseller_id', $tree)->orderBy('id')->pluck('id')->all(),
+        ]));
     }
 
     /**
@@ -74,8 +82,14 @@ final class PlanAccess
         abort_unless($user->role === Role::Reseller && $user->customer_id !== null, 403, 'Only administrators and resellers can change plans.');
         $plan = Plan::with('reseller')->whereKey($id)->whereIn('id', self::visibleIds($user))->firstOrFail();
         if ($plan->reseller_id !== $user->customer_id) {
-            $maker = $plan->reseller_id === null || $user->customer->ancestors()->contains('id', $plan->reseller_id) ? 'Your provider' : ($plan->reseller->name ?? 'A different reseller');
-            abort(403, "{$maker} made this plan. You can change and delete only the plans that you made.");
+            // The maker of a plan above the provider stays hidden: the provider gives the plan.
+            $provider = $user->customer->reseller;
+            $refusal = match (true) {
+                $provider !== null && $plan->reseller_id === $provider->id => "{$provider->name} made this plan.",
+                $plan->reseller_id === null || $user->customer->ancestors()->contains('id', $plan->reseller_id) => $provider ? "{$provider->name} gives you this plan." : 'Your provider made this plan.',
+                default => ($plan->reseller->name ?? 'A different reseller').' made this plan.',
+            };
+            abort(403, "{$refusal} You can change and delete only the plans that you made.");
         }
 
         return $plan;
@@ -164,9 +178,9 @@ final class PlanAccess
 
     /**
      * Refuses to delete a plan that a customer, a website or a database server has, or that a
-     * reseller can give (the plans that an administrator sets for a reseller). Also a plan that
-     * an open change of a database server needs: when the job fails, the database server goes
-     * back to the plan that it had (JobOutcome).
+     * reseller can give (the allowed plans that an administrator or a reseller sets for a
+     * reseller). Also a plan that an open change of a database server needs: when the job fails,
+     * the database server goes back to the plan that it had (JobOutcome).
      *
      * @throws ValidationException
      */

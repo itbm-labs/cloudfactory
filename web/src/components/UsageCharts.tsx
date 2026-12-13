@@ -255,14 +255,14 @@ export const ALERT_ADVICE: Record<UsageAlert["resource"], string> = {
 
 /**
  * The usage graphs of a website, a server or a database server, with a choice of the range
- * and a table of the values.
+ * and a table of the values. `planAdvice` tells what the user can do when a website is near
+ * the bandwidth of its plan.
  */
-export function UsagePanel({ subject, id }: { subject: UsageSubject; id: string }) {
+export function UsagePanel({ subject, id, planAdvice }: { subject: UsageSubject; id: string; planAdvice?: string }) {
   const [range, setRange] = useState<UsageRange>("24h");
   const usage = useLoad(() => readUsage(subject, id, range), [subject, id, range]);
   const h = usage.data;
   const state = useStore();
-  const owner = state.session.user.role === "owner";
   const website = subject === "website" ? state.websites.find((w) => w.id === id) : undefined;
 
   return (
@@ -273,7 +273,7 @@ export function UsagePanel({ subject, id }: { subject: UsageSubject; id: string 
         {h && (
           <div aria-busy={usage.loading}>
             <AlertNotices alerts={h.alerts} />
-            {subject === "website" && h.bandwidth && <BandwidthMeter used={h.bandwidth.bytes} limit={h.bandwidth.limitBytes} month={h.bandwidth.month} owner={owner} blocked={!!website?.bandwidthBlocked} />}
+            {subject === "website" && h.bandwidth && <BandwidthMeter used={h.bandwidth.bytes} limit={h.bandwidth.limitBytes} month={h.bandwidth.month} advice={planAdvice} blocked={!!website?.bandwidthBlocked} />}
             <div className="usage-grid-charts">
               {subject === "server" ? (
                 <>
@@ -321,7 +321,7 @@ function TrafficChart({ h, title }: { h: UsageHistory; title: string }) {
   );
 }
 
-function BandwidthMeter({ used, limit, month, owner, blocked }: { used: number; limit: number; month: string; owner: boolean; blocked: boolean }) {
+function BandwidthMeter({ used, limit, month, advice, blocked }: { used: number; limit: number; month: string; advice?: string; blocked: boolean }) {
   const name = new Date(`${month}-01T00:00:00Z`).toLocaleDateString("en-GB", { month: "long", year: "numeric", timeZone: "UTC" });
   const share = limit > 0 ? used / limit : 0;
   return (
@@ -329,7 +329,7 @@ function BandwidthMeter({ used, limit, month, owner, blocked }: { used: number; 
       <div className="row"><span>Bandwidth in {name}</span><span>{limit > 0 ? `${bytes(used)} of ${bytes(limit)}` : `${bytes(used)} · no limit`}</span></div>
       {limit > 0 && <Meter value={share} label={`Bandwidth in ${name}: ${bytes(used)} of ${bytes(limit)}`} tone={blocked || share >= 0.95 ? "danger" : share >= 0.8 ? "warning" : undefined} />}
       {blocked && <p className="note-warning" style={{ marginTop: 6 }}>The edge proxy blocks the visitors of the website until {nextMonthUtc()} (UTC).</p>}
-      {limit > 0 && share >= 0.8 && <p className="muted small" style={{ marginTop: 6 }}>The count starts again on the first day of each month. {owner ? "To get more, ask your provider for a larger plan." : "To give more, change the plan on the Settings tab."}</p>}
+      {limit > 0 && share >= 0.8 && <p className="muted small" style={{ marginTop: 6 }}>The count starts again on the first day of each month.{advice && ` ${advice}`}</p>}
     </div>
   );
 }

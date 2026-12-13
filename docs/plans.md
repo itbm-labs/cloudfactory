@@ -1,13 +1,13 @@
 # Plans
 
 A plan sets the limits and the features of the customers that have it. An administrator makes
-the plans of the provider in **Plans**. A reseller gives its customers the plans that the
-administrator allows, and the plans that it makes (refer to
-[Plans of a reseller](#plans-of-a-reseller)).
+the plans of the provider in **Plans**. A reseller gives its customers the plans that its
+provider allows, and the plans that it makes (refer to
+[Plans of a reseller](#plans-of-a-reseller) and [resellers.md](resellers.md#plans)).
 
 Each customer has a plan. Each website and each database server also has a plan. A new
-website gets the plan of its customer. An administrator or the reseller of the customer can
-give a website a different plan.
+website gets the plan of its customer. An administrator or the direct reseller of the customer
+can give a website a different plan.
 
 ## Counts of a customer
 
@@ -26,7 +26,7 @@ A plan sets the largest number of these items of a customer:
 - Named networks, in addition to the network "default".
 
 The use of the customers below a reseller also counts against the plan of the reseller, at all
-levels (refer to [Plans of a reseller](#plans-of-a-reseller)). The S3 storage is different: it
+levels (refer to [resellers.md](resellers.md#totals)). The S3 storage is different: it
 applies to each customer alone. Refer to [storage.md](storage.md#plan-limits).
 
 The panel refuses a different plan for a customer when the customer has more of one of these
@@ -235,10 +235,12 @@ To see the switches and the limits that a plan can set, use `GET /v1/plan-featur
 
 ## Plans of a reseller
 
-A reseller makes plans for the customers below it in **Plans**. The panel shows "Your plan"
-below the name of each plan that the reseller made, and "From your provider" below the name of
-each plan of its provider. A plan that a reseller below it made has "Made by" and the name of
-that reseller. An administrator sees all plans. The panel shows "Made by" and the name of the
+A reseller makes plans for the customers below it in **Plans**. A sub-reseller does the same
+(refer to [resellers.md](resellers.md#plans-that-a-sub-reseller-makes)). The panel shows
+"Your plan" below the name of each plan that the reseller made, and "From" and the name of its
+provider below the name of each plan of its provider. A top-level reseller sees
+"From your provider". A plan that a reseller below it made has "Made by" and the name of that
+reseller. An administrator sees all plans. The panel shows "Made by" and the name of the
 reseller below the name of a plan of a reseller.
 
 A website owner does not see the name of a reseller above its own provider. For such a plan,
@@ -275,7 +277,8 @@ the panel checks the value that the plan keeps, or the default value of a new pl
 The rule also applies in the other direction. The panel refuses a change of the plan of a
 reseller when a plan that the reseller made does not fit in it any more. It also refuses to
 give a reseller a different plan when a plan that the reseller made does not fit in it. Make
-the plan that the reseller made smaller first. Then change the plan of the reseller.
+the plan that the reseller made smaller first. Then change the plan of the reseller. For a chain
+of sub-resellers, refer to [resellers.md](resellers.md#plan-fit-down-the-chain).
 
 A plan of a reseller has no server group. The new websites of the plan go to the server group of
 the plan of the reseller (docs/server-groups.md). Thus a reseller cannot put websites on servers
@@ -283,18 +286,20 @@ that its own plan does not give it.
 
 Who can get a plan of a reseller:
 
-- Only the customers below that reseller, and their websites and database servers.
+- Only the customers below that reseller, at all depths, and their websites and database
+  servers. A sub-reseller can give the plan only when the plan is in its allowed plans.
 - Not the reseller itself, and not a customer of a different reseller or of the provider. This
   rule applies also to an administrator.
 
 The panel refuses to delete a plan that a customer, a website or a database server has, or that
-an administrator lets a reseller give (`allowedPlanIds`). The message gives the number of the
+is in the allowed plans of a reseller (`allowedPlanIds`). The message gives the number of the
 users of the plan. Give them a different plan first.
 
 The use of all the customers below a reseller counts against the plan of the reseller: the
 websites, the database servers, the mailboxes, the mail storage, the DNS zones and the named
 networks. Each reseller above a customer checks the total of its own plan, at all levels. The
-panel does not add the CPU, the memory or the disk space of the websites.
+panel does not add the CPU, the memory or the disk space of the websites. Refer to
+[resellers.md](resellers.md#totals).
 
 ## New WordPress sites
 

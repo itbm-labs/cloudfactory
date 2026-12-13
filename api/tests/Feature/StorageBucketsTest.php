@@ -159,12 +159,17 @@ class StorageBucketsTest extends TestCase
         $this->actingWith($this->user(Role::Owner, $small));
         $this->postJson('/api/v1/storage-buckets', ['name' => 'small-photos'])->assertJsonValidationErrors(['name' => 'no free S3 storage']);
 
-        // The plan of a reseller limits the total of the reseller and its customers.
+        // The plan of a reseller limits the total of the reseller and all customers below it.
         $reseller = $this->customer($this->storagePlan(1), ['name' => 'Reseller', 'email' => 'r@example.com', 'role' => 'reseller']);
         $client = $this->customer($this->storagePlan(5), ['name' => 'Client', 'email' => 'c@example.com', 'reseller_id' => $reseller->id]);
         $this->withBucket($reseller, 'reseller-files');
         $this->actingWith($this->user(Role::Owner, $client));
-        $this->postJson('/api/v1/storage-buckets', ['name' => 'client-files'])->assertJsonValidationErrors(['name' => 'The Business plan of your provider allows 1 bucket in total.']);
+        $this->postJson('/api/v1/storage-buckets', ['name' => 'client-files'])->assertJsonValidationErrors(['name' => 'The plan of Reseller allows 1 bucket in total.']);
+        // A customer of a sub-reseller does not learn the name of the reseller above its provider.
+        $middle = $this->customer($this->storagePlan(5), ['name' => 'Middle', 'email' => 'm@example.com', 'role' => 'reseller', 'reseller_id' => $reseller->id]);
+        $deep = $this->customer($this->storagePlan(5), ['name' => 'Deep', 'email' => 'd@example.com', 'reseller_id' => $middle->id]);
+        $this->actingWith($this->user(Role::Owner, $deep));
+        $this->postJson('/api/v1/storage-buckets', ['name' => 'deep-files'])->assertJsonValidationErrors(['name' => 'Middle has no space for more buckets.']);
 
         // A customer cannot move to a plan with fewer buckets or less S3 storage than it has.
         $this->actingWith($this->user());

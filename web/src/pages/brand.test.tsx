@@ -52,7 +52,8 @@ describe("white label", () => {
 
   it("lets a reseller change its brand and its panel domain", async () => {
     const api = await signedIn("reseller");
-    const me = getState().customers.find((c) => c.role === "reseller")!;
+    // The own record of the reseller. The list also has the resellers below it.
+    const me = getState().customers.find((c) => c.id === getState().session.contextId)!;
     api.on("PATCH /customers/*", (body) => ({ id: me.id, ...(body as object) }));
     render(<MemoryRouter initialEntries={["/brand"]}><App /></MemoryRouter>);
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Brand");
@@ -110,7 +111,8 @@ describe("white label", () => {
 
   it("sets the default language of the brand of a reseller", async () => {
     const api = await signedIn("reseller");
-    const me = getState().customers.find((c) => c.role === "reseller")!;
+    // The own record of the reseller. The list also has the resellers below it.
+    const me = getState().customers.find((c) => c.id === getState().session.contextId)!;
     api.on("PATCH /customers/*", (body) => ({ id: me.id, ...(body as object) }));
     render(<MemoryRouter initialEntries={["/brand"]}><App /></MemoryRouter>);
     expect((screen.getByLabelText("Default language") as HTMLSelectElement).value).toBe("");
