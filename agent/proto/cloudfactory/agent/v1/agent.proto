@@ -106,6 +106,9 @@ service AgentService {
   rpc OpenTerminal(OpenTerminalRequest) returns (JobAccepted);
   rpc PrepareMailNode(PrepareMailNodeRequest) returns (JobAccepted);
   rpc PruneBackups(PruneBackupsRequest) returns (JobAccepted);
+  // Publishes the WordPress site of a staging copy to its live site, after a restore point of
+  // the live site.
+  rpc PublishStagingCopy(PublishStagingCopyRequest) returns (JobAccepted);
   // Makes the static copy of a WordPress site with Staatic (edge.proto).
   rpc PublishStaticCopy(PublishStaticCopyRequest) returns (JobAccepted);
   rpc PurgeWebsiteCache(PurgeWebsiteCacheRequest) returns (JobAccepted);
@@ -1858,6 +1861,33 @@ message StageWordPressRequest {
   // The copy is a clone: a new live site. The agent does not ask search engines not to index
   // it, and does not set WP_ENVIRONMENT_TYPE.
   bool clone = 5;
+}
+
+// PublishStagingCopy. The live site and the staging copy are on this server, and are websites
+// of one customer. The agent saves a restore point of the live site first. When a later step
+// fails, it puts back the restore point.
+message PublishStagingCopyRequest {
+  string job_id = 1;
+  // The live website.
+  string website_id = 2;
+  // The staging copy of the live website.
+  string copy_id = 3;
+  // The files of WordPress, the plugins and the themes of the copy replace the files of the
+  // live site. wp-config.php and the directories of the uploads and the caches stay.
+  bool files = 4;
+  // With files: the uploads of the copy also go to the live site. A file of the copy replaces
+  // the file of the live site with the same name. The other uploads of the live site stay.
+  bool uploads = 5;
+  // The database of the live site. The restore point has it.
+  DatabaseRef database = 6;
+  // The database of the copy. It replaces the database of the live site. With no name, the
+  // database of the live site stays.
+  DatabaseRef copy_database = 7;
+  // The address of the live site: "https://" and the name of the live site.
+  string url = 8;
+  // The addresses of the copy that the panel knows. The agent replaces them in the database.
+  repeated string from_urls = 9;
+  HealthCheck health_check = 10;
 }
 
 message GetFirewallEventsRequest {

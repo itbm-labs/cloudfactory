@@ -201,6 +201,8 @@ func (d *Deps) FillReport(ctx context.Context, r *panel.Report) {
 	r.Features = append(r.Features, "wordpress")
 	// StageWordPress does not hide the clone of a WordPress site (wordpress_staging.go).
 	r.Features = append(r.Features, "wordpress-clone")
+	// The agent publishes a staging copy to its live site (wordpress_publish.go).
+	r.Features = append(r.Features, "wordpress-publish")
 	// The agent installs the apps of app packs (appinstall.go).
 	r.Features = append(r.Features, "apps")
 	r.Certificates = d.certificateStates(ctx)
