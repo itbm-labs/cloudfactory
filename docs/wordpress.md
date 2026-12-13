@@ -350,7 +350,7 @@ job shows the error of PHP.
 A staging copy is for tests. When the changes in the copy are good, publish the copy to its
 live site. The **WordPress** tab of a staging copy has the card **Publish to the live site**.
 
-![The card Publish to the live site of a staging copy](screenshots/wordpress/19-publish-card.png)
+![The card Publish to the live site of a staging copy](screenshots/wordpress/20-publish-card.png)
 
 You select what goes to the live site:
 
@@ -371,7 +371,7 @@ To publish a staging copy:
 4. Click **Publish to live**.
 5. Read the message, then click **Publish**.
 
-![The dialog before the publish](screenshots/wordpress/20-publish-dialog.png)
+![The dialog before the publish](screenshots/wordpress/21-publish-dialog.png)
 
 The job `PublishStagingCopy` is a job of the live site. It has these steps:
 
@@ -396,7 +396,7 @@ shows the error.
 The live site keeps the restore point. Its **Restore point** card shows the name of the staging
 copy. To undo the publish, click **Roll back** on the **WordPress** tab of the live site.
 
-![The restore point of the live site after a publish](screenshots/wordpress/21-publish-restore-point.png)
+![The restore point of the live site after a publish](screenshots/wordpress/22-publish-restore-point.png)
 
 The rules:
 
