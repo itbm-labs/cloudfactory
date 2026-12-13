@@ -155,7 +155,7 @@
                     "start": null,
                     "environment": [],
                     "setup": [
-                        "case \"$CF_DB_ENGINE\" in postgresql) t=pgsql ;; *) t=mysqli ;; esac; php installation/joomla.php install -n --site-name=\"$CF_APP_TITLE\" --admin-user=\"$CF_ADMIN_USER\" --admin-username=\"$CF_ADMIN_USER\" --admin-password=\"$CF_ADMIN_PASSWORD\" --admin-email=\"$CF_ADMIN_EMAIL\" --db-type=\"$t\" --db-host=\"$CF_DB_HOST:$CF_DB_PORT\" --db-user=\"$CF_DB_USER\" --db-pass=\"$CF_DB_PASSWORD\" --db-name=\"$CF_DB_NAME\" --public-folder=public"
+                        "case \"$CF_DB_ENGINE\" in postgresql) t=pgsql ;; *) t=mysqli ;; esac; printf '%s\\n%s\\n%s\\n\\n' \"$CF_APP_TITLE\" \"$CF_ADMIN_PASSWORD\" \"$CF_DB_PASSWORD\" | php installation/joomla.php install --admin-user=\"$CF_ADMIN_USER\" --admin-username=\"$CF_ADMIN_USER\" --admin-email=\"$CF_ADMIN_EMAIL\" --db-type=\"$t\" --db-host=\"$CF_DB_HOST:$CF_DB_PORT\" --db-user=\"$CF_DB_USER\" --db-name=\"$CF_DB_NAME\" --db-encryption=0 --public-folder=public"
                     ],
                     "cron": [
                         {

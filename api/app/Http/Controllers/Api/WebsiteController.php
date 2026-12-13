@@ -13,8 +13,6 @@ use App\Http\Resources\WebsiteResource;
 use App\Models\AgentJob;
 use App\Models\CronJob;
 use App\Models\Customer;
-use App\Models\Database;
-use App\Models\DatabaseServer;
 use App\Models\DatabaseTool;
 use App\Models\Image;
 use App\Models\Import;
@@ -33,8 +31,6 @@ use App\Services\Apps\Apps;
 use App\Services\Audit;
 use App\Services\BandwidthBlocks;
 use App\Services\ContainerImages;
-use App\Services\DatabaseEngines;
-use App\Services\DatabaseNames;
 use App\Services\DatabaseServers;
 use App\Services\Dns\Zones;
 use App\Services\DomainPolicy;
@@ -45,10 +41,11 @@ use App\Services\Placement;
 use App\Services\Plugins\Hooks;
 use App\Services\Previews;
 use App\Services\Projects\Projects;
-use App\Services\Secrets\Secrets;
+use App\Services\WebsiteCopy;
 use App\Services\WebsiteRemoval;
 use App\Services\WebsiteTransfer;
 use App\Services\WordPress;
+use App\Services\WordPressPublish;
 use App\Validation\Input;
 use App\Validation\InputRules;
 use Illuminate\Http\JsonResponse;
@@ -305,6 +302,12 @@ class WebsiteController extends Controller
     public function destroy(Request $request, string $id): JsonResponse
     {
         $website = $this->findWebsite($request, $id);
+        if (WebsiteCopy::copyingFrom($website)) {
+            throw ValidationException::withMessages(['website' => 'The panel makes a staging copy or a clone of this website now. Wait until it is complete.']);
+        }
+        if (WordPressPublish::running($website)) {
+            throw ValidationException::withMessages(['website' => 'The panel publishes a staging copy now. Wait until it is complete.']);
+        }
         app(Hooks::class)->check('website.removing', ['id' => $website->id, 'name' => $website->name, 'customerId' => $website->customer_id], $request->user());
         // The previews of the pull requests go with the website.
         app(Previews::class)->removeAll($website, $request);
@@ -341,10 +344,12 @@ class WebsiteController extends Controller
         if ($website->status !== WebsiteStatus::Failed) {
             throw ValidationException::withMessages(['website' => 'The panel made this website. Only a website that the panel could not make can be made again.']);
         }
-        if ($website->staging_of) {
-            // The job of a staging copy also copies the databases, with passwords that the panel
-            // does not keep.
-            throw ValidationException::withMessages(['website' => 'The panel could not make this staging copy. Delete it, and make the staging copy again.']);
+        // The job of a staging copy or a clone also copies the databases, with passwords that
+        // the panel does not keep.
+        if (WebsiteCopy::pending($website)) {
+            throw ValidationException::withMessages(['website' => $website->staging_of
+                ? 'The panel could not make this staging copy. Delete it, and make the staging copy again.'
+                : 'The panel could not make this clone. Delete it, and clone the website again.']);
         }
         // The website gets the current version of its own container image (docs/container-images.md).
         // The new website runs its own image: the server does not have an image that a deploy
@@ -434,9 +439,10 @@ class WebsiteController extends Controller
             DatabaseServers::refuseMoving($moving, 'website');
         }
         // A job of the website that is not complete goes to the old server. The job that makes
-        // a staging copy reads the files of the website on the old server.
+        // a staging copy or a clone reads the files of the website on the old server.
         $copies = Website::where('staging_of', $website->id)->select('id');
-        if (AgentJob::where(fn ($q) => $q->where('website_id', $website->id)->orWhereIn('website_id', $copies))->whereIn('state', [JobState::Queued->value, JobState::Running->value])->exists()) {
+        if (WebsiteCopy::copyingFrom($website) || WordPressPublish::running($website) || AgentJob::where(fn ($q) => $q->where('website_id', $website->id)->orWhereIn('website_id', $copies))
+            ->whereIn('state', [JobState::Queued->value, JobState::Running->value])->exists()) {
             throw ValidationException::withMessages(['website' => 'A change of this website is in progress. Wait until it is complete.']);
         }
         // An import sends the next parts of its websites to the server of the import.
@@ -502,9 +508,6 @@ class WebsiteController extends Controller
         // their passwords.
         abort_if($source->databases()->exists() && ! $request->user()->tokenCan('databases:write'), 403,
             'This website has databases. A staging copy needs a token with the scope databases:write.');
-        if ($source->status === WebsiteStatus::Failed) {
-            throw ValidationException::withMessages(['website' => 'This website failed. Repair the website before you make a staging copy.']);
-        }
         $name = 'staging.'.preg_replace('/^www\./', '', $source->name);
         if (! preg_match(self::DOMAIN, $name)) {
             throw ValidationException::withMessages(['name' => "The name {$name} of the staging copy is not a valid domain."]);
@@ -517,60 +520,22 @@ class WebsiteController extends Controller
         if ($source->databases()->whereHas('databaseServer', fn ($q) => $q->where('server_id', '!=', $source->server_id))->exists()) {
             throw ValidationException::withMessages(['website' => 'This website has a database in a database server on a different server. The panel cannot make a staging copy of such a website yet.']);
         }
+        WebsiteCopy::check($source, $request->user(), 'staging copy');
         $proved = DomainController::checkName($this->domains, $name, $source->customer_id, $request);
         $domain = DomainController::newDomain($this->domains, $request, $source->customer_id, $name, DomainKind::Primary, $proved);
-        // The copy and its databases are one transaction: when a database server has no space
-        // for the copies, the panel makes nothing.
-        [$copy, $copies, $users, $credentials, $servers, $wordpress] = DB::transaction(function () use ($source, $name, $domain) {
-            // A transfer can give the website to a different customer at the same time.
-            WebsiteTransfer::lockCustomerOf($source);
-            // CF-09: a staging copy is a website, so the plan limit applies.
-            self::checkWebsiteLimit($source->customer);
-            // Audit finding R7: the copy has no SFTP account on the server, so it does not get
-            // the SFTP settings of the source. The owner turns SFTP on for the copy.
-            // replicate() also gives the copy the loaded relations of the source. With the domains
-            // of the source, the agent got the copy with the names of the live website: the edge
-            // proxy made a route for the live names to the copy, and it refused the certificate
-            // rule of a copy with a local name. Thus the copy starts with no relations.
-            // Adversarial review, finding A2-11: the copy does not get the counters and the
-            // flags of the source, for example the bandwidth block, and the limits that the
-            // server does not apply to the source: the agent reports the copy. The member
-            // address of the source is unique: the copy gets its own address when it joins a
-            // network.
-            $copy = $source->replicate(['usage', 'managed_by_terraform', 'sftp_enabled', 'sftp_keys', 'sftp_shell', 'bandwidth_month', 'bandwidth_bytes', 'bandwidth_blocked', 'limits_not_applied',
-                'stopped_by_suspension', 'sftp_closed_by_suspension', 'previous_image_id', 'previous_image_tag', 'mesh_address'])->withoutRelations();
-            $copy->fill([
+        // The copy and its job are made together, so that the source cannot go between them
+        // (WebsiteCopy::copyingFrom).
+        ['website' => $copy, 'credentials' => $credentials, 'wordpress' => $wordpress, 'job' => $job] = DB::transaction(function () use ($source, $request, $name, $domain) {
+            $made = WebsiteCopy::make($source, $request->user(), [
                 'name' => $name,
                 'application' => "Staging copy of {$source->name}",
-                'unix_user' => self::unixUser($name),
-                'status' => WebsiteStatus::Starting,
                 'staging_of' => $source->id,
-                // The agent has no visitor statistics for the copy.
-                'visitor_stats' => false,
-                'managed_by_terraform' => false,
                 // The environment "staging" of the project of the website (docs/projects.md).
                 'project_environment_id' => Projects::environmentForStaging($source),
-            ])->save();
-            $copy->domains()->create($domain);
-            // The copy gets the variables of the source, also its references to secret managers.
-            Secrets::copyRefs($source, $copy);
-            [$copies, $users, $credentials, $servers] = $this->copyDatabases($source, $copy);
+            ], $domain);
 
-            // FR-206: a WordPress site of the source connects to its database copy in the copy.
-            return [$copy, $copies, $users, $credentials, $servers, WordPress::prepareCopy($source, $copy, $users)];
+            return $made + ['job' => $this->jobs->dispatch($made['website']->server, AgentAction::CreateWebsite, $made['payload'], "Make staging copy of {$source->name}", $made['website'])];
         });
-        $payload = JobDispatcher::websitePayload($copy) + [
-            'copyFrom' => $source->id,
-            'copyFromUnixUser' => $source->unix_user,
-            // FR-205: the copy has its own databases and its own user. It never uses the
-            // databases of the live website.
-            'copyDatabases' => $copies,
-            'copyUsers' => $users,
-            // The database servers of the copies.
-            'databaseServers' => array_map(fn (DatabaseServer $s) => $s->forAgent(), $servers),
-            ...($wordpress ? ['copyWordpress' => $wordpress] : []),
-        ];
-        $job = $this->jobs->dispatch($copy->server, AgentAction::CreateWebsite, $payload, "Make staging copy of {$source->name}", $copy);
         // The passwords are in the payload for the agent only. The panel removes them when the job ends.
         Audit::record($request, 'Made staging copy', "{$source->name} → {$name}", $source->customer_id);
 
@@ -582,71 +547,6 @@ class WebsiteController extends Controller
             ...($wordpress ? ['wordpress' => $wordpress] : []),
             'job' => new JobResource($job),
         ], 202);
-    }
-
-    /**
-     * FR-205: each database of the source gets a copy with the prefix of the copy. Each copy is
-     * in the database server of its source database, and each database server gets one new
-     * user with read-write access to the copies in it.
-     *
-     * The caller runs this in a transaction.
-     *
-     * @return array{0: list<array>, 1: list<array>, 2: list<array>, 3: list<DatabaseServer>}
-     */
-    private function copyDatabases(Website $source, Website $copy): array
-    {
-        $copies = $users = $credentials = $servers = [];
-        $from = DatabaseNames::prefix($source);
-        $to = DatabaseNames::prefix($copy);
-        // A website connects to a database server of a pack engine by its member name.
-        $connection = fn (string $engine, DatabaseServer $server) => [
-            ...(DatabaseEngines::isPack($engine) ? DatabaseServers::connection($copy, $server) : ['host' => DatabaseServer::HOSTS[$engine], 'port' => $server->port]),
-            'databaseServerId' => $server->id,
-        ];
-        $all = $source->databases()->with('databaseServer')->orderBy('name')->get();
-        // The plan of each database server gives the number of its databases.
-        foreach ($all->groupBy('database_server_id') as $databases) {
-            $servers[] = $databases[0]->databaseServer;
-            DatabaseServers::checkSpace($databases[0]->databaseServer, $databases->count());
-        }
-        foreach ($all->whereIn('engine', DatabaseEngines::withUsers())->groupBy('engine') as $engine => $ofEngine) {
-            $number = 0;
-            // The database servers in the sequence of their ports: the first database server of
-            // an engine has the user "app". The next ones have "app2", "app3", and so on.
-            foreach ($ofEngine->groupBy('database_server_id')->sortBy(fn ($databases) => $databases[0]->databaseServer->port) as $databases) {
-                $server = $databases[0]->databaseServer;
-                $number++;
-                $user = $copy->databaseUsers()->create(['engine' => $engine, 'name' => $to.'app'.($number > 1 ? $number : ''), 'access' => 'website', 'database_server_id' => $server->id]);
-                $password = Input::databasePassword();
-                $names = [];
-                foreach ($databases as $database) {
-                    $name = $to.substr($database->name, strlen($from));
-                    // The agent makes the extensions of the source in the copy.
-                    $new = $copy->databases()->create(['engine' => $engine, 'name' => $name, 'database_server_id' => $server->id, 'extensions' => $database->extensions]);
-                    $user->databases()->attach($new->id, ['privileges' => 'readwrite']);
-                    $copies[] = ['engine' => $engine, 'from' => $database->name, 'to' => $name, 'fromServer' => $server->id, 'toServer' => $server->id];
-                    $names[] = $name;
-                }
-                $users[] = ['engine' => $engine, 'name' => $user->name, 'password' => $password, 'databaseServer' => $server->id];
-                $credentials[] = ['engine' => $engine, 'user' => $user->name, 'password' => $password, 'databases' => $names] + $connection($engine, $server);
-            }
-        }
-        // Valkey: the data of a cache is for one website. The copy gets a new, empty Valkey
-        // database for each Valkey database of the source, in the same database server, with
-        // its own user and password. For the agent, a copy user of the engine Valkey is that
-        // database.
-        foreach ($all->where('engine', Database::VALKEY) as $database) {
-            $server = $database->databaseServer;
-            $name = $to.substr($database->name, strlen($from));
-            $new = $copy->databases()->create(['engine' => Database::VALKEY, 'name' => $name, 'database_server_id' => $server->id]);
-            $user = $copy->databaseUsers()->create(['engine' => Database::VALKEY, 'name' => $name, 'access' => 'website', 'database_server_id' => $server->id]);
-            $user->databases()->attach($new->id, ['privileges' => 'readwrite']);
-            $password = Input::databasePassword();
-            $users[] = ['engine' => Database::VALKEY, 'name' => $name, 'password' => $password, 'databaseServer' => $server->id];
-            $credentials[] = ['engine' => Database::VALKEY, 'user' => $name, 'password' => $password, 'databases' => [$name]] + $connection(Database::VALKEY, $server);
-        }
-
-        return [$copies, $users, $credentials, collect($servers)->unique('id')->sortBy([['engine', 'asc'], ['port', 'asc']])->values()->all()];
     }
 
     /**

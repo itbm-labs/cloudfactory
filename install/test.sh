@@ -181,6 +181,10 @@ if ! grep -Eq 'sshd_config|sshd -t|reload_ssh|systemctl (reload|restart) ssh' "$
 if grep -q '^    tcp dport \$SFTP_PORT accept # cloudfactory-sftp$' "$HERE/install.sh" && grep -q 'sftpRuleMarker = "# cloudfactory-sftp"' "$HERE/../agent/internal/actions/sftp.go"; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); echo 'FAIL: the SFTP firewall rule'; fi
 # shellcheck disable=SC2016 # The pattern finds the text $SFTP_PORT in the script.
 if grep -q -- '--sftp-port "\$SFTP_PORT"' "$HERE/install.sh"; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); echo 'FAIL: the agent does not get the SFTP port'; fi
+# A firewall of the image (ufw or firewalld) would drop the connections that the Cloudfactory
+# table accepts. The script turns it off before it loads the rules.
+firewall_step=$(sed -n '/^step "Set the firewall"/,/^nft -f /p' "$HERE/install.sh")
+if printf '%s' "$firewall_step" | grep -q 'ufw --force disable' && printf '%s' "$firewall_step" | grep -q 'systemctl disable --now --quiet firewalld'; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); echo 'FAIL: the script keeps ufw or firewalld on'; fi
 
 # Audit finding S1: the firewall limits the connections that a website container opens. The
 # tests read the rules that the script prints, with fake user IDs.

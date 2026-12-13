@@ -39,13 +39,17 @@ func wordpressPanel(t *testing.T, exitCode int) (*httptest.Server, *[]siteCall) 
 		case "POST /websites/W1/wordpress":
 			w.WriteHeader(http.StatusAccepted)
 			w.Write([]byte(`{"wordpress":{"status":"installing"},"admin":{"user":"olu","password":"Secret-once-1234","loginUrl":"https://acme.example/wp-login.php"},` + job + `}`))
-		case "POST /websites/W1/wordpress/check", "POST /websites/W1/wordpress/updates", "POST /websites/W1/wordpress/restore":
+		case "POST /websites/W1/wordpress/check", "POST /websites/W1/wordpress/updates", "POST /websites/W1/wordpress/restore", "POST /websites/W1/wordpress/publish":
 			w.WriteHeader(http.StatusAccepted)
 			w.Write([]byte(`{` + job + `}`))
 		case "POST /websites/W1/staging":
 			w.WriteHeader(http.StatusAccepted)
 			w.Write([]byte(`{"website":{"id":"W2","name":"staging.acme.example"},"databaseCredentials":[{"engine":"mariadb","user":"staging_ab12_app","password":"Copy-secret-1234","databases":["staging_ab12_wp"]}],` +
 				`"wordpress":{"database":"staging_ab12_wp","user":"staging_ab12_app"},` + job + `}`))
+		case "POST /websites/W1/clone":
+			w.WriteHeader(http.StatusAccepted)
+			w.Write([]byte(`{"website":{"id":"W3","name":"shop.example","clonedFrom":"W1"},"databaseCredentials":[{"engine":"mariadb","user":"shop_cd34_app","password":"Clone-secret-1234","databases":["shop_cd34_wp"]}],` +
+				`"wordpress":{"database":"shop_cd34_wp","user":"shop_cd34_app"},` + job + `}`))
 		case "POST /websites/W1/wordpress/cli":
 			w.WriteHeader(http.StatusAccepted)
 			w.Write([]byte(`{"command":{"id":"C1","command":"wp plugin list","status":"running"},` + job + `}`))
@@ -126,6 +130,24 @@ func TestWordPressUpdates(t *testing.T) {
 	if c := lastSite(calls); c.Method != "POST" || c.Path != "/websites/W1/wordpress/restore" {
 		t.Errorf("restore = %+v", c)
 	}
+	// A staging copy goes to its live site: the files by default.
+	for args, want := range map[string]map[string]any{
+		"":                         {"files": true, "uploads": false, "database": false},
+		"--uploads --database":     {"files": true, "uploads": true, "database": true},
+		"--files=false --database": {"files": false, "uploads": false, "database": true},
+	} {
+		if err := a.dispatch(ctx, append([]string{"wordpress", "publish", "acme.example"}, strings.Fields(args)...)); err != nil {
+			t.Fatal(err)
+		}
+		if c := lastSite(calls); c.Method != "POST" || c.Path != "/websites/W1/wordpress/publish" || !reflect.DeepEqual(c.Body, want) {
+			t.Errorf("publish %s = %+v", args, c)
+		}
+	}
+	for _, args := range []string{"--files=false", "--files=false --uploads --database"} {
+		if err := a.dispatch(ctx, append([]string{"wordpress", "publish", "acme.example"}, strings.Fields(args)...)); err == nil {
+			t.Errorf("publish %s gave no error", args)
+		}
+	}
 	if err := a.dispatch(ctx, []string{"wordpress", "settings", "acme.example", "--core", "off", "--themes", "on"}); err != nil {
 		t.Fatal(err)
 	}
@@ -155,6 +177,28 @@ func TestWordPressStagingCopy(t *testing.T) {
 	}
 	if strings.Contains(out.String(), "database copy") {
 		t.Errorf("settings output = %s", out)
+	}
+}
+
+func TestWebsitesClone(t *testing.T) {
+	srv, calls := wordpressPanel(t, 0)
+	a, out := testApp(srv)
+	if err := a.dispatch(context.Background(), []string{"websites", "clone", "acme.example"}); err == nil || !strings.Contains(err.Error(), "--name") {
+		t.Errorf("a clone with no domain: %v", err)
+	}
+	if err := a.dispatch(context.Background(), []string{"websites", "clone", "acme.example", "--name", "shop.example"}); err != nil {
+		t.Fatal(err)
+	}
+	if last := (*calls)[len(*calls)-2]; last.Method != "POST" || last.Path != "/websites/W1/clone" || !reflect.DeepEqual(last.Body, map[string]any{"name": "shop.example"}) {
+		t.Errorf("request = %+v", last)
+	}
+	for _, want := range []string{"Database user shop_cd34_app (mariadb) for shop_cd34_wp: Clone-secret-1234", "WordPress in the clone uses the database copy shop_cd34_wp with the user shop_cd34_app. When the clone runs, the panel changes the site address.\n"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("no %q in:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out.String(), "search engines") {
+		t.Errorf("a clone is not hidden from search engines:\n%s", out)
 	}
 }
 

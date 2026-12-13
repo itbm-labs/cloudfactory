@@ -23,6 +23,7 @@ use App\Services\MailSettings;
 use App\Services\Mesh;
 use App\Services\PanelCertificate;
 use App\Services\PanelUpdates;
+use App\Services\ServerProviders\ProviderServers;
 use App\Services\Storage\StorageServers;
 use App\Validation\Input;
 use Illuminate\Http\JsonResponse;
@@ -81,7 +82,8 @@ class ServerController extends Controller
         unset($data['gvisorPlatform']);
         $answered = Zones::servers()->contains('id', $server->id);
         $nameServers = Zones::nameServers();
-        $server->update(collect($data)->mapWithKeys(fn ($v, $k) => [Str::snake($k) => $v])->all());
+        $apply = fn () => $server->update(collect($data)->mapWithKeys(fn ($v, $k) => [Str::snake($k) => $v])->all());
+        isset($data['name']) && $data['name'] !== $server->name ? ProviderServers::rename($data['name'], $apply) : $apply();
         // A change of the role "dns" or of the name server host name changes the NS records
         // of all zones. A server that does not answer DNS queries now loses its zones.
         if (Zones::nameServers() !== $nameServers) {
@@ -230,13 +232,7 @@ class ServerController extends Controller
             'serverGroupId' => ['sometimes', 'nullable', 'string', 'exists:server_groups,id'],
             'location' => ['sometimes', 'nullable', 'string', 'max:100'],
         ]);
-        $token = 'cfj_'.Str::random(32);
-        JoinToken::create([
-            'token_hash' => hash('sha256', $token),
-            'expires_at' => now()->addDay(),
-            'server_group_id' => $data['serverGroupId'] ?? null,
-            'location' => ($data['location'] ?? '') !== '' ? $data['location'] : null,
-        ]);
+        [$join, $token] = JoinToken::issue(now()->addDay(), $data['serverGroupId'] ?? null, $data['location'] ?? null);
         Audit::record($request, 'Made server join token');
 
         // The new server trusts the CA of the panel by the fingerprint of its root certificate.
@@ -246,7 +242,7 @@ class ServerController extends Controller
 
         return response()->json([
             'token' => $token,
-            'expiresAt' => now()->addDay()->toIso8601String(),
+            'expiresAt' => $join->expires_at->toIso8601String(),
             // R-14: the same signed installation script from GitHub Releases as in the README.
             'command' => 'curl -fsSL '.self::installUrl()." | sh -s -- --join {$token} --panel https://".config('cloudfactory.panel_domain')
                 .($pin ? " --panel-ca-sha256 {$pin}" : ''),
@@ -367,6 +363,10 @@ class ServerController extends Controller
             throw ValidationException::withMessages(['server' => 'This server is a member of a mail cluster. The panel cannot remove a member of a cluster.']);
         }
         StorageServers::refuseRemoval($server);
+        // A server that the panel made at a provider: the provider deletes it first, when the administrator asks.
+        if ($request->boolean('atProvider')) {
+            app(ProviderServers::class)->deleteAtProvider($server, $request);
+        }
         $answered = Zones::servers()->contains('id', $server->id);
         // The tunnels of the server go with it. The other servers then close their side.
         $peers = Mesh::peersOf($server);

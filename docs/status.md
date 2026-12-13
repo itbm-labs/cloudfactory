@@ -88,6 +88,27 @@ one feature. In the list **Where**, put one path on each line.
   - `cli/cmd/cf/servergroups.go`
   - `docs/server-groups.md`
 
+- Servers at cloud providers: an administrator adds an account of a provider on the page **Server providers**, and creates a server there with **Servers > Create at a provider**. The dialog shows only the locations, the server types with 1 GB of memory and 20 GB of disk or more, and the Debian 13 and Ubuntu 26.04 LTS images that the provider offers, with the prices. The panel makes a join token for this server that works one time for 60 minutes, makes cloud-init user data that installs Cloudfactory and joins the panel, and asks the plugin of the provider to create the server. The page **Servers** shows the server as **Creating at Hetzner** until it joins, and as **Did not join** with a link to the console of the provider after 60 minutes. The removal of a server can also delete it at the provider. A plugin offers a provider with `serverProviders` and the trial contract `cf-server-provider/1`. The project has plugins for DigitalOcean (`plugins/server-digitalocean`), Hetzner Cloud (`plugins/server-hetzner`) and Vultr (`plugins/server-vultr`). `cf server-providers`, `cf servers create`, `/v1/server-provider-accounts` and `/v1/provider-servers`. Refer to [installation.md](installation.md#create-a-server-at-a-provider) and [plugins.md](plugins.md#server-providers). Not tested on a real server: the APIs of DigitalOcean, Hetzner Cloud and Vultr (the tests use a fake API of each provider), cloud-init with the user data, and the join of the new server
+
+  Where:
+
+  - `api/app/Services/ServerProviders/Providers.php`
+  - `api/app/Services/ServerProviders/ProviderServers.php`
+  - `api/app/Services/ServerProviders/UserData.php`
+  - `api/app/Http/Controllers/Api/ServerProviderAccountController.php`
+  - `api/app/Http/Controllers/Api/ProviderServerController.php`
+  - `api/app/Console/Commands/CheckProviderServers.php`
+  - `api/routes/api/server-providers.php`
+  - `web/src/api/serverProviders.ts`
+  - `web/src/pages/ServerProvidersPage.tsx`
+  - `web/src/pages/ProviderServers.tsx`
+  - `cli/cmd/cf/serverproviders.go`
+  - `plugins/server-digitalocean`
+  - `plugins/server-hetzner`
+  - `plugins/server-vultr`
+  - `docs/installation.md`
+  - `docs/plugins.md`
+
 - Plans that resellers make for the customers below them. Each plan must fit in the plan of the reseller, and only the customers below the reseller can have it. The reseller or an administrator can delete a plan that nobody has. The mailboxes and the mail storage of all customers below a reseller count against the plan of the reseller, and the plan of each reseller above a customer must allow a switch. Refer to [plans.md](plans.md#plans-of-a-reseller)
 
   Where:
@@ -424,6 +445,24 @@ one feature. In the list **Where**, put one path on each line.
   - `agent/internal/actions/wordpress_staging.go`
   - `web/src/pages/website/WordPressTab.tsx`
 
+- Clone a website to a new domain: a new live website on the same server with the files, a copy of each database, the variables and the cron jobs (off) of its source. A WordPress site of the clone connects to its database copy and gets the address of the clone, and search engines can index it. A staging copy also gets the cron jobs, turned off. A clone and a staging copy get their own key of the panel-only mode, and no static copy, and keep the plan and the limits of the source only when the user can give them. The panel does not change the domains of a multisite network. The action **Clone website**, `cf websites clone` and `/v1/websites/{id}/clone`. Refer to [clones.md](clones.md). Not tested on a real server
+
+  Where:
+
+  - `api/app/Http/Controllers/Api/WebsiteCloneController.php`
+  - `api/app/Services/WebsiteCopy.php`
+  - `web/src/components/CloneWebsiteDialog.tsx`
+  - `cli/cmd/cf/siteclone.go`
+
+- Publish a staging copy to its live site: the files, the uploads and the database of a WordPress staging copy go to the live site, after a restore point of the live site. wp-config.php of the live site stays. The agent replaces the addresses of the copy, keeps the value of `blog_public` and the object cache of the live site, and checks the live site. When a step fails, the agent puts back the restore point. **Roll back** on the live site undoes the publish. The **WordPress** tab of the copy, `cf wordpress publish` and `/v1/websites/{id}/wordpress/publish`. Refer to [wordpress.md](wordpress.md#publish-a-staging-copy). Not tested on a real server
+
+  Where:
+
+  - `api/app/Services/WordPressPublish.php`
+  - `agent/internal/actions/wordpress_publish.go`
+  - `web/src/pages/website/PublishCard.tsx`
+  - `cli/cmd/cf/wordpress.go`
+
 - WordPress object cache: the plugin Redis Object Cache with a Valkey database of the website, which the panel makes and removes. A staging copy gets its own Valkey database. The **WordPress** tab, `cf wordpress object-cache` and `/v1/websites/{id}/wordpress`. Refer to [wordpress.md](wordpress.md#object-cache). Not tested on a real server
 
   Where:
@@ -702,12 +741,13 @@ one feature. In the list **Where**, put one path on each line.
   - `cli/cmd/cf/apps.go`
   - [apps.md](apps.md)
 
-- App packs of Cloudfactory: app packs in `plugins/packs` that an administrator installs with no change. Joomla 6.2.2 with FrankenPHP or Apache + PHP-FPM, PHP 8.4 or 8.5, and MariaDB or PostgreSQL: the command-line installer of Joomla makes the tables, the first administrator and a public directory with only the entry files, and a cron job runs the scheduled tasks of Joomla. Nextcloud 35.0.3 with Apache + PHP-FPM, PHP 8.4 or 8.5, and MariaDB or PostgreSQL: `occ maintenance:install` reads the passwords from stdin and keeps the data in `/app/data`, outside the document root. The setup sets the trusted domains, the address of the website, the edge proxy and the background jobs, and a cron job runs `cron.php` each 5 minutes. The tests of the agent and of the panel read each app pack of Cloudfactory. Tested outside a container with PHP 8.4 and PostgreSQL 16: the install of Joomla, and the install of Nextcloud with the built-in server of PHP. Not done yet: the release does not sign the app packs, so an administrator signs them with an own key. Not tested on a real server: the installs with MariaDB, Nextcloud with Apache + PHP-FPM, and the installs in a gVisor container (refer to [packs.md](packs.md#the-app-packs-of-cloudfactory))
+- App packs of Cloudfactory: app packs in `plugins/packs` that an administrator installs with no change. Joomla 6.2.2 with FrankenPHP or Apache + PHP-FPM, PHP 8.4 or 8.5, and MariaDB or PostgreSQL: the command-line installer of Joomla reads the passwords from stdin and makes the tables, the first administrator and a public directory with only the entry files and links, and a cron job runs the scheduled tasks of Joomla. Nextcloud 35.0.3 with Apache + PHP-FPM, PHP 8.4 or 8.5, and MariaDB or PostgreSQL: `occ maintenance:install` reads the passwords from stdin and keeps the data in `/app/data`, outside the document root. The setup sets the trusted domains, the address of the website, the edge proxy and the background jobs, and a cron job runs `cron.php` each 5 minutes. Uptime Kuma 2.5.13 with Node.js 24, 22 or 26, and SQLite or MariaDB: the build installs the dependencies from the lock file and compiles SQLite from its source, and the setup makes the first administrator through Socket.IO and sets the address, Trust Proxy and the time zone. The tests of the agent and of the panel read each app pack of Cloudfactory. Tested in the runtime images of the repository with Docker, PHP 8.4, MariaDB 12.3 and PostgreSQL 18, with the database statements of the panel: Joomla with both runtimes and both engines, Nextcloud with both engines, and Uptime Kuma with Node.js 24, 22 and 26 with SQLite, and with Node.js 24 with MariaDB. The Apache image makes the addresses of its own redirects with `https` and with no port, so the redirects of `.htaccess` files, for example the CalDAV and CardDAV addresses of Nextcloud, go to `https://DOMAIN/` and not to `http://DOMAIN:8080/`. Not done yet: the release does not sign the app packs, so an administrator signs them with an own key. Not tested on a real server: PHP 8.5, the PECL extensions redis and imagick with the apps, and the installs in a gVisor container with podman (refer to [packs.md](packs.md#the-app-packs-of-cloudfactory))
 
   Where:
 
   - `plugins/packs/joomla`
   - `plugins/packs/nextcloud`
+  - `plugins/packs/uptime-kuma`
   - `agent/internal/packs/cloudfactory_apps_test.go`
   - `api/tests/Feature/AppPacksOfCloudfactoryTest.php`
 
@@ -942,7 +982,7 @@ one feature. In the list **Where**, put one path on each line.
 
 - **WordPress**: WP-CLI commands that need a terminal, such as `wp shell` and `wp db cli`, do not run. The restore point has the database only when the database is in a MariaDB server of the customer on the same server. In a staging copy of a multisite network, the panel does not change the domains of the sites of the network. Nobody has tested WP-CLI in a gVisor container on a real server yet.
 
-- **Staging copy**: A staging copy gets its own copies of the databases. The panel changes the database settings only of a WordPress site. A different application keeps the database settings of the original website, so it uses the live databases until the owner changes its configuration.
+- **Staging copy**: A staging copy gets its own copies of the databases. The panel changes the database settings only of a WordPress site. A different application keeps the database settings of the original website, so it uses the live databases until the owner changes its configuration. Only a WordPress staging copy can go to its live site: not done yet for a website with no WordPress. The restore point of a publish does not have the uploads, so a roll back does not remove the uploads of the copy.
 
 - **Restore of a full website**: A restore of the full website restores only the databases in the database servers on the server of the website. Restore a database on a different server from the backup of that server. A database that the website does not have now is not in the restore: make the database first, then restore it.
 

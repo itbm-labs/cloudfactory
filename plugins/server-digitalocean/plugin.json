@@ -1,0 +1,24 @@
+{
+  "schema": 1,
+  "slug": "server-digitalocean",
+  "name": "DigitalOcean servers",
+  "version": "1.0.0",
+  "publisher": "Cloudfactory",
+  "description": "Creates Droplets at DigitalOcean with the DigitalOcean API. Each new Droplet installs Cloudfactory with cloud-init and joins the panel.",
+  "scopes": [],
+  "serverProviders": [
+    {
+      "id": "digitalocean",
+      "name": "DigitalOcean",
+      "path": "/servers/digitalocean",
+      "credentials": [
+        {
+          "id": "apiToken",
+          "label": "API token",
+          "secret": true,
+          "hint": "A personal access token with full access, or with the custom scopes droplet:create, droplet:read, droplet:delete, regions:read, sizes:read, image:read, ssh_key:read, tag:create and tag:read."
+        }
+      ]
+    }
+  ]
+}

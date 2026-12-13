@@ -22,6 +22,8 @@ A plugin can do these things:
 - Add commands to the `cf` CLI. `cf NAME` runs the program `cf-NAME`.
 - Send DNS zones to an external DNS provider, for example Cloudflare. Refer to
   [DNS providers](#dns-providers).
+- Create servers at a cloud provider, for example Hetzner Cloud. Refer to
+  [Server providers](#server-providers).
 
 A plugin cannot do these things:
 
@@ -32,9 +34,9 @@ A plugin cannot do these things:
   `plugins:write`. With these scopes, a plugin could make tokens, take a user account or
   change its own access.
 - Read the password of the backup repository or the private key of a mailbox, make a join
-  token for a server, make a tunnel, or change the tunnel key of a server. The panel refuses
-  these requests from the token of a plugin, with all scopes, and from the token of a page or
-  an action.
+  token for a server, make a tunnel, change the tunnel key of a server, or create or delete a
+  server at a cloud provider. The panel refuses these requests from the token of a plugin, with
+  all scopes, and from the token of a page or an action.
 - Get an event or a before hook when it does not have the scope to read that data. See
   [Events](#events) and [Before hooks](#before-hooks).
 
@@ -98,6 +100,7 @@ A plugin cannot do these things:
 | `hooks` | Up to 20 before hooks. `event` is a hook of the table in [Before hooks](#before-hooks). `onError` is `allow` (the default) or `refuse`. |
 | `commands` | Up to 20 commands. The panel shows them only as information. |
 | `dnsProviders` | Up to 10 external DNS providers. Refer to [DNS providers](#dns-providers). |
+| `serverProviders` | Up to 10 cloud providers of new servers. Refer to [Server providers](#server-providers). |
 | `image` | Optional. `ref` is the image with a tag. `digest` is its `sha256:` digest, with 64 hexadecimal digits. `port` is the port of the program in the container, 1024 to 65535 (default 8080). |
 
 Each path starts with `/`. A path cannot have `..`, a query or a fragment. The paths are
@@ -279,7 +282,7 @@ only some changes. Their data is the same as the data of `audit.recorded`.
 
 | Event | Audit action |
 | ----- | ------------ |
-| `website.created`, `website.changed`, `website.removed` | Created website, Made preview, Changed website, Removed website, Removed preview |
+| `website.created`, `website.changed`, `website.removed` | Created website, Made preview, Cloned website, Changed website, Removed website, Removed preview |
 | `domain.added`, `domain.verified`, `domain.removed` | Added domain, Verified domain, Removed domain |
 | `database.created`, `database.removed` | Created database, Removed database |
 | `backup.started`, `restore.started` | Backed up website, Restored from backup |
@@ -347,8 +350,9 @@ that you received before.
 
 ### Addresses that the panel refuses
 
-These rules apply to each request to a plugin: the webhook, the actions and the before hooks.
-The panel resolves the host name one time, and connects to the address that it checked. It refuses these addresses:
+These rules apply to each request to a plugin: the webhook, the actions, the before hooks, and
+the requests to DNS providers and server providers. The panel resolves the host name one time,
+and connects to the address that it checked. It refuses these addresses:
 
 - the loopback interface, except in the developer mode,
 - link-local addresses, which include the private service address `169.254.77.1` and the
@@ -685,6 +689,394 @@ When a zone moves from the DNS servers of the panel to a provider, the DNS serve
 continue to answer for the zone. This is the handover. The handover stops two days after the
 public DNS stops showing the name servers of the panel for the domain. Thus the domain
 continues to work while the new name servers go through the DNS.
+
+## Server providers
+
+A plugin can create servers at a cloud provider, for example Hetzner Cloud. An administrator
+selects the account, the location, the server type and the image in the panel. Then the panel
+does these steps:
+
+1. It makes a join token for the new server. The token works one time, for 60 minutes.
+2. It makes the cloud-init user data. The user data is a shell script that installs
+   Cloudfactory and joins the panel with the token.
+3. It sends `create` to the plugin. The plugin makes the server at the provider with the user
+   data.
+4. It asks the plugin for the state of the server each minute, until the agent of the server
+   joins the panel.
+
+The panel keeps the record of each server. The plugin keeps no data. For the steps in the
+panel, refer to [installation.md](installation.md#create-a-server-at-a-provider).
+
+The project has plugins for these providers. They have no dependencies. Use one as a start for
+a different provider.
+
+- [DigitalOcean](../plugins/server-digitalocean/README.md)
+- [Hetzner Cloud](../plugins/server-hetzner/README.md)
+- [Vultr](../plugins/server-vultr/README.md)
+
+Only administrators use the server providers. A team member of an administrator needs the
+scope `servers:read` to see the accounts and the new servers. The scope `servers:write` is
+necessary to add, change or remove an account, to read the catalogue, and to create or remove
+a server.
+
+### The manifest of a server provider
+
+```json
+"serverProviders": [
+  {
+    "id": "hetzner",
+    "name": "Hetzner",
+    "path": "/servers/hetzner",
+    "credentials": [
+      { "id": "apiToken", "label": "API token", "secret": true, "hint": "An API token of the Hetzner Cloud project for the new servers, with the permission Read & Write." },
+      { "id": "projectId", "label": "Project ID", "optional": true }
+    ]
+  }
+]
+```
+
+| Key | Rule |
+| --- | ---- |
+| `id` | Lower-case letters, digits and `-`. 1 to 40 characters. Unique in the manifest. |
+| `name` | The name that users see, for example in **Creating at Hetzner**. Up to 40 characters. |
+| `path` | The path that gets the requests of the provider. |
+| `credentials` | Up to 10 fields that the administrator fills in to add an account. `id` has letters and digits, and starts with a letter. `label` has up to 60 characters. `hint` has up to 200 characters. |
+
+A field with `"secret": true` is a secret, for example an API token. The panel keeps all the
+credentials encrypted. It never shows a secret again. It shows the other fields to the
+administrators. A field with `"optional": true` can be empty.
+
+The panel refuses an upgrade that removes a provider that server provider accounts use. It
+also refuses to remove a plugin while server provider accounts use it. Remove the accounts
+first.
+
+A server provider needs no scope, because the panel sends the data in the request. The plugin
+does not use the API of the panel.
+
+### The contract cf-server-provider/1 (trial)
+
+The contract is a trial. It can change in a later release.
+
+The panel sends `POST` to the path of the provider, with the headers of an event (refer to
+[The request](#the-request)). `Cloudfactory-Event` is `server.provider`. Check the signature
+of each request (refer to [Check the signature](#check-the-signature)).
+
+```json
+{
+  "id": "01jefq6m2w8r4c0vk3t5y7z9ab",
+  "contract": "cf-server-provider/1",
+  "provider": "hetzner",
+  "operation": "create",
+  "credentials": { "apiToken": "...", "projectId": "1234567" },
+  "server": {
+    "reference": "01jefq6kz0d3x5n7p9r1t3v5w7",
+    "name": "web-4",
+    "location": "nbg1",
+    "serverType": "cx32",
+    "image": "debian-13",
+    "sshKeys": ["4711001"],
+    "userData": "#!/bin/sh\n# Cloudfactory: installs Cloudfactory on this server and joins the panel ..."
+  },
+  "createdAt": "2026-12-06T10:42:07+00:00"
+}
+```
+
+The panel sends each request one time, with a new `id`. Refuse a request with an `id` that you
+received before. The panel does not try again in the same request. Refer to
+[The attempts of the panel for a server](#the-attempts-of-the-panel-for-a-server).
+
+`credentials` has the values of the fields of the manifest. An optional field with no value is
+not in the object.
+
+| Operation | `server` | Time | Answer |
+| --------- | -------- | ---- | ------ |
+| `verify` | `null` | 15 s | `{"account": "Example Ltd"}`. `account` is a name for the account at the provider, or `null`. |
+| `catalogue` | `null` | 30 s | The locations, the server types, the images and the SSH keys of the account. |
+| `create` | `{"reference", "name", "location", "serverType", "image", "sshKeys", "userData"}` | 30 s | `{"server": {...}}`: the new server. |
+| `status` | `{"reference", "id"}` | 15 s | `{"server": {...}}`, or `{"server": null}` when the provider does not have the server. |
+| `remove` | `{"reference", "id"}` | 30 s | `{}`. The server is not at the provider now, or the provider deletes it. |
+
+`reference` is the ID of the server in the panel: 26 lower-case letters and digits (a ULID).
+`id` is the ID of the server at the provider, or `null` when the panel does not know it.
+
+The answers of `create` and `status` give a server with these keys:
+
+| Key | Value |
+| --- | ----- |
+| `id` | The ID of the server at the provider. |
+| `state` | `starting`, `running`, `off`, `removing` or `unknown`. The panel makes each other value `unknown`. |
+| `addresses` | The public IP addresses of the server. The panel keeps up to 8 valid addresses. It ignores `0.0.0.0` and `::`. |
+| `consoleUrl` | Optional. A link to the server in the console of the provider. The panel keeps the link only when it starts with `https://` and has up to 300 characters. |
+
+An ID at the provider has letters, digits, `.`, `_`, `:` and `-`, with 1 to 100 characters.
+This applies to the IDs of servers, locations, server types, images and SSH keys. An integer ID
+is also correct. The panel makes it a string. The panel ignores the keys that the contract does
+not have.
+
+#### The operation verify
+
+The panel sends `verify` when an administrator adds an account or changes its credentials.
+Check the credentials with a request to the provider that does not change data.
+
+```json
+{ "account": null }
+```
+
+When `verify` fails, the panel does not keep the credentials. It shows the error under the last
+field of the credentials. The panel keeps up to 100 characters of `account`, and shows them
+under the name of the account.
+
+#### The operation catalogue
+
+The dialog **Create a server at a provider** shows only the choices of the catalogue of the
+selected account. The panel sends `catalogue` when it does not keep a catalogue of the account.
+The panel also uses the catalogue to check the choices of `create`.
+
+```json
+{
+  "currency": "EUR",
+  "locations": [
+    { "id": "nbg1", "name": "Nuremberg", "country": "DE" },
+    { "id": "hel1", "name": "Helsinki", "country": "FI" }
+  ],
+  "serverTypes": [
+    {
+      "id": "cx32",
+      "name": "CX32",
+      "cpus": 4,
+      "memoryBytes": 8589934592,
+      "diskBytes": 85899345920,
+      "architecture": "x86-64",
+      "locations": ["nbg1", "hel1"],
+      "prices": [
+        { "location": "nbg1", "monthly": 6.8, "hourly": 0.0109 },
+        { "location": "hel1", "monthly": 6.8, "hourly": 0.0109 }
+      ]
+    }
+  ],
+  "images": [
+    { "id": "debian-13", "name": "Debian 13", "os": "debian", "version": "13", "architectures": ["x86-64", "arm64"] }
+  ],
+  "sshKeys": [
+    { "id": "4711001", "name": "Admin laptop", "fingerprint": "b7:2f:4e:91:0c:5a:66:d3:18:a2:7b:e0:39:c4:f1:85" }
+  ]
+}
+```
+
+The four lists are necessary. A list can be empty. Without a list, the panel shows "The plugin
+of Hetzner gave no catalogue."
+
+| Key | Rule |
+| --- | ---- |
+| `currency` | The currency of the prices: three capital letters (ISO 4217), or `null`. |
+| `locations` | `id`, `name` and `country`. `country` is a code of two letters (ISO 3166-1), or `null`. |
+| `serverTypes` | `id`, `name`, `cpus`, `memoryBytes`, `diskBytes`, `architecture`, `locations` and `prices`. `cpus`, `memoryBytes` and `diskBytes` are integers. `diskBytes` is `0` when the provider does not give the size of the disk. `architecture` is `x86-64` or `arm64`. `locations` has the IDs of the locations that offer the type. |
+| `serverTypes[].prices` | Optional. Each price has `location` (the ID of a location, or `null` for all locations), `monthly` and `hourly`. `monthly` is a number from 0 to 1 000 000. `hourly` is a number, or `null`. |
+| `images` | `id`, `name`, `os`, `version` and `architectures`. `os` is the name of the system in lower-case letters, for example `debian` or `ubuntu`. `version` has digits and dots, for example `13` or `26.04`. `architectures` has `x86-64`, `arm64` or the two values. |
+| `sshKeys` | `id`, `name` and `fingerprint`. `fingerprint` can be `null`. |
+
+The panel ignores these entries:
+
+- A server type with less than 1 GB of memory (1 073 741 824 bytes), or with a disk of less
+  than 20 GB (21 474 836 480 bytes). A disk of `0` is correct.
+- A server type with a different architecture, or with no location of the list `locations`.
+- An image of a system that the installation script does not support. Only Debian 13 (`debian`
+  and `13`) and Ubuntu 26.04 LTS (`ubuntu` and `26.04`) are correct.
+- An image with no architecture of the panel.
+- A price for a location that is not in the list `locations`.
+- An entry with an ID that is not correct, and an entry with the ID of an earlier entry.
+
+The panel keeps the first 100 locations, 500 server types, 100 prices for each type, 500 images
+and 100 SSH keys. It keeps up to 100 characters of each name. An entry with no name gets its
+ID as its name. The panel puts the server types in the order of their lowest price, and the
+types with no price at the end.
+
+Give the price of the server type only, with no tax. The dialog tells the administrator that
+the provider can charge more, for example for an IPv4 address.
+
+The panel keeps the catalogue for 10 minutes. **Try again** in the dialog asks the plugin
+again. In the API, use `GET /v1/server-provider-accounts/{id}/catalogue?fresh=1`. A change of
+the credentials removes the catalogue that the panel keeps.
+
+#### The operation create
+
+The panel sends `create` one time for each server. Do these steps:
+
+1. Look for a server with the reference at the provider. If the server exists, give that
+   server. Do not make a second server.
+2. Make the server with `name`, `location`, `serverType`, `image` and `sshKeys`. Use `name` as
+   the name of the server at the provider.
+3. Give `userData` to the provider as the cloud-init user data. Do not change the script.
+   Encode it when the provider needs it, for example in Base64.
+4. Keep the reference with the server at the provider, for example in a label or a tag. Then
+   `status` and `remove` can find the server with no ID.
+5. Give the server a public IP address. The new server connects to the panel on port 443, and
+   the panel connects to the agent on port 7443.
+6. Start the server.
+7. Give the server in the answer. Do not wait until the server runs.
+
+```json
+{
+  "server": {
+    "id": "61822743",
+    "state": "starting",
+    "addresses": ["203.0.113.143", "2001:db8:4b2e::1"],
+    "consoleUrl": "https://console.hetzner.com/projects/1234567/servers/61822743/overview"
+  }
+}
+```
+
+`sshKeys` has the IDs of SSH keys from the catalogue, or no ID. With no SSH key, some providers
+make a root password. Do not give it to the panel.
+
+The status of the answer tells the panel if the provider made a server:
+
+| Answer to `create` | What the panel does |
+| ------------------ | ------------------- |
+| A status from 200 to 299 with a correct server | It keeps the ID, the state, the addresses and the console link. The server waits for its agent. |
+| 400, 401, 403, 404, 413 or 422 | The provider made no server. The panel removes the record of the server and its join token. It shows the error in the dialog. |
+| No request, because the host name of the plugin has no address or the panel refuses the address | The provider made no server. The panel removes the record and the token, and shows "The panel cannot connect to the address of the plugin of Hetzner. The log of the panel has the details." |
+| A different status, for example 409, 429, 500 or 502, no answer in 30 seconds, or no correct server | The panel does not know if the provider made a server. It keeps the record and shows a warning. One minute later, it sends `status` with the reference and no ID. |
+
+Answer with 422 only when you are sure that the provider made no server. When the provider does
+not answer, answer with 502.
+
+#### The operation status
+
+The panel sends `status` for each server that waits for its agent. When `id` is `null`, find
+the server by its reference.
+
+```json
+{ "server": { "id": "61822743", "state": "running", "addresses": ["203.0.113.143", "2001:db8:4b2e::1"], "consoleUrl": "https://console.hetzner.com/projects/1234567/servers/61822743/overview" } }
+```
+
+Give `{"server": null}` when the provider does not have the server. Also give `null` when the
+server with the ID does not have the reference. An answer with no `server` is an error.
+
+#### The operation remove
+
+The panel sends `remove` when an administrator removes a server and selects
+**Also delete the server at Hetzner**. Delete the server, and answer with `{}`.
+
+- When the provider does not have the server, answer with `{}`.
+- When `id` is `null`, delete each server with the reference.
+- Do not delete a server that does not have the reference. Give an error.
+- Do not wait until the provider has deleted the server.
+
+For a server that did not join, the panel stops the join token before it sends `remove`. Thus
+no agent can join while the provider deletes the server. When `remove` fails, the panel shows
+the error and keeps the server. A server that did not join then has the state `failed`, because
+its token does not work now.
+
+### Errors of a server provider
+
+To refuse an operation, answer with a status from 400 to 599 and a JSON body:
+
+```json
+{ "error": "Hetzner refused the API token. Make a token with the permission Read & Write in the project of the new servers." }
+```
+
+The panel shows `error` to the administrator, with up to 300 characters. Write it for the
+administrator. Do not put a secret, a token or the user data in it. When the answer has no
+`error`, the panel shows "The plugin of Hetzner did not answer. Try again later." The panel
+writes the details to its log, and never shows the address of the plugin. The log never gets
+the request, because the request has the credentials and the user data.
+
+For `create`, the status of the error tells the panel if the provider made a server. Refer to
+[The operation create](#the-operation-create).
+
+### The attempts of the panel for a server
+
+| Operation | When the panel sends it | When it fails |
+| --------- | ----------------------- | ------------- |
+| `verify` | An administrator adds an account, or changes its credentials. | The panel does not keep the credentials. |
+| `catalogue` | The dialog needs the catalogue of an account, and the panel does not keep it. The panel keeps the answer for 10 minutes. | The dialog shows the error and **Try again**. |
+| `create` | An administrator creates a server. | Refer to [The operation create](#the-operation-create). |
+| `status` | Each minute, for each server that waits for its agent. | The panel shows a warning, and asks again one minute later. |
+| `remove` | An administrator removes a server, and selects **Also delete the server at Hetzner**. | The panel shows the error, and keeps the server. A server that did not join gets the state `failed`. |
+
+The command `cloudfactory:check-provider-servers` sends `status`. The scheduler of the panel
+runs it each minute. Each run checks up to 100 servers, and each server at most one time in 50
+seconds. The panel stops sending `status` when the server joins or fails.
+
+The record of a server has one of these states:
+
+| State | Meaning |
+| ----- | ------- |
+| `creating` | The panel sent `create`, and has no ID at the provider yet. |
+| `joining` | The provider has the server. The panel waits for its agent. |
+| `joined` | The agent joined the panel with the token. The record goes with the server. |
+| `failed` | The server did not join. Its join token does not work now. |
+
+The answer to `status` can change the state:
+
+- A server: the panel keeps the state, the addresses and the console link, and removes a
+  warning. The state is `joining`.
+- `{"server": null}`, and the panel has no ID: for 5 minutes after `create`, the panel waits.
+  After that, the server fails with "Hetzner did not make the server. Delete it here, and try
+  again."
+- `{"server": null}`, and the panel has the ID: the server fails with "The server is not at
+  Hetzner now. Somebody deleted it there."
+
+60 minutes after `create`, a server that did not join fails. The panel stops its join token. The
+server continues to run at the provider. The panel does not delete it.
+
+A server also fails at once when its agent tries to join, but the panel has a different server
+with its name now. The agent does not try again. The error is "The server tried to join, but
+the panel has a different server with the name web-4 now. Remove the server, and create it
+again with a different name."
+
+### Security of a server provider
+
+- The panel keeps the credentials of an account encrypted. The API never gives a secret back.
+  Only the plugin of the provider gets the credentials, in a signed request.
+- The user data has the join token of the new server. Only the plugin, the provider and the new
+  server get it:
+  - The panel keeps only the SHA-256 hash of the token. The panel never puts the token or the
+    user data in a log entry, a stack trace, a queued job, the cache or the delivery list of a
+    plugin. The API never gives them.
+  - The token works one time, for 60 minutes. When the server fails, or when an administrator
+    removes it, the token stops at once.
+  - The token stays in the user data after `create`. The metadata service of the provider
+    gives the user data to the server for the life of the server. Some providers also show
+    the user data in their console, for example Vultr. On the server, cloud-init keeps copies
+    in `/var/lib/cloud/instance/`, which only root can read. This is acceptable, because the
+    token has no use after the join or after 60 minutes. The websites on the server cannot
+    connect to the metadata service: the firewall refuses link-local addresses. Refer to
+    [Connections from the websites](installation.md#connections-from-the-websites).
+  - A machine that joins with the token gets the name and the roles that the administrator
+    selected, and the group and the location of the token. The panel ignores the name and the
+    roles of the join request.
+- Give the plugin of a server provider an address with `https://`. The requests have the
+  credentials and the user data with the join token. The developer mode permits an address with
+  `http://` (refer to [The developer mode](#the-developer-mode)). Use such an address only for
+  tests with a fake provider, not with a real account.
+- Send the user data only to the provider. Do not keep it, and do not write it to a log.
+  Remove the API token, the user data and each join token (`cfj_...`) from each error text and
+  from your log.
+- A person with the token can join a different machine in place of the new server, until the
+  agent of the server uses the token. Thus install a plugin of a server provider only from a
+  publisher that you trust, and keep the account at the provider safe.
+- The API token at the provider controls all the servers of its project or account. Tell the
+  administrator to use a project only for the servers of the panel. Delete only a server with
+  the reference of the panel.
+- Do not give a root password to the panel. The panel keeps only the keys of the contract.
+- Do not use a credential as an address. If your plugin must connect to an address from a
+  credential, obey the rules of
+  [Zones at an external DNS provider](security.md#zones-at-an-external-dns-provider).
+- The panel reads each answer only as data, and checks each value before it keeps it. It
+  refuses the same addresses as for an event (refer to
+  [Addresses that the panel refuses](#addresses-that-the-panel-refuses)). It does not follow a
+  redirect, and it reads up to 256 KB of an answer.
+- The token of a plugin cannot add, change or remove an account, read the catalogue, or create
+  or remove a server. The panel answers "A plugin cannot make this request." Thus a plugin
+  cannot get a join token in this way.
+- The provider charges for a new server from `create`, also when the server does not join. At
+  most 10 new servers that did not join can count at the same time. A server counts from
+  `create` until it joins, until the provider deletes it at the request of the panel, or until
+  60 minutes after `create`. A server that an administrator removes only from the panel
+  continues to count for this time, because it continues to run at the provider. The API also
+  accepts only 10 requests to create a server in one minute from each user.
 
 ## Security
 

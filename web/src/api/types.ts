@@ -276,6 +276,10 @@ export interface Website {
   lastChange: LastChange;
   /** A staging copy points to its source website (FR-205). */
   stagingOf?: string;
+  /** A clone points to its source website. The source can be removed. */
+  clonedFrom?: string;
+  /** The panel could not make this staging copy or clone. It cannot try again. */
+  copyFailed?: boolean;
   /** A preview website points to its pull request and to the website of the Git source. */
   previewOf?: PreviewOf;
   managedByTerraform: boolean;
@@ -1764,7 +1768,8 @@ export interface WordPressSite {
   autoUpdates: WordPressAutoUpdates;
   lastUpdate: WordPressUpdate | null;
   /** The files with no uploads, and the database, from before the last update. */
-  restorePoint: { at: string; version: string | null; database: boolean } | null;
+  /** publishedFrom: the staging copy whose publish saved the restore point. */
+  restorePoint: { at: string; version: string | null; database: boolean; publishedFrom?: string } | null;
   error: string | null;
 }
 

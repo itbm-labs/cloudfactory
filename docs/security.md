@@ -1293,6 +1293,7 @@ each row of each table.
 | Private key, client secret and webhook secret of the GitHub App | Encrypted with `APP_KEY`. The API does not show them. |
 | Installation tokens of the GitHub App | A token of a deploy goes only into the request to the agent. The other tokens are encrypted with `APP_KEY` in the cache (the table `cache` by default), for a maximum of 55 minutes. |
 | GitHub user tokens of a connection | Not kept. The panel revokes the token after the check. |
+| Credentials of server provider accounts | Encrypted with `APP_KEY`. The API never gives a secret back. Only the plugin of the provider gets them, in a signed request. |
 | restic repository passwords, one for each server | Encrypted with `APP_KEY`. The panel sends a password only to its server. Only an administrator can show the passwords, and the audit log records each view. |
 | TOTP secret of a user | Encrypted with `APP_KEY`. A secret that is not set up yet is encrypted in the cache. |
 | Job data, which can hold database passwords for the agent | Encrypted with `APP_KEY`. The panel removes the passwords when the job is complete. |
@@ -1865,6 +1866,12 @@ agent or to the root helper.
   and the panel removes the environment from the payload when the job is complete. The host
   name is on its own domain (`plugins.` and the panel domain by default), and the panel refuses
   a host name that a website, a domain or a plugin has.
+- **Server providers.** A plugin of a server provider gets the credentials of the account at
+  the provider, and the cloud-init user data of each new server with its join token. The token
+  works one time, for 60 minutes. The panel keeps the credentials encrypted, and keeps only the
+  hash of the token. It never writes the token or the user data to its log, and the API never
+  gives them. The token of a plugin cannot create a server. Refer to
+  [plugins.md](plugins.md#security-of-a-server-provider).
 - **CORS.** The API accepts browser calls from the origins of the plugins with pages. The API
   sends no cookies (`supports_credentials` is false), so a call needs a token.
 
@@ -1882,6 +1889,10 @@ What the boundary does not protect:
 - A plugin with a before hook can stop the changes of its hook, for all users. A plugin that is
   slow makes each of these changes up to 5 seconds slower. A hook with `"onError": "refuse"`
   stops the changes while the plugin is down. Turn off the plugin to remove its hooks.
+- A plugin of a server provider can use the join token of a new server until the agent of the
+  server uses it. Thus the plugin can join a different machine in place of the server. It can
+  also do all that the API token of the account at the provider permits. Install such a plugin
+  only from a publisher that you trust.
 
 ## Packs
 

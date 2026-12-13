@@ -87,6 +87,20 @@ export const setDebug = (websiteId: string, debug: boolean) =>
 export const setObjectCache = (websiteId: string, objectCache: boolean) =>
   call(() => live.request<{ wordpress: WordPressSite; job: live.ApiJob }>("PATCH", base(websiteId), { objectCache })).then((r) => track(r.job));
 
+/** The parts of a staging copy that go to its live site. The uploads go only with the files. */
+export interface StagingPublish {
+  files: boolean;
+  uploads: boolean;
+  database: boolean;
+}
+
+/**
+ * Publishes the WordPress site of a staging copy to its live site, after a restore point of the
+ * live site (docs/wordpress.md#publish-a-staging-copy). The job is a job of the live site.
+ */
+export const publishStagingCopy = (websiteId: string, input: StagingPublish) =>
+  call(() => live.request<{ job: live.ApiJob; liveWebsiteId: string }>("POST", `${base(websiteId)}/publish`, input)).then((r) => track(r.job));
+
 /** The IP addresses and ranges that open wp-admin. An empty list opens it to all addresses. */
 export const setAdminAllow = (websiteId: string, allow: string[]): Promise<WebsiteSecurity> =>
   setSecurity(websiteId, { wordpressAdmin: { allow } });

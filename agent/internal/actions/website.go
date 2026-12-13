@@ -570,9 +570,9 @@ func (d *Deps) CreateWebsite(req *agentv1.WebsiteRequest) (jobs.Job, error) {
 				d.writeDefaultPage(ctx, w, req.GetDefaultPage())
 				return nil
 			}
-			// A staging copy (FR-205) starts with the files of the source website. CF-05: the
-			// source user reads and the new user writes, so root never follows a link that a
-			// tenant made.
+			// A staging copy (FR-205) or a clone starts with the files of the source website.
+			// CF-05: the source user reads and the new user writes, so root never follows a link
+			// that a tenant made.
 			from := d.Host.AppDir(req.GetCopyFromUnixUser())
 			to := d.Host.AppDir(user)
 			if err := d.Run.Pipe(ctx,

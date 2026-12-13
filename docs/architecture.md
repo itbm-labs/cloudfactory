@@ -2599,11 +2599,13 @@ the copy never connects to the live database.
 When the copy runs, the panel sends the job `StageWordPress`:
 
 1. **Replace the site address.** The agent reads the options `home` and `siteurl` in the
-   database copy. For each host of the live site, it runs
+   database copy. For each host of the live site, the longest host first, it runs
    `wp search-replace //<live host> //<copy host>` on all the tables with the table prefix,
    apart from the column `guid`. It does this again with `\/\/`, for the addresses in JSON.
-   When `wp-config.php` sets `WP_HOME` or `WP_SITEURL` to the live address, the agent
-   changes the constant.
+   WP-CLI does this plain replace in SQL, so it is fast. It does not see where a host ends:
+   the replace of `acme.example` also changes `acme.example.net`. When `wp-config.php` sets
+   `WP_HOME` or `WP_SITEURL` to a live address, the agent changes the constant. The agent
+   does not change the domains of a multisite network.
 2. **Hide from search engines.** `wp option update blog_public 0`. The agent also sets the
    constant `WP_ENVIRONMENT_TYPE` to `staging`, so that plugins can see that the site is a
    copy.
@@ -2613,6 +2615,81 @@ The copy has its own record of the site, with the status `copying` until the job
 complete. The automatic updates of the copy are off. When `StageWordPress` fails, the copy
 still uses its database copy: the **WordPress** tab shows the error, and the owner can use
 WP-CLI.
+
+A clone of a website (`WebsiteCopy`, refer to [clones.md](clones.md)) gets the same two jobs.
+The job `StageWordPress` of a clone has the field `clone`: the agent does not do the step
+**Hide from search engines**, because a clone is a live site. For a clone, the agent runs one
+`wp search-replace --regex` for all the hosts in place of the plain replace. The host must end
+where the name ends, so the replace of `acme.example` does not change `acme.example.net` or
+`acme.example.org`, also when the clone is `acme.example.org`. The replace is the same when
+the job runs again. WP-CLI does this replace in PHP, row by row, so it can take more than an
+hour for a large database: the command has a limit of 150 minutes, and the job is long. A
+staging copy gets the same replace only when its address starts with a live host. An older agent ignores the
+field, so the panel clones a WordPress site only when the agent reports the function
+`wordpress-clone`. The clone keeps the automatic updates of its source.
+
+`WebsiteCopy` gives a staging copy and a clone the plan and the limits that the user can give.
+Only an administrator, or the reseller of the customer, gives a plan that is not the plan of
+the customer, and only an administrator gives limits. Else the copy gets the plan of the
+customer with its limits, as a new website does.
+
+Until its job `CreateWebsite` succeeds, a staging copy or a clone cannot be made again: that
+job has the passwords of the database copies, which the panel does not keep. The column
+`copy_pending` of the website keeps this state, because the jobs of a server go with the
+server. The field `copyFailed` of the website tells the web panel. After that job, the copy
+is a usual website. While that job runs, the panel does not delete the source (also with a
+stack prune), move it or transfer it. The copy and its job are made in one transaction, which
+first locks the customer of the source (`WebsiteTransfer::lockCustomerOf`).
+
+`WebsiteCopy::check` refuses a copy of a source that is not ready: a source that starts, a
+copy that the panel has not made, a WordPress site with a job, a restore from a backup, a
+preview, or a source that the panel removes. For a user who is not an administrator, it also refuses a copy with a
+different plan that cannot use the server of the source, and a source whose files use more
+disk than the plan of the copy gives. While the copy job runs, the WordPress tools, WP-CLI
+and the restore from a backup refuse a new job of the source, and the automatic updates of
+the source wait.
+
+### Publish a staging copy
+
+The job `PublishStagingCopy` publishes the WordPress site of a staging copy to its live site
+(`WordPressPublish`, refer to [wordpress.md](wordpress.md#publish-a-staging-copy)). The job
+is a job of the live site, with a restore point of the live site, as for an update. The
+agent:
+
+- Reads the copy as the website user of the copy, and writes the files as the website user
+  of the live site. The files and the dump of the copy go to `~/.cf-wordpress-publish` of the
+  live website user. The website and SFTP cannot read this directory.
+- Excludes `wp-config.php`, `.maintenance` and the directories of the uploads and the caches
+  from the files of the copy. `wp-config.php` of the live site stays.
+- Loads the dump of the copy as a temporary user with access to the live database only.
+- Replaces the hosts of the copy (the addresses from the panel, and the options `home` and
+  `siteurl` of the copy) with the host of the option `home` of the live site. The replace is
+  plain, as for the staging copy, so the publish gives back the addresses that
+  `StageWordPress` changed.
+- Flushes the object cache before it sets `blog_public` of the live site. The import and the
+  replace change the database only, and `wp option update` writes nothing when the value in
+  the cache is the same.
+- Keeps the object cache of the live site (`keepObjectCacheConfig`), and writes the must-use
+  plugin of the page cache of the live site again, because it has the purge token of the live
+  site.
+
+When the agent stops during the job, the job runs again from its first step. Before step 4
+changes the live site, the agent writes the ID of the job in the directory of the publish.
+When the job runs again and finds its ID, the agent first puts back the restore point of the
+first try, before it checks the copy. Thus the new restore point is never a restore point of a
+half-published site. When the put-back fails, or when a step before step 4 fails after the
+put-back, the agent error contains "an earlier try of the publish changed the live site". Then
+`WordPressPublish::changedLive` treats the job as a failure after step 3: the panel records the
+restore point and purges the page cache.
+
+The panel refuses a publish while a WordPress job, a copy, a restore from a backup or a
+removal of the copy or of the live site runs. While the job runs, `WordPressPublish::running`
+makes the WordPress tools, WP-CLI, the restore from a backup, the move, the transfer, the
+removal and a stack prune refuse the two websites, and the automatic checks and updates skip
+them. The panel takes the restore point from the result: the restore point has
+`publishedFrom`. After a publish that changed the live site and failed, `WebsiteCache` purges
+the page cache too. The panel publishes only when the agent reports the function
+`wordpress-publish`.
 
 ### WordPress tools
 
@@ -3389,7 +3466,8 @@ the two servers at the same time.
   website moves. At the end of the move, the panel sends the current state of the block to the
   new server (refer to [plans.md](plans.md#bandwidth-block)).
 - The panel does not start a move while a job of the website or of its staging copy is not
-  complete, or while an import of the customer runs on the old server.
+  complete, while the job that makes a clone of the website is not complete, or while an
+  import of the customer runs on the old server.
 - The backups of the files from before the move are in the repository of the old server. The
   panel can restore only a database from them. The weekly job of the old server removes them
   after the time for the backups of a deleted website (`forget_moved_website_ids` of
