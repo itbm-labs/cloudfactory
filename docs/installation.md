@@ -200,7 +200,9 @@ the server. A plugin gives each provider. Refer to [plugins.md](plugins.md#serve
 
 | Provider | Plugin |
 | -------- | ------ |
+| DigitalOcean | [plugins/server-digitalocean](../plugins/server-digitalocean/README.md) |
 | Hetzner Cloud | [plugins/server-hetzner](../plugins/server-hetzner/README.md) |
+| Vultr | [plugins/server-vultr](../plugins/server-vultr/README.md) |
 
 Only an administrator can create a server at a provider. A team member needs the scope
 `servers:write`, which the team roles Manager and Operator have. The team roles Support and
@@ -480,7 +482,8 @@ Then the script does these steps:
 12. Set the firewall. The firewall accepts SSH (port 22), HTTP, HTTPS, the agent port and the
     SFTP port. It sends connections to ports 80 and 443 to the edge proxy, also connections
     from the server itself. It also limits the connections that a website opens (refer to
-    [Connections from the websites](#connections-from-the-websites)).
+    [Connections from the websites](#connections-from-the-websites)). When ufw or firewalld
+    runs, the script turns it off. The firewall of Cloudfactory replaces it.
 13. Download the agent and check its signature.
 14. Install the agent service and the rollback service.
 15. On the first server only: start the panel in gVisor. The panel has its own PostgreSQL

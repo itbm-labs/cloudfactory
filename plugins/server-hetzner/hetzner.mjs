@@ -17,9 +17,6 @@ const TIMEOUT = 10000;
 /** At most 20 pages of 50 entries for each list. */
 const MAX_PAGES = 20;
 
-/** The longest text of a Hetzner error that the plugin gives to the panel. */
-const MAX_DETAIL = 200;
-
 const GIB = 1024 ** 3;
 
 /** The architectures of Hetzner, and their names in the contract. */
@@ -96,7 +93,8 @@ export class Hetzner {
     if (!r.ok) {
       const e = data.error ?? {};
       const code = typeof e.code === "string" ? e.code : "";
-      const detail = typeof e.message === "string" && e.message ? e.message.slice(0, MAX_DETAIL) : `HTTP status ${r.status}`;
+      // server.mjs cuts the text after it hides the secrets.
+      const detail = typeof e.message === "string" && e.message ? e.message : `HTTP status ${r.status}`;
       const error = r.status >= 500
         ? new ProviderError(`Hetzner did not answer: ${detail}${code ? ` (${code})` : ""}`, 502, code)
         : new ProviderError(`Hetzner refused the request: ${detail}${code ? ` (${code})` : ""}`, 422, code);

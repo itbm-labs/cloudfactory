@@ -88,7 +88,7 @@ one feature. In the list **Where**, put one path on each line.
   - `cli/cmd/cf/servergroups.go`
   - `docs/server-groups.md`
 
-- Servers at cloud providers: an administrator adds an account of a provider on the page **Server providers**, and creates a server there with **Servers > Create at a provider**. The dialog shows only the locations, the server types with 1 GB of memory and 20 GB of disk or more, and the Debian 13 and Ubuntu 26.04 LTS images that the provider offers, with the prices. The panel makes a join token for this server that works one time for 60 minutes, makes cloud-init user data that installs Cloudfactory and joins the panel, and asks the plugin of the provider to create the server. The page **Servers** shows the server as **Creating at Hetzner** until it joins, and as **Did not join** with a link to the console of the provider after 60 minutes. The removal of a server can also delete it at the provider. A plugin offers a provider with `serverProviders` and the trial contract `cf-server-provider/1`. The first plugin is Hetzner Cloud (`plugins/server-hetzner`). `cf server-providers`, `cf servers create`, `/v1/server-provider-accounts` and `/v1/provider-servers`. Refer to [installation.md](installation.md#create-a-server-at-a-provider) and [plugins.md](plugins.md#server-providers). Not tested on a real server: the Hetzner Cloud API (the tests use a fake Hetzner API), cloud-init with the user data, and the join of the new server. Not done yet: DigitalOcean and Vultr
+- Servers at cloud providers: an administrator adds an account of a provider on the page **Server providers**, and creates a server there with **Servers > Create at a provider**. The dialog shows only the locations, the server types with 1 GB of memory and 20 GB of disk or more, and the Debian 13 and Ubuntu 26.04 LTS images that the provider offers, with the prices. The panel makes a join token for this server that works one time for 60 minutes, makes cloud-init user data that installs Cloudfactory and joins the panel, and asks the plugin of the provider to create the server. The page **Servers** shows the server as **Creating at Hetzner** until it joins, and as **Did not join** with a link to the console of the provider after 60 minutes. The removal of a server can also delete it at the provider. A plugin offers a provider with `serverProviders` and the trial contract `cf-server-provider/1`. The project has plugins for DigitalOcean (`plugins/server-digitalocean`), Hetzner Cloud (`plugins/server-hetzner`) and Vultr (`plugins/server-vultr`). `cf server-providers`, `cf servers create`, `/v1/server-provider-accounts` and `/v1/provider-servers`. Refer to [installation.md](installation.md#create-a-server-at-a-provider) and [plugins.md](plugins.md#server-providers). Not tested on a real server: the APIs of DigitalOcean, Hetzner Cloud and Vultr (the tests use a fake API of each provider), cloud-init with the user data, and the join of the new server
 
   Where:
 
@@ -103,7 +103,9 @@ one feature. In the list **Where**, put one path on each line.
   - `web/src/pages/ServerProvidersPage.tsx`
   - `web/src/pages/ProviderServers.tsx`
   - `cli/cmd/cf/serverproviders.go`
+  - `plugins/server-digitalocean`
   - `plugins/server-hetzner`
+  - `plugins/server-vultr`
   - `docs/installation.md`
   - `docs/plugins.md`
 
