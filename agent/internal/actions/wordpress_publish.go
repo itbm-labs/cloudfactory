@@ -126,14 +126,20 @@ func (d *Deps) PublishStagingCopy(req *agentv1.PublishStagingCopyRequest) (jobs.
 	}
 	steps := []jobs.Step{
 		{Name: "Check the sites", Do: func(ctx context.Context) error {
+			// An earlier try of the job can have changed the live site. Its restore point goes
+			// back before the checks of the copy, which can be stopped now.
+			live, err := d.wordpressSite(req.GetWebsiteId())
+			if err != nil {
+				return err
+			}
+			if err := d.resumePublish(ctx, req, live); err != nil {
+				return err
+			}
 			live, cp, err := d.publishSites(req)
 			if err != nil {
 				return err
 			}
 			if err := errors.Join(d.checkWPCLI(ctx, live), d.checkWPCLI(ctx, cp)); err != nil {
-				return err
-			}
-			if err := d.resumePublish(ctx, req, live); err != nil {
 				return err
 			}
 			if db {
@@ -420,6 +426,12 @@ func (d *Deps) publishAddresses(ctx context.Context, live *Site, p wpPublish) er
 		if err := d.wpReplaceHosts(ctx, live, p.hosts, p.to, false); err != nil {
 			return err
 		}
+	}
+	// The object cache has the options from before the publish, and the import and the replace
+	// changed the database only. With the old value in the cache, "option update" sees no
+	// change and writes nothing. An object cache that does not connect has nothing to flush.
+	if _, err := d.wp(ctx, live, "", append([]string{"cache", "flush"}, wpMaintenance...)...); err != nil {
+		slog.Warn("no flush of the object cache before the options of the publish", "website", live.ID, "err", err)
 	}
 	if _, err := d.wp(ctx, live, "", append([]string{"option", "update", "blog_public", p.public}, wpMaintenance...)...); err != nil {
 		return err

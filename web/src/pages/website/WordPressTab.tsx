@@ -93,8 +93,10 @@ export function AdminCredentials({ admin, onClose, closeLabel = "Done" }: { admi
 export function WordPressTab({ website }: { website: Website }) {
   const state = useStore();
   const id = website.id;
-  // A job of the website can change WordPress, so the tab loads again when a job ends.
-  const active = state.jobs.filter((j) => j.websiteId === id && jobActive(j)).length;
+  // A job of the website can change WordPress, so the tab loads again when a job ends. The
+  // publish of a staging copy is a job of the live site that also holds the WordPress jobs of
+  // the copy.
+  const active = state.jobs.filter((j) => jobActive(j) && (j.websiteId === id || (!!website.stagingOf && j.websiteId === website.stagingOf && j.action === "PublishStagingCopy"))).length;
   const load = useLoad(() => readWordPress(id), [id, active]);
   const [admin, setAdmin] = useState<WordPressAdmin | null>(null);
 

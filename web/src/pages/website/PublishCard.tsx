@@ -12,7 +12,7 @@ const check = { width: 18, height: 18, accentColor: "var(--primary)" } as const;
 /**
  * The publish of a staging copy to its live site (docs/wordpress.md#publish-a-staging-copy). The
  * agent saves a restore point of the live site first. The job is a job of the live site, so the
- * card finds the last publish in the jobs of the live site.
+ * card finds the last publish of this copy in the jobs of the live site, by its title.
  */
 export function PublishCard({ website, disabled }: { website: Website; disabled: boolean }) {
   const state = useStore();
@@ -22,8 +22,13 @@ export function PublishCard({ website, disabled }: { website: Website; disabled:
   if (!liveId) return null;
   const live = state.websites.find((w) => w.id === liveId);
   const liveName = live?.name ?? "the live site";
-  const last = state.jobs.find((j) => j.websiteId === liveId && j.action === "PublishStagingCopy");
-  const running = !!last && jobActive(last);
+  const publishes = state.jobs.filter((j) => j.websiteId === liveId && j.action === "PublishStagingCopy");
+  // A live site can have more than one staging copy. A copy with the same name can be newer
+  // than an old job.
+  const last = publishes.find((j) => j.title.startsWith(`Publish ${website.name} to `) && Date.parse(j.createdAt) >= Date.parse(website.createdAt));
+  // The panel publishes one copy at a time to a live site.
+  const running = publishes.some(jobActive);
+  const liveReady = live?.status === "running";
   const none = !parts.files && !parts.database;
   const set = (k: keyof StagingPublish) => (e: React.ChangeEvent<HTMLInputElement>) => {
     const next = { ...parts, [k]: e.target.checked };
@@ -42,7 +47,9 @@ export function PublishCard({ website, disabled }: { website: Website; disabled:
           {" "}The panel saves a restore point of the live site first. When the publish or the health check after it fails, the panel puts back the restore point.
         </p>
         <FormError error={publish.error} />
-        {publish.failed ? <FailedJob job={publish.failed} /> : last && (running || last.state === "failed") && <FailedJob job={last} />}
+        {publish.failed ? <FailedJob job={publish.failed} /> : last && (jobActive(last) || last.state === "failed") && <FailedJob job={last} />}
+        {!live && <p className="muted small">You cannot change the live site, so you cannot publish this copy.</p>}
+        {live && !liveReady && <p className="muted small">{liveName} does not run. Start it to publish this copy.</p>}
         <fieldset style={{ border: 0, padding: 0, margin: "14px 0" }}>
           <legend className="visually-hidden">What goes to the live site</legend>
           <label style={{ display: "flex", gap: 8, alignItems: "flex-start", marginBottom: 8 }}>
@@ -65,7 +72,7 @@ export function PublishCard({ website, disabled }: { website: Website; disabled:
         )}
         <ConfirmButton
           className="btn btn-primary"
-          disabled={disabled || none || publish.busy || running}
+          disabled={disabled || none || publish.busy || running || !liveReady}
           title={`Publish to ${liveName}?`}
           confirm="Publish"
           onConfirm={() => publish.run()}

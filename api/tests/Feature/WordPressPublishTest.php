@@ -12,6 +12,7 @@ use App\Models\WordPressSite;
 use App\Services\JobOutcome;
 use App\Services\WordPress;
 use App\Services\WordPressPublish;
+use Illuminate\Support\Carbon;
 use Tests\TestCase;
 
 /** FR-205: the publish of a staging copy to its live site, with a restore point of the live site. */
@@ -110,10 +111,48 @@ class WordPressPublishTest extends TestCase
         $this->finish($publish(), JobState::Failed, error: 'copy the files of the staging copy: exit status 2', step: 2);
         $this->assertSame(['staging.acme.example', null], [$site()->restore_point['publishedFrom'], $site()->error]);
 
-        // The agent put back the restore point after the health check.
+        // The agent put back the restore point after the health check. The visitors could see
+        // the copy, so the page cache goes.
+        $live->update(['edge' => ['cache' => ['enabled' => true, 'ttlSeconds' => 600, 'exclude' => []]]]);
+        $purges = fn () => AgentJob::where('website_id', $live->id)->where('action', AgentAction::PurgeWebsiteCache->value)->count();
+        $this->finish($publish(), JobState::Failed, error: 'copy the files of the staging copy: exit status 2', step: 2);
+        $this->assertSame(0, $purges());
         $this->finish($publish(), JobState::Failed, error: 'the health check failed after the publish: status 500; the agent put back the restore point', step: 4);
         $this->assertStringStartsWith('The panel did not publish staging.acme.example: ', $site()->error);
-        $this->assertSame('6.8.1', $site()->version);
+        $this->assertSame(['6.8.1', 1], [$site()->version, $purges()]);
+
+        // The agent ran the job again after a restart, and could not put back the restore point
+        // of the first try. The step is 0 again, but the live site changed.
+        $live->wordpress()->update(['restore_point' => null, 'error' => null]);
+        $this->finish($publish(), JobState::Failed, error: 'Check the sites: an earlier try of the publish changed the live site, and the agent could not put back the restore point: exit status 2', step: 0);
+        $this->assertStringStartsWith('The panel did not publish staging.acme.example: ', $site()->error);
+        $this->assertSame(['staging.acme.example', 2], [$site()->restore_point['publishedFrom'], $purges()]);
+    }
+
+    public function test_the_automatic_checks_and_updates_wait_for_a_publish(): void
+    {
+        [$live, $copy] = $this->sites();
+        $copy->server->update(['maintenance_window' => '02:00-05:00']);
+        $copy->wordpress()->update(['auto_update_core' => 'all', 'auto_update_plugins' => true]);
+        Carbon::setTestNow('2026-11-22 03:00:00');
+        $checks = fn () => AgentJob::where('website_id', $copy->id)->where('action', AgentAction::CheckWordPress->value);
+        $job = AgentJob::findOrFail($this->postJson("/api/v1/websites/{$copy->id}/wordpress/publish", ['files' => true, 'database' => false])->assertAccepted()->json('job.id'));
+
+        // The scheduler does not check the copy while the publish reads it.
+        $this->artisan('cloudfactory:wordpress-updates')->assertSuccessful();
+        $this->assertFalse($checks()->exists());
+
+        // A check that completes during the publish starts no update of the copy.
+        $check = WordPress::check($copy, automatic: true);
+        $this->finish($check, JobState::Succeeded, ['wordpress' => ['version' => '6.9', 'coreMinor' => '6.9.1', 'siteUrl' => 'https://staging.acme.example',
+            'plugins' => [['name' => 'akismet', 'title' => 'Akismet Anti-spam', 'status' => 'active', 'version' => '5.3', 'update' => '5.4']], 'themes' => [], 'checkedAt' => '2026-11-22T03:05:00Z']]);
+        $this->assertFalse(AgentJob::where('website_id', $copy->id)->where('action', AgentAction::UpdateWordPress->value)->exists());
+        $this->assertNull($copy->wordpress()->value('auto_checked_at'));
+
+        $this->finish($job, JobState::Succeeded, ['before' => ['version' => '6.8.1'], 'wordpress' => ['version' => '6.9']], step: 5);
+        $this->artisan('cloudfactory:wordpress-updates')->assertSuccessful();
+        $this->assertSame(2, $checks()->count());
+        Carbon::setTestNow();
     }
 
     public function test_the_publish_needs_a_staging_copy_and_a_live_site_that_the_user_can_change(): void
@@ -155,13 +194,17 @@ class WordPressPublishTest extends TestCase
             AgentJob::where('action', AgentAction::Restore)->delete();
         }
 
-        // WordPress must be ready, and both websites must run.
+        // WordPress must be ready, and both websites must run. The route allows 10 requests a minute.
+        $this->travel(61)->seconds();
         $copy->wordpress()->update(['status' => WordPressSite::CHECKING]);
         $this->postJson($url, ['files' => true, 'database' => false])->assertConflict();
         $copy->wordpress()->update(['status' => WordPressSite::READY]);
         $live->update(['status' => 'stopped']);
-        $this->postJson($url, ['files' => true, 'database' => false])->assertConflict()->assertJsonPath('message', 'The website does not run. Start it first.');
+        $this->postJson($url, ['files' => true, 'database' => false])->assertConflict()->assertJsonPath('message', "The live site {$live->name} does not run. Start it first.");
         $live->update(['status' => 'running']);
+        $live->wordpress()->update(['status' => WordPressSite::CHECKING]);
+        $this->postJson($url, ['files' => true, 'database' => false])->assertConflict()->assertJsonPath('message', "WordPress is not ready on the live site {$live->name}. Check WordPress there first.");
+        $live->wordpress()->update(['status' => WordPressSite::READY]);
         $this->assertSame(0, AgentJob::where('action', AgentAction::PublishStagingCopy)->count());
         $this->postJson($url, ['files' => true, 'database' => false])->assertAccepted();
     }

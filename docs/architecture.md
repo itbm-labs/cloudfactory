@@ -2466,6 +2466,9 @@ agent:
   `siteurl` of the copy) with the host of the option `home` of the live site. The replace is
   plain, as for the staging copy, so the publish gives back the addresses that
   `StageWordPress` changed.
+- Flushes the object cache before it sets `blog_public` of the live site. The import and the
+  replace change the database only, and `wp option update` writes nothing when the value in
+  the cache is the same.
 - Keeps the object cache of the live site (`keepObjectCacheConfig`), and writes the must-use
   plugin of the page cache of the live site again, because it has the purge token of the live
   site.
@@ -2473,14 +2476,19 @@ agent:
 When the agent stops during the job, the job runs again from its first step. Before step 4
 changes the live site, the agent writes the ID of the job in the directory of the publish.
 When the job runs again and finds its ID, the agent first puts back the restore point of the
-first try. Thus the new restore point is never a restore point of a half-published site.
+first try, before it checks the copy. Thus the new restore point is never a restore point of a
+half-published site. When the put-back fails, the job fails in step 1. The agent error then
+starts with "an earlier try of the publish changed the live site", and
+`WordPressPublish::changedLive` treats the job as a failure after step 3.
 
 The panel refuses a publish while a WordPress job, a copy, a restore from a backup or a
 removal of the copy or of the live site runs. While the job runs, `WordPressPublish::running`
 makes the WordPress tools, WP-CLI, the restore from a backup, the move, the transfer, the
-removal and a stack prune refuse the two websites. The panel takes the restore point from the
-result: the restore point has `publishedFrom`. The panel publishes only when the agent
-reports the function `wordpress-publish`.
+removal and a stack prune refuse the two websites, and the automatic checks and updates skip
+them. The panel takes the restore point from the result: the restore point has
+`publishedFrom`. After a publish that changed the live site and failed, `WebsiteCache` purges
+the page cache too. The panel publishes only when the agent reports the function
+`wordpress-publish`.
 
 ### WordPress tools
 

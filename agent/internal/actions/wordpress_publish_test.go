@@ -53,6 +53,17 @@ func withCopyOf(t *testing.T, customer string) (*Deps, *execx.Fake) {
 	return d, f
 }
 
+// callIndexAfter gives the index of the first call after the index from that starts with prefix.
+func callIndexAfter(calls []string, prefix string, from int) int {
+	if from < 0 {
+		return -1
+	}
+	if i := callIndex(calls[from+1:], prefix); i >= 0 {
+		return from + 1 + i
+	}
+	return -1
+}
+
 func publishRequest() *agentv1.PublishStagingCopyRequest {
 	return &agentv1.PublishStagingCopyRequest{JobId: jobID2, WebsiteId: websiteID, CopyId: copyID, Files: true, Uploads: true,
 		Database:     &agentv1.DatabaseRef{Engine: "mariadb", Name: "acme_x7k2_wp", DatabaseServer: mariaServerID},
@@ -98,6 +109,11 @@ func TestPublishStagingCopyReplacesTheLiveSite(t *testing.T) {
 		address < load || public < address || signIn < public || health < signIn || removed < health {
 		t.Errorf("order: restore %d, files %d, dump %d, mark %d, replace %d, uploads %d, load %d, address %d, public %d, sign-in %d, health %d, removed %d\n%s",
 			restore, files, dump, mark, replace, uploads, load, address, public, signIn, health, removed, strings.Join(f.Calls, "\n"))
+	}
+	// The object cache has the options from before the publish: a flush runs between the
+	// replace and the update of blog_public, so that the update sees the value of the copy.
+	if flush := callIndexAfter(f.Calls, wpCmd+"cache flush"+wpFlags, address); flush < 0 || flush > public {
+		t.Errorf("flush %d, address %d, public %d", flush, address, public)
 	}
 	if !strings.Contains(f.Calls[files], write+"/files.tar.gz") {
 		t.Errorf("files call = %q", f.Calls[files])
@@ -241,30 +257,54 @@ func TestPublishStagingCopyKeepsTheLiveSiteWhenTheCopyFails(t *testing.T) {
 // When the agent stopped during the publish, the job runs again. The agent puts back the
 // restore point of the first try before it saves a new one.
 func TestPublishStagingCopyRunsAgainFromTheFirstRestorePoint(t *testing.T) {
-	d, f := withStagingCopy(t)
-	home := d.Host.Home("acme_x7k2")
-	markRead := asSite + `sh -c cat -- "$1" 2>/dev/null; exit 0 sh ` + home + "/" + wpPublishDir + "/started"
-	f.Rules = append([]execx.Rule{
-		{Prefix: markRead, Output: jobID2 + "\n"},
-		{Prefix: asSite + "sh -c [ -f \"$1/files.tar.gz\" ]", Output: "files\ndatabase\n"},
-	}, f.Rules...)
+	// withMark gives a live site with the mark of the job mark and a restore point.
+	withMark := func(mark string, rules ...execx.Rule) (*Deps, *execx.Fake, string) {
+		d, f := withStagingCopy(t)
+		home := d.Host.Home("acme_x7k2")
+		f.Rules = append(append([]execx.Rule{
+			{Prefix: asSite + `sh -c cat -- "$1" 2>/dev/null; exit 0 sh ` + home + "/" + wpPublishDir + "/started", Output: mark + "\n"},
+			{Prefix: asSite + "sh -c [ -f \"$1/files.tar.gz\" ]", Output: "files\ndatabase\n"},
+		}, rules...), f.Rules...)
+		return d, f, asSite + "sh -c " + replaceFilesScript + " sh " + home + "/.cf-wordpress "
+	}
+	d, f, putBack := withMark(jobID2)
 	if err := run(t)(d.PublishStagingCopy(publishRequest())); err != nil {
 		t.Fatal(err)
 	}
-	put := callIndex(f.Calls, asSite+"sh -c "+replaceFilesScript+" sh "+home+"/.cf-wordpress ")
-	home2 := callIndex(f.Calls, wpCmd+"option get home")
+	put := callIndex(f.Calls, putBack)
+	home := callIndex(f.Calls, wpCmd+"option get home")
 	save := callIndex(f.Calls, asSite+"sh -c set -e\numask 077")
-	if put < 0 || home2 < put || save < home2 {
-		t.Errorf("put back %d, read the address %d, save %d\n%s", put, home2, save, strings.Join(f.Calls, "\n"))
+	if put < 0 || home < put || save < home {
+		t.Errorf("put back %d, read the address %d, save %d\n%s", put, home, save, strings.Join(f.Calls, "\n"))
+	}
+
+	// A copy that is stopped now does not stop the put-back of the restore point.
+	d, f, putBack = withMark(jobID2)
+	cp, _ := d.State.Get(copyID)
+	cp.Stopped = true
+	if err := d.State.Put(cp); err != nil {
+		t.Fatal(err)
+	}
+	if err := run(t)(d.PublishStagingCopy(publishRequest())); err == nil || !strings.Contains(err.Error(), "stopped") {
+		t.Errorf("err = %v", err)
+	}
+	if !f.Called(putBack) {
+		t.Errorf("the agent did not put back the restore point\n%s", strings.Join(f.Calls, "\n"))
+	}
+
+	// The panel reads the error of a put-back that failed.
+	d, _, _ = withMark(jobID2, execx.Rule{Prefix: asSite + "sh -c " + replaceFilesScript, Err: errors.New("exit status 2")})
+	err := run(t)(d.PublishStagingCopy(publishRequest()))
+	if err == nil || !strings.Contains(err.Error(), "an earlier try of the publish changed the live site") {
+		t.Errorf("err = %v", err)
 	}
 
 	// The mark of a different job is not a try of this job.
-	d, f = withStagingCopy(t)
-	f.Rules = append([]execx.Rule{{Prefix: markRead, Output: "01JBQ3Z5K8N6T4W2X9Y7R5P3M7\n"}}, f.Rules...)
+	d, f, putBack = withMark("01JBQ3Z5K8N6T4W2X9Y7R5P3M7")
 	if err := run(t)(d.PublishStagingCopy(publishRequest())); err != nil {
 		t.Fatal(err)
 	}
-	if f.Called(asSite + "sh -c " + replaceFilesScript + " sh " + home + "/.cf-wordpress ") {
+	if f.Called(putBack) {
 		t.Error("the agent put back the restore point for the mark of a different job")
 	}
 }

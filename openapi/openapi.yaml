@@ -1112,7 +1112,8 @@ paths:
         to the agent of that server, and the response has the first of these jobs. The panel
         removes the website when these jobs are complete. When one fails, the website stays:
         remove it again. The response is 422 while the job that makes a staging copy or a clone
-        of the website runs, because that job reads the files and the databases of the website.
+        of the website runs, because that job reads the files and the databases of the website,
+        and while the panel publishes a staging copy to or from the website.
       responses:
         '202': { $ref: '#/components/responses/JobOnly' }
         '404': { $ref: '#/components/responses/NotFound' }
@@ -1387,7 +1388,8 @@ paths:
         reference, or has the access key ID of an S3 key of the old customer in a variable; a
         restore of the website from the deleted websites is not complete; the website, a database
         server, a mail domain or a DNS zone changes now, or the panel removes it; the panel
-        makes a staging copy or a clone of a website that goes; a terminal
+        makes a staging copy or a clone of a website that goes, or publishes a staging copy to
+        or from it; a terminal
         session of the website, an import of the old customer, a sign-in of the database tool
         or a backup or a restore of a mailbox is in progress; a different website uses a
         database server, a mail domain or a DNS zone of the website; an alias and its mailbox
@@ -3380,11 +3382,12 @@ paths:
       - { $ref: '#/components/parameters/WebsiteId' }
     post:
       tags: [WordPress]
-      summary: Roll back the last update
+      summary: Roll back the last update or publish
       description: >-
-        The agent puts back the restore point of the last update: the files, and the database.
-        The uploads and the caches stay as they are. The changes to the database after the update,
-        for example new posts, comments and orders, go.
+        The agent puts back the restore point of the last update or of the last publish of a
+        staging copy: the files, and the database. The uploads and the caches stay as they are.
+        The changes to the database after the update or the publish, for example new posts,
+        comments and orders, go.
       responses:
         '202': { $ref: '#/components/responses/JobOnly' }
         '404': { $ref: '#/components/responses/NotFound' }
@@ -3430,7 +3433,7 @@ paths:
                   liveWebsiteId: { type: string }
         '403': { description: 'The publish of the database needs a token with the scope databases:write.' }
         '404': { $ref: '#/components/responses/NotFound' }
-        '409': { description: 'WordPress is not ready on a website, a website does not run, or the customer is suspended.' }
+        '409': { description: 'WordPress is not ready on the copy or on the live site, the copy or the live site does not run, or the customer is suspended.' }
         '422': { description: 'The website is not a staging copy; no files and no database; uploads with no files; the plan of a website does not include WordPress or staging copies; the copy is on a different server or is not ready; the agent cannot publish; a website has an open job of WordPress, a restore, a copy or a removal; or a website has no MariaDB database on its server for the database.' }
 
   /v1/websites/{websiteId}/wordpress/cli:
@@ -8537,8 +8540,8 @@ paths:
         includes each database that the website has now, in a database server on the server
         of the snapshot. skippedDatabases gives the other databases, with the reason. The
         token needs the scopes websites:write and databases:write. The response is 422 while a
-        backup or a restore of the website runs, and while the panel makes a staging copy or a
-        clone of the website.
+        backup or a restore of the website runs, while the panel makes a staging copy or a clone
+        of the website, and while the panel publishes a staging copy to or from the website.
       requestBody:
         required: true
         content:

@@ -2,8 +2,10 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Enums\WebsiteStatus;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\JobResource;
+use App\Models\WordPressSite;
 use App\Plans\PlanFeatures;
 use App\Services\Audit;
 use App\Services\WebsiteTransfer;
@@ -49,7 +51,10 @@ class WordPressPublishController extends Controller
         $live = $this->changeable($request, $copy->staging_of);
         PlanFeatures::requireFor($live, 'staging');
         $copySite = $this->ready($copy);
-        $liveSite = $this->ready($live);
+        // The user is on the page of the copy: the messages name the live site.
+        $liveSite = $live->wordpress()->first();
+        abort_if($liveSite?->status !== WordPressSite::READY, 409, "WordPress is not ready on the live site {$live->name}. Check WordPress there first.");
+        abort_if($live->status !== WebsiteStatus::Running, 409, "The live site {$live->name} does not run. Start it first.");
         // The database of the copy replaces a database of the live site.
         abort_if($database && ! $request->user()->tokenCan('databases:write'), 403, 'This publish needs a token with the scope databases:write.');
         $job = DB::transaction(function () use ($copy, $live, $copySite, $liveSite, $files, $uploads, $database) {

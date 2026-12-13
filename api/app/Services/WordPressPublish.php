@@ -29,6 +29,9 @@ final class WordPressPublish
     /** The agent feature of an agent that publishes a staging copy. */
     public const FEATURE = 'wordpress-publish';
 
+    /** The start of the agent error when an earlier try changed the live site and the agent could not put back the restore point. */
+    private const EARLIER_TRY = 'an earlier try of the publish changed the live site';
+
     /**
      * Refuses a publish that cannot start: the copy and the live site must run on one server,
      * with WordPress ready, and with no job that reads or changes them.
@@ -126,6 +129,16 @@ final class WordPressPublish
     }
 
     /**
+     * Tells if a publish that failed changed the live site. Step 3 changes the live site. When
+     * the agent runs the job again after a restart, it starts at step 0 and first puts back the
+     * restore point of the earlier try. The agent error tells if that put-back failed.
+     */
+    public static function changedLive(AgentJob $job): bool
+    {
+        return $job->step >= 3 || str_contains((string) $job->error, self::EARLIER_TRY);
+    }
+
+    /**
      * The panel applies the result of a publish to the WordPress site of the live site. The
      * agent saves the restore point in step 2. A later step that fails puts it back.
      *
@@ -138,7 +151,8 @@ final class WordPressPublish
         }
         $p = $job->payload ?? [];
         $name = (string) ($p['copyName'] ?? 'the staging copy');
-        $restorePoint = $succeeded || $job->step >= 2 ? [
+        $changed = ! $succeeded && self::changedLive($job);
+        $restorePoint = $succeeded || $changed || $job->step >= 2 ? [
             'at' => $job->started_at?->toIso8601String() ?? now()->toIso8601String(),
             'version' => $succeeded ? ($result['before']['version'] ?? $site->version) : $site->version,
             'database' => isset($p['database']),
@@ -149,9 +163,9 @@ final class WordPressPublish
 
             return;
         }
-        // Step 3 changes the live site. A failure before it does not change the live site.
+        // A failure before step 3 does not change the live site.
         $changes = ['restore_point' => $restorePoint];
-        if ($job->step >= 3) {
+        if ($changed) {
             $changes['error'] = "The panel did not publish {$name}: ".JobResource::publicError($job);
         }
         $site->update($changes);

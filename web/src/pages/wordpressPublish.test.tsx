@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it } from "vitest";
 import { App } from "../App";
@@ -84,6 +84,32 @@ describe("the publish of a staging copy", () => {
     });
     expect(within(card()).getByText("Publishing")).toBeTruthy();
     expect(within(card()).getByRole("button", { name: "Publishing…" }).hasAttribute("disabled")).toBe(true);
+  });
+
+  it("loads the tab of the copy again when the publish ends", async () => {
+    const steps = ["Check the sites", "Save a restore point", "Prepare the copy", "Publish the copy", "Health check"];
+    const { api, copy } = await open("shop.acme.example.com", (api) => {
+      const running = apiJob({ id: "job-publish", action: "PublishStagingCopy", title: "Publish shop.acme.example.com to acme.example.com: files", websiteId: website("acme.example.com").id, state: "running", step: 3, steps, createdAt: "2026-12-01T10:00:00+00:00" });
+      api.change<{ data: unknown[] }>("/jobs?perPage=50", (body) => { body.data.unshift(running); });
+      api.change<{ busy: string | null }>(`/websites/${website("shop.acme.example.com").id}/wordpress`, (body) => { body.busy = "job-publish"; });
+    });
+    expect(screen.getByText(/WordPress has a job on this website now/)).toBeTruthy();
+    api.change<{ data: Record<string, unknown>[] }>("/jobs?perPage=50", (body) => { Object.assign(body.data[0], { state: "succeeded", step: 5 }); });
+    api.change<{ busy: string | null }>(`/websites/${copy}/wordpress`, (body) => { body.busy = null; });
+    await act(() => refresh());
+    await waitFor(() => expect(screen.queryByText(/WordPress has a job on this website now/)).toBeNull());
+    expect(within(card()).getByText("The last publish is complete. To undo it, roll back on the WordPress tab of acme.example.com.")).toBeTruthy();
+  });
+
+  it("shows only the publishes of this copy, and needs a live site that runs", async () => {
+    await open("shop.acme.example.com", (api) => {
+      const other = apiJob({ id: "job-other", action: "PublishStagingCopy", title: "Publish staging.acme.example.com to acme.example.com: files", websiteId: website("acme.example.com").id, state: "failed", error: "copy the files of the staging copy: exit status 2", createdAt: "2026-12-01T10:00:00+00:00" });
+      api.change<{ data: unknown[] }>("/jobs?perPage=50", (body) => { body.data.unshift(other); });
+      api.change<ApiWebsites>(WEBSITES, (body) => { body.data.find((w) => w.name === "acme.example.com")!.status = "stopped"; });
+    });
+    expect(within(card()).queryByText(/exit status 2/)).toBeNull();
+    expect(within(card()).getByText("acme.example.com does not run. Start it to publish this copy.")).toBeTruthy();
+    expect(within(card()).getByRole("button", { name: "Publish to live" }).hasAttribute("disabled")).toBe(true);
   });
 
   it("has no card on a website that is not a staging copy, and the live site names the publish in its restore point", async () => {

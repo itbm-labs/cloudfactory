@@ -564,8 +564,9 @@ final class WordPress
         if ($core === '' && $plugins === [] && $themes === []) {
             return;
         }
-        // A copy of the site started after the check. A later run in the window checks again.
-        if (WebsiteCopy::copyingFrom($site->website)) {
+        // A copy or a publish of the site started after the check. A later run in the window
+        // checks again.
+        if (WebsiteCopy::copyingFrom($site->website) || WordPressPublish::running($site->website)) {
             $site->update(['auto_checked_at' => null]);
 
             return;
@@ -699,8 +700,9 @@ final class WordPress
             $busy = AgentJob::where('website_id', $website->id)
                 ->whereIn('action', array_map(fn (AgentAction $a) => $a->value, self::ACTIONS))
                 ->whereIn('state', [JobState::Queued->value, JobState::Running->value])->exists();
-            // The job that makes a staging copy or a clone reads the files and the database.
-            if ($busy || WebsiteCopy::copyingFrom($website)) {
+            // The job that makes a staging copy or a clone reads the files and the database. A
+            // publish reads the staging copy and changes the live site.
+            if ($busy || WebsiteCopy::copyingFrom($website) || WordPressPublish::running($website)) {
                 continue;
             }
             DB::transaction(function () use ($site, $website, $now) {

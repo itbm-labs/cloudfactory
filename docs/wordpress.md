@@ -393,6 +393,11 @@ When step 4 or 5 fails, the agent puts back the restore point. The live site the
 files and the database from before the publish, and the **WordPress** tab of the live site
 shows the error.
 
+When the agent stops during step 4 or 5, the job runs again from step 1 after the restart. The
+agent first puts back the restore point of the earlier try. Then it does the publish again.
+When the agent cannot put back the restore point, the **WordPress** tab of the live site shows
+the error. Then click **Roll back**.
+
 The live site keeps the restore point. Its **Restore point** card shows the name of the staging
 copy. To undo the publish, click **Roll back** on the **WordPress** tab of the live site.
 
@@ -401,18 +406,21 @@ copy. To undo the publish, click **Roll back** on the **WordPress** tab of the l
 The rules:
 
 - Only a staging copy of a WordPress site can go to its live site. The copy and the live site
-  must be on the same server, and WordPress must be ready in the two sites.
+  must be on the same server and must run, and WordPress must be ready in the two sites.
 - The user must be able to change the live site. A team member with access only to the copy
   cannot publish it.
 - The database needs a MariaDB database of each site on its server. A token needs the scope
   `databases:write` for the database.
 - While the job runs, the panel refuses a WordPress job, a WP-CLI command, a restore from a
-  backup, a move, a transfer and a removal of the copy and of the live site.
+  backup, a move, a transfer and a removal of the copy and of the live site. The automatic
+  checks and updates of the two sites wait until the job is complete.
 - The restore point does not have the uploads. A roll back does not remove the uploads of the
   copy.
 - The agent replaces the addresses with a plain replace, as for the staging copy. Thus the
   publish gives back the addresses that the staging copy changed.
 - When the page cache of the live site is on, the panel purges the cache after the publish.
+  The panel also purges the cache after a publish that failed in step 4 or 5, because the
+  visitors could see the copy before the agent put back the restore point.
 
 To publish with the CLI:
 

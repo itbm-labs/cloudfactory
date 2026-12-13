@@ -138,11 +138,15 @@ final class WebsiteCache
     /**
      * A job that changed the files or the database of a website is complete: the panel purges
      * the page cache, so that the visitors see the change at once. A job that failed changes
-     * nothing that the visitors see.
+     * nothing that the visitors see. A publish of a staging copy is the exception: visitors can
+     * see the copy before the agent puts back the restore point.
      */
     public static function jobFinished(AgentJob $job, bool $succeeded): void
     {
-        if (! $succeeded || ! $job->website_id || ! in_array($job->action, self::CHANGES, true)) {
+        if (! $job->website_id || ! in_array($job->action, self::CHANGES, true)) {
+            return;
+        }
+        if (! $succeeded && ! ($job->action === AgentAction::PublishStagingCopy && WordPressPublish::changedLive($job))) {
             return;
         }
         $website = Website::with(['plan', 'server'])->find($job->website_id);
