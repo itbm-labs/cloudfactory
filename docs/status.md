@@ -665,11 +665,12 @@ one feature. In the list **Where**, put one path on each line.
   - `cli/cmd/cf/apps.go`
   - [apps.md](apps.md)
 
-- App packs of Cloudfactory: app packs in `plugins/packs` that an administrator installs with no change. Joomla 6.2.2 with FrankenPHP or Apache + PHP-FPM, PHP 8.4 or 8.5, and MariaDB or PostgreSQL: the command-line installer of Joomla makes the tables, the first administrator and a public directory with only the entry files, and a cron job runs the scheduled tasks of Joomla. The tests of the agent and of the panel read each app pack of Cloudfactory. The install of Joomla with PHP 8.4 and PostgreSQL 16 was tested outside a container. Not done yet: the release does not sign the app packs, so an administrator signs them with an own key. Not tested on a real server: the install with MariaDB, and the install in a gVisor container (refer to [packs.md](packs.md#the-app-packs-of-cloudfactory))
+- App packs of Cloudfactory: app packs in `plugins/packs` that an administrator installs with no change. Joomla 6.2.2 with FrankenPHP or Apache + PHP-FPM, PHP 8.4 or 8.5, and MariaDB or PostgreSQL: the command-line installer of Joomla makes the tables, the first administrator and a public directory with only the entry files, and a cron job runs the scheduled tasks of Joomla. Nextcloud 35.0.3 with Apache + PHP-FPM, PHP 8.4 or 8.5, and MariaDB or PostgreSQL: `occ maintenance:install` reads the passwords from stdin and keeps the data in `/app/data`, outside the document root. The setup sets the trusted domains, the address of the website, the edge proxy and the background jobs, and a cron job runs `cron.php` each 5 minutes. The tests of the agent and of the panel read each app pack of Cloudfactory. Tested outside a container with PHP 8.4 and PostgreSQL 16: the install of Joomla, and the install of Nextcloud with the built-in server of PHP. Not done yet: the release does not sign the app packs, so an administrator signs them with an own key. Not tested on a real server: the installs with MariaDB, Nextcloud with Apache + PHP-FPM, and the installs in a gVisor container (refer to [packs.md](packs.md#the-app-packs-of-cloudfactory))
 
   Where:
 
   - `plugins/packs/joomla`
+  - `plugins/packs/nextcloud`
   - `agent/internal/packs/cloudfactory_apps_test.go`
   - `api/tests/Feature/AppPacksOfCloudfactoryTest.php`
 
