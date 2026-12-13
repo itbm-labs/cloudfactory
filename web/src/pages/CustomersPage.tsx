@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { givablePlans, isProviderOf, plansToGive, treeIds } from "../api/customerTree";
+import { givablePlans, isProviderOf, plansToGive, suspendedBy, treeIds } from "../api/customerTree";
 import { useAction, useStore } from "../api/hooks";
 import { plansUnder } from "../api/resellerPlans";
 import { isBelow } from "../api/selectors";
@@ -65,6 +65,12 @@ function Customers() {
   const customers = state.customers.filter((c) => !own(c));
   // The plan of a reseller counts the resources of all customers below it (docs/resellers.md#totals).
   const counted = (c: Customer) => new Set(c.role === "reseller" ? treeIds(state, c.id) : [c.id]);
+  // A customer below a suspended reseller is suspended too (docs/resellers.md#suspension).
+  const statusOf = (c: Customer) => {
+    const by = suspendedBy(state, c);
+    if (!by) return <Status tone="success">Active</Status>;
+    return <><Status tone="danger">Suspended</Status>{by.id !== c.id && <span className="cell-sub">{by.name} is suspended</span>}</>;
+  };
   const pluginActions = usePluginActions("customer");
   const [pluginAction, setPluginAction] = useState<{ action: PluginAction; customer: Customer } | null>(null);
   // Only an administrator or the direct reseller changes the plan, the allowed plans and the suspension.
@@ -96,7 +102,7 @@ function Customers() {
                 <td>{state.websites.filter((w) => counted(c).has(w.customerId)).length} of {plan(c.planId)?.websites ?? "?"}</td>
                 <td>{state.databaseServers.filter((x) => counted(c).has(x.customerId)).length} of {plan(c.planId)?.databaseServers ?? "?"}</td>
                 <td>{shortDate(c.createdAt)}</td>
-                <td>{c.suspended ? <Status tone="danger">Suspended</Status> : <Status tone="success">Active</Status>}</td>
+                <td>{statusOf(c)}</td>
                 <td className="cell-actions"><RowMenu label={`Actions for ${c.name}`} actions={actions(c)} /></td>
               </tr>
             ))}

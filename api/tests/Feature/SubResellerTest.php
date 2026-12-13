@@ -28,6 +28,7 @@ use App\Services\JobDispatcher;
 use App\Services\Networks;
 use App\Services\Notifications\Notifier;
 use App\Services\Notifications\Senders;
+use App\Services\Storage\StorageBuckets;
 use App\Services\Totp;
 use Database\Seeders\DemoSeeder;
 use Illuminate\Support\Facades\DB;
@@ -496,6 +497,20 @@ class SubResellerTest extends TestCase
         $this->assertTrue(AgentJob::where('action', AgentAction::SetDnsZones->value)->where('dns_zone_id', $siblingZone->id)->exists());
         $this->assertFalse(AgentJob::where('dns_zone_id', $bottomZone->id)->exists());
         $this->assertSame(0, $bottomZone->records()->count());
+    }
+
+    public function test_a_bucket_below_a_sub_reseller_permits_the_panel_of_each_reseller_above(): void
+    {
+        $this->tree();
+        $this->top->update(['branding' => ['name' => 'Top Hosting', 'panelDomain' => 'panel.top.example']]);
+        $this->middle->update(['branding' => ['name' => 'Middle Web', 'panelDomain' => 'panel.middle.example']]);
+
+        // Top opens the buckets of Bottom in its own brand, so the bucket browser of each panel
+        // can upload.
+        $this->assertSame(['https://panel.cloudfactory.io', 'https://panel.middle.example', 'https://panel.top.example'], StorageBuckets::panelOrigins($this->bottom->fresh()));
+        $this->assertSame(['https://panel.cloudfactory.io', 'https://panel.top.example'], StorageBuckets::panelOrigins($this->sibling->fresh()));
+        $this->assertSame(['https://panel.cloudfactory.io', 'https://panel.middle.example', 'https://panel.top.example'], StorageBuckets::panelOrigins($this->middle->fresh()));
+        $this->assertSame(['https://panel.cloudfactory.io'], StorageBuckets::panelOrigins(null));
     }
 
     public function test_a_reseller_starts_a_support_session_at_each_depth(): void

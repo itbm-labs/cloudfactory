@@ -172,7 +172,11 @@ export function ResourcesCard({ website }: { website: Website }) {
  * month (docs/plans.md). The container of the website continues to operate.
  */
 function BandwidthBlockNotice({ website }: { website: Website }) {
-  const owner = useStore().session.user.role === "owner";
+  const state = useStore();
+  const customer = state.customers.find((c) => c.id === website.customerId);
+  // Only an administrator or the direct reseller of the customer selects the plan.
+  const owner = state.session.user.role === "owner";
+  const advice = owner ? "To get more bandwidth, ask your provider for a larger plan." : planChangeNote(state, customer);
   return (
     <div className="alert alert-warning usage-alert mt" role="status" style={{ marginBottom: 20 }}>
       <AlertTriangle size={18} aria-hidden="true" />
@@ -180,7 +184,7 @@ function BandwidthBlockNotice({ website }: { website: Website }) {
         <strong>This website has used its bandwidth for this month.</strong>{" "}
         Visitors see a page that says that the website is not available. The block ends on {nextMonthUtc()} (UTC), or when the bandwidth limit becomes larger.
         SFTP, cron jobs, deploys and the panel continue to operate.{" "}
-        {owner ? "To get more bandwidth, ask your provider for a larger plan." : <>To end the block now, <Link to={`/websites/${website.id}/settings`}>select a plan</Link> with a larger bandwidth limit.</>}
+        {canChoosePlan(state, customer) ? <>To end the block now, <Link to={`/websites/${website.id}/settings`}>select a plan</Link> with a larger bandwidth limit.</> : advice}
       </p>
     </div>
   );

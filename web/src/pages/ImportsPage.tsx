@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
+import { suspendedBy } from "../api/customerTree";
 import { useAction, useLoad, useStore } from "../api/hooks";
 import {
   createImport, readImport, readImports, removeImport, startImport, uploadArchive,
@@ -109,7 +110,7 @@ function ImportList() {
 
 function NewImportDialog({ onClose, onCreated }: { onClose: () => void; onCreated: (id: string) => void }) {
   const state = useStore();
-  const customers = state.customers.filter((c) => !c.suspended);
+  const customers = state.customers.filter((c) => !suspendedBy(state, c));
   const servers = state.servers.filter((s) => s.roles.includes("web"));
   const [customerId, setCustomerId] = useState(customers[0]?.id ?? "");
   const [serverId, setServerId] = useState(servers[0]?.id ?? "");

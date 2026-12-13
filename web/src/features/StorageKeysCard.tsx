@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useAction, useStore } from "../api/hooks";
+import { suspendedBy } from "../api/customerTree";
 import { contextCustomers, inContext } from "../api/selectors";
 import type { ApiError } from "../api/store";
 import {
@@ -192,7 +193,7 @@ function GrantsEditor({ buckets, grants, onChange, errors }: { buckets: StorageB
 export function NewKeyDialog({ buckets, instances, onClose }: { buckets: StorageBucket[]; instances: StorageInstance[]; onClose: (made: boolean) => void }) {
   const state = useStore();
   const usable = instances.filter((i) => i.status === "starting" || i.status === "running");
-  const customers = contextCustomers(state).filter((c) => !c.suspended);
+  const customers = contextCustomers(state).filter((c) => !suspendedBy(state, c));
   const first = (customerId: string) => usable.find((i) => i.customerId === customerId)?.id ?? "";
   // The customer of the context, when it has S3 storage. Else the first customer with S3 storage.
   const start = customers.find((c) => c.id === state.session.contextId && first(c.id)) ?? customers.find((c) => first(c.id)) ?? customers[0];

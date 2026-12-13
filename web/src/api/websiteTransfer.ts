@@ -3,7 +3,7 @@
 // a reseller with the two customers below it. "Move" is a move to a different server
 // (moveWebsite in the store).
 
-import { givablePlans } from "./customerTree";
+import { givablePlans, suspendedBy } from "./customerTree";
 import * as live from "./live";
 import { plansUnder } from "./resellerPlans";
 import { ApiError, refresh } from "./store";
@@ -50,17 +50,8 @@ export async function transferWebsite(websiteId: string, customerId: string, pla
  * (Customer::isSuspended in the API). A reseller transfers only between the customers below it.
  */
 export function transferTargets(state: State, website: Website): Customer[] {
-  const byId = new Map(state.customers.map((c) => [c.id, c]));
-  const suspended = (c: Customer) => {
-    const seen = new Set<string>();
-    for (let x: Customer | undefined = c; x && !seen.has(x.id); x = x.resellerId ? byId.get(x.resellerId) : undefined) {
-      if (x.suspended) return true;
-      seen.add(x.id);
-    }
-    return false;
-  };
   const own = state.session.user.role === "reseller" ? state.session.contextId : undefined;
-  return state.customers.filter((c) => c.id !== website.customerId && c.id !== own && !suspended(c)).sort((a, b) => a.name.localeCompare(b.name));
+  return state.customers.filter((c) => c.id !== website.customerId && c.id !== own && !suspendedBy(state, c)).sort((a, b) => a.name.localeCompare(b.name));
 }
 
 /**

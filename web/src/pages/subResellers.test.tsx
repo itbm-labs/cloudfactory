@@ -8,6 +8,8 @@ import type { Role } from "../api/types";
 import { GB } from "../lib/format";
 import { EMAIL, panelApi, reset, signedIn, usageHistory, website, type PanelApi } from "../test/panelApi";
 
+type Rows<T> = { data: T[] };
+
 // The sample data has two levels of resellers: Fjord Web Studio is a reseller below Northwind
 // Agency, and Birch Florist is a website owner below Fjord Web Studio (docs/resellers.md).
 
@@ -229,6 +231,54 @@ describe("sub-resellers", () => {
     // The direct reseller changes the plan.
     render(<MemoryRouter initialEntries={[`/websites/${website("cornerbakery.example.org").id}/usage`]}><App /></MemoryRouter>);
     await waitFor(() => expect(main().textContent).toContain("To give more, change the plan on the Settings tab."));
+  });
+
+  it("counts the buckets of the whole tree for the plan of a reseller", async () => {
+    const api = await signedIn("reseller");
+    // Birch Florist, below Fjord Web Studio, has a bucket.
+    api.change<Rows<Record<string, unknown>>>("/storage-buckets", (b) => {
+      b.data.push({ ...b.data[0], id: "01m7cqzs809p1hc2000000birch", name: "birch-photos", customerId: customer("Birch Florist").id });
+    });
+    render(<MemoryRouter initialEntries={["/storage"]}><App /></MemoryRouter>);
+    fireEvent.click(await within(main()).findByRole("button", { name: "New bucket" }));
+    const dialog = screen.getByRole("dialog", { name: "New bucket" });
+    fireEvent.change(within(dialog).getByLabelText("Customer"), { target: { value: customer("Northwind Agency").id } });
+    expect(dialog.textContent).toContain("Northwind Agency and its customers have 2 of 20 buckets.");
+  });
+
+  it("shows a customer below a suspended reseller as suspended", async () => {
+    const api = panelApi("reseller");
+    api.change<Rows<{ name: string; suspended: boolean }>>("/customers", (b) => { b.data.find((c) => c.name === "Fjord Web Studio")!.suspended = true; });
+    await signIn(EMAIL.reseller, "password");
+    render(<MemoryRouter initialEntries={["/customers"]}><App /></MemoryRouter>);
+    await waitFor(() => expect(row("Birch Florist").textContent).toContain("Suspended"));
+    expect(row("Birch Florist").textContent).toContain("Fjord Web Studio is suspended");
+    expect(row("Fjord Web Studio").textContent).not.toContain("is suspended");
+    expect(row("Harbour Books").textContent).toContain("Active");
+    cleanup();
+    // A suspended customer cannot get a bucket.
+    render(<MemoryRouter initialEntries={["/storage"]}><App /></MemoryRouter>);
+    fireEvent.click(await within(main()).findByRole("button", { name: "New bucket" }));
+    const choices = options(within(screen.getByRole("dialog", { name: "New bucket" })).getByLabelText("Customer"));
+    expect(choices).not.toContain("Birch Florist");
+    expect(choices).not.toContain("Fjord Web Studio");
+    expect(choices).toContain("Harbour Books");
+  });
+
+  it("tells a reseller further up who ends the bandwidth block of a website", async () => {
+    const api = panelApi("reseller");
+    api.change<Rows<{ name: string; bandwidthBlocked: boolean }>>("/websites?perPage=100&page=1", (b) => {
+      for (const w of b.data) w.bandwidthBlocked = w.name === "birchflorist.example.org" || w.name === "cornerbakery.example.org";
+    });
+    await signIn(EMAIL.reseller, "password");
+    const notice = () => screen.getByText("This website has used its bandwidth for this month.").closest<HTMLElement>(".alert")!;
+    render(<MemoryRouter initialEntries={[`/websites/${website("birchflorist.example.org").id}`]}><App /></MemoryRouter>);
+    await waitFor(() => expect(notice().textContent).toContain("Only an administrator or Fjord Web Studio can change the plan."));
+    expect(within(notice()).queryByRole("link", { name: "select a plan" })).toBeNull();
+    cleanup();
+    // The direct reseller selects a plan with a larger bandwidth limit.
+    render(<MemoryRouter initialEntries={[`/websites/${website("cornerbakery.example.org").id}`]}><App /></MemoryRouter>);
+    await waitFor(() => expect(within(notice()).getByRole("link", { name: "select a plan" })).toBeTruthy());
   });
 
   it("gives an administrator the whole tree in the account of a reseller", async () => {

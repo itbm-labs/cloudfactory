@@ -785,6 +785,31 @@ class StackTest extends TestCase
         $this->assertSame(0, Website::count());
     }
 
+    public function test_a_reseller_selects_a_plan_that_it_made_and_a_reseller_further_up_cannot(): void
+    {
+        $top = $this->customer($this->business, ['name' => 'Top Hosting', 'email' => 'ops@top.example', 'role' => 'reseller']);
+        $middle = $this->customer($this->business, ['name' => 'Middle Web', 'email' => 'ops@middle.example', 'role' => 'reseller', 'reseller_id' => $top->id]);
+        $this->acme->update(['reseller_id' => $middle->id]);
+        $this->plan(['name' => 'Middle Gold', 'reseller_id' => $middle->id]);
+        $this->plan(['name' => 'Top Silver', 'reseller_id' => $top->id]);
+        $file = self::blog();
+
+        // Middle made the plan, so Middle can give it to its customer.
+        $this->app['auth']->forgetGuards();
+        $this->actingWith($this->user(Role::Reseller, $middle));
+        $file['websites']['blog']['plan'] = 'Middle Gold';
+        $this->preview($file, ['customerId' => $this->acme->id])->assertOk()->assertJsonPath('valid', true);
+
+        // Only the direct reseller selects a plan for a customer.
+        $this->app['auth']->forgetGuards();
+        $this->actingWith($this->user(Role::Reseller, $top));
+        $file['websites']['blog']['plan'] = 'Top Silver';
+        $message = 'Only an administrator or Middle Web can select the plan of a website of '.$this->acme->name.'.';
+        $this->preview($file, ['customerId' => $this->acme->id])->assertOk()->assertJsonPath('valid', false)->assertJsonPath('errors', ['websites.blog.plan' => [$message]]);
+        $this->apply($file, ['customerId' => $this->acme->id])->assertStatus(422)->assertJsonValidationErrors(['websites.blog.plan' => $message]);
+        $this->assertSame(0, Website::count());
+    }
+
     public function test_a_website_that_deploys_with_a_github_account_keeps_the_account(): void
     {
         $this->owner($this->acme);

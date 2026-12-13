@@ -347,7 +347,7 @@ new zone in their place.
 | `{domain}` | The name of the zone, for example `example.com`. |
 | `{ipv4}` | The public IPv4 addresses of the server of the oldest website of the customer that has a domain in the zone. The zone gets one record for each address. |
 | `{ipv6}` | The public IPv6 addresses of the same server. The zone gets one record for each address. |
-| `{mailHost}` | The mail host name of the brand of the customer. When the brand has no mail host name, the mail host name of the server that has the mail domains of the customer. Else, the mail host name of the first server of the panel with a mail server that runs. |
+| `{mailHost}` | The mail host name of the brand of the customer. A mail host name of a reseller above that brand does not apply. When the brand has no mail host name, the mail host name of the server that has the mail domains of the customer. Else, the mail host name of the first server of the panel with a mail server that runs. |
 
 For example, the record `@ MX 10 {mailHost}` gives `example.com. MX 10 mail.example.net.` in
 the zone `example.com`.

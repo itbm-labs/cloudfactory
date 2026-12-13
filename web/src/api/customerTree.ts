@@ -40,6 +40,22 @@ export function treeIds(state: State, id: string): string[] {
 }
 
 /**
+ * The suspended customer that stops the customer: the customer itself, else the nearest
+ * reseller above it with a suspension. A customer below a suspended reseller is suspended too
+ * (Customer::isSuspended in the API). Undefined when nothing stops the customer.
+ */
+export function suspendedBy(state: State, c: Customer): Customer | undefined {
+  const byId = new Map(state.customers.map((x) => [x.id, x]));
+  const seen = new Set<string>();
+  // The walk stops at a loop in bad data.
+  for (let x: Customer | undefined = c; x && !seen.has(x.id); x = x.resellerId ? byId.get(x.resellerId) : undefined) {
+    if (x.suspended) return x;
+    seen.add(x.id);
+  }
+  return undefined;
+}
+
+/**
  * True when the user changes the plan, the allowed plans and the suspension of the customer,
  * and selects the plans of its websites and database servers: an administrator, or its direct
  * reseller.
