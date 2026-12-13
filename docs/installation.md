@@ -1381,7 +1381,8 @@ website:
 
 These do not go with the website:
 
-- The SFTP keys. SFTP goes off. The new customer adds its own keys.
+- The SFTP keys. SFTP and the SSH shell go off. The new customer adds its own keys and turns
+  them on again.
 - The log forwarders. The agent stops them. The new customer adds its own log forwarders.
 - The access key of a panel-only website. The website gets a new key, and each user must
   sign in to the website again.
@@ -1399,10 +1400,13 @@ These do not go with the website:
   with a secret reference.
 - The S3 keys of the old customer. The panel refuses the transfer of a website with the access
   key ID of such a key in a variable.
+- The buckets of the old customer. The panel refuses the transfer of a website with storage.
 - The named networks of the old customer. The website and its database servers join the
   network `default` of the new customer.
 - The projects of the old customer. The website, its staging copies, its previews and its
   database servers leave the project. The websites lose the shared variables of the project.
+- The stacks of the old customer. The website and its database servers are not members of the
+  stack after the transfer. A later apply of the stack makes new members.
 - The deleted mailboxes of the mail domains. Nobody can restore them after the transfer.
 - The backup downloads of the old customer. The new customer makes new downloads.
 - The records of the website in a DNS zone that stays with the old customer. They become
@@ -1434,39 +1438,47 @@ Before you transfer a website:
 6. Remove the credentials of the old customer from the environment variables and the build
    secrets of the websites, for example an S3 key. They go with the website. A preview that
    gets the environment variables of its website also gets them again during the transfer.
-7. Make sure that no other website uses a database server of the website.
-8. Move or remove the databases of the other websites in those database servers.
-9. Make sure that no deleted website of the old customer had databases in those database
-   servers. A restore of a deleted website makes its databases again in the same database
-   servers.
-10. Restore that deleted website, and move or remove its databases. Or wait until the panel
+7. Turn off the storage of each website. A bucket and its key stay with their customer.
+8. Make sure that no other website uses a database server of the website. A website also uses
+   a database server when the host of the database server is in its environment variables,
+   or in the shared variables of its project. A stack writes the host for `${db.host}`.
+9. Move or remove the databases of the other websites in those database servers. Change the
+   variables with the host, or transfer those websites first.
+10. Turn off the object cache of WordPress on each other website with its Valkey database in
+    those database servers.
+11. Make sure that no deleted website of the old customer had databases in those database
+    servers. A restore of a deleted website makes its databases again in the same database
+    servers.
+12. Restore that deleted website, and move or remove its databases. Or wait until the panel
     removes the backups of the deleted website.
-11. Make sure that no other website of the old customer has a name in a DNS zone of the website.
-12. Make sure that no other website of the old customer has the name of a mail domain of the
+13. Make sure that no other website of the old customer has a name in a DNS zone of the website.
+14. Make sure that no other website of the old customer has the name of a mail domain of the
     website.
-13. Transfer those other websites first, or remove their domains.
-14. Make sure that each alias and its mailbox go together, or stay together. Change or remove
+15. Transfer those other websites first, or remove their domains.
+16. Make sure that each alias and its mailbox go together, or stay together. Change or remove
     an alias that sends to a mailbox on the other side. A forwarder can stay.
-15. Restore each deleted mailbox of the mail domains that the old customer needs again.
-16. Move a DNS zone at a DNS account of the old customer to the DNS servers of the panel. A
+17. Restore each deleted mailbox of the mail domains that the old customer needs again.
+18. Move a DNS zone at a DNS account of the old customer to the DNS servers of the panel. A
     DNS account stays with its customer.
-17. Stop the zone transfers of each DNS zone that goes with the website. The new customer can
+19. Stop the zone transfers of each DNS zone that goes with the website. The new customer can
     set them up again.
-18. Make sure that the mail domains of the website are on the mail server of the new customer.
+20. Make sure that the mail domains of the website are on the mail server of the new customer.
     A customer has all its mail domains on one server.
-19. Make sure that the plan of the new customer has the room for the websites, the websites
+21. Make sure that the plan of the new customer has the room for the websites, the websites
     with an app, the database servers, the mailboxes, the mail storage and the DNS zones that
     go with the website. The plans of the resellers above the new customer must also have the
     room.
-20. Make sure that the new plan of each database server allows the number of its databases.
-21. Make sure that the plans include the features that the website uses, for example WordPress,
-    deploys from Git, staging copies, visitor statistics, email and DNS.
-22. Wait until all changes of the website, its database servers, its mail and its DNS zones are
+22. Make sure that the new plan of each database server allows the number of its databases.
+23. Make sure that the plans include the features that the website uses, for example WordPress,
+    deploys from Git, staging copies, visitor statistics, own container images for a build
+    from a Dockerfile, email and DNS.
+24. Wait until all changes of the website, its database servers, its mail and its DNS zones are
     complete. The website must run or be stopped.
-23. Complete each restore of the website from the deleted websites.
-24. Wait until each backup or restore of a mailbox that goes with the website is complete.
-25. Close the terminal sessions of the website.
-26. Wait until the imports of the old customer and the sign-ins of the database tool to the
+25. Complete each restore of the website from the deleted websites.
+26. Wait until each backup or restore of a mailbox that goes with the website is complete.
+27. Close the terminal sessions of the website. The panel cannot close an SSH session. To end
+    it, turn off the SFTP access of the website.
+28. Wait until the imports of the old customer and the sign-ins of the database tool to the
     database servers are complete.
 
 To transfer a website:
@@ -1493,7 +1505,9 @@ The new customer can use the name or the port of a database server of the websit
 Then the database server gets a free name and a free port of the new customer. The panel shows
 the new name and port after the transfer. Change the database host in the settings of the
 application, for example `DB_HOST` in `wp-config.php`. The application cannot connect to the
-database server until you change it.
+database server until you change it. The panel refuses a new port for the Valkey database
+server of the object cache of WordPress. Turn off the object cache first, and turn it on again
+after the transfer.
 
 After the transfer, the agent writes the address of the new customer into the units, the
 hosts files and the firewall of the server. The old customer cannot see the website, its
