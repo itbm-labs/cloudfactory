@@ -115,3 +115,24 @@ The debug mode and the access list of wp-admin. The card warns when the address 
 is not in the list.
 
 ![17-admin-access](17-admin-access.png)
+
+### 20-publish-card
+
+The card **Publish to the live site** on the **WordPress** tab of a staging copy. The files and
+the database are selected. The card warns that the database of the copy replaces the database
+of the live site.
+
+![20-publish-card](20-publish-card.png)
+
+### 21-publish-dialog
+
+The dialog before the publish names the live site. The restore point does not have the uploads.
+
+![21-publish-dialog](21-publish-dialog.png)
+
+### 22-publish-restore-point
+
+The restore point of the live site after the publish names the staging copy. **Roll back** undoes
+the publish.
+
+![22-publish-restore-point](22-publish-restore-point.png)

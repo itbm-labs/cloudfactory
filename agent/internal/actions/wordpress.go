@@ -630,7 +630,19 @@ func (d *Deps) putBackFilesAndDatabase(ctx context.Context, site *Site, s dbServ
 	if name != "" && !strings.Contains(out, "database") {
 		return errors.New("the restore point has no database")
 	}
-	args := []string{"sh", "-c", `set -e
+	if err := d.replaceFiles(ctx, site, dir, nil); err != nil {
+		return commandError("put back the files", err)
+	}
+	if name == "" {
+		return nil
+	}
+	return d.replaceDatabase(ctx, site, s, name, filepath.Join(dir, "database.sql"))
+}
+
+// replaceFilesScript replaces the files of a site ($2) with the files of $1/files.tar.gz. The
+// other arguments are the names to keep: a name with "/" at the start is in the document root,
+// and a name with no "/" is in wp-content.
+const replaceFilesScript = `set -e
 dir=$1 root=$2
 shift 2
 mkdir -p "$root"
@@ -638,7 +650,9 @@ cd "$root"
 for e in * .[!.]* ..?*; do
 	{ [ -e "$e" ] || [ -L "$e" ]; } || continue
 	[ "$e" = wp-content ] && continue
-	rm -rf -- "$e"
+	keep=
+	for k in "$@"; do [ "/$e" = "$k" ] && keep=1; done
+	[ -n "$keep" ] || rm -rf -- "$e"
 done
 if [ -d wp-content ] && [ ! -L wp-content ]; then
 	cd wp-content
@@ -650,21 +664,30 @@ if [ -d wp-content ] && [ ! -L wp-content ]; then
 	done
 	cd ..
 fi
-tar -xzf "$dir/files.tar.gz"`, "sh", dir, d.siteRoot(site)}
-	if _, err := d.asUser(ctx, site.UnixUser, "", append(args, wpKeep...)...); err != nil {
-		return commandError("put back the files", err)
+tar -xzf "$dir/files.tar.gz"`
+
+// replaceFiles replaces the files of a WordPress site with the files of dir/files.tar.gz, as
+// the website user. The directories of wpKeep stay, and so do the names of keepRoot in the
+// document root.
+func (d *Deps) replaceFiles(ctx context.Context, site *Site, dir string, keepRoot []string) error {
+	args := []string{"sh", "-c", replaceFilesScript, "sh", dir, d.siteRoot(site)}
+	for _, k := range keepRoot {
+		args = append(args, "/"+k)
 	}
-	if name == "" {
-		return nil
-	}
+	_, err := d.asUser(ctx, site.UnixUser, "", append(args, wpKeep...)...)
+	return err
+}
+
+// replaceDatabase replaces the database of a WordPress site with the dump in file, which the
+// website user reads. The dump loads as a temporary user with access to this database only
+// (CF-06), through the filter of the engine (finding G3-02).
+func (d *Deps) replaceDatabase(ctx context.Context, site *Site, s dbServer, name, file string) error {
 	drv, err := sqlOf(s.Engine)
 	if err != nil {
 		return err
 	}
-	// The dump loads as a temporary user with access to this database only (CF-06), through
-	// the filter of the engine (finding G3-02).
 	return d.restoreDump(ctx, s, name, nil, func(ctx context.Context, client []string) error {
-		read := []string{"runuser", "-u", site.UnixUser, "--", "cat", "--", filepath.Join(dir, "database.sql")}
+		read := []string{"runuser", "-u", site.UnixUser, "--", "cat", "--", file}
 		return d.pipeFiltered(ctx, read, client, drv.dumpFilter())
 	})
 }
@@ -715,8 +738,8 @@ func checkUpdate(req *agentv1.UpdateWordPressRequest) error {
 var wpHealth = &agentv1.HealthCheck{Status: 0, MaxErrorRate: 0.1, Seconds: 30}
 
 // wpHealthCheck checks that WordPress loads with its plugins and its theme, and that the site
-// answers.
-func (d *Deps) wpHealthCheck(ctx context.Context, site *Site, hc *agentv1.HealthCheck) error {
+// answers. what is the change before the check, for example "the update".
+func (d *Deps) wpHealthCheck(ctx context.Context, site *Site, hc *agentv1.HealthCheck, what string) error {
 	if err := d.wpLoads(ctx, site); err != nil {
 		return err
 	}
@@ -725,7 +748,7 @@ func (d *Deps) wpHealthCheck(ctx context.Context, site *Site, hc *agentv1.Health
 	}
 	// An update has no switch: the error names the update, not the switch of a deploy.
 	if err := d.watch(ctx, site.Port, primaryDomain(site.Website), hc); err != nil {
-		return fmt.Errorf("the health check failed after the update: %s", strings.TrimPrefix(err.Error(), healthFailed+": "))
+		return fmt.Errorf("the health check failed after %s: %s", what, strings.TrimPrefix(err.Error(), healthFailed+": "))
 	}
 	return nil
 }
@@ -826,7 +849,7 @@ func (d *Deps) UpdateWordPress(req *agentv1.UpdateWordPressRequest) (jobs.Job, e
 			return err
 		})},
 		{Name: "Health check", Do: guarded(func(ctx context.Context, site *Site) error {
-			if err := d.wpHealthCheck(ctx, site, req.GetHealthCheck()); err != nil {
+			if err := d.wpHealthCheck(ctx, site, req.GetHealthCheck(), "the update"); err != nil {
 				return err
 			}
 			var err error

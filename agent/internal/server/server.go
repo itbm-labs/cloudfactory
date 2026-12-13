@@ -174,6 +174,10 @@ func (s *Service) PruneBackups(_ context.Context, r *connect.Request[agentv1.Pru
 	return s.submit(s.Deps.PruneBackups(r.Msg))
 }
 
+func (s *Service) PublishStagingCopy(_ context.Context, r *connect.Request[agentv1.PublishStagingCopyRequest]) (*connect.Response[agentv1.JobAccepted], error) {
+	return s.submit(s.Deps.PublishStagingCopy(r.Msg))
+}
+
 func (s *Service) Reboot(_ context.Context, r *connect.Request[agentv1.HostRequest]) (*connect.Response[agentv1.JobAccepted], error) {
 	return s.submit(s.Deps.RebootJob(r.Msg))
 }

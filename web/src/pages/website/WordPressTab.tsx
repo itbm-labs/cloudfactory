@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useAction, useLoad, useStore } from "../../api/hooks";
 import {
   checkWordPress,
@@ -20,6 +20,7 @@ import { CopyField } from "./AccessTab";
 import { MaintenanceCard } from "./MaintenanceCard";
 import { ObjectCacheCard } from "./ObjectCacheCard";
 import { PanelOnlyCard } from "./PanelOnlyCard";
+import { PublishCard } from "./PublishCard";
 import { StaticCopyCard } from "./StaticCopyCard";
 import { AddItemButton, AdminAccessCard, DebugCard, FailureNotice, ItemActions, SignInButton, UsersCard, type Failure } from "./WordPressTools";
 
@@ -88,14 +89,29 @@ export function AdminCredentials({ admin, onClose, closeLabel = "Done" }: { admi
   );
 }
 
+/** The time between two reads of a WordPress site with a job that the user cannot see. */
+export const BUSY_POLL_MS = 10_000;
+
 /** FR-206: WordPress on the website. One-click install, updates with a restore point, and WP-CLI. */
 export function WordPressTab({ website }: { website: Website }) {
   const state = useStore();
   const id = website.id;
-  // A job of the website can change WordPress, so the tab loads again when a job ends.
-  const active = state.jobs.filter((j) => j.websiteId === id && jobActive(j)).length;
+  // A job of the website can change WordPress, so the tab loads again when a job ends. The
+  // publish of a staging copy is a job of the live site that also holds the WordPress jobs of
+  // the copy.
+  const active = state.jobs.filter((j) => jobActive(j) && (j.websiteId === id || (!!website.stagingOf && j.websiteId === website.stagingOf && j.action === "PublishStagingCopy"))).length;
   const load = useLoad(() => readWordPress(id), [id, active]);
   const [admin, setAdmin] = useState<WordPressAdmin | null>(null);
+  // A team member who cannot see the live site does not get the job of a publish, so the tab
+  // asks for the state again until the job is complete.
+  const busyJob = load.data?.busy;
+  const unseen = !!busyJob && !state.jobs.some((j) => j.id === busyJob);
+  const { reload } = load;
+  useEffect(() => {
+    if (!unseen) return undefined;
+    const timer = setInterval(reload, BUSY_POLL_MS);
+    return () => clearInterval(timer);
+  }, [unseen, reload]);
 
   if (!canHaveWordPress(website)) {
     return (
@@ -126,6 +142,7 @@ export function WordPressTab({ website }: { website: Website }) {
       ) : (
         <ReadySite website={website} site={site} disabled={!running || !!busy} reload={load.reload} />
       )}
+      {site?.status === "ready" && website.stagingOf && <PublishCard website={website} disabled={!running || !!busy} />}
       {site?.status === "ready" && <WpCliCard website={website} commands={commands} disabled={!running} reload={load.reload} />}
       {site?.status === "ready" && <MaintenanceCard website={website} />}
       {site?.status === "ready" && <PanelOnlyCard website={website} />}
@@ -290,18 +307,20 @@ function ReadySite({ website, site, disabled, reload }: { website: Website; site
           <div className="card-body">
             {site.restorePoint ? (
               <>
-                <p>Saved {relativeTime(site.restorePoint.at)} ({longDate(site.restorePoint.at)}), before an update{site.restorePoint.version ? <> of WordPress {site.restorePoint.version}</> : null}.</p>
+                <p>Saved {relativeTime(site.restorePoint.at)} ({longDate(site.restorePoint.at)}), {site.restorePoint.publishedFrom
+                  ? <>before the publish of the staging copy {site.restorePoint.publishedFrom}{site.restorePoint.version ? <>, with WordPress {site.restorePoint.version}</> : null}</>
+                  : <>before an update{site.restorePoint.version ? <> of WordPress {site.restorePoint.version}</> : null}</>}.</p>
                 <p className="muted small" style={{ marginTop: 8 }}>It has the files with no uploads{site.restorePoint.database ? ", and the database" : ". The database of this site is not on this server, so it is not in the restore point"}.</p>
                 <FormError error={restore.error} />
                 <div className="btn-group" style={{ marginTop: 14 }}>
                   <ConfirmButton
                     className="btn btn-danger"
                     disabled={disabled || restore.busy}
-                    title="Roll back the last update?"
+                    title={site.restorePoint.publishedFrom ? "Roll back the publish?" : "Roll back the last update?"}
                     confirm="Roll back"
                     onConfirm={() => restore.run()}
                     message={<>
-                      <p>The files of WordPress, the plugins and the themes go back to the restore point of {longDate(site.restorePoint.at)}. The uploads stay.</p>
+                      <p>The files of WordPress, the plugins and the themes go back to the restore point of {longDate(site.restorePoint.at)}. The uploads stay{site.restorePoint.publishedFrom ? ", also the uploads of the staging copy" : ""}.</p>
                       {site.restorePoint.database && <p><strong>The database also goes back.</strong> The posts, comments, orders and users since then go.</p>}
                     </>}
                   >
@@ -309,7 +328,7 @@ function ReadySite({ website, site, disabled, reload }: { website: Website; site
                   </ConfirmButton>
                 </div>
               </>
-            ) : <p className="muted">No restore point yet. The panel saves one before each update.</p>}
+            ) : <p className="muted">No restore point yet. The panel saves one before each update and before each publish of a staging copy.</p>}
           </div>
         </Card>
         <AutoUpdatesCard website={website} site={site} reload={reload} />

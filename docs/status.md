@@ -444,6 +444,15 @@ one feature. In the list **Where**, put one path on each line.
   - `web/src/components/CloneWebsiteDialog.tsx`
   - `cli/cmd/cf/siteclone.go`
 
+- Publish a staging copy to its live site: the files, the uploads and the database of a WordPress staging copy go to the live site, after a restore point of the live site. wp-config.php of the live site stays. The agent replaces the addresses of the copy, keeps the value of `blog_public` and the object cache of the live site, and checks the live site. When a step fails, the agent puts back the restore point. **Roll back** on the live site undoes the publish. The **WordPress** tab of the copy, `cf wordpress publish` and `/v1/websites/{id}/wordpress/publish`. Refer to [wordpress.md](wordpress.md#publish-a-staging-copy). Not tested on a real server
+
+  Where:
+
+  - `api/app/Services/WordPressPublish.php`
+  - `agent/internal/actions/wordpress_publish.go`
+  - `web/src/pages/website/PublishCard.tsx`
+  - `cli/cmd/cf/wordpress.go`
+
 - WordPress object cache: the plugin Redis Object Cache with a Valkey database of the website, which the panel makes and removes. A staging copy gets its own Valkey database. The **WordPress** tab, `cf wordpress object-cache` and `/v1/websites/{id}/wordpress`. Refer to [wordpress.md](wordpress.md#object-cache). Not tested on a real server
 
   Where:
@@ -963,7 +972,7 @@ one feature. In the list **Where**, put one path on each line.
 
 - **WordPress**: WP-CLI commands that need a terminal, such as `wp shell` and `wp db cli`, do not run. The restore point has the database only when the database is in a MariaDB server of the customer on the same server. In a staging copy of a multisite network, the panel does not change the domains of the sites of the network. Nobody has tested WP-CLI in a gVisor container on a real server yet.
 
-- **Staging copy**: A staging copy gets its own copies of the databases. The panel changes the database settings only of a WordPress site. A different application keeps the database settings of the original website, so it uses the live databases until the owner changes its configuration.
+- **Staging copy**: A staging copy gets its own copies of the databases. The panel changes the database settings only of a WordPress site. A different application keeps the database settings of the original website, so it uses the live databases until the owner changes its configuration. Only a WordPress staging copy can go to its live site: not done yet for a website with no WordPress. The restore point of a publish does not have the uploads, so a roll back does not remove the uploads of the copy.
 
 - **Restore of a full website**: A restore of the full website restores only the databases in the database servers on the server of the website. Restore a database on a different server from the backup of that server. A database that the website does not have now is not in the restore: make the database first, then restore it.
 

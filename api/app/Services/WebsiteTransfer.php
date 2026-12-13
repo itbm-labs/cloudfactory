@@ -361,6 +361,9 @@ class WebsiteTransfer
             if (WebsiteCopy::copyingFrom($each)) {
                 throw ValidationException::withMessages(['website' => "The panel makes a staging copy or a clone of the website {$each->name} now. Wait until it is complete."]);
             }
+            if (WordPressPublish::running($each)) {
+                throw ValidationException::withMessages(['website' => "The panel publishes a staging copy to or from the website {$each->name} now. Wait until it is complete."]);
+            }
             self::requireFeature($each->server->name, $each->server->hasAgentFeature(self::FEATURE));
             // A container image of a customer, and its sign-in to the registry, are only for the
             // websites of that customer (docs/container-images.md). The image stays.

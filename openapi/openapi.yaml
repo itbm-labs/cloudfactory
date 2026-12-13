@@ -1112,7 +1112,8 @@ paths:
         to the agent of that server, and the response has the first of these jobs. The panel
         removes the website when these jobs are complete. When one fails, the website stays:
         remove it again. The response is 422 while the job that makes a staging copy or a clone
-        of the website runs, because that job reads the files and the databases of the website.
+        of the website runs, because that job reads the files and the databases of the website,
+        and while the panel publishes a staging copy to or from the website.
       responses:
         '202': { $ref: '#/components/responses/JobOnly' }
         '404': { $ref: '#/components/responses/NotFound' }
@@ -1387,7 +1388,8 @@ paths:
         reference, or has the access key ID of an S3 key of the old customer in a variable; a
         restore of the website from the deleted websites is not complete; the website, a database
         server, a mail domain or a DNS zone changes now, or the panel removes it; the panel
-        makes a staging copy or a clone of a website that goes; a terminal
+        makes a staging copy or a clone of a website that goes, or publishes a staging copy to
+        or from it; a terminal
         session of the website, an import of the old customer, a sign-in of the database tool
         or a backup or a restore of a mailbox is in progress; a different website uses a
         database server, a mail domain or a DNS zone of the website; an alias and its mailbox
@@ -3268,7 +3270,7 @@ paths:
                   job: { $ref: '#/components/schemas/Job' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
-        '409': { description: 'The website does not run, WordPress has an open job, the panel makes a staging copy or a clone of the website, or the customer is suspended.' }
+        '409': { description: 'The website does not run, WordPress has an open job, the panel makes a staging copy or a clone of the website, the panel publishes a staging copy to or from the website, or the customer is suspended.' }
         '422': { $ref: '#/components/responses/Invalid' }
     patch:
       tags: [WordPress]
@@ -3320,7 +3322,7 @@ paths:
                   job: { $ref: '#/components/schemas/Job' }
         '403': { description: 'For objectCache: the token does not have the scope databases:write.' }
         '404': { $ref: '#/components/responses/NotFound' }
-        '409': { description: 'For debug and objectCache: WordPress is not ready, the website does not run, WordPress has an open job, the panel makes a staging copy or a clone of the website, or the customer is suspended.' }
+        '409': { description: 'For debug and objectCache: WordPress is not ready, the website does not run, WordPress has an open job, the panel makes a staging copy or a clone of the website, the panel publishes a staging copy to or from the website, or the customer is suspended.' }
         '422': { $ref: '#/components/responses/Invalid' }
 
   /v1/websites/{websiteId}/wordpress/check:
@@ -3344,7 +3346,7 @@ paths:
                   wordpress: { $ref: '#/components/schemas/WordPress' }
                   job: { $ref: '#/components/schemas/Job' }
         '404': { $ref: '#/components/responses/NotFound' }
-        '409': { description: 'The website does not run, WordPress has an open job, the panel makes a staging copy or a clone of the website, or the customer is suspended.' }
+        '409': { description: 'The website does not run, WordPress has an open job, the panel makes a staging copy or a clone of the website, the panel publishes a staging copy to or from the website, or the customer is suspended.' }
         '422': { $ref: '#/components/responses/Invalid' }
 
   /v1/websites/{websiteId}/wordpress/updates:
@@ -3372,7 +3374,7 @@ paths:
       responses:
         '202': { $ref: '#/components/responses/JobOnly' }
         '404': { $ref: '#/components/responses/NotFound' }
-        '409': { description: 'WordPress is not ready, the website does not run, WordPress has an open job, the panel makes a staging copy or a clone of the website, or the customer is suspended.' }
+        '409': { description: 'WordPress is not ready, the website does not run, WordPress has an open job, the panel makes a staging copy or a clone of the website, the panel publishes a staging copy to or from the website, or the customer is suspended.' }
         '422': { $ref: '#/components/responses/Invalid' }
 
   /v1/websites/{websiteId}/wordpress/restore:
@@ -3380,16 +3382,59 @@ paths:
       - { $ref: '#/components/parameters/WebsiteId' }
     post:
       tags: [WordPress]
-      summary: Roll back the last update
+      summary: Roll back the last update or publish
       description: >-
-        The agent puts back the restore point of the last update: the files, and the database.
-        The uploads and the caches stay as they are. The changes to the database after the update,
-        for example new posts, comments and orders, go.
+        The agent puts back the restore point of the last update or of the last publish of a
+        staging copy: the files, and the database. The uploads and the caches stay as they are.
+        The changes to the database after the update or the publish, for example new posts,
+        comments and orders, go.
       responses:
         '202': { $ref: '#/components/responses/JobOnly' }
         '404': { $ref: '#/components/responses/NotFound' }
-        '409': { description: 'WordPress is not ready, the website does not run, WordPress has an open job, the panel makes a staging copy or a clone of the website, or the customer is suspended.' }
+        '409': { description: 'WordPress is not ready, the website does not run, WordPress has an open job, the panel makes a staging copy or a clone of the website, the panel publishes a staging copy to or from the website, or the customer is suspended.' }
         '422': { $ref: '#/components/responses/Invalid' }
+
+  /v1/websites/{websiteId}/wordpress/publish:
+    parameters:
+      - { $ref: '#/components/parameters/WebsiteId' }
+    post:
+      tags: [WordPress]
+      summary: Publish a staging copy to its live site
+      description: >-
+        The website is a staging copy. The agent saves a restore point of the live site. Then the
+        files of the copy, its uploads and its database replace the files and the database of the
+        live site. wp-config.php of the live site stays. The agent replaces the addresses of the
+        copy with the address of the live site, and checks the live site. When a step after the
+        restore point fails, the agent puts back the restore point. The restore point of the
+        live site then has `publishedFrom`, and "Roll back" puts it back. The restore point has no
+        uploads: a roll back does not remove the uploads of the copy. With the database, the
+        changes to the live site since the copy go, for example new posts, comments and orders.
+        The database needs a token with the scope databases:write.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [files, database]
+              properties:
+                files: { type: boolean, description: 'WordPress, the plugins and the themes of the copy. The uploads and the caches of the live site stay.' }
+                uploads: { type: boolean, default: false, description: 'Only with files. The uploads of the copy go to the live site. A file of the copy replaces the file of the live site with the same name. The other uploads of the live site stay.' }
+                database: { type: boolean, description: The database of the copy replaces the database of the live site. }
+      responses:
+        '202':
+          description: The job. It is a job of the live site.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  job: { $ref: '#/components/schemas/Job' }
+                  liveWebsiteId: { type: string }
+        '403': { description: 'The publish of the database needs a token with the scope databases:write.' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: 'WordPress is not ready on the copy or on the live site, the copy or the live site does not run, or the customer is suspended.' }
+        '422': { description: 'The website is not a staging copy; no files and no database; uploads with no files; the plan of a website does not include WordPress or staging copies; the copy is on a different server or is not ready; the agent cannot publish; a website has an open job of WordPress, a restore, a copy or a removal; or a website has no MariaDB database on its server for the database.' }
 
   /v1/websites/{websiteId}/wordpress/cli:
     parameters:
@@ -3423,7 +3468,7 @@ paths:
                   command: { $ref: '#/components/schemas/WpCliCommand' }
                   job: { $ref: '#/components/schemas/Job' }
         '404': { $ref: '#/components/responses/NotFound' }
-        '409': { description: 'The website does not run, the panel makes a staging copy or a clone of the website, or the customer is suspended.' }
+        '409': { description: 'The website does not run, the panel makes a staging copy or a clone of the website, the panel publishes a staging copy to or from the website, or the customer is suspended.' }
         '422': { $ref: '#/components/responses/Invalid' }
 
   /v1/websites/{websiteId}/wordpress/commands:
@@ -3463,7 +3508,7 @@ paths:
       responses:
         '202': { $ref: '#/components/responses/JobOnly' }
         '404': { $ref: '#/components/responses/NotFound' }
-        '409': { description: 'WordPress is not ready, the website does not run, WordPress has an open job, the panel makes a staging copy or a clone of the website, or the customer is suspended.' }
+        '409': { description: 'WordPress is not ready, the website does not run, WordPress has an open job, the panel makes a staging copy or a clone of the website, the panel publishes a staging copy to or from the website, or the customer is suspended.' }
         '422': { $ref: '#/components/responses/Invalid' }
 
   /v1/websites/{websiteId}/wordpress/plugins/{name}:
@@ -3490,7 +3535,7 @@ paths:
       responses:
         '202': { $ref: '#/components/responses/JobOnly' }
         '404': { $ref: '#/components/responses/NotFound' }
-        '409': { description: 'WordPress is not ready, the website does not run, WordPress has an open job, the panel makes a staging copy or a clone of the website, or the customer is suspended.' }
+        '409': { description: 'WordPress is not ready, the website does not run, WordPress has an open job, the panel makes a staging copy or a clone of the website, the panel publishes a staging copy to or from the website, or the customer is suspended.' }
         '422': { $ref: '#/components/responses/Invalid' }
     delete:
       tags: [WordPress]
@@ -3502,7 +3547,7 @@ paths:
       responses:
         '202': { $ref: '#/components/responses/JobOnly' }
         '404': { $ref: '#/components/responses/NotFound' }
-        '409': { description: 'WordPress is not ready, the website does not run, WordPress has an open job, the panel makes a staging copy or a clone of the website, or the customer is suspended.' }
+        '409': { description: 'WordPress is not ready, the website does not run, WordPress has an open job, the panel makes a staging copy or a clone of the website, the panel publishes a staging copy to or from the website, or the customer is suspended.' }
         '422': { $ref: '#/components/responses/Invalid' }
 
   /v1/websites/{websiteId}/wordpress/sign-in:
@@ -3564,7 +3609,7 @@ paths:
       responses:
         '202': { $ref: '#/components/responses/JobOnly' }
         '404': { $ref: '#/components/responses/NotFound' }
-        '409': { description: 'WordPress is not ready, the website does not run, WordPress has an open job, the panel makes a staging copy or a clone of the website, or the customer is suspended.' }
+        '409': { description: 'WordPress is not ready, the website does not run, WordPress has an open job, the panel makes a staging copy or a clone of the website, the panel publishes a staging copy to or from the website, or the customer is suspended.' }
         '422': { $ref: '#/components/responses/Invalid' }
 
   /v1/websites/{websiteId}/wordpress/themes/{name}:
@@ -3591,7 +3636,7 @@ paths:
       responses:
         '202': { $ref: '#/components/responses/JobOnly' }
         '404': { $ref: '#/components/responses/NotFound' }
-        '409': { description: 'WordPress is not ready, the website does not run, WordPress has an open job, the panel makes a staging copy or a clone of the website, or the customer is suspended.' }
+        '409': { description: 'WordPress is not ready, the website does not run, WordPress has an open job, the panel makes a staging copy or a clone of the website, the panel publishes a staging copy to or from the website, or the customer is suspended.' }
         '422': { $ref: '#/components/responses/Invalid' }
     delete:
       tags: [WordPress]
@@ -3600,7 +3645,7 @@ paths:
       responses:
         '202': { $ref: '#/components/responses/JobOnly' }
         '404': { $ref: '#/components/responses/NotFound' }
-        '409': { description: 'WordPress is not ready, the website does not run, WordPress has an open job, the panel makes a staging copy or a clone of the website, or the customer is suspended.' }
+        '409': { description: 'WordPress is not ready, the website does not run, WordPress has an open job, the panel makes a staging copy or a clone of the website, the panel publishes a staging copy to or from the website, or the customer is suspended.' }
         '422': { $ref: '#/components/responses/Invalid' }
 
   /v1/websites/{websiteId}/wordpress/users:
@@ -3644,7 +3689,7 @@ paths:
                   password: { type: string }
                   job: { $ref: '#/components/schemas/Job' }
         '404': { $ref: '#/components/responses/NotFound' }
-        '409': { description: 'WordPress is not ready, the website does not run, WordPress has an open job, the panel makes a staging copy or a clone of the website, or the customer is suspended.' }
+        '409': { description: 'WordPress is not ready, the website does not run, WordPress has an open job, the panel makes a staging copy or a clone of the website, the panel publishes a staging copy to or from the website, or the customer is suspended.' }
         '422': { $ref: '#/components/responses/Invalid' }
 
   /v1/websites/{websiteId}/terminal-sessions:
@@ -8495,8 +8540,8 @@ paths:
         includes each database that the website has now, in a database server on the server
         of the snapshot. skippedDatabases gives the other databases, with the reason. The
         token needs the scopes websites:write and databases:write. The response is 422 while a
-        backup or a restore of the website runs, and while the panel makes a staging copy or a
-        clone of the website.
+        backup or a restore of the website runs, while the panel makes a staging copy or a clone
+        of the website, and while the panel publishes a staging copy to or from the website.
       requestBody:
         required: true
         content:
@@ -14387,6 +14432,7 @@ components:
             at: { type: string, format: date-time }
             version: { type: [string, 'null'], description: The version of WordPress in the restore point. }
             database: { type: boolean, description: True when the restore point has a dump of the database. }
+            publishedFrom: { type: string, description: 'The staging copy whose publish saved the restore point. No value: an update saved it.' }
             restoredAt: { type: string, format: date-time }
         error: { type: [string, 'null'] }
     WordPressItemInstall:

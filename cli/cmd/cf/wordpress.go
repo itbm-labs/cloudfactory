@@ -46,6 +46,8 @@ type wordpressSite struct {
 		At       string  `json:"at"`
 		Version  *string `json:"version"`
 		Database bool    `json:"database"`
+		// PublishedFrom is the staging copy whose publish saved the restore point.
+		PublishedFrom string `json:"publishedFrom"`
 	} `json:"restorePoint"`
 	Error *string `json:"error"`
 }
@@ -158,6 +160,21 @@ func (a *app) wordpress(ctx context.Context, sub string, args []string) error {
 		return a.change(ctx, http.MethodPost, base+"/updates", body)
 	case "restore", "rollback":
 		return a.change(ctx, http.MethodPost, base+"/restore", nil)
+	case "publish":
+		fs := flag.NewFlagSet("publish", flag.ContinueOnError)
+		files := fs.Bool("files", true, "WordPress, the plugins and the themes of the staging copy. --files=false keeps the files of the live site")
+		uploads := fs.Bool("uploads", false, "with the files: the uploads of the copy go to the live site too")
+		database := fs.Bool("database", false, "the database of the copy replaces the database of the live site")
+		if err := fs.Parse(args[1:]); err != nil {
+			return err
+		}
+		if !*files && !*database {
+			return errors.New("give --database, or keep the files")
+		}
+		if *uploads && !*files {
+			return errors.New("the uploads go with the files")
+		}
+		return a.change(ctx, http.MethodPost, base+"/publish", map[string]any{"files": *files, "uploads": *uploads, "database": *database})
 	case "settings", "set":
 		fs := flag.NewFlagSet("settings", flag.ContinueOnError)
 		core := fs.String("core", "", "the automatic updates of WordPress: off, minor or all")
@@ -297,6 +314,9 @@ func (a *app) printWordPress(name string, s *wordpressSite, busy *string) error 
 		db := "files with no uploads"
 		if s.RestorePoint.Database {
 			db += ", and the database"
+		}
+		if s.RestorePoint.PublishedFrom != "" {
+			db += ", before the publish of " + s.RestorePoint.PublishedFrom
 		}
 		fmt.Fprintf(a.out, "Restore point: %s, WordPress %s (%s)\n", s.RestorePoint.At, str(s.RestorePoint.Version), db)
 	}

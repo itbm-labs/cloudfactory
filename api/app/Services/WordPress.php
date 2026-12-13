@@ -38,7 +38,7 @@ final class WordPress
     public const CLONE_FEATURE = 'wordpress-clone';
 
     /** The WordPress actions of the agent. */
-    public const ACTIONS = [AgentAction::InstallWordPress, AgentAction::CheckWordPress, AgentAction::ConfigureWordPress, AgentAction::UpdateWordPress, AgentAction::RestoreWordPress, AgentAction::RunWpCli, AgentAction::SetWordPressObjectCache, AgentAction::StageWordPress];
+    public const ACTIONS = [AgentAction::InstallWordPress, AgentAction::CheckWordPress, AgentAction::ConfigureWordPress, AgentAction::UpdateWordPress, AgentAction::RestoreWordPress, AgentAction::RunWpCli, AgentAction::SetWordPressObjectCache, AgentAction::StageWordPress, AgentAction::PublishStagingCopy];
 
     /** The health check after an update: most answers of the site in 60 seconds are not server errors. */
     public const HEALTH_CHECK = ['status' => 0, 'maxErrorRate' => 0.1, 'seconds' => 60];
@@ -340,7 +340,7 @@ final class WordPress
      *
      * @return array<string, mixed>
      */
-    private static function databaseRef(WordPressSite $site): array
+    public static function databaseRef(WordPressSite $site): array
     {
         $database = $site->database;
         if (! $database || $database->engine !== 'mariadb' || ! $database->database_server_id) {
@@ -452,6 +452,7 @@ final class WordPress
                 : $site->update(['status' => WordPressSite::READY, 'error' => 'The panel did not change the site address of the copy: '.JobResource::publicError($job)])),
             AgentAction::ConfigureWordPress => WordPressTools::jobFinished($job, $site, $succeeded, $result),
             AgentAction::SetWordPressObjectCache => WordPressObjectCache::jobFinished($job, $site, $succeeded, $result),
+            AgentAction::PublishStagingCopy => WordPressPublish::finished($job, $site, $succeeded, $result),
             default => null,
         };
     }
@@ -563,8 +564,9 @@ final class WordPress
         if ($core === '' && $plugins === [] && $themes === []) {
             return;
         }
-        // A copy of the site started after the check. A later run in the window checks again.
-        if (WebsiteCopy::copyingFrom($site->website)) {
+        // A copy or a publish of the site started after the check. A later run in the window
+        // checks again.
+        if (WebsiteCopy::copyingFrom($site->website) || WordPressPublish::running($site->website)) {
             $site->update(['auto_checked_at' => null]);
 
             return;
@@ -698,8 +700,9 @@ final class WordPress
             $busy = AgentJob::where('website_id', $website->id)
                 ->whereIn('action', array_map(fn (AgentAction $a) => $a->value, self::ACTIONS))
                 ->whereIn('state', [JobState::Queued->value, JobState::Running->value])->exists();
-            // The job that makes a staging copy or a clone reads the files and the database.
-            if ($busy || WebsiteCopy::copyingFrom($website)) {
+            // The job that makes a staging copy or a clone reads the files and the database. A
+            // publish reads the staging copy and changes the live site.
+            if ($busy || WebsiteCopy::copyingFrom($website) || WordPressPublish::running($website)) {
                 continue;
             }
             DB::transaction(function () use ($site, $website, $now) {

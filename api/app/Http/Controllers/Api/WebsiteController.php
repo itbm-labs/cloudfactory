@@ -45,6 +45,7 @@ use App\Services\WebsiteCopy;
 use App\Services\WebsiteRemoval;
 use App\Services\WebsiteTransfer;
 use App\Services\WordPress;
+use App\Services\WordPressPublish;
 use App\Validation\Input;
 use App\Validation\InputRules;
 use Illuminate\Http\JsonResponse;
@@ -304,6 +305,9 @@ class WebsiteController extends Controller
         if (WebsiteCopy::copyingFrom($website)) {
             throw ValidationException::withMessages(['website' => 'The panel makes a staging copy or a clone of this website now. Wait until it is complete.']);
         }
+        if (WordPressPublish::running($website)) {
+            throw ValidationException::withMessages(['website' => 'The panel publishes a staging copy now. Wait until it is complete.']);
+        }
         app(Hooks::class)->check('website.removing', ['id' => $website->id, 'name' => $website->name, 'customerId' => $website->customer_id], $request->user());
         // The previews of the pull requests go with the website.
         app(Previews::class)->removeAll($website, $request);
@@ -437,7 +441,7 @@ class WebsiteController extends Controller
         // A job of the website that is not complete goes to the old server. The job that makes
         // a staging copy or a clone reads the files of the website on the old server.
         $copies = Website::where('staging_of', $website->id)->select('id');
-        if (WebsiteCopy::copyingFrom($website) || AgentJob::where(fn ($q) => $q->where('website_id', $website->id)->orWhereIn('website_id', $copies))
+        if (WebsiteCopy::copyingFrom($website) || WordPressPublish::running($website) || AgentJob::where(fn ($q) => $q->where('website_id', $website->id)->orWhereIn('website_id', $copies))
             ->whereIn('state', [JobState::Queued->value, JobState::Running->value])->exists()) {
             throw ValidationException::withMessages(['website' => 'A change of this website is in progress. Wait until it is complete.']);
         }
