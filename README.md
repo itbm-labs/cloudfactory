@@ -96,6 +96,7 @@ the script before you run it.
 - [Packs: runtimes from publishers](docs/packs.md)
 - [Apps: install an app from an app pack](docs/apps.md)
 - [PHP settings of a website](docs/php.md)
+- [Clone a website to a new domain](docs/clones.md)
 - [Installation](docs/installation.md)
 - [Databases and PostgreSQL extensions](docs/databases.md)
 - [Server groups and the placement of new websites](docs/server-groups.md)

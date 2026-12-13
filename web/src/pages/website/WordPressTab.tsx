@@ -112,7 +112,7 @@ export function WordPressTab({ website }: { website: Website }) {
 
   return (
     <div className="stack">
-      {/* A new website or a new staging copy starts: the WordPress card shows the progress. */}
+      {/* A new website, a new staging copy or a new clone starts: the WordPress card shows the progress. */}
       {!running && website.status !== "starting" && <div className="alert alert-warning" role="status"><span>The website does not run. Start it before you change WordPress.</span></div>}
       {busy && site?.status !== "installing" && site?.status !== "checking" && site?.status !== "copying" && <div className="alert alert-info" role="status"><span>WordPress has a job on this website now. The page shows the result when it is complete.</span><Live /></div>}
       {!site || site.status === "failed" ? (
@@ -120,7 +120,7 @@ export function WordPressTab({ website }: { website: Website }) {
       ) : site.status === "installing" || site.status === "checking" || site.status === "copying" ? (
         <Card title="WordPress" actions={<Live />}>
           <div className="card-body">
-            <p>{PROGRESS[site.status]}</p>
+            <p>{site.status === "copying" && !website.stagingOf ? CLONE_PROGRESS : PROGRESS[site.status]}</p>
           </div>
         </Card>
       ) : (
@@ -140,6 +140,8 @@ const PROGRESS = {
   checking: "The panel looks for WordPress in the document root of the website.",
   copying: "The panel makes the WordPress copy. It connects WordPress to the database copy, changes the site address to the address of this website, and asks search engines not to index the copy.",
 };
+
+const CLONE_PROGRESS = "The panel makes the WordPress copy. It connects WordPress to the database copy, and changes the site address to the address of this website.";
 
 function InstallCard({ website, site, planDefaults, disabled, onInstalled, onChecked }: {
   website: Website;

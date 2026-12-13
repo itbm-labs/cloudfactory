@@ -239,6 +239,10 @@ class JobOutcome
     private function websiteMade(Website $website, array $result): bool
     {
         $website->moveTo(WebsiteStatus::Running);
+        // A staging copy or a clone is a usual website now: it can try again (WebsiteCopy::pending).
+        if ($website->copy_pending) {
+            $website->update(['copy_pending' => false]);
+        }
         // A staging copy: the database number of each new Valkey database.
         foreach (is_array($result['valkey'] ?? null) ? $result['valkey'] : [] as $name => $number) {
             if (is_string($name) && is_int($number) && $number > 0) {

@@ -36,6 +36,10 @@ const (
 	wpLimit = 15 * time.Minute
 	// wpCliLimit is the longest time of one WP-CLI command from the panel.
 	wpCliLimit = 20 * time.Minute
+	// wpReplaceLimit is the longest time of the replace of the site address in a staging copy
+	// or a clone. WP-CLI reads each row of a large database: it can take more than an hour.
+	// The job is Long, with a limit of 170 minutes.
+	wpReplaceLimit = 150 * time.Minute
 	// wpRestoreDir is the directory of the restore point in the home directory of the
 	// website user. The website and SFTP cannot change it: they have only the directory of
 	// the website.
@@ -147,11 +151,16 @@ func (d *Deps) wpArgv(site *Site, limit time.Duration, stdin bool) ([]string, er
 // wp runs one WP-CLI command for an install or an update. stdin goes to WP-CLI, for the
 // --prompt option: a password is never in the arguments of a command.
 func (d *Deps) wp(ctx context.Context, site *Site, stdin string, args ...string) (string, error) {
-	argv, err := d.wpArgv(site, wpLimit, stdin != "")
+	return d.wpFor(ctx, site, wpLimit, stdin, args...)
+}
+
+// wpFor runs one WP-CLI command with the time limit.
+func (d *Deps) wpFor(ctx context.Context, site *Site, limit time.Duration, stdin string, args ...string) (string, error) {
+	argv, err := d.wpArgv(site, limit, stdin != "")
 	if err != nil {
 		return "", err
 	}
-	ctx, cancel := context.WithTimeout(ctx, wpLimit+time.Minute)
+	ctx, cancel := context.WithTimeout(ctx, limit+time.Minute)
 	defer cancel()
 	out, err := d.Run.RunInput(ctx, stdin, argv[0], append(argv[1:], args...)...)
 	if err != nil {

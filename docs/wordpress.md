@@ -42,6 +42,9 @@ The rules:
 - A job that fails keeps the output of its commands, and the panel reads the plugins, the
   themes and the users again.
 - The panel refuses a change while a different WordPress job of the site runs (status 409).
+- The panel refuses a change and a WP-CLI command while it makes a staging copy or a clone of
+  the website (status 409). The automatic updates of the site wait until the copy is complete.
+  Refer to [clones.md](clones.md).
 - The history of WP-CLI commands on the **WordPress** tab has each change, with no
   passwords. The audit log also records each change.
 - When the page cache of the website is on, the panel purges the cache after an activation,

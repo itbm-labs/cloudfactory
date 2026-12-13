@@ -225,6 +225,8 @@ class WordPressController extends Controller
         $data = $request->validate(['args' => ['present', 'array']]);
         abort_if($website->status !== WebsiteStatus::Running, 409, 'The website does not run. Start it before you run a WP-CLI command.');
         WordPress::checkWebsite($website);
+        // A WP-CLI command can change the files and the database.
+        $this->refuseCopying($website);
         $args = array_map(fn ($a) => is_scalar($a) ? (string) $a : "\0", array_values($data['args']));
         $command = DB::transaction(function () use ($request, $website, $args) {
             // A transfer of the website can give it a different customer (WebsiteTransfer).

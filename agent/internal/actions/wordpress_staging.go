@@ -16,14 +16,16 @@ import (
 	"github.com/itbm/cloudfactory/agent/internal/validate"
 )
 
-// The staging copy of a WordPress site (FR-205, FR-206). The copy has the files and a copy of
-// the database of the live site. Without changes, WordPress in the copy connects to the
-// database of the live site, and sends each visitor to the address of the live site. Thus:
+// The staging copy or the clone of a WordPress site (FR-205, FR-206). The copy has the files
+// and a copy of the database of the live site. Without changes, WordPress in the copy connects
+// to the database of the live site, and sends each visitor to the address of the live site.
+// Thus:
 //
 //   - In CreateWebsite, the agent sets the database copy and its user in wp-config.php of the
 //     copy, before the container of the copy starts.
-//   - StageWordPress then replaces the address of the live site in the database copy, and asks
-//     search engines not to index the copy.
+//   - StageWordPress then replaces the address of the live site in the database copy. For a
+//     staging copy, it also asks search engines not to index the copy. A clone is a new live
+//     site, so search engines can index it.
 
 // wpQuoted is a PHP string in single or double quotes.
 const wpQuoted = `'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"`
@@ -64,7 +66,7 @@ func checkWordPressCopy(req *agentv1.WebsiteRequest) error {
 		return nil
 	}
 	if req.GetCopyFrom() == "" {
-		return errors.New("only a staging copy has a WordPress copy")
+		return errors.New("only a staging copy or a clone has a WordPress copy")
 	}
 	user := req.GetWebsite().GetUnixUser()
 	if err := errors.Join(validate.TenantDatabaseName(user, wp.GetDatabase()), validate.TenantDatabaseName(user, wp.GetUser())); err != nil {
@@ -181,7 +183,48 @@ func wpHost(address string) (string, error) {
 // changes the tables of the plugins.
 var wpReplaceOptions = []string{"--all-tables-with-prefix", "--skip-columns=guid", "--report-changed-only"}
 
-// StageWordPress makes the WordPress site of a new staging copy use the address of the copy.
+// wpConstantAddress splits an address in wp-config.php into the scheme, the host and the rest.
+var wpConstantAddress = regexp.MustCompile(`^(https?://)([^/?#]+)(.*)$`)
+
+// wpReplaceHosts replaces the hosts in the addresses of the database with to. "//" keeps
+// http and https. "\/\/" is the same address in JSON, for example in the blocks of the editor.
+//
+// A staging copy gets a plain replace for each host, the longest host first, as WordPress
+// recommends: WP-CLI does it in SQL, so it is fast. A plain replace does not see where a host
+// ends: the replace of acme.example also changes acme.example.net and the bucket
+// acme.example.s3.amazonaws.com. For a staging copy, which is for tests, the speed is more
+// important.
+//
+// A clone is a live site, and bounded is true. Then the agent replaces all the hosts in one
+// pass with a regular expression, and the host must end where the name ends. The same
+// applies when the address of the copy starts with a host, for example acme.example.org and
+// acme.example: a plain replace would also change the addresses that it wrote. This replace
+// is the same when the job runs again. WP-CLI does a replace with a regular expression in PHP,
+// row by row, which is much slower, so the command has a long time limit.
+func (d *Deps) wpReplaceHosts(ctx context.Context, site *Site, hosts []string, to string, bounded bool) error {
+	if !bounded && !slices.ContainsFunc(hosts, func(h string) bool { return strings.HasPrefix(to, h) }) {
+		for _, h := range hosts {
+			for _, slash := range []string{"//", `\/\/`} {
+				args := append([]string{"search-replace", slash + h, slash + to}, wpReplaceOptions...)
+				if _, err := d.wpFor(ctx, site, wpReplaceLimit, "", append(args, wpMaintenance...)...); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	}
+	quoted := make([]string, len(hosts))
+	for i, h := range hosts {
+		quoted[i] = regexp.QuoteMeta(h)
+	}
+	pattern := `(//|\\/\\/)(?:` + strings.Join(quoted, "|") + `)(?![A-Za-z0-9-]|\.[A-Za-z0-9])`
+	args := append([]string{"search-replace", pattern, "${1}" + to, "--regex", "--regex-delimiter=~", "--regex-flags=i"}, wpReplaceOptions...)
+	_, err := d.wpFor(ctx, site, wpReplaceLimit, "", append(args, wpMaintenance...)...)
+	return err
+}
+
+// StageWordPress makes the WordPress site of a new staging copy or clone use the address of
+// the copy.
 func (d *Deps) StageWordPress(req *agentv1.StageWordPressRequest) (jobs.Job, error) {
 	errs := []error{validate.ID(req.GetWebsiteId())}
 	to, err := wpHost(req.GetUrl())
@@ -201,7 +244,7 @@ func (d *Deps) StageWordPress(req *agentv1.StageWordPressRequest) (jobs.Job, err
 		return jobs.Job{}, err
 	}
 	var inv wpInventory
-	return jobs.Job{ID: req.GetJobId(), Key: req.GetWebsiteId(), Steps: []jobs.Step{
+	steps := []jobs.Step{
 		{Name: "Replace the site address", Do: func(ctx context.Context) error {
 			site, err := d.wordpressSite(req.GetWebsiteId())
 			if err != nil {
@@ -222,14 +265,9 @@ func (d *Deps) StageWordPress(req *agentv1.StageWordPressRequest) (jobs.Job, err
 			// The longest host first: acme.example.org before acme.example.
 			slices.SortFunc(hosts, func(a, b string) int { return cmp.Or(len(b)-len(a), strings.Compare(a, b)) })
 			hosts = slices.Compact(hosts)
-			for _, h := range hosts {
-				// "//" keeps http and https. "\/\/" is the same address in JSON, for example in
-				// the blocks of the editor.
-				for _, slash := range []string{"//", `\/\/`} {
-					args := append([]string{"search-replace", slash + h, slash + to}, wpReplaceOptions...)
-					if _, err := d.wp(ctx, site, "", append(args, wpMaintenance...)...); err != nil {
-						return err
-					}
+			if len(hosts) > 0 {
+				if err := d.wpReplaceHosts(ctx, site, hosts, to, req.GetClone()); err != nil {
+					return err
 				}
 			}
 			// wp-config.php can set the address in WP_HOME and WP_SITEURL.
@@ -238,15 +276,11 @@ func (d *Deps) StageWordPress(req *agentv1.StageWordPressRequest) (jobs.Job, err
 				if err != nil {
 					continue
 				}
-				value := strings.TrimSpace(out)
-				next := value
-				for _, h := range hosts {
-					next = strings.ReplaceAll(next, "//"+h, "//"+to)
-				}
-				if next == value || !strings.HasPrefix(next, "http") {
+				m := wpConstantAddress.FindStringSubmatch(strings.TrimSpace(out))
+				if m == nil || !slices.Contains(hosts, strings.ToLower(m[2])) {
 					continue
 				}
-				if _, err := d.wp(ctx, site, "", "config", "set", name, next, "--type=constant"); err != nil {
+				if _, err := d.wp(ctx, site, "", "config", "set", name, m[1]+to+m[3], "--type=constant"); err != nil {
 					return err
 				}
 			}
@@ -281,5 +315,11 @@ func (d *Deps) StageWordPress(req *agentv1.StageWordPressRequest) (jobs.Job, err
 			inv, err = d.checkWordPress(ctx, site)
 			return err
 		}},
-	}, Result: func() map[string]any { return map[string]any{"wordpress": inv.result()} }}, nil
+	}
+	if req.GetClone() {
+		steps = slices.DeleteFunc(steps, func(s jobs.Step) bool { return s.Name == "Hide from search engines" })
+	}
+	// The replace of a large database can take more than an hour, mostly for a clone.
+	return jobs.Job{ID: req.GetJobId(), Key: req.GetWebsiteId(), Long: true, Steps: steps,
+		Result: func() map[string]any { return map[string]any{"wordpress": inv.result()} }}, nil
 }
