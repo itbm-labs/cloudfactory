@@ -5,8 +5,10 @@ namespace App\Http\Controllers\Agent;
 use App\Http\Controllers\Controller;
 use App\Http\Middleware\AuthenticateAgent;
 use App\Models\JoinToken;
+use App\Models\ProviderServer;
 use App\Models\Server;
 use App\Services\PanelCertificate;
+use App\Services\ServerProviders\ProviderServers;
 use App\Validation\Input;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -20,6 +22,9 @@ use Illuminate\Validation\Rule;
  */
 class JoinController extends Controller
 {
+    /** The same list as check_os in install/install.sh. */
+    public const OPERATING_SYSTEMS = ['debian-13', 'ubuntu-26.04'];
+
     public function __invoke(Request $request): JsonResponse
     {
         $data = $request->validate([
@@ -31,7 +36,7 @@ class JoinController extends Controller
             'certificateSha256' => ['required', Input::rule('sha256')],
             'certificatePem' => ['required', 'string', 'max:8000'],
             'agentVersion' => ['required', 'string', 'max:32'],
-            'os' => ['required', Rule::in(['debian-13', 'ubuntu-26.04'])],
+            'os' => ['required', Rule::in(self::OPERATING_SYSTEMS)],
             'osName' => ['nullable', 'string', 'max:100'],
             'kernel' => ['nullable', 'string', 'max:100'],
             'arch' => ['required', Rule::in(['x86-64', 'arm64'])],
@@ -60,18 +65,30 @@ class JoinController extends Controller
             if (! $join) {
                 return response()->json(['message' => 'The join token is not valid or has expired.'], 401);
             }
-            if (Server::where('name', $data['name'])->exists()) {
+            // A server that the panel made at a provider gets the name and the roles that the
+            // administrator gave (docs/plugins.md#server-providers).
+            $provider = ProviderServer::where('join_token_id', $join->id)->lockForUpdate()->first();
+            if ($provider && ! in_array($provider->state, ProviderServer::WAITING, true)) {
+                return response()->json(['message' => 'The join token is not valid or has expired.'], 401);
+            }
+            $name = $provider->name ?? $data['name'];
+            if (Server::where('name', $name)->exists() || ProviderServer::reserves($name, $provider)) {
+                // The agent does not try again (panel.Client.Join), so the server cannot join now.
+                if ($provider) {
+                    app(ProviderServers::class)->fail($provider, "The server tried to join, but the panel has a different server with the name {$name} now. Remove the server, and create it again with a different name.");
+                }
+
                 return response()->json(['message' => 'The name has already been taken.', 'errors' => ['name' => ['The name has already been taken.']]], 422);
             }
             $join->update(['used_at' => now()]);
 
             $agentToken = 'cfa_'.Str::random(48);
             $server = Server::create([
-                'name' => $data['name'],
+                'name' => $name,
                 // The administrator gave the group and the location with the token.
                 'server_group_id' => $join->server_group_id,
                 'location' => $join->location ?? '',
-                'roles' => $data['roles'] ?? ['web'],
+                'roles' => $provider->roles ?? $data['roles'] ?? ['web'],
                 'state' => 'healthy',
                 'agent_url' => $data['agentUrl'],
                 'agent_version' => $data['agentVersion'],
@@ -87,6 +104,7 @@ class JoinController extends Controller
                 'last_seen_at' => now(),
                 'local' => $local,
             ]);
+            $provider?->update(['server_id' => $server->id, 'state' => ProviderServer::JOINED, 'joined_at' => now(), 'error' => null]);
 
             return response()->json([
                 'serverId' => $server->id, 'agentToken' => $agentToken, 'panelCertificateSha256' => self::panelFingerprint(),

@@ -23,9 +23,11 @@ class Caller
     public const MAX_ANSWER_BYTES = 262144;
 
     /**
+     * The error is null when the plugin answered 2xx. "sent" is false when the panel sent no
+     * request, because the host name has no address or the panel refuses the address.
+     *
      * @param  array<string, mixed>  $payload
-     * @return array{status: ?int, response: ?Response, error: ?string} The error is null when
-     *                                                                  the plugin answered 2xx.
+     * @return array{status: ?int, response: ?Response, error: ?string, sent: bool}
      */
     public function post(Plugin $plugin, string $url, string $event, string $id, array $payload, int $timeout): array
     {
@@ -35,11 +37,11 @@ class Caller
         $port = $parts['port'] ?? (($parts['scheme'] ?? '') === 'http' ? 80 : 443);
         $addresses = $this->outbound->addresses($host);
         if ($addresses === []) {
-            return ['status' => null, 'response' => null, 'error' => "The host name {$host} has no address."];
+            return ['status' => null, 'response' => null, 'error' => "The host name {$host} has no address.", 'sent' => false];
         }
         foreach ($addresses as $ip) {
             if ($reason = Outbound::refused($ip, $developerMode)) {
-                return ['status' => null, 'response' => null, 'error' => "The panel does not connect to {$ip}: the address {$reason}."];
+                return ['status' => null, 'response' => null, 'error' => "The panel does not connect to {$ip}: the address {$reason}.", 'sent' => false];
             }
         }
         $ip = $addresses[0];
@@ -65,12 +67,12 @@ class Caller
                 ->withBody($body, 'application/json')
                 ->post($url);
         } catch (Throwable $e) {
-            return ['status' => null, 'response' => null, 'error' => 'No connection: '.$e->getMessage()];
+            return ['status' => null, 'response' => null, 'error' => 'No connection: '.$e->getMessage(), 'sent' => true];
         }
         if ($response->successful()) {
-            return ['status' => $response->status(), 'response' => $response, 'error' => null];
+            return ['status' => $response->status(), 'response' => $response, 'error' => null, 'sent' => true];
         }
 
-        return ['status' => $response->status(), 'response' => $response, 'error' => "The plugin answered with HTTP status {$response->status()}."];
+        return ['status' => $response->status(), 'response' => $response, 'error' => "The plugin answered with HTTP status {$response->status()}.", 'sent' => true];
     }
 }

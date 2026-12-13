@@ -314,9 +314,21 @@ func (a *app) server(ctx context.Context, sub string, args []string) error {
 		fmt.Fprintf(a.out, "The panel can connect to %s at %s.\n", cell(out["name"]), cell(out["agentAddress"]))
 		return nil
 	case "remove", "rm":
-		// The panel refuses a server that has websites, and the server of the panel.
-		if err := a.api.Do(ctx, http.MethodDelete, path, nil, nil, nil); err != nil {
+		atProvider := fs.Bool("at-provider", false, "also delete the server at its cloud provider, when the panel made it there")
+		if err := fs.Parse(args[1:]); err != nil {
 			return err
+		}
+		var q url.Values
+		if *atProvider {
+			q = url.Values{"atProvider": {"1"}}
+		}
+		// The panel refuses a server that has websites, and the server of the panel.
+		if err := a.api.Do(ctx, http.MethodDelete, path, q, nil, nil); err != nil {
+			return err
+		}
+		if *atProvider {
+			fmt.Fprintf(a.out, "Deleted the server %s at its provider, and removed it from the panel.\n", cell(s["name"]))
+			return nil
 		}
 		fmt.Fprintf(a.out, "The server %s is removed from the panel. The panel did not change the server itself.\n", cell(s["name"]))
 		return nil

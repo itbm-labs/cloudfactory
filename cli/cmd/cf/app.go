@@ -614,8 +614,15 @@ Usage:
                                            Pause, continue or stop the update of the agents. Resume tries the
                                            failed servers again.
   cf servers join-token [--group GROUP] [--location LOCATION]   The new server gets the group and the location.
+  cf servers create NAME --account ACCOUNT --location ID --type ID --image ID [--roles web,database]
+                        [--group GROUP] [--ssh-key ID]... [--wait]
+                       Create a server at a cloud provider. It installs Cloudfactory with cloud-init and joins
+                       the panel. The provider charges for it from now. --wait waits until it joins.
+  cf servers creating                      The new servers at providers that did not join the panel yet.
+  cf servers cancel NAME [--keep-at-provider]   Delete a new server at its provider, and remove it from the panel.
   cf servers check SERVER                  Tests the connection from the panel to the server.
-  cf servers remove SERVER                 Removes a server that has no websites from the panel.
+  cf servers remove SERVER [--at-provider] Removes a server that has no websites from the panel. With
+                                           --at-provider, its cloud provider also deletes it.
   cf servers recovery SERVER               The parts that a recovery of a lost server makes again, or the state of the recovery.
   cf servers recover SERVER --to SERVER [--mail-to SERVER] --yes
                                            Recovers an offline server that does not come back. The panel makes its
@@ -634,6 +641,16 @@ Usage:
                        [--reserved=true|false]
   cf server-groups delete GROUP            Removes a group with no servers and no plans.
   cf server-groups placement [POLICY]      Shows or sets the policy of the plans with no group.
+  cf server-providers list                 The accounts at cloud providers for new servers, and the providers
+                                           of the plugins.
+  cf server-providers add PROVIDER NAME [--set FIELD=VALUE]... [--plugin ID]
+                       The plugin checks the credentials. Each secret field comes from its environment
+                       variable (apiToken: CF_API_TOKEN) or stdin.
+  cf server-providers set ACCOUNT [--name NAME] [--set FIELD=VALUE]... [--credentials]
+                       --credentials sends the secrets from their environment variables again.
+  cf server-providers remove ACCOUNT       Only an account that no server of the panel uses.
+  cf server-providers catalogue ACCOUNT [--location ID] [--fresh]
+                       The locations, server types, images and SSH keys of the account.
   cf mesh show                             The encrypted tunnels between the servers, with their state.
   cf mesh connect SERVER SERVER            Makes a tunnel between two servers.
   cf mesh repair SERVER SERVER             Sends the tunnel state to the two servers again and tests the tunnel.
@@ -939,6 +956,8 @@ func (a *app) dispatch(ctx context.Context, args []string) error {
 		return a.jobs(ctx, sub, rest)
 	case "server-groups", "server-group":
 		return a.serverGroups(ctx, sub, rest)
+	case "server-providers", "server-provider":
+		return a.serverProviders(ctx, sub, rest)
 	case "servers", "server":
 		return a.servers(ctx, sub, rest)
 	case "mesh":
@@ -2103,6 +2122,8 @@ func (a *app) servers(ctx context.Context, sub string, args []string) error {
 		return a.server(ctx, sub, args)
 	case "agent-rollout", "update-agents":
 		return a.agentRollouts(ctx, sub, args)
+	case "create", "creating", "cancel":
+		return a.providerServers(ctx, sub, args)
 	case "recover", "recovery", "recover-again":
 		return a.serverRecovery(ctx, sub, args)
 	case "join-token":
