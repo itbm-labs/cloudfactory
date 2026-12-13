@@ -272,6 +272,7 @@ func newDeps(cfg config.Config, run execx.Runner) (*actions.Deps, error) {
 		WebmailImage:  cfg.Registry + "/webmail:" + version,
 		DnsImage:      cfg.Registry + "/dns:" + version,
 		ScanImage:     cfg.Registry + "/scan:" + version,
+		VulnScanImage: cfg.Registry + "/vulnscan:" + version,
 		BuilderImage:  cfg.Registry + "/builder:" + version,
 		SftpPort:      cfg.SftpPort,
 		// The panel uses these addresses for the DNS records of the websites on this server.

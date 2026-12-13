@@ -206,6 +206,12 @@ type Deps struct {
 	// ScanHome is the home directory of the Unix user of the malware scanner. The default is
 	// "/var/lib/cf-scan". Tests replace it.
 	ScanHome string
+	// VulnScanImage is the image of the vulnerability scanner (Grype) of this agent version.
+	// Empty means no image scan.
+	VulnScanImage string
+	// VulnScanHome is the home directory of the Unix user of the vulnerability database. The
+	// default is "/var/lib/cf-vulnscan". Tests replace it.
+	VulnScanHome string
 	// WebmailHome and WebmailConfigDir are the directories of the webmail. The defaults are
 	// "/var/lib/cf-webmail" and "/etc/cloudfactory/webmail". Tests replace them.
 	WebmailHome      string

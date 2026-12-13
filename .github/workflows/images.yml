@@ -72,7 +72,8 @@ jobs:
               { "image": "mail", "context": "images/mail", "file": "images/mail/Containerfile", "args": "", "paths": ["images/mail/"] },
               { "image": "mail-keep", "context": "images/mail-keep", "file": "images/mail-keep/Containerfile", "args": "", "paths": ["images/mail-keep/"] },
               { "image": "webmail", "context": "images/webmail", "file": "images/webmail/Containerfile", "args": "", "paths": ["images/webmail/"] },
-              { "image": "scan", "context": "images/scan", "file": "images/scan/Containerfile", "args": "", "paths": ["images/scan/"] }
+              { "image": "scan", "context": "images/scan", "file": "images/scan/Containerfile", "args": "", "paths": ["images/scan/"] },
+              { "image": "vulnscan", "context": "images/vulnscan", "file": "images/vulnscan/Containerfile", "args": "", "paths": ["images/vulnscan/"] }
             ]
         run: |
           set -eu
@@ -247,6 +248,15 @@ jobs:
             tar -tf "$RUNNER_TEMP/build/out/image.tar" | grep -qx index.json
             # Git gets the code of a website of the runtime "custom" in this image.
             docker run --rm --cap-drop=all --security-opt no-new-privileges --read-only builder:test sh -c 'git --version && ssh -V'
+            exit 0
+          fi
+          if [ "$IMAGE" = vulnscan ]; then
+            # The limits of a scan (actions.scanImageArgv): a user that is not root, no network and
+            # a read-only root file system. The check does not get the database from
+            # grype.anchore.io, so it checks only that the scanner, the template and the update
+            # script are in the image.
+            docker run --rm --user 1001:1001 --network=none --cap-drop=all --security-opt no-new-privileges --read-only --tmpfs /tmp vulnscan:test \
+              sh -c 'grype version && test -r /etc/cf-vulnscan/result.tmpl && test -x /usr/local/bin/cf-vulnscan-update'
             exit 0
           fi
           if [ "$IMAGE" = mail-keep ]; then

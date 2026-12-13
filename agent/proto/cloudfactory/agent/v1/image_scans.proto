@@ -1,0 +1,23 @@
+syntax = "proto3";
+
+// The vulnerability scans of the images of the websites (docs/image-scans.md).
+package cloudfactory.agent.v1;
+
+option go_package = "github.com/itbm/cloudfactory/agent/gen/cloudfactory/agent/v1;agentv1";
+
+// Scans an image that a website runs for known vulnerabilities, with Grype. The job first
+// updates the vulnerability database of the server as the Unix user cf-vulnscan. Then the
+// website user writes the image from its storage to an OCI archive, and Grype scans the archive
+// in the gVisor sandbox of the website, with no network and with the database read-only. The
+// result has the number of vulnerabilities of each severity and the list of the
+// vulnerabilities.
+message ScanImageRequest {
+  string job_id = 1;
+  string website_id = 2;
+  string unix_user = 3;
+  // The image with its tag, as the website gets it, for example "ghcr.io/acme/shop:1.4", or a
+  // built image "localhost/cf-build:<release ID>".
+  string image = 4;
+  // The digest of the image, for example "sha256:...". Empty only for a built image.
+  string image_digest = 5;
+}

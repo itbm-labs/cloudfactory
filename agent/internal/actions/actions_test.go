@@ -186,7 +186,7 @@ func settings(dir string, run *execx.Fake, edge *fakeEdge) *Deps {
 // website user. The user of the virus scanner has a different system ID, so that the tests
 // can find it in the firewall rules.
 func testUID(name string) (int, error) {
-	if name == host.MailUser || name == host.WebmailUser || name == host.ScanUser {
+	if name == host.MailUser || name == host.WebmailUser || name == host.ScanUser || name == host.VulnScanUser {
 		return 988, nil
 	}
 	if name == host.MailScanUser {

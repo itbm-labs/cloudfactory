@@ -218,6 +218,12 @@ func (s *Service) RunWpCli(_ context.Context, r *connect.Request[agentv1.RunWpCl
 	return s.submit(s.Deps.RunWpCli(r.Msg))
 }
 
+// ScanImage runs Deps.ScanImageForVulnerabilities: Deps.ScanImage is the image of the malware
+// scanner.
+func (s *Service) ScanImage(_ context.Context, r *connect.Request[agentv1.ScanImageRequest]) (*connect.Response[agentv1.JobAccepted], error) {
+	return s.submit(s.Deps.ScanImageForVulnerabilities(r.Msg))
+}
+
 func (s *Service) ScanWebsite(_ context.Context, r *connect.Request[agentv1.ScanWebsiteRequest]) (*connect.Response[agentv1.JobAccepted], error) {
 	return s.submit(s.Deps.ScanWebsite(r.Msg))
 }
