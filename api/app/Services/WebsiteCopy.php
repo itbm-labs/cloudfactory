@@ -74,6 +74,12 @@ final class WebsiteCopy
         if ($wordpressJob || $source->wordpress()->whereIn('status', [WordPressSite::INSTALLING, WordPressSite::CHECKING, WordPressSite::COPYING])->exists()) {
             throw ValidationException::withMessages(['website' => "WordPress in this website is not ready. Wait until its job is complete, then make the {$what}."]);
         }
+        // A restore from a backup writes the files and the databases of the source.
+        $restore = AgentJob::where('website_id', $source->id)->where('action', AgentAction::Restore->value)
+            ->whereIn('state', [JobState::Queued->value, JobState::Running->value])->exists();
+        if ($restore) {
+            throw ValidationException::withMessages(['website' => "A restore of this website is in progress. Wait until it is complete, then make the {$what}."]);
+        }
         if (WebsiteRemoval::running($source)) {
             throw ValidationException::withMessages(['website' => "The panel removes this website now. You cannot make a {$what} of it."]);
         }

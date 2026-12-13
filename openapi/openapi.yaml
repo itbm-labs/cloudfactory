@@ -1386,7 +1386,8 @@ paths:
         container image of the old customer, deploys from a GitHub account, has a secret
         reference, or has the access key ID of an S3 key of the old customer in a variable; a
         restore of the website from the deleted websites is not complete; the website, a database
-        server, a mail domain or a DNS zone changes now, or the panel removes it; a terminal
+        server, a mail domain or a DNS zone changes now, or the panel removes it; the panel
+        makes a staging copy or a clone of a website that goes; a terminal
         session of the website, an import of the old customer, a sign-in of the database tool
         or a backup or a restore of a mailbox is in progress; a different website uses a
         database server, a mail domain or a DNS zone of the website; an alias and its mailbox
@@ -8493,7 +8494,9 @@ paths:
         changes the website. Then it restores the files, and then the databases. The restore
         includes each database that the website has now, in a database server on the server
         of the snapshot. skippedDatabases gives the other databases, with the reason. The
-        token needs the scopes websites:write and databases:write.
+        token needs the scopes websites:write and databases:write. The response is 422 while a
+        backup or a restore of the website runs, and while the panel makes a staging copy or a
+        clone of the website.
       requestBody:
         required: true
         content:

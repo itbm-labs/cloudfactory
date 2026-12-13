@@ -132,8 +132,8 @@ The panel refuses a clone in these conditions:
 - The source is a staging copy, a preview of a pull request or an app website.
 - The source is a private website or a worker. These websites have no domain.
 - The source failed. Repair the source first.
-- The source is not ready: it starts, the panel has not made it yet, or a job of its WordPress
-  site runs. Wait until the source runs.
+- The source is not ready: it starts, the panel has not made it yet, a job of its WordPress
+  site runs, or a restore from a backup runs. Wait until the source runs.
 - The panel removes the source.
 - The source has a database in a database server on a different server.
 - A database server has no space for the database copies.
@@ -157,6 +157,6 @@ each website.
 
 The job that makes a clone reads the files and the databases of the source on its server.
 While this job runs, the panel does not move, transfer or delete the source. A stack apply
-with prune does not delete it either. The WordPress tools and WP-CLI of the source refuse a
-change, and the automatic updates of the source wait. After the job, you can delete the
-source. The clone stays.
+with prune does not delete it either. The WordPress tools, WP-CLI and the restore from a
+backup refuse a change of the source, and the automatic updates of the source wait. After
+the job, you can delete the source. The clone stays.

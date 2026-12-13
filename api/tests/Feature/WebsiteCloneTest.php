@@ -13,6 +13,8 @@ use App\Models\Customer;
 use App\Models\Domain;
 use App\Models\Preview;
 use App\Models\ServerGroup;
+use App\Models\Setting;
+use App\Models\Snapshot;
 use App\Models\Website;
 use App\Models\WebsiteApp;
 use App\Models\WordPressSite;
@@ -301,6 +303,22 @@ class WebsiteCloneTest extends TestCase
         $this->assertFalse(AgentJob::where('website_id', $source->id)->where('action', AgentAction::UpdateWordPress->value)->exists());
         $this->assertNull($site->fresh()->auto_checked_at);
         Carbon::setTestNow();
+    }
+
+    public function test_a_restore_and_a_copy_of_the_source_do_not_run_together(): void
+    {
+        Setting::put('backup_policy', ['daily' => 7, 'weekly' => 4, 'monthly' => 6, 'time' => '03:00', 'target' => 's3:s3.example.com/bucket']);
+        $source = $this->source();
+        $snapshot = Snapshot::create(['website_id' => $source->id, 'kind' => 'manual', 'restic_id' => 'abc12345', 'databases' => []]);
+        $restore = fn () => $this->postJson("/api/v1/websites/{$source->id}/snapshots/{$snapshot->id}/restore", ['scope' => 'file', 'item' => '/public/index.php']);
+        $job = AgentJob::findOrFail($this->postJson("/api/v1/websites/{$source->id}/clone", ['name' => 'shop.example'])->assertAccepted()->json('job.id'));
+
+        // Both jobs use the files and the databases of the source.
+        $restore()->assertJsonValidationErrors(['website' => 'The panel makes a staging copy or a clone of this website now. Wait until it is complete.']);
+        $this->finish($job, JobState::Succeeded);
+        $restore()->assertAccepted();
+        $this->postJson("/api/v1/websites/{$source->id}/clone", ['name' => 'shop2.example'])
+            ->assertJsonValidationErrors(['website' => 'A restore of this website is in progress. Wait until it is complete, then make the clone.']);
     }
 
     public function test_a_clone_on_a_different_plan_must_fit_its_plan(): void

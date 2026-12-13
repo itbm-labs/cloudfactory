@@ -2442,11 +2442,12 @@ stack prune), move it or transfer it. The copy and its job are made in one trans
 first locks the customer of the source (`WebsiteTransfer::lockCustomerOf`).
 
 `WebsiteCopy::check` refuses a copy of a source that is not ready: a source that starts, a
-copy that the panel has not made, a WordPress site with a job, a preview, or a source that
-the panel removes. For a user who is not an administrator, it also refuses a copy with a
+copy that the panel has not made, a WordPress site with a job, a restore from a backup, a
+preview, or a source that the panel removes. For a user who is not an administrator, it also refuses a copy with a
 different plan that cannot use the server of the source, and a source whose files use more
-disk than the plan of the copy gives. While the copy job runs, the WordPress tools and WP-CLI
-of the source refuse a new job, and the automatic updates of the source wait.
+disk than the plan of the copy gives. While the copy job runs, the WordPress tools, WP-CLI
+and the restore from a backup refuse a new job of the source, and the automatic updates of
+the source wait.
 
 ### WordPress tools
 
