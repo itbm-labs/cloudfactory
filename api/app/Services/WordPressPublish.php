@@ -29,7 +29,7 @@ final class WordPressPublish
     /** The agent feature of an agent that publishes a staging copy. */
     public const FEATURE = 'wordpress-publish';
 
-    /** The start of the agent error when an earlier try changed the live site and the agent could not put back the restore point. */
+    /** The text in the agent error when an earlier try of the job changed the live site. */
     private const EARLIER_TRY = 'an earlier try of the publish changed the live site';
 
     /**
@@ -131,7 +131,7 @@ final class WordPressPublish
     /**
      * Tells if a publish that failed changed the live site. Step 3 changes the live site. When
      * the agent runs the job again after a restart, it starts at step 0 and first puts back the
-     * restore point of the earlier try. The agent error tells if that put-back failed.
+     * restore point of the earlier try. A failure after that has the text in its agent error.
      */
     public static function changedLive(AgentJob $job): bool
     {

@@ -2477,9 +2477,10 @@ When the agent stops during the job, the job runs again from its first step. Bef
 changes the live site, the agent writes the ID of the job in the directory of the publish.
 When the job runs again and finds its ID, the agent first puts back the restore point of the
 first try, before it checks the copy. Thus the new restore point is never a restore point of a
-half-published site. When the put-back fails, the job fails in step 1. The agent error then
-starts with "an earlier try of the publish changed the live site", and
-`WordPressPublish::changedLive` treats the job as a failure after step 3.
+half-published site. When the put-back fails, or when a step before step 4 fails after the
+put-back, the agent error contains "an earlier try of the publish changed the live site". Then
+`WordPressPublish::changedLive` treats the job as a failure after step 3: the panel records the
+restore point and purges the page cache.
 
 The panel refuses a publish while a WordPress job, a copy, a restore from a backup or a
 removal of the copy or of the live site runs. While the job runs, `WordPressPublish::running`

@@ -46,6 +46,9 @@ const (
 	// wpPublishMark is the file in wpPublishDir with the ID of the job that changes the live
 	// site.
 	wpPublishMark = "started"
+	// wpEarlierTry is in the error of a job that changed the live site in an earlier try. The
+	// panel reads it (WordPressPublish::EARLIER_TRY).
+	wpEarlierTry = "an earlier try of the publish changed the live site"
 )
 
 // wpPublishKeep are the files in the document root of the live site that the publish does not
@@ -102,6 +105,9 @@ func (d *Deps) PublishStagingCopy(req *agentv1.PublishStagingCopyRequest) (jobs.
 	db := req.GetCopyDatabase().GetName() != ""
 	var before, after wpInventory
 	var p wpPublish
+	// resumed tells that an earlier try of the job changed the live site, and that the agent put
+	// back its restore point.
+	var resumed bool
 	// guarded runs a step that changes the live site. When it fails, the restore point goes
 	// back.
 	guarded := func(do func(ctx context.Context, live *Site) error) func(ctx context.Context) error {
@@ -132,7 +138,7 @@ func (d *Deps) PublishStagingCopy(req *agentv1.PublishStagingCopyRequest) (jobs.
 			if err != nil {
 				return err
 			}
-			if err := d.resumePublish(ctx, req, live); err != nil {
+			if resumed, err = d.resumePublish(ctx, req, live); err != nil {
 				return err
 			}
 			live, cp, err := d.publishSites(req)
@@ -182,6 +188,17 @@ func (d *Deps) PublishStagingCopy(req *agentv1.PublishStagingCopyRequest) (jobs.
 			d.removePublishDir(ctx, live)
 			return nil
 		})},
+	}
+	// The panel reads from the error that the visitors could see the copy (WordPressPublish).
+	for i := range steps[:3] {
+		do := steps[i].Do
+		steps[i].Do = func(ctx context.Context) error {
+			err := do(ctx)
+			if err != nil && resumed {
+				return fmt.Errorf("%w; %s, and the agent put back the restore point", err, wpEarlierTry)
+			}
+			return err
+		}
 	}
 	return jobs.Job{ID: req.GetJobId(), Key: req.GetWebsiteId(), Long: true, Steps: steps,
 		// The files and the dump of the copy can be large. A failed publish removes them.
@@ -271,21 +288,21 @@ func (d *Deps) publishHosts(ctx context.Context, req *agentv1.PublishStagingCopy
 }
 
 // resumePublish puts back the restore point when an earlier try of the job changed the live
-// site. The files of the earlier try go.
-func (d *Deps) resumePublish(ctx context.Context, req *agentv1.PublishStagingCopyRequest, live *Site) error {
+// site, and tells if it did. The files of the earlier try go.
+func (d *Deps) resumePublish(ctx context.Context, req *agentv1.PublishStagingCopyRequest, live *Site) (bool, error) {
 	out, err := d.asUser(ctx, live.UnixUser, "", "sh", "-c", `cat -- "$1" 2>/dev/null; exit 0`, "sh", filepath.Join(d.publishDir(live), wpPublishMark))
 	if err != nil || strings.TrimSpace(out) != req.GetJobId() {
-		return nil
+		return false, nil
 	}
 	s, name, err := d.wpDatabase(live, req.GetDatabase())
 	if err == nil {
 		err = d.putBackRestorePoint(ctx, live, s, name)
 	}
 	if err != nil {
-		return fmt.Errorf("an earlier try of the publish changed the live site, and the agent could not put back the restore point: %w", err)
+		return false, fmt.Errorf("%s, and the agent could not put back the restore point: %w", wpEarlierTry, err)
 	}
 	d.removePublishDir(ctx, live)
-	return nil
+	return true, nil
 }
 
 // publishDir gives the directory of the files and the dump of the copy on the host.

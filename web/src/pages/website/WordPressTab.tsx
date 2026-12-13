@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useAction, useLoad, useStore } from "../../api/hooks";
 import {
   checkWordPress,
@@ -89,6 +89,9 @@ export function AdminCredentials({ admin, onClose, closeLabel = "Done" }: { admi
   );
 }
 
+/** The time between two reads of a WordPress site with a job that the user cannot see. */
+export const BUSY_POLL_MS = 10_000;
+
 /** FR-206: WordPress on the website. One-click install, updates with a restore point, and WP-CLI. */
 export function WordPressTab({ website }: { website: Website }) {
   const state = useStore();
@@ -99,6 +102,16 @@ export function WordPressTab({ website }: { website: Website }) {
   const active = state.jobs.filter((j) => jobActive(j) && (j.websiteId === id || (!!website.stagingOf && j.websiteId === website.stagingOf && j.action === "PublishStagingCopy"))).length;
   const load = useLoad(() => readWordPress(id), [id, active]);
   const [admin, setAdmin] = useState<WordPressAdmin | null>(null);
+  // A team member who cannot see the live site does not get the job of a publish, so the tab
+  // asks for the state again until the job is complete.
+  const busyJob = load.data?.busy;
+  const unseen = !!busyJob && !state.jobs.some((j) => j.id === busyJob);
+  const { reload } = load;
+  useEffect(() => {
+    if (!unseen) return undefined;
+    const timer = setInterval(reload, BUSY_POLL_MS);
+    return () => clearInterval(timer);
+  }, [unseen, reload]);
 
   if (!canHaveWordPress(website)) {
     return (

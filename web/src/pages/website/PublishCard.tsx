@@ -48,7 +48,7 @@ export function PublishCard({ website, disabled }: { website: Website; disabled:
         </p>
         <FormError error={publish.error} />
         {publish.failed ? <FailedJob job={publish.failed} /> : last && (jobActive(last) || last.state === "failed") && <FailedJob job={last} />}
-        {!live && <p className="muted small">You cannot change the live site, so you cannot publish this copy.</p>}
+        {!live && <p className="muted small">The live site is not available to you, so you cannot publish this copy.</p>}
         {live && !liveReady && <p className="muted small">{liveName} does not run. Start it to publish this copy.</p>}
         <fieldset style={{ border: 0, padding: 0, margin: "14px 0" }}>
           <legend className="visually-hidden">What goes to the live site</legend>

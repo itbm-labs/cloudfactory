@@ -127,6 +127,12 @@ class WordPressPublishTest extends TestCase
         $this->finish($publish(), JobState::Failed, error: 'Check the sites: an earlier try of the publish changed the live site, and the agent could not put back the restore point: exit status 2', step: 0);
         $this->assertStringStartsWith('The panel did not publish staging.acme.example: ', $site()->error);
         $this->assertSame(['staging.acme.example', 2], [$site()->restore_point['publishedFrom'], $purges()]);
+
+        // The agent put back the restore point of the first try, and then a check failed.
+        $live->wordpress()->update(['restore_point' => null, 'error' => null]);
+        $this->finish($publish(), JobState::Failed, error: 'Check the sites: the staging copy: the website is stopped; start it first; an earlier try of the publish changed the live site, and the agent put back the restore point', step: 0);
+        $this->assertStringStartsWith('The panel did not publish staging.acme.example: ', $site()->error);
+        $this->assertSame(['staging.acme.example', 3], [$site()->restore_point['publishedFrom'], $purges()]);
     }
 
     public function test_the_automatic_checks_and_updates_wait_for_a_publish(): void

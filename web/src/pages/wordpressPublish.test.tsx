@@ -1,13 +1,15 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "../App";
 import { apiJob, refresh, reset, signedIn, website, type PanelApi } from "../test/panelApi";
+import { BUSY_POLL_MS } from "./website/WordPressTab";
 
 afterEach(() => {
   cleanup();
   reset();
+  vi.useRealTimers();
 });
 
 const WEBSITES = "/websites?perPage=100&page=1";
@@ -99,6 +101,20 @@ describe("the publish of a staging copy", () => {
     await act(() => refresh());
     await waitFor(() => expect(screen.queryByText(/WordPress has a job on this website now/)).toBeNull());
     expect(within(card()).getByText("The last publish is complete. To undo it, roll back on the WordPress tab of acme.example.com.")).toBeTruthy();
+  });
+
+  it("asks again while the copy has a job that the user cannot see", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    // For example, a team member who can open only the copy. The job of the publish is a job
+    // of the live site, so the list of jobs does not have it.
+    const { api, copy } = await open("shop.acme.example.com", (api) => {
+      api.change<{ busy: string | null }>(`/websites/${website("shop.acme.example.com").id}/wordpress`, (body) => { body.busy = "job-publish"; });
+    });
+    expect(screen.getByText(/WordPress has a job on this website now/)).toBeTruthy();
+    api.change<{ busy: string | null }>(`/websites/${copy}/wordpress`, (body) => { body.busy = null; });
+    await act(async () => { vi.advanceTimersByTime(BUSY_POLL_MS); });
+    await waitFor(() => expect(screen.queryByText(/WordPress has a job on this website now/)).toBeNull());
+    vi.useRealTimers();
   });
 
   it("shows only the publishes of this copy, and needs a live site that runs", async () => {

@@ -285,7 +285,8 @@ func TestPublishStagingCopyRunsAgainFromTheFirstRestorePoint(t *testing.T) {
 	if err := d.State.Put(cp); err != nil {
 		t.Fatal(err)
 	}
-	if err := run(t)(d.PublishStagingCopy(publishRequest())); err == nil || !strings.Contains(err.Error(), "stopped") {
+	// The panel reads from the error that the live site changed.
+	if err := run(t)(d.PublishStagingCopy(publishRequest())); err == nil || !strings.Contains(err.Error(), "start it first; an earlier try of the publish changed the live site, and the agent put back the restore point") {
 		t.Errorf("err = %v", err)
 	}
 	if !f.Called(putBack) {
