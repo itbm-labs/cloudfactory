@@ -27,14 +27,15 @@ func TestTheCounterCountsTheMailOfEachSender(t *testing.T) {
 	c := &Counter{Throttle: sendLimitThrottle}
 	got := countAll(t, c, lines, hour(11).Add(30*time.Minute))
 	// Each accepted recipient counts once, also the mailing list team@shop.example.com with
-	// two members. Each recipient that a sending limit refused counts once: the refusals at
-	// the start of a connection have no sender. The webmail (carl@shop.example.com) counts by
-	// the sender of the message. The message from a different mail server does not count.
+	// two members. Each recipient that a sending limit refused counts once, for the limit of
+	// the mailbox or of the domain: the refusals at the start of a connection have no sender.
+	// The webmail (carl@shop.example.com) counts by the sender of the message. The message
+	// from a different mail server does not count.
 	want := []SenderCount{
-		{Address: "ann@shop.example.com", Hour: hour(10), Count: Count{Refused: 2}},
-		{Address: "ann@shop.example.com", Hour: hour(11), Count: Count{Sent: 2, Refused: 1}},
-		{Address: "bob@shop.example.com", Hour: hour(11), Count: Count{Sent: 2, Refused: 1}},
-		{Address: "carl@shop.example.com", Hour: hour(11), Count: Count{Sent: 1, Refused: 2}},
+		{Address: "ann@shop.example.com", Hour: hour(10), Count: Count{RefusedMailbox: 1, RefusedDomain: 1}},
+		{Address: "ann@shop.example.com", Hour: hour(11), Count: Count{Sent: 2, RefusedMailbox: 1}},
+		{Address: "bob@shop.example.com", Hour: hour(11), Count: Count{Sent: 2, RefusedMailbox: 1}},
+		{Address: "carl@shop.example.com", Hour: hour(11), Count: Count{Sent: 1, RefusedMailbox: 1, RefusedDomain: 1}},
 	}
 	if !slices.Equal(got, want) {
 		t.Fatalf("counts:\n%+v\nwant:\n%+v", got, want)
@@ -64,9 +65,14 @@ func TestTheCounterCountsTheMailOfEachSender(t *testing.T) {
 		t.Errorf("counts at 13:00: %+v", got)
 	}
 
-	// Only a refusal of a throttle of the sending limits counts. The default throttles of the
-	// mail server, and a throttle that the Counter does not know, do not count.
-	for _, throttle := range []func(string) string{nil, func(string) string { return "Sender address to recipient throttle" }} {
+	// Only a refusal of the sending limit of a mailbox or of a domain counts. The sending limit
+	// of the server, the default throttles of the mail server, and a throttle that the Counter
+	// does not know, do not count.
+	for _, throttle := range []func(string) string{
+		nil,
+		func(string) string { return "Sender address to recipient throttle" },
+		func(string) string { return SendServerThrottle },
+	} {
 		got = countAll(t, &Counter{Throttle: throttle}, lines, hour(11))
 		want := []SenderCount{
 			{Address: "ann@shop.example.com", Hour: hour(11), Count: Count{Sent: 2}},

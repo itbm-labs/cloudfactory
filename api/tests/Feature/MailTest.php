@@ -142,7 +142,7 @@ class MailTest extends TestCase
 
         $this->actingWith($this->user());
         // A new mail server has the default settings of Stalwart.
-        $this->getJson("/api/v1/servers/{$this->host->id}")->assertJsonPath('mail.settings', ['spamFilter' => true, 'spamScore' => 5, 'rejectScore' => null, 'relay' => null, 'virusScan' => false, 'sendsPerHour' => 0]);
+        $this->getJson("/api/v1/servers/{$this->host->id}")->assertJsonPath('mail.settings', ['spamFilter' => true, 'spamScore' => 5, 'rejectScore' => null, 'relay' => null, 'sendsPerHour' => 0, 'virusScan' => false]);
         $relay = ['host' => 'smtp.relay.example.net', 'port' => 587, 'username' => 'mailer', 'password' => 's3cret-relay'];
         $this->putJson($url, ['spamFilter' => true, 'spamScore' => 0, 'virusScan' => false, 'sendsPerHour' => 0])->assertJsonValidationErrors('spamScore');
         $this->putJson($url, ['spamFilter' => true, 'spamScore' => 6, 'virusScan' => false, 'sendsPerHour' => 0, 'rejectScore' => 6])->assertJsonValidationErrors('rejectScore');
@@ -217,7 +217,7 @@ class MailTest extends TestCase
         $this->hosting();
         $this->actingWith($this->user());
         $url = "/api/v1/servers/{$this->host->id}/mail/settings";
-        $old = ['spamFilter' => true, 'spamScore' => 5, 'rejectScore' => null, 'relay' => null, 'virusScan' => false, 'sendsPerHour' => 0];
+        $old = ['spamFilter' => true, 'spamScore' => 5, 'rejectScore' => null, 'relay' => null, 'sendsPerHour' => 0, 'virusScan' => false];
         $spam = ['spamFilter' => false, 'spamScore' => 8, 'rejectScore' => 20];
         $relay = ['host' => 'smtp.relay.example.net', 'port' => 2525, 'username' => null];
         // The steps are the spam filter, the relay and the virus scan. The agent does not undo a
@@ -240,7 +240,7 @@ class MailTest extends TestCase
         $this->hosting();
         $this->host->forceFill(['agent_token_hash' => hash('sha256', 'cfa_mail'), 'certificate_fingerprint' => self::LOCAL_FINGERPRINT, 'local' => true])->save();
         $this->actingWith($this->user());
-        $old = ['spamFilter' => true, 'spamScore' => 5, 'rejectScore' => null, 'relay' => null, 'virusScan' => false, 'sendsPerHour' => 0];
+        $old = ['spamFilter' => true, 'spamScore' => 5, 'rejectScore' => null, 'relay' => null, 'sendsPerHour' => 0, 'virusScan' => false];
         $this->host->update(['mail_settings' => $old]);
         $relay = ['host' => 'smtp.relay.example.net', 'port' => 2525, 'username' => null];
         $job = $this->putJson("/api/v1/servers/{$this->host->id}/mail/settings", ['spamFilter' => false, 'spamScore' => 8, 'relay' => $relay, 'virusScan' => true, 'sendsPerHour' => 0])->assertAccepted()->json('job.id');
@@ -258,7 +258,7 @@ class MailTest extends TestCase
         $this->hosting();
         $this->actingWith($this->user());
         $url = "/api/v1/servers/{$this->host->id}/mail/settings";
-        $old = ['spamFilter' => true, 'spamScore' => 5, 'rejectScore' => null, 'relay' => ['host' => 'a.relay.example.net', 'port' => 587, 'username' => 'ua'], 'virusScan' => false, 'sendsPerHour' => 0];
+        $old = ['spamFilter' => true, 'spamScore' => 5, 'rejectScore' => null, 'relay' => ['host' => 'a.relay.example.net', 'port' => 587, 'username' => 'ua'], 'sendsPerHour' => 0, 'virusScan' => false];
         $new = ['host' => 'b.relay.example.net', 'port' => 587, 'username' => 'ub', 'password' => 'pb'];
         foreach ([0 => false, 2 => true] as $step => $hasPassword) {
             $this->host->refresh()->update(['mail_settings' => $old, 'mail_relay_password' => 'pa']);

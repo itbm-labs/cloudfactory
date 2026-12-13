@@ -14,8 +14,8 @@ const SUBJECT_LABEL: Record<UsageAlert["subjectType"], string> = {
   website: "Website",
   server: "Server",
   database_server: "Database server",
-  mailbox: "Mailbox",
   mail_domain: "Mail domain",
+  mailbox: "Mailbox",
 };
 
 function Level({ alert }: { alert: UsageAlert }) {
@@ -130,7 +130,7 @@ export function AlertsPage() {
       <main id="main" className="content content-wide">
         <PageHeader
           title="Usage alerts"
-          description={`An alert opens when a website${role === "administrator" ? ", a database server or a server" : " or a database server"} uses ${warningPercent}% of a limit, and becomes critical at ${criticalPercent}%. CPU and memory use the average of the last 30 minutes. A mailbox alert opens when a mailbox is ${MAILBOX_WARNING_PERCENT}% full, and becomes critical at ${MAILBOX_CRITICAL_PERCENT}%. A sending alert opens when a mailbox or a mail domain sends ${SENDING_WARNING_PERCENT}% of its sending limit in one hour, and becomes critical at the limit.`}
+          description={`An alert opens when a website${role === "administrator" ? ", a database server or a server" : " or a database server"} uses ${warningPercent}% of a limit, and becomes critical at ${criticalPercent}%. CPU and memory use the average of the last 30 minutes. A mailbox alert opens when a mailbox is ${MAILBOX_WARNING_PERCENT}% full, and becomes critical at ${MAILBOX_CRITICAL_PERCENT}%. A sending alert opens when a mailbox or a mail domain sends ${SENDING_WARNING_PERCENT}% of its sending limit in one hour, and becomes critical at the limit or when the limit refuses an email.`}
         />
         <Tabs label="Alerts" current={tab} onSelect={(t) => setTab(t as "open" | "resolved")} items={[{ id: "open", label: `Open (${open.length})` }, { id: "resolved", label: "Closed" }]} />
         <div className="stack">

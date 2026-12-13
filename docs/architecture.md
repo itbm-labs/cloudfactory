@@ -1232,27 +1232,51 @@ The limits get to the mail server in this way:
 - The agent keeps the limits in two lookups of the mail server (`x:MemoryLookupKeyValue`):
   `cf-send-mailbox` and `cf-send-domain`. The key of an entry is `@` and the domain, for
   example `@acme.example.com`. The value is the limit. The agent makes one rate limit for each
-  different value in each lookup, and one rate limit for the server. Each lookup can have at
-  most 100 different values. The descriptions of these rate limits start with `cf-send-`
-  (`agent/internal/stalwart/limits.go`).
+  different value in each lookup, and one rate limit for the server. The agent accepts at most
+  100 different values in each lookup. The descriptions of these rate limits start with
+  `cf-send-` (`agent/internal/stalwart/limits.go`).
 - The panel sends all the limits of a mail server in one job, `SetMailLimits`, with the step
   "Set sending limits". Each job has all the limits, so the job can run again. The agent always
   loads the settings and the lookups again. Thus a job after a failed job repairs the mail
   server. The agent removes the entries of a mail domain when it removes the domain.
-- The panel keeps the hash of the limits of the last job that succeeded (`mail_limits_hash` of
-  the server, or of the mail cluster for a member of a cluster). It sends a job only when the
-  limits have a different hash, and only one job at a time for a mail server. A mail server
-  with no limits gets no job.
+- The panel keeps the state of the limits of the mail server in `mail_limits_hash` of the
+  server, or of the mail cluster for a member of a cluster. Null is the state of a mail server
+  to which the panel did not apply limits. This state is the same as no limits. A hash is the
+  state of the limits of the last job that succeeded. An empty text is the state after a failed
+  `SetMailLimits` job or a failed removal of a mail domain: the agent can have applied a part of
+  the change, so the panel does not know the limits of the mail server.
+- The panel sends a job only when the limits are not the limits of the state, and only one job
+  at a time for a mail server. Thus a mail server that never had limits gets no job. After a
+  failed job, the panel sends the limits again, also when they are the limits from before the
+  failed job.
+- A new mail server has no rate limits. Thus, when the first `SetMailServer` job of a single
+  server succeeds, the panel sets the state to null. A mail server that the panel sets up again
+  (for example to repair it) keeps the limits that it had. Then the panel sets the state to the
+  empty text and sends the limits once. A member of a mail cluster keeps the state of the
+  cluster, because the limits are in the data store that all the members share.
 - The panel compares the limits after each change that can change them: the plan of a
-  customer, the limits of a plan, the mail settings of the server, a new or a removed mail
-  domain, and a new mail server. It also compares them at each report of the agent, so it
-  repairs the mail server after a failed job (`App\Services\MailLimits::sync`).
+  customer, the limits of a plan, the mail settings of the server, a new mail domain, a removal
+  of a mail domain (also a failed removal), a new mail server, and the end of a `SetMailLimits`
+  job. It also compares them at each report of the agent, so it repairs the mail server after a
+  failed job (`App\Services\MailLimits::sync`).
 - After a failed job, the panel waits 15 minutes before it sends the same limits again. The
   time doubles after each failed job, to 1 day at most. When the limits change, the panel sends
   them at once.
+- The agent accepts at most 100 different limits of the mailboxes and 100 different limits of
+  the domains on one mail server or mail cluster. When the plans give more different values,
+  the panel keeps the smallest value and the 99 values that the most domains use. Of two values
+  that the same number of domains use, the panel keeps the smaller value. The panel changes
+  each other value to the largest kept value below it. Thus a limit never becomes larger. The
+  API, the Email page and the alerts use the limit of the plan. Thus the mail server can refuse
+  a recipient before the count gets to the limit of the plan.
+- The agent accepts the limits of at most 20,000 mail domains on one mail server or mail
+  cluster. The panel sends a job with more domains, and the agent refuses it. The job fails,
+  and the administrators get the email of a failed job (`job.failed`). The panel sends the job
+  again after the wait of a failed job, and the mail server keeps the limits that it had before.
 - A change of only the limit of the server sends no `SetMailSettings` job. The answer of the
-  API is 200 with `job` null. When a `SetMailSettings` job fails, the limit of the server keeps
-  its new value.
+  API is 200 with `job` null. The panel accepts this change also while a change of the mail
+  server is in progress. When a `SetMailSettings` job fails, the limit of the server keeps its
+  new value.
 
 Where the mail server keeps the counters:
 
@@ -1275,43 +1299,66 @@ The counts:
   entry, because the queue entry has the destinations of the aliases.
 - The webmail sends through JMAP on the mail host name. These lines have no SMTP session. The
   agent counts them by the sender of the message. The mail server lets a user send only from an
-  address of the signed-in account. Two messages from the webmail at the same time can mix
-  their counts.
+  address of the signed-in account.
+- The lines of two messages from the webmail at the same time can mix. A message from the
+  webmail is open from its `MAIL FROM` line until its queue line, for at most 30 seconds. When
+  a second message from the webmail starts while a message is open, the agent does not know
+  which message a line is of. Until no message is open, the agent uses a safe rule. The count
+  of a message is the number of recipients of its queue line, and a refusal at `RCPT TO` counts
+  for no mailbox. The agent also uses this rule for a message in the first 30 seconds of the
+  lines that it reads, because a message can be open before the first line.
+- For the same time, the delivery log also uses a safe rule. The queue entry has the
+  recipients of its own line, as for a message whose start the agent did not see. A refusal at
+  `RCPT TO` has no sender. Thus the owner of the sender sees the refusal only when the refused
+  recipient is in its own domains.
 - The panel keeps only the counts of the addresses of the mailboxes. Thus a message from the
   webmail with the address of an alias as the sender is not counted. The limits of the mail
   server still apply to it.
-- The agent also counts the recipients that a sending limit refused. It does not count the
-  refusals of the default rate limits of the mail server.
+- The agent also counts the recipients that a sending limit refused. It counts the refusals of
+  the limit of the mailbox and the refusals of the limit of the domain separately. It does not
+  count the refusals of the limit of the server or of the default rate limits of the mail
+  server. The limit of the server is a limit of the administrator, not of the customer.
 - After a start, the agent reads the log from the start of the previous UTC hour. The report
   has no counts until the agent has read the log up to the time of a report. Thus the counts
   can be late after a start of the agent.
 - The panel keeps the counts of the mailboxes of the mail domains of the server, or of all the
   members of its mail cluster, for the current and the previous hour. It keeps the larger value
   of each hour. In a mail cluster, the count of a mailbox is the sum of all the members. The
-  count of a mail domain is the sum of its mailboxes. The panel removes the counts after 2 days.
+  count of a mail domain is the sum of its mailboxes that exist now. Thus the panel does not add
+  the emails of a removed mailbox to its domain, but the mail server still counts them. The
+  panel removes the counts after 2 days.
 - The Email page shows "N of M emails this hour" for each mailbox and each mail domain with a
   limit. At 80% of the limit, the text has the colour of a warning. The API gives the field
   `sending` with each mailbox and each mail domain. The count comes from the reports, so it can
   be some minutes old.
 - The delivery log shows each refusal of a rate limit as one `refused` entry, with the refused
   recipient. The detail tells which limit, for example "Sending limit of the mailbox: 200
-  emails each hour". For a different rate limit, the detail is "Rate limit: N each hour".
+  emails each hour". For a different rate limit, the detail gives the number and the period of
+  the rate limit, for example "Rate limit: 5 each second".
 
 The alerts:
 
 - At 80% of the limit of a mailbox or a mail domain in the current or in the previous UTC hour,
-  the panel opens a usage alert with the resource `sends`. At 100%, or when the limit refused a
-  recipient in the current hour, the alert becomes critical. These values are fixed: the
-  thresholds of the usage alerts do not change them.
-- The alert closes when the two hours are below 80% and the limit refused no recipient in them.
-  It also closes when its mailbox or its domain is removed, or when its limit is 0. While the
-  alert is open, it shows the larger value of the two hours.
+  the panel opens a usage alert with the resource `sends`. At 100%, or when the limit of the
+  alert refused a recipient in the current hour, the alert becomes critical. The limit of a
+  mailbox alert is the limit of the mailbox, and the limit of a domain alert is the limit of the
+  domain. These values are fixed: the thresholds of the usage alerts do not change them.
+- A refusal of the limit of a mailbox does not open or change the alert of its domain. A
+  refusal of the limit of the server opens no alert, because the customer cannot change that
+  limit.
+- The alert closes when the two hours are below 80% and the limit of the alert refused no
+  recipient in them. It also closes when its mailbox or its domain is removed, or when its
+  limit is 0. While the alert is open, it shows the larger value of the two hours.
 - The report of a server checks only the mail domains of that server and their mailboxes. Thus
   each alert has one server, also in a mail cluster.
 - The users get the usage alert email of a mailbox only when the domain of the mailbox has no
   open sending alert. The email of the domain alert is for all its mailboxes. Thus one problem
   gives one email. This also helps to keep the emails below the limit of the panel: 20 emails
   of one event to one user in one hour.
+- The email of a sending alert tells the users to look in the sent mail for messages that they
+  did not send, because a stolen password can send spam. It also tells them to ask for a higher
+  plan when they must send more email. The email of a different usage alert has its own advice
+  (the value `{{advice}}` of `usage.alert`).
 - The link of a domain alert on the **Usage alerts** page opens the mailboxes of the domain on
   the Email page.
 
@@ -1660,12 +1707,17 @@ The search operates in these steps:
    for example a refusal of the spam filter.
 4. The entry of the queue has the addresses that the client sent in `RCPT TO`. The mail server
    changes an alias or a forwarder to its destinations, and the worker keeps the addresses of
-   `RCPT TO` for each queue ID.
+   `RCPT TO` for each queue ID. When two messages from the webmail mix their lines, the entry
+   of the queue has the recipients of its own line (refer to
+   [Sending limits](#sending-limits)).
 5. A permanent error of a different mail server (SMTP code 500 or more) gives no `deferred`
    entry, because `delivery.dsn-perm-fail` follows for each recipient.
 6. The worker applies the filters: the domains, the address, the status, the words and the
    times. A search reads at most 20 parts in 30 seconds. When it stops before the start of the
    journal, it gives a cursor and `readBackTo`, the time back to which it read.
+7. One line of the log can give two entries with the same cursor. The worker and the panel
+   put all the entries of one line on the same page. Thus a page can have one entry more than
+   the limit.
 
 One mail server has the mail of many customers. The panel always sends the domains of the
 search, and the agent shows only this part of each entry:

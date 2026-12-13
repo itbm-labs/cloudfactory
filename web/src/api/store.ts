@@ -1409,8 +1409,8 @@ export function setServerMail(serverId: string, hostname: string) {
 }
 
 /**
- * Sets the spam filter, the outbound relay, the virus scan and the sending limit of the mail
- * server of a server. A change of only the sending limit gives no job (job null).
+ * Sets the mail settings of the mail server of a server. A change of only the sending limit gives
+ * no job (job null).
  */
 export function setServerMailSettings(serverId: string, settings: MailSettingsInput) {
   return call(async () => {

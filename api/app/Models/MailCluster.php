@@ -13,7 +13,16 @@ use Illuminate\Support\Collection;
  * Mail servers on three or five servers that share their data. Each member has a mail server,
  * a node of the database cluster and a member of the cluster store.
  */
-#[Fillable(['name', 'hostname', 'status', 'phase', 'network', 'secrets', 'error', 'mail_limits_hash'])]
+#[Fillable([
+    'error',
+    'hostname',
+    'mail_limits_hash',
+    'name',
+    'network',
+    'phase',
+    'secrets',
+    'status',
+])]
 #[Hidden(['secrets'])]
 class MailCluster extends Model
 {

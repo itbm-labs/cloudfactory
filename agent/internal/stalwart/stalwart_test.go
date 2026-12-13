@@ -2,7 +2,11 @@ package stalwart
 
 import (
 	"context"
+	"crypto/ed25519"
+	"crypto/x509"
+	"encoding/pem"
 	"errors"
+	"fmt"
 	"os"
 	"reflect"
 	"slices"
@@ -52,6 +56,37 @@ func TestReplacePortChangesEachRuleForPort25(t *testing.T) {
 	}
 	if _, changed := replacePort(object{"a": "local_port == 2025"}, "2025"); changed {
 		t.Fatal("a rule for the new port is not a change")
+	}
+}
+
+// A get with no IDs gives only the first 500 objects. The keys of a new domain come after the
+// keys of the older domains, and the server refuses to remove a domain that has keys.
+func TestDeleteDomainRemovesAllItsKeys(t *testing.T) {
+	ctx := context.Background()
+	f := newFakeLimits()
+	for i := range 300 {
+		other := f.add("x:Domain", object{"name": fmt.Sprintf("d%d.example", i)})
+		f.add("x:DkimSignature", object{"domainId": other})
+		f.add("x:DkimSignature", object{"domainId": other})
+	}
+	domain := f.add("x:Domain", object{"name": "a.example"})
+	// More keys than one call can get or remove.
+	for range 530 {
+		f.add("x:DkimSignature", object{"domainId": domain})
+	}
+	c := f.client(t)
+	if err := c.DeleteDomain(ctx, "a.example"); err != nil {
+		t.Fatal(err)
+	}
+	if ids, err := c.query(ctx, "x:Domain", object{"name": "a.example"}); err != nil || len(ids) != 0 {
+		t.Fatalf("the domain stays: %v, err %v", ids, err)
+	}
+	keys, err := c.query(ctx, "x:DkimSignature", nil)
+	if err != nil || len(keys) != 600 {
+		t.Fatalf("%d keys, err %v", len(keys), err)
+	}
+	if left, err := c.find(ctx, "x:DkimSignature", object{"domainId": domain}, "domainId"); err != nil || len(left) != 0 {
+		t.Fatalf("%d keys of the domain stay, err %v", len(left), err)
 	}
 }
 
@@ -115,6 +150,7 @@ func TestRealServer(t *testing.T) {
 	}
 	testSettings(ctx, t, c)
 	testSendLimits(ctx, t, c)
+	testDeleteDomainWithManyKeys(ctx, t, c)
 
 	const domain = "cf-test.example.com"
 	records, err := c.SetDomain(ctx, domain)
@@ -134,6 +170,11 @@ func TestRealServer(t *testing.T) {
 	again, err := c.SetDomain(ctx, domain)
 	if err != nil || !reflect.DeepEqual(again, records) {
 		t.Fatalf("the second time gave %v, err %v", again, err)
+	}
+	// The server can have objects of other tests: the checks read only the objects of the domain.
+	domainID, err := c.existingDomain(ctx, domain)
+	if err != nil {
+		t.Fatal(err)
 	}
 
 	// A bcrypt hash of "correct horse battery".
@@ -161,7 +202,7 @@ func TestRealServer(t *testing.T) {
 			t.Fatalf("key %+v, err %v", key, err)
 		}
 	}
-	accounts, err := c.get(ctx, "x:Account", nil, "name", "encryptionAtRest")
+	accounts, err := c.find(ctx, "x:Account", object{"domainId": domainID}, "name", "encryptionAtRest")
 	if err != nil || len(accounts) != 1 || accounts[0]["encryptionAtRest"].(object)["@type"] != "Enabled" {
 		t.Fatalf("accounts %v, err %v", accounts, err)
 	}
@@ -182,8 +223,8 @@ func TestRealServer(t *testing.T) {
 			t.Fatalf("key %+v, err %v", key, err)
 		}
 	}
-	accounts, err = c.get(ctx, "x:Account", nil, "encryptionAtRest")
-	if err != nil || accounts[0]["encryptionAtRest"].(object)["@type"] != "Disabled" {
+	accounts, err = c.find(ctx, "x:Account", object{"domainId": domainID}, "encryptionAtRest")
+	if err != nil || len(accounts) != 1 || accounts[0]["encryptionAtRest"].(object)["@type"] != "Disabled" {
 		t.Fatalf("accounts %v, err %v", accounts, err)
 	}
 	usage, err := c.Usage(ctx)
@@ -199,7 +240,11 @@ func TestRealServer(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	lists, err := c.get(ctx, "x:MailingList", nil, "emailAddress", "recipients")
+	team, err := c.listID(ctx, domainID, "team")
+	if err != nil {
+		t.Fatal(err)
+	}
+	lists, err := c.get(ctx, "x:MailingList", []string{team}, "emailAddress", "recipients")
 	if err != nil || len(lists) != 1 || len(lists[0]["recipients"].(object)) != 2 {
 		t.Fatalf("lists %v, err %v", lists, err)
 	}
@@ -225,9 +270,90 @@ func TestRealServer(t *testing.T) {
 	if got := senderKeys(ctx, t, c, domain); len(got) != 0 {
 		t.Fatalf("the sender rules of the domain stay: %v", got)
 	}
-	if keys, err := c.get(ctx, "x:DkimSignature", nil, "domainId"); err != nil || len(keys) != 2 {
+	if keys, err := c.find(ctx, "x:DkimSignature", object{"domainId": domainID}, "domainId"); err != nil || len(keys) != 0 {
+		t.Fatalf("the keys of the domain stay: %v, err %v", keys, err)
+	}
+	host, err := c.existingDomain(ctx, settings.Hostname)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if keys, err := c.find(ctx, "x:DkimSignature", object{"domainId": host}, "domainId"); err != nil || len(keys) != 2 {
 		// The 2 keys of the host name stay.
 		t.Fatalf("keys %v, err %v", keys, err)
+	}
+}
+
+// testDeleteDomainWithManyKeys removes a domain with more DKIM keys than one call can get or
+// remove. A get with no IDs gives at most getLimit keys of all the domains, and it gives no sign
+// that it cut the list.
+func testDeleteDomainWithManyKeys(ctx context.Context, t *testing.T, c *Client) {
+	t.Helper()
+	const domain, count = "cf-test-keys.example.com", getLimit + 30
+	id, err := c.domainID(ctx, domain)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if id == "" {
+		// The server makes no keys for a domain with manual DKIM keys.
+		if id, err = c.create(ctx, "x:Domain", object{
+			"name":                  domain,
+			"certificateManagement": object{"@type": "Manual"},
+			"dnsManagement":         object{"@type": "Manual"},
+			"dkimManagement":        object{"@type": "Manual"},
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Cleanup(func() {
+		// The server is shared: remove what a failed test leaves.
+		ctx := context.Background()
+		keys, err := c.find(ctx, "x:DkimSignature", object{"domainId": id}, "domainId")
+		if err != nil {
+			return
+		}
+		var remove []string
+		for _, k := range keys {
+			if keyID, _ := k["id"].(string); k["domainId"] == id && keyID != "" {
+				remove = append(remove, keyID)
+			}
+		}
+		if c.destroy(ctx, "x:DkimSignature", remove...) == nil {
+			_ = c.destroy(ctx, "x:Domain", id)
+		}
+	})
+	_, private, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	der, err := x509.MarshalPKCS8PrivateKey(private)
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der}))
+	for start := 0; start < count; start += setLimit {
+		create := object{}
+		for i := start; i < min(start+setLimit, count); i++ {
+			create[fmt.Sprintf("k%d", i)] = object{"@type": "Dkim1Ed25519Sha256", "domainId": id, "selector": fmt.Sprintf("cf-test-%d", i), "privateKey": object{"@type": "Text", "secret": key}}
+		}
+		result, err := c.call(ctx, "x:DkimSignature/set", object{"create": create})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if failed, _ := result["notCreated"].(object); len(failed) > 0 {
+			t.Fatalf("the server made no keys: %v", failed)
+		}
+	}
+	if all, err := c.get(ctx, "x:DkimSignature", nil, "domainId"); err != nil || len(all) != getLimit {
+		t.Fatalf("a get with no IDs gave %d keys, err %v", len(all), err)
+	}
+	if err := c.DeleteDomain(ctx, domain); err != nil {
+		t.Fatal(err)
+	}
+	if left, err := c.domainID(ctx, domain); err != nil || left != "" {
+		t.Fatalf("the domain stays: %q, err %v", left, err)
+	}
+	if keys, err := c.find(ctx, "x:DkimSignature", object{"domainId": id}, "domainId"); err != nil || len(keys) != 0 {
+		t.Fatalf("%d keys of the domain stay, err %v", len(keys), err)
 	}
 }
 

@@ -62,7 +62,7 @@ describe("the usage graphs and the usage alerts", () => {
     expect(within(domain).getByRole("link").getAttribute("href")).toBe("/email?mailbox=%40acme.example.com");
     expect(domain.textContent).toContain("Mail domain");
     expect(domain.textContent).toContain("83% of the limit");
-    expect(main.textContent).toContain("A sending alert opens when a mailbox or a mail domain sends 80% of its sending limit in one hour");
+    expect(main.textContent).toContain("A sending alert opens when a mailbox or a mail domain sends 80% of its sending limit in one hour, and becomes critical at the limit or when the limit refuses an email.");
     // The overview of the website tells about the alert.
     cleanup();
     render(<MemoryRouter initialEntries={[`/websites/${website("shop.acme.example.com").id}`]}><App /></MemoryRouter>);

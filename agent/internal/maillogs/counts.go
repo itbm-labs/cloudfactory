@@ -15,9 +15,12 @@ type Count struct {
 	// Sent is the number of accepted recipients. Each recipient counts as one email, as in
 	// the throttles of the sending limits.
 	Sent int
-	// Refused is the number of refusals by a throttle of the sending limits (SendThrottle): one
-	// for each refused recipient or MAIL FROM.
-	Refused int
+	// RefusedMailbox is the number of refusals by the sending limit of the mailbox
+	// (SendMailboxThrottle): one for each refused recipient or MAIL FROM.
+	RefusedMailbox int
+	// RefusedDomain is the number of refusals by the sending limit of the domain
+	// (SendDomainThrottle).
+	RefusedDomain int
 }
 
 // SenderCount is the mail of one sender in one UTC hour.
@@ -41,15 +44,18 @@ type SenderCount struct {
 // A message from the webmail goes through JMAP: its lines have no connection and no mailbox.
 // Its sender is the sender of the message. The mail server accepts only an address of the
 // mailbox that signed in as sender (mustMatchSender), so the sender is the mailbox or one of
-// its aliases.
+// its aliases. When two messages from the webmail mix their lines (overlap), the Counter counts
+// the recipients of the line of the queue, and a refusal at RCPT TO counts for no sender.
 type Counter struct {
 	// Throttle gives the description of an inbound throttle from its ID, or "" when the
 	// description is not known (Builder.Throttle). Only a refusal of a throttle of the sending
-	// limits counts.
+	// limit of a mailbox or of a domain counts. The sending limit of the server is a limit of
+	// the administrator, not of the customer: its refusals do not count.
 	Throttle func(id string) string
 
 	signedIn map[string]*sending
 	webmail  sending
+	mix      overlap
 	// swept is the time of the last removal of the old connections.
 	swept time.Time
 	// latest is the newest hour of the counts.
@@ -73,6 +79,7 @@ type sending struct {
 
 // Add reads one event, at the time of its line in the journal.
 func (c *Counter) Add(at time.Time, e Event) {
+	c.mix.see(at)
 	s := c.state(at, e)
 	if s == nil {
 		if e.Name == "queue.authenticated-message-queued" {
@@ -82,12 +89,16 @@ func (c *Counter) Add(at time.Time, e Event) {
 		}
 		return
 	}
+	webmail := s == &c.webmail
 	throttle := s.throttle
 	s.throttle = ""
 	switch e.Name {
 	case "smtp.ehlo", "smtp.rset":
 		s.sender, s.recipients = "", 0
 	case "smtp.mail-from":
+		if webmail {
+			c.mix.mailFrom(at)
+		}
 		s.sender, s.recipients = sender(e.Keys["from"]), 0
 	case "smtp.rcpt-to":
 		s.recipients += len(addresses(e.Keys["to"]))
@@ -96,33 +107,53 @@ func (c *Counter) Add(at time.Time, e Event) {
 			s.throttle = throttleID(e)
 			return
 		}
-		if throttle == "" || c.Throttle == nil || !strings.HasPrefix(c.Throttle(throttle), SendThrottle) {
-			return
-		}
 		who := s.account
-		if who == "" {
-			// A message from the webmail: the refused sender at MAIL FROM, or the sender of
-			// the message at RCPT TO.
+		if webmail {
+			// The refused sender at MAIL FROM, or the sender of the message at RCPT TO.
 			who = s.sender
 			if _, ok := e.Keys["from"]; ok {
 				who = sender(e.Keys["from"])
+			} else if c.mix.mixed {
+				return
 			}
 		}
-		c.count(at, who).Refused++
+		if n := c.refusal(at, who, throttle); n != nil {
+			*n++
+		}
 	case "queue.authenticated-message-queued":
 		// The "to" of the event has the destinations of the aliases and of the forwarders,
 		// not the addresses of RCPT TO.
-		n := s.recipients
+		n, who := s.recipients, s.account
+		if webmail {
+			who = sender(e.Keys["from"])
+			if c.mix.mixed || s.sender != who {
+				n = 0
+			}
+		}
 		if n == 0 {
 			n = max(len(addresses(e.Keys["to"])), 1)
 		}
-		who := s.account
-		if who == "" {
-			who = sender(e.Keys["from"])
-		}
 		c.count(at, who).Sent += n
 		s.sender, s.recipients = "", 0
+		if webmail {
+			c.mix.queued()
+		}
 	}
+}
+
+// refusal gives the count of the refusals of a sender by a throttle, or nil when the throttle
+// is not of the sending limit of a mailbox or of a domain.
+func (c *Counter) refusal(at time.Time, who, throttle string) *int {
+	if throttle == "" || c.Throttle == nil {
+		return nil
+	}
+	switch description := c.Throttle(throttle); {
+	case strings.HasPrefix(description, SendMailboxThrottle):
+		return &c.count(at, who).RefusedMailbox
+	case strings.HasPrefix(description, SendDomainThrottle):
+		return &c.count(at, who).RefusedDomain
+	}
+	return nil
 }
 
 // state gives the state of the connection of an event: of a signed-in connection, of the

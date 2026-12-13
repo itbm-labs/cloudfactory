@@ -13,8 +13,8 @@ import (
 
 // The counts of the mail that each mailbox sent (panel.MailReport.Senders). At each status
 // report, the agent reads the new lines of the mail server from the journal (opMailJournal),
-// and a maillogs.Counter counts the accepted recipients and the refusals of each signed-in
-// sender in each UTC hour. The panel compares the counts with the sending limits
+// and a maillogs.Counter counts the accepted recipients of each signed-in sender in each UTC
+// hour, and the refusals by the sending limit of its mailbox and of its domain. The panel compares the counts with the sending limits
 // (stalwart.Client.SetSendLimits).
 
 const (
@@ -117,7 +117,7 @@ func (m *mailCounts) senders(ctx context.Context, read maillogs.Reader, r thrott
 	counts := m.counter.Counts(now)
 	out := make([]panel.MailSenderCount, 0, len(counts))
 	for _, c := range counts {
-		out = append(out, panel.MailSenderCount{Address: c.Address, Hour: c.Hour, Sent: c.Sent, Refused: c.Refused})
+		out = append(out, panel.MailSenderCount{Address: c.Address, Hour: c.Hour, Sent: c.Sent, RefusedMailbox: c.RefusedMailbox, RefusedDomain: c.RefusedDomain})
 	}
 	return out
 }

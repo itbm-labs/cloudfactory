@@ -198,8 +198,13 @@ type MailSenderCount struct {
 	Hour time.Time `json:"hour"`
 	// Sent is the number of accepted recipients. Each recipient counts as one email.
 	Sent int `json:"sent"`
-	// Refused is the number of recipients and messages that a sending limit refused.
-	Refused int `json:"refused"`
+	// RefusedMailbox is the number of recipients and messages that the sending limit of the
+	// mailbox refused.
+	RefusedMailbox int `json:"refusedMailbox"`
+	// RefusedDomain is the number of recipients and messages that the sending limit of the
+	// domain refused. The refusals of the sending limit of the server are not in the counts:
+	// it is a limit of the administrator, not of the customer.
+	RefusedDomain int `json:"refusedDomain"`
 }
 
 // CronRun is the result of one run of a cron job of a website.

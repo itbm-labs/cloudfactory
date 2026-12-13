@@ -200,6 +200,11 @@ func TestAFirstLineWithNoSecondLineGivesItsOwnEntry(t *testing.T) {
 		{e: event("delivery.completed", 0, `queueId = 1, from = "carl@shop.example.com", to = ["r4@remote.example.net"]`)},
 		{e: event("smtp.rate-limit-exceeded", 1000, first)},
 	}
+	// The input starts a minute before the steps, so no message from the webmail is open at
+	// the steps (overlap).
+	if got := b.Add(at.Add(-time.Minute), event("smtp.ehlo", 9000, `domain = "mx.example"`)); len(got) != 0 {
+		t.Fatalf("entries of EHLO: %v", got)
+	}
 	for i, s := range steps {
 		if got := showAll(b.Add(at, s.e)); !slices.Equal(got, s.want) {
 			t.Errorf("step %d (%s): got %q, want %q", i, s.e.Name, got, s.want)
@@ -261,5 +266,58 @@ func TestSearchGivesEachRefusalOfAThrottleOnce(t *testing.T) {
 	}
 	if got := shows(res.Entries); !slices.Equal(got, want) {
 		t.Errorf("entries of the owner:\n%s", strings.Join(got, "\n"))
+	}
+}
+
+func TestSearchKeepsTheEntriesOfOneLineOnOnePage(t *testing.T) {
+	// The first line of a refusal has no second line. The line of the queue of the same
+	// connection gives two entries: the refusal, and the message.
+	session := `listenerId = "submission", localPort = 2587, remoteIp = 127.0.0.1, remotePort = 51508`
+	lines := linesOf(t, []string{
+		`2026-12-06T11:28:14Z INFO Queued message for delivery (queue.message-queued) listenerId = "smtp", localPort = 2025, remoteIp = 127.0.0.1, remotePort = 40730, queueId = 1, from = "news@sender.example.org", to = ["ann@shop.example.com"], size = 1517`,
+		`2026-12-06T11:28:15Z INFO Authentication successful (auth.success) ` + session + `, accountName = "ann@shop.example.com", accountId = 133`,
+		`2026-12-06T11:28:15Z INFO SMTP MAIL FROM command (smtp.mail-from) ` + session + `, from = "ann@shop.example.com"`,
+		`2026-12-06T11:28:15Z INFO SMTP RCPT TO command (smtp.rcpt-to) ` + session + `, to = "r1@remote.example.net"`,
+		`2026-12-06T11:28:15Z INFO Rate limit exceeded (smtp.rate-limit-exceeded) ` + session + `, name = "MtaInboundThrottle with id jr3uqsuqdpqa", limit = 2, period = 3600000ms`,
+		`2026-12-06T11:28:16Z INFO Queued message submission for delivery (queue.authenticated-message-queued) ` + session + `, queueId = 2, from = "ann@shop.example.com", to = ["r1@remote.example.net"], size = 157`,
+	})
+	want := []string{
+		"accepted queue.authenticated-message-queued ann@shop.example.com → r1@remote.example.net [ann@shop.example.com] (127.0.0.1): Queued message submission for delivery",
+		"refused smtp.rate-limit-exceeded ann@shop.example.com →  [ann@shop.example.com] (127.0.0.1): Sending limit of the mailbox: 2 emails each hour",
+		"accepted queue.message-queued news@sender.example.org → ann@shop.example.com (127.0.0.1): Queued message for delivery",
+	}
+	j := &journal{lines: lines}
+	for limit := 1; limit <= 3; limit++ {
+		q := all()
+		q.Limit, q.Throttle = limit, sendLimitThrottle
+		var got []Found
+		var c Cursor
+		for pages := 0; ; pages++ {
+			if pages > len(want) {
+				t.Fatal("the pages do not stop")
+			}
+			res, err := Search(context.Background(), j.read, q, c)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if pages == 0 && limit == 1 {
+				// The page has the two entries of the last line, and the next page starts
+				// before that line.
+				if len(res.Entries) != 2 || res.Next != res.Entries[1].Cursor || res.Entries[0].Cursor != res.Entries[1].Cursor {
+					t.Errorf("first page: %+v", res)
+				}
+				if !res.ReadBackTo.Equal(time.UnixMicro(lines[5].At)) {
+					t.Errorf("readBackTo = %v, want the time of the last line", res.ReadBackTo)
+				}
+			}
+			got = append(got, res.Entries...)
+			if res.Next == "" {
+				break
+			}
+			c, _ = DecodeCursor(res.Next)
+		}
+		if !slices.Equal(shows(got), want) {
+			t.Errorf("limit %d:\n%s", limit, strings.Join(shows(got), "\n"))
+		}
 	}
 }

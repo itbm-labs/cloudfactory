@@ -29,19 +29,19 @@ class MailLimitsSeeder extends AreaSeeder
         $server->update(['mail_settings' => [...MailSettings::of($server), 'sendsPerHour' => 2000]]);
 
         $hour = now()->utc()->startOfHour();
-        // address, emails this hour, emails refused this hour, emails in the previous hour
+        // address, emails this hour, emails in the previous hour
         $counts = [
-            ['sales@acme.example.com', 188, 0, 176],
-            ['info@acme.example.com', 142, 0, 150],
-            ['olu@acme.example.com', 71, 0, 70],
-            ['finance@acme.example.com', 12, 0, 10],
-            ['orders@cornerbakery.example.org', 18, 0, 25],
-            ['ada.adams@northwind.example.com', 64, 0, 51],
-            ['ben.bello@northwind.example.com', 9, 0, 14],
+            ['sales@acme.example.com', 188, 176],
+            ['info@acme.example.com', 142, 150],
+            ['olu@acme.example.com', 71, 70],
+            ['finance@acme.example.com', 12, 10],
+            ['orders@cornerbakery.example.org', 18, 25],
+            ['ada.adams@northwind.example.com', 64, 51],
+            ['ben.bello@northwind.example.com', 9, 14],
         ];
-        foreach ($counts as [$address, $sent, $refused, $before]) {
-            MailSendCount::create(['server_id' => $server->id, 'address' => $address, 'hour_at' => $hour, 'sent' => $sent, 'refused' => $refused]);
-            MailSendCount::create(['server_id' => $server->id, 'address' => $address, 'hour_at' => $hour->copy()->subHour(), 'sent' => $before, 'refused' => 0]);
+        foreach ($counts as [$address, $sent, $before]) {
+            MailSendCount::create(['server_id' => $server->id, 'address' => $address, 'hour_at' => $hour, 'sent' => $sent]);
+            MailSendCount::create(['server_id' => $server->id, 'address' => $address, 'hour_at' => $hour->copy()->subHour(), 'sent' => $before]);
         }
 
         $domain = MailDomain::where('name', 'acme.example.com')->firstOrFail();

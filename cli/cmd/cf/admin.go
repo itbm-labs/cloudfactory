@@ -836,8 +836,8 @@ func (a *app) panelCertificate(ctx context.Context, sub string, args []string) e
 	return fmt.Errorf("unknown command panel-certificate %s", sub)
 }
 
-// mailSettings changes the spam filter, the virus scan, the outbound relay and the sending limit
-// of the mail server of a server. The values that the user does not give stay as they are.
+// mailSettings changes the mail settings of the mail server of a server. The values that the user
+// does not give stay as they are.
 func (a *app) mailSettings(ctx context.Context, s map[string]any, path string, fs *flag.FlagSet, args []string) error {
 	mail, _ := s["mail"].(map[string]any)
 	current, _ := mail["settings"].(map[string]any)
@@ -873,8 +873,18 @@ func (a *app) mailSettings(ctx context.Context, s map[string]any, path string, f
 	if (*reject != 0 && *noReject) || (*relay != "" && *noRelay) || (*user == "" && *newPassword) || (*user != "" && *relay == "") {
 		return errors.New("give --reject-score or --no-reject, and --relay (with --relay-user) or --no-relay")
 	}
-	// The request replaces all the settings, so the body has each current value.
-	body := map[string]any{"spamFilter": current["spamFilter"], "spamScore": current["spamScore"], "rejectScore": current["rejectScore"], "virusScan": current["virusScan"], "sendsPerHour": current["sendsPerHour"]}
+	// The request replaces all the settings, so the body has each current value. The relay has
+	// its own rules below.
+	body := map[string]any{}
+	for _, key := range []string{
+		"rejectScore",
+		"sendsPerHour",
+		"spamFilter",
+		"spamScore",
+		"virusScan",
+	} {
+		body[key] = current[key]
+	}
 	if sendsGiven {
 		body["sendsPerHour"] = *sends
 	}

@@ -766,10 +766,10 @@ export interface MailDomain {
   dnsCheckedAt?: string;
   mailboxes: number;
   aliases: number;
-  /** The local part of the address that gets the mail for each address that does not exist, for example "info". Null: no catch-all address. */
-  catchAll: string | null;
   /** The emails that all the mailboxes of the domain sent in this hour, and the limit of the domain. */
   sending: MailSending;
+  /** The local part of the address that gets the mail for each address that does not exist, for example "info". Null: no catch-all address. */
+  catchAll: string | null;
 }
 
 /**
@@ -793,6 +793,8 @@ export interface Mailbox {
   quotaBytes: number;
   /** The size of the messages, from the last report of the server. */
   usedBytes: number;
+  /** The emails that the mailbox sent in this hour, and the limit of each mailbox of the customer. */
+  sending: MailSending;
   /** Not null: the mail server encrypts each new message with the OpenPGP key of the owner. */
   encryption?: MailEncryption | null;
   /**
@@ -801,8 +803,6 @@ export interface Mailbox {
    * has an older password.
    */
   privateKey?: { passwordCurrent: boolean } | null;
-  /** The emails that the mailbox sent in this hour, and the limit of each mailbox of the customer. */
-  sending: MailSending;
 }
 
 /**
@@ -882,7 +882,7 @@ export interface ServerMail {
   domains: number;
   /** Set when the server is a member of this mail cluster. The cluster controls its mail server. */
   clusterId?: string | null;
-  /** The spam filter, the outbound relay, the virus scan and the sending limit. A new mail server has the default settings. */
+  /** The mail settings. A new mail server has the default settings. */
   settings: MailSettings;
 }
 
@@ -895,7 +895,7 @@ export interface ServerStorage {
   instances: number;
 }
 
-/** The spam filter, the outbound relay, the virus scan and the sending limit of a mail server. An administrator sets them. */
+/** The mail settings of a mail server. An administrator sets them. */
 export interface MailSettings {
   /** True: the mail server gives each new message a spam score. */
   spamFilter: boolean;
@@ -905,10 +905,10 @@ export interface MailSettings {
   rejectScore: number | null;
   /** Null: the mail server sends each message to the mail server of the recipient (port 25). */
   relay: { host: string; port: number; username: string | null; hasPassword: boolean } | null;
-  /** True: ClamAV examines each message from the internet, and the mail server refuses a message with malware. */
-  virusScan: boolean;
   /** The emails each UTC hour from all the mailboxes of the server together. Each recipient counts as one email. 0: no limit. */
   sendsPerHour: number;
+  /** True: ClamAV examines each message from the internet, and the mail server refuses a message with malware. */
+  virusScan: boolean;
 }
 
 /**
@@ -920,8 +920,8 @@ export interface MailSettingsInput {
   spamScore: number;
   rejectScore: number | null;
   relay: { host: string; port: number; username: string | null; password?: string | null } | null;
-  virusScan: boolean;
   sendsPerHour: number;
+  virusScan: boolean;
 }
 
 /** The step of a member in the setup of its mail cluster. */
@@ -2148,12 +2148,22 @@ export interface PluginPageSession {
 // Usage history and usage alerts. The panel reads the history when the user opens a graph.
 
 export type UsageRange = "24h" | "7d" | "30d" | "90d" | "1y";
-export type UsageSubject = "website" | "server" | "database_server" | "mailbox" | "mail_domain";
-/**
- * "storage" is the size of a mailbox (FR-603). "sends" is the emails that a mailbox or a mail
- * domain sent in one UTC hour, for its sending limit.
- */
-export type UsageResource = "cpu" | "memory" | "disk" | "bandwidth" | "processes" | "storage" | "sends";
+export type UsageSubject =
+  | "database_server"
+  | "mail_domain"
+  | "mailbox"
+  | "server"
+  | "website";
+export type UsageResource =
+  | "bandwidth"
+  | "cpu"
+  | "disk"
+  | "memory"
+  | "processes"
+  // The emails that a mailbox or a mail domain sent in one UTC hour, for its sending limit.
+  | "sends"
+  // The size of a mailbox (FR-603).
+  | "storage";
 
 /** One point of a graph. A value is null when no report is in the point. */
 export interface UsagePoint {

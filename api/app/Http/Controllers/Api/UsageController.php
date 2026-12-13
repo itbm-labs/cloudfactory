@@ -173,7 +173,13 @@ class UsageController extends Controller
     {
         $data = $request->validate([
             'state' => ['sometimes', Rule::in(['open', 'resolved', 'all'])],
-            'subjectType' => ['sometimes', Rule::in([UsageAlert::WEBSITE, UsageAlert::SERVER, UsageAlert::DATABASE_SERVER, UsageAlert::MAILBOX, UsageAlert::MAIL_DOMAIN])],
+            'subjectType' => ['sometimes', Rule::in([
+                UsageAlert::DATABASE_SERVER,
+                UsageAlert::MAIL_DOMAIN,
+                UsageAlert::MAILBOX,
+                UsageAlert::SERVER,
+                UsageAlert::WEBSITE,
+            ])],
             'subjectId' => ['sometimes', 'string', 'max:26'],
         ]);
         $ids = $request->user()->visibleCustomerIds();
@@ -226,7 +232,13 @@ class UsageController extends Controller
             $by[$a->subject_type][] = $a->subject_id;
         }
         $names = [];
-        foreach ([UsageAlert::WEBSITE => Website::class, UsageAlert::SERVER => Server::class, UsageAlert::DATABASE_SERVER => DatabaseServer::class, UsageAlert::MAIL_DOMAIN => MailDomain::class] as $type => $model) {
+        $models = [
+            UsageAlert::DATABASE_SERVER => DatabaseServer::class,
+            UsageAlert::MAIL_DOMAIN => MailDomain::class,
+            UsageAlert::SERVER => Server::class,
+            UsageAlert::WEBSITE => Website::class,
+        ];
+        foreach ($models as $type => $model) {
             if (! empty($by[$type])) {
                 foreach ($model::whereIn('id', array_unique($by[$type]))->pluck('name', 'id') as $id => $name) {
                     $names["{$type}|{$id}"] = $name;
@@ -252,8 +264,7 @@ class UsageController extends Controller
             'id' => $a->id,
             'subjectType' => $a->subject_type,
             'subjectId' => $a->subject_id,
-            // Null when the website, the server, the database server, the mailbox or the mail
-            // domain was removed.
+            // Null when the subject was removed.
             'subjectName' => $names["{$a->subject_type}|{$a->subject_id}"] ?? null,
             'customerId' => $a->customer_id,
             'serverId' => $a->server_id,

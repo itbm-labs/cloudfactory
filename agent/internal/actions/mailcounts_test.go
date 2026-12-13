@@ -171,10 +171,10 @@ func countDeps(t *testing.T, lines []maillogs.Line) (*Deps, *fakeJournal) {
 func utcAt(h, m, s int) time.Time { return time.Date(2026, 12, 6, h, m, s, 0, time.UTC) }
 
 var wantCounts = []panel.MailSenderCount{
-	{Address: "ann@shop.example.com", Hour: utcAt(10, 0, 0), Refused: 2},
-	{Address: "ann@shop.example.com", Hour: utcAt(11, 0, 0), Sent: 2, Refused: 1},
-	{Address: "bob@shop.example.com", Hour: utcAt(11, 0, 0), Sent: 2, Refused: 1},
-	{Address: "carl@shop.example.com", Hour: utcAt(11, 0, 0), Sent: 1, Refused: 2},
+	{Address: "ann@shop.example.com", Hour: utcAt(10, 0, 0), RefusedMailbox: 1, RefusedDomain: 1},
+	{Address: "ann@shop.example.com", Hour: utcAt(11, 0, 0), Sent: 2, RefusedMailbox: 1},
+	{Address: "bob@shop.example.com", Hour: utcAt(11, 0, 0), Sent: 2, RefusedMailbox: 1},
+	{Address: "carl@shop.example.com", Hour: utcAt(11, 0, 0), Sent: 1, RefusedMailbox: 1, RefusedDomain: 1},
 }
 
 // webmailQueued is the line of the queue of a message from the webmail to one recipient.
@@ -399,7 +399,7 @@ func TestTheMailReportHasTheCountsOfEachSender(t *testing.T) {
 	both(d, func(d *Deps) { d.MailURL = srv.URL })
 	j.Rules = append(j.Rules, execx.Rule{Prefix: "systemctl --user --machine=" + host.MailUser + "@ is-active " + mailService, Output: "active\n"})
 	r := d.mailReport(ctx)
-	want := []panel.MailSenderCount{{Address: "ann@shop.example.com", Hour: t0.Truncate(time.Hour), Sent: 1, Refused: 1}}
+	want := []panel.MailSenderCount{{Address: "ann@shop.example.com", Hour: t0.Truncate(time.Hour), Sent: 1, RefusedMailbox: 1}}
 	if r == nil || r.State != "running" || !slices.Equal(r.Senders, want) {
 		t.Fatalf("report = %+v, want the counts %+v", r, want)
 	}

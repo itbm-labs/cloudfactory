@@ -7,16 +7,14 @@ use App\Models\AgentJob;
 use App\Models\Server;
 
 /**
- * The spam filter, the outbound relay, the virus scan and the sending limit of the mail server
- * of a server. An administrator sets them. The panel keeps them in "mail_settings" of the
- * server, and the password of the relay encrypted in "mail_relay_password". The job record does
- * not have the password: the panel adds it each time that it sends the job (passwordFor).
+ * The mail settings of the mail server of a server. An administrator sets them. The panel keeps
+ * them in "mail_settings" of the server, and the password of the relay encrypted in
+ * "mail_relay_password". The job record does not have the password: the panel adds it each time
+ * that it sends the job (passwordFor).
  *
- * The default settings are the settings of a new mail server: the spam filter is on, a message
- * with the score 5 or more goes to the junk folder, the server refuses no message for its
- * score, the server sends each message directly to the mail server of the recipient, the virus
- * scan is off and the server has no sending limit. The virus scan is off because the scanner
- * uses about 1 GB of memory, and up to 3 GB while it examines large messages.
+ * The default settings (DEFAULTS) are the settings of a new mail server. The virus scan is off
+ * by default because the scanner uses about 1 GB of memory, and up to 3 GB while it examines
+ * large messages.
  *
  * "sendsPerHour" is the number of emails that all the mailboxes of the server can send together
  * in one UTC hour (0: no limit). It is not in the SetMailSettings job: SetMailLimits sends it
@@ -24,7 +22,14 @@ use App\Models\Server;
  */
 class MailSettings
 {
-    public const DEFAULTS = ['spamFilter' => true, 'spamScore' => 5.0, 'rejectScore' => null, 'relay' => null, 'virusScan' => false, 'sendsPerHour' => 0];
+    public const DEFAULTS = [
+        'spamFilter' => true,
+        'spamScore' => 5.0,
+        'rejectScore' => null,
+        'relay' => null,
+        'sendsPerHour' => 0,
+        'virusScan' => false,
+    ];
 
     /** The limits of the scores and of the relay. The agent has the same limits. */
     public const MIN_SPAM_SCORE = 1;
@@ -41,7 +46,7 @@ class MailSettings
     /**
      * The settings of the mail server of a server.
      *
-     * @return array{spamFilter: bool, spamScore: float, rejectScore: ?float, relay: ?array{host: string, port: int, username: ?string}, virusScan: bool, sendsPerHour: int}
+     * @return array{spamFilter: bool, spamScore: float, rejectScore: ?float, relay: ?array{host: string, port: int, username: ?string}, sendsPerHour: int, virusScan: bool}
      */
     public static function of(Server $server): array
     {
@@ -56,8 +61,8 @@ class MailSettings
                 'port' => (int) $s['relay']['port'],
                 'username' => $s['relay']['username'] ?? null,
             ] : null,
-            'virusScan' => (bool) $s['virusScan'],
             'sendsPerHour' => (int) $s['sendsPerHour'],
+            'virusScan' => (bool) $s['virusScan'],
         ];
     }
 
@@ -79,7 +84,7 @@ class MailSettings
     /**
      * The values of a SetMailSettings job, with no password and with no sending limit.
      *
-     * @param  array{spamFilter: bool, spamScore: float, rejectScore: ?float, relay: ?array{host: string, port: int, username: ?string}, virusScan: bool, sendsPerHour: int}  $settings
+     * @param  array{spamFilter: bool, spamScore: float, rejectScore: ?float, relay: ?array{host: string, port: int, username: ?string}, sendsPerHour: int, virusScan: bool}  $settings
      * @return array<string, mixed>
      */
     public static function payload(array $settings): array

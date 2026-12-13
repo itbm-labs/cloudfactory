@@ -25,6 +25,8 @@ import (
 // fakeLimits is a management API that keeps the objects of each kind in the order in which it
 // made them, as the real server does. It makes the objects of one call in the order of the keys
 // of the call. It records each change of a rate limit and of a lookup entry, and each reload.
+// Like the real server, it gives at most getLimit objects for a /get with no IDs, it refuses a
+// call with too many objects, and it refuses to remove a domain that has DKIM keys.
 type fakeLimits struct {
 	mu      sync.Mutex
 	next    int
@@ -152,9 +154,13 @@ func (f *fakeLimits) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "get":
 		var ids []string
 		_ = json.Unmarshal(args["ids"], &ids)
+		if len(ids) > getLimit {
+			result, method = object{"type": "requestTooLarge"}, "error"
+			break
+		}
 		list := []any{}
 		for _, o := range f.objects[kind] {
-			if ids == nil || slices.Contains(ids, o["id"].(string)) {
+			if (ids == nil && len(list) < getLimit) || slices.Contains(ids, o["id"].(string)) {
 				list = append(list, o)
 			}
 		}
@@ -162,6 +168,9 @@ func (f *fakeLimits) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "query":
 		var filter object
 		_ = json.Unmarshal(args["filter"], &filter)
+		var position, limit int
+		_ = json.Unmarshal(args["position"], &position)
+		_ = json.Unmarshal(args["limit"], &limit)
 		ids := []any{}
 	next:
 		for _, o := range f.objects[kind] {
@@ -172,8 +181,18 @@ func (f *fakeLimits) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 			ids = append(ids, o["id"])
 		}
+		ids = ids[min(position, len(ids)):]
+		if limit > 0 {
+			ids = ids[:min(limit, len(ids))]
+		}
 		result["ids"] = ids
 	case "set":
+		var destroy []string
+		_ = json.Unmarshal(args["destroy"], &destroy)
+		if len(destroy)+len(orderedKeys(args["create"]))+len(orderedKeys(args["update"])) > setLimit {
+			result, method = object{"type": "requestTooLarge"}, "error"
+			break
+		}
 		result = f.set(kind, args)
 	default:
 		result, method = object{"type": "unknownMethod"}, "error"
@@ -192,6 +211,10 @@ func (f *fakeLimits) set(kind string, args map[string]json.RawMessage) object {
 		i := slices.IndexFunc(f.objects[kind], func(o object) bool { return o["id"] == id })
 		if i < 0 {
 			notDestroyed[id] = object{"type": "notFound"}
+			continue
+		}
+		if kind == "x:Domain" && slices.ContainsFunc(f.objects["x:DkimSignature"], func(o object) bool { return o["domainId"] == id }) {
+			notDestroyed[id] = object{"type": "objectIsLinked"}
 			continue
 		}
 		f.changes = append(f.changes, describe(kind, "destroy", f.objects[kind][i]))

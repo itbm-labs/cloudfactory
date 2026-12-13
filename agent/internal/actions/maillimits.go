@@ -10,9 +10,12 @@ import (
 	"github.com/itbm/cloudfactory/agent/internal/validate"
 )
 
-// mailMaxLimitDomains is the largest number of mail domains with sending limits on one mail
-// server or mail cluster.
-const mailMaxLimitDomains = 10000
+// MaxMailLimitDomains is the largest number of mail domains with sending limits on one mail
+// server or mail cluster. A request with this number of domains fits in the largest request of
+// the agent server, also when each domain has the longest name (253 characters): it is about
+// 6.3 MB of the 8 MiB. A larger request would get "resource_exhausted", which the panel sends
+// again later, and not a clear error.
+const MaxMailLimitDomains = 20000
 
 // SetMailLimits sets the sending limits of the signed-in senders of the mail server. The request
 // has all the limits of the server, so the job can run again. On a member of a mail cluster,
@@ -22,8 +25,8 @@ func (d *Deps) SetMailLimits(req *agentv1.SetMailLimitsRequest) (jobs.Job, error
 	if server < 0 || server > stalwart.MaxSendLimit {
 		return jobs.Job{}, fmt.Errorf("the limit of the server must be from 0 to %d", stalwart.MaxSendLimit)
 	}
-	if len(req.GetDomains()) > mailMaxLimitDomains {
-		return jobs.Job{}, fmt.Errorf("at most %d mail domains can have sending limits", mailMaxLimitDomains)
+	if n := len(req.GetDomains()); n > MaxMailLimitDomains {
+		return jobs.Job{}, fmt.Errorf("the request has sending limits for %d mail domains: at most %d mail domains of a mail server or a mail cluster can have sending limits", n, MaxMailLimitDomains)
 	}
 	limits := stalwart.SendLimits{Server: server, Domains: make([]stalwart.DomainLimits, 0, len(req.GetDomains()))}
 	for _, l := range req.GetDomains() {

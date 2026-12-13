@@ -646,14 +646,46 @@ describe("email on a server", () => {
   it("shows the error of the sending limit at its field", async () => {
     const { api, id } = await openServer("mail-1");
     const card = screen.getByRole("heading", { name: "Email" }).closest(".card") as HTMLElement;
-    const error = "The sends per hour field must not be greater than 1000000.";
+    const error = "The sends per hour field must be an integer.";
     api.on(`PUT /servers/${id}/mail/settings`, () => [422, { message: error, errors: { sendsPerHour: [error] } }]);
     fireEvent.click(within(card).getByRole("button", { name: "Change" }));
     const dialog = screen.getByRole("dialog");
-    fireEvent.change(within(dialog).getByLabelText("Emails each hour from this server"), { target: { value: "2000000" } });
+    fireEvent.change(within(dialog).getByLabelText("Emails each hour from this server"), { target: { value: "3000" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Save settings" }));
     expect(await within(dialog).findByText(error)).toBeTruthy();
     expect(screen.getByRole("dialog")).toBe(dialog);
+  });
+
+  it("does not send a sending limit that is not a whole number from 0 to 1,000,000", async () => {
+    const { api, id } = await openServer("mail-1");
+    const card = screen.getByRole("heading", { name: "Email" }).closest(".card") as HTMLElement;
+    api.on(`PUT /servers/${id}/mail/settings`, () => [200, { server: getState().servers.find((s) => s.id === id), job: null }]);
+    fireEvent.click(within(card).getByRole("button", { name: "Change" }));
+    const dialog = screen.getByRole("dialog");
+    const limit = within(dialog).getByLabelText("Emails each hour from this server") as HTMLInputElement;
+    // A number field gives "" for "2000e", and "" is no limit. A text field keeps the text.
+    expect(limit.type).toBe("text");
+    const error = "Enter a whole number from 0 to 1,000,000, or leave the field empty.";
+    const save = within(dialog).getByRole("button", { name: "Save settings" }) as HTMLButtonElement;
+    const sent = api.changes.length;
+    for (const value of ["2000e", "2000-", "5,000", "1.5", "-1", "1000001"]) {
+      fireEvent.change(limit, { target: { value } });
+      expect(within(dialog).getByText(error)).toBeTruthy();
+      expect(limit.getAttribute("aria-invalid")).toBe("true");
+      expect(save.disabled).toBe(true);
+      fireEvent.click(save);
+      fireEvent.submit(dialog.querySelector("form") as HTMLFormElement);
+    }
+    await new Promise((r) => setTimeout(r, 20));
+    expect(api.changes).toHaveLength(sent);
+    expect(screen.getByRole("dialog")).toBe(dialog);
+
+    // The largest value is correct.
+    fireEvent.change(limit, { target: { value: " 1000000 " } });
+    expect(within(dialog).queryByText(error)).toBeNull();
+    fireEvent.click(save);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(api.changes.at(-1)).toMatchObject({ method: "PUT", path: `/servers/${id}/mail/settings`, body: { sendsPerHour: 1000000 } });
   });
 
   it("tells why the panel refuses the mail settings while a change of the mail server is in progress", async () => {

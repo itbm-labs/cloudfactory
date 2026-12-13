@@ -13,7 +13,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 #[Fillable([
     'address',
     'hour_at',
-    'refused',
+    'refused_domain',
+    'refused_mailbox',
     'sent',
     'server_id',
 ])]
@@ -21,7 +22,12 @@ class MailSendCount extends Model
 {
     protected function casts(): array
     {
-        return ['hour_at' => 'datetime', 'sent' => 'integer', 'refused' => 'integer'];
+        return [
+            'hour_at' => 'datetime',
+            'refused_domain' => 'integer',
+            'refused_mailbox' => 'integer',
+            'sent' => 'integer',
+        ];
     }
 
     public function server(): BelongsTo

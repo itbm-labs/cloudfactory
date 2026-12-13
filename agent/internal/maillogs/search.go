@@ -117,7 +117,9 @@ type Result struct {
 }
 
 // Search reads the journal from the newest line to the oldest line, and gives the entries
-// that agree with the query.
+// that agree with the query. One line can give two entries (Builder.Add). They have the same
+// cursor, and the next page does not have that line. A page thus has both entries or neither:
+// when the limit is between them, the page has one entry more than the limit.
 func Search(ctx context.Context, read Reader, q *Query, c Cursor) (Result, error) {
 	limit := q.Limit
 	if limit <= 0 {
@@ -153,9 +155,10 @@ func Search(ctx context.Context, read Reader, q *Query, c Cursor) (Result, error
 		}
 		found, next := chunk(lines, first, pos, q)
 		for i := len(found) - 1; i >= 0; i-- {
-			if len(out.Entries) == limit {
-				out.Next = out.Entries[limit-1].Cursor
-				out.ReadBackTo = out.Entries[limit-1].At
+			if n := len(out.Entries); n >= limit && found[i].Cursor != out.Entries[n-1].Cursor {
+				last, _ := DecodeCursor(out.Entries[n-1].Cursor)
+				out.Next = out.Entries[n-1].Cursor
+				out.ReadBackTo = time.UnixMicro(last.At).UTC()
 				return out, nil
 			}
 			out.Entries = append(out.Entries, found[i])
@@ -164,7 +167,7 @@ func Search(ctx context.Context, read Reader, q *Query, c Cursor) (Result, error
 			return out, nil
 		}
 		pos = next
-		if len(out.Entries) == limit {
+		if len(out.Entries) >= limit {
 			break
 		}
 	}

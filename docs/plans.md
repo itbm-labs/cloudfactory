@@ -243,6 +243,11 @@ A plan also has these limits:
 For the two sending limits of the mail, the limit of a customer is the smallest limit above 0
 of its plan and of the plans of the resellers above it.
 
+A mail server can apply at most 100 different values of each of the two sending limits. When
+the customers of a mail server have more different values, the mail server applies a smaller
+value for some of them. The panel still shows the value of the plan. Refer to
+[architecture.md](architecture.md#sending-limits).
+
 To see the switches and the limits that a plan can set, use `GET /v1/plan-features` or
 `cf plans features`. The customer sees the features of its plan on the **My account** page.
 

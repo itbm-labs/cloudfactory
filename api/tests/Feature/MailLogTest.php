@@ -386,6 +386,28 @@ class MailLogTest extends TestCase
         $this->assertSame(['mail-1 10:00:03', 'mail-2 10:00:02'], array_column($page['entries'], 'detail'));
     }
 
+    public function test_a_page_keeps_the_entries_of_one_line_of_the_journal_together(): void
+    {
+        $domain = $this->domain();
+        $this->actingWith($this->user(Role::Owner, $this->customer));
+        // The line at 10:00:05 gives two entries: the refusal of the line before it, which
+        // waited for a second line, and the event of the line itself. Both have its cursor, and
+        // the agent read its journal back to the time of that line.
+        $line = ['entries' => [
+            ['at' => '2026-11-14T10:00:05.000000Z', 'status' => 'queued', 'detail' => 'queued', 'cursor' => 'line-5'],
+            ['at' => '2026-11-14T10:00:04.000000Z', 'status' => 'refused', 'detail' => 'refused', 'cursor' => 'line-5'],
+        ], 'next' => 'line-5', 'readBackTo' => '2026-11-14T10:00:05.000000Z'];
+        Http::fake([self::AGENT.'SearchMailLogs' => Http::response($line)]);
+        $url = "/api/v1/mail/domains/{$domain->id}/logs";
+        $id = (string) $domain->server_id;
+
+        foreach ([1, 2] as $limit) {
+            $page = $this->getJson("{$url}?limit={$limit}")->assertOk()->json();
+            $this->assertSame(['queued', 'refused'], array_column($page['entries'], 'detail'), "limit {$limit}");
+            $this->assertSame([$id => 'line-5'], self::cursors($page['next']));
+        }
+    }
+
     public function test_the_search_of_a_domain_starts_when_the_panel_added_the_domain(): void
     {
         $domain = $this->domain();

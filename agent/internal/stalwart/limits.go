@@ -57,8 +57,6 @@ const (
 	MaxSendLimit = 1000000
 	// maxSendTiers is the largest number of distinct limits of the mailboxes, and of the domains.
 	maxSendTiers = 100
-	// getLimit is the largest number of objects that the mail server gives in one /get answer.
-	getLimit = 500
 )
 
 // sendMatch is the condition of each sending limit: a signed-in sender, at RCPT TO. The

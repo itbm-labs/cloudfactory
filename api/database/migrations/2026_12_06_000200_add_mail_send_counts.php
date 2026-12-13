@@ -11,8 +11,10 @@ use Illuminate\Support\Facades\Schema;
  *
  * - "address" is the address of the mailbox in lower case.
  * - "hour_at" is the start of the UTC hour.
- * - "sent" is the number of accepted recipients, and "refused" the number of recipients that a
- *   sending limit refused.
+ * - "sent" is the number of accepted recipients.
+ * - "refused_mailbox" is the number of recipients and messages that the limit of the mailbox
+ *   refused, and "refused_domain" the number that the limit of the mail domain refused. The
+ *   agent does not report the refusals of the limit of the server.
  */
 return new class extends Migration
 {
@@ -24,7 +26,8 @@ return new class extends Migration
             $table->string('address', 320);
             $table->timestamp('hour_at');
             $table->unsignedInteger('sent')->default(0);
-            $table->unsignedInteger('refused')->default(0);
+            $table->unsignedInteger('refused_mailbox')->default(0);
+            $table->unsignedInteger('refused_domain')->default(0);
             $table->timestamps();
             $table->unique(['server_id', 'address', 'hour_at']);
             $table->index(['hour_at', 'address']);

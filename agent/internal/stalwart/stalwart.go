@@ -174,8 +174,38 @@ func (c *Client) Ready(ctx context.Context) error {
 	return err
 }
 
-// get gives the objects with these IDs, with these properties.
+const (
+	// getLimit is the largest number of objects in one /get call (maxObjectsInGet of the
+	// server). The server refuses a call with more IDs. A /get with no IDs gives at most
+	// getLimit objects, and it gives no sign that it cut the list.
+	getLimit = 500
+	// setLimit is the largest number of objects in one /set call (maxObjectsInSet of the
+	// server). The server refuses a call with more objects.
+	setLimit = 500
+)
+
+// get gives the objects with these IDs, with these properties. It gets at most getLimit
+// objects in each call. No IDs (nil) gives all the objects of the kind, but at most getLimit of
+// them: use it only for a kind that the server has few objects of, for example settings. For a
+// kind that grows with the number of customers (domains, accounts, addresses, keys and the
+// entries of the lookups), use find.
 func (c *Client) get(ctx context.Context, kind string, ids []string, properties ...string) ([]object, error) {
+	if ids == nil {
+		return c.getBatch(ctx, kind, nil, properties)
+	}
+	out := []object{}
+	for batch := range slices.Chunk(ids, getLimit) {
+		list, err := c.getBatch(ctx, kind, batch, properties)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, list...)
+	}
+	return out, nil
+}
+
+// getBatch gives the objects with at most getLimit IDs in one call.
+func (c *Client) getBatch(ctx context.Context, kind string, ids []string, properties []string) ([]object, error) {
 	args := object{"ids": ids}
 	if ids == nil {
 		args["ids"] = nil
@@ -195,6 +225,17 @@ func (c *Client) get(ctx context.Context, kind string, ids []string, properties 
 		}
 	}
 	return out, nil
+}
+
+// find gives all the objects that agree with the filter, with these properties. The agent does
+// not trust that a filter of the server is an exact comparison, so the caller compares the
+// values again.
+func (c *Client) find(ctx context.Context, kind string, filter object, properties ...string) ([]object, error) {
+	ids, err := c.query(ctx, kind, filter)
+	if err != nil || len(ids) == 0 {
+		return nil, err
+	}
+	return c.get(ctx, kind, ids, properties...)
 }
 
 // query gives the IDs of all objects that agree with the filter.
@@ -281,22 +322,22 @@ func (c *Client) update(ctx context.Context, kind, id string, changes object) er
 	return nil
 }
 
-// destroy removes objects. An object that the server does not have is not an error.
+// destroy removes objects, at most setLimit in each call. An object that the server does not
+// have is not an error.
 func (c *Client) destroy(ctx context.Context, kind string, ids ...string) error {
-	if len(ids) == 0 {
-		return nil
-	}
-	result, err := c.call(ctx, kind+"/set", object{"destroy": ids})
-	if err != nil {
-		return err
-	}
-	failed, _ := result["notDestroyed"].(object)
-	for _, id := range ids {
-		if failed[id] == nil {
-			continue
+	for batch := range slices.Chunk(ids, setLimit) {
+		result, err := c.call(ctx, kind+"/set", object{"destroy": batch})
+		if err != nil {
+			return err
 		}
-		if e := setError(kind+"/set", failed[id]); e.Type != "notFound" {
-			return e
+		failed, _ := result["notDestroyed"].(object)
+		for _, id := range batch {
+			if failed[id] == nil {
+				continue
+			}
+			if e := setError(kind+"/set", failed[id]); e.Type != "notFound" {
+				return e
+			}
 		}
 	}
 	return nil
@@ -870,7 +911,7 @@ func (c *Client) DeleteDomain(ctx context.Context, name string) error {
 	if err := c.removeSendLimits(ctx, name); err != nil {
 		return err
 	}
-	keys, err := c.get(ctx, "x:DkimSignature", nil, "domainId")
+	keys, err := c.find(ctx, "x:DkimSignature", object{"domainId": id}, "domainId")
 	if err != nil {
 		return err
 	}
@@ -1086,11 +1127,7 @@ func (c *Client) DeleteMailbox(ctx context.Context, domain, localPart string) er
 // listID gives the ID of the list with this address. The server finds lists by text, so the
 // function compares the address of each result.
 func (c *Client) listID(ctx context.Context, domainID, localPart string) (string, error) {
-	ids, err := c.query(ctx, "x:MailingList", object{"text": localPart})
-	if err != nil || len(ids) == 0 {
-		return "", err
-	}
-	lists, err := c.get(ctx, "x:MailingList", ids, "name", "domainId")
+	lists, err := c.find(ctx, "x:MailingList", object{"text": localPart}, "name", "domainId")
 	if err != nil {
 		return "", err
 	}

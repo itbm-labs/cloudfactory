@@ -233,8 +233,9 @@ const sessionAge = 15 * time.Minute
 // The Builder also keeps the addresses of RCPT TO for each message in the queue (Entry.sent).
 //
 // A message from the webmail goes through JMAP: its SMTP events have no connection. They share
-// one state, webmail. Two messages from the webmail at the same time can thus mix their
-// recipients.
+// one state, webmail. When two messages from the webmail mix their lines (overlap), the state
+// does not tell which message a line is of. Then the entry of the queue has the recipients of
+// its own line, as for a message with no known start, and a refusal at RCPT TO has no sender.
 type Builder struct {
 	// Throttle gives the description of an inbound throttle from its ID, or "" when the
 	// description is not known. It can be nil. The detail of a refusal of a throttle of the
@@ -243,6 +244,7 @@ type Builder struct {
 
 	sessions map[string]*session
 	webmail  session
+	mix      overlap
 	queued   map[string][]string
 }
 
@@ -251,6 +253,7 @@ type Builder struct {
 // second line (rateLimit). When the next event of the connection is not that line, the entry of
 // the first line comes before the entry of the event.
 func (b *Builder) Add(at time.Time, e Event) []Entry {
+	b.mix.see(at)
 	s := b.session(at, e)
 	var out []Entry
 	if s != nil && s.limit != nil && (e.Name != "smtp.rate-limit-exceeded" || !limitAddress(e)) {
@@ -292,6 +295,9 @@ func (b *Builder) add(at time.Time, e Event, s *session) (Entry, bool) {
 		}
 		return Entry{}, false
 	case "smtp.mail-from":
+		if s == &b.webmail {
+			b.mix.mailFrom(at)
+		}
 		if s != nil {
 			s.reset()
 			s.mail, s.sender, s.ehlo = true, sender(e.Keys["from"]), true
@@ -308,6 +314,12 @@ func (b *Builder) add(at time.Time, e Event, s *session) (Entry, bool) {
 	r, ok := rules[e.Name]
 	if !ok {
 		return Entry{}, false
+	}
+	webmail := s == &b.webmail
+	state := s
+	if webmail && b.mix.mixed {
+		// The state can be of a different message from the webmail.
+		state = nil
 	}
 	out := Entry{At: at.UTC(), Status: r.status, Event: e.Name, QueueID: text(e.Keys["queueId"])}
 	out.Recipients = addresses(e.Keys["to"])
@@ -353,22 +365,22 @@ func (b *Builder) add(at time.Time, e Event, s *session) (Entry, bool) {
 		// and the mail server tries the domain itself.
 		return Entry{}, false
 	}
-	if s != nil {
+	if state != nil {
 		if r.session {
 			if _, ok := e.Keys["from"]; !ok {
 				// An event with "from" is of the MAIL FROM command: the sender and the
 				// recipients of the connection are of the message before it.
 				if out.Sender == "" {
-					out.Sender = s.sender
+					out.Sender = state.sender
 				}
 				if len(out.Recipients) == 0 {
-					out.Recipients = slices.Clone(s.recipients)
+					out.Recipients = slices.Clone(state.recipients)
 				}
 			}
-			out.Account = s.account
+			out.Account = state.account
 		}
 		listener, _ := e.Keys["listenerId"].(string)
-		out.client = s.account != "" || listener != "smtp"
+		out.client = state.account != "" || listener != "smtp"
 		out.addressed, out.known = slices.Clone(out.Recipients), true
 	}
 	if e.Name == "queue.authenticated-message-queued" {
@@ -382,14 +394,18 @@ func (b *Builder) add(at time.Time, e Event, s *session) (Entry, bool) {
 			// A message of a Sieve script, for example a redirect: the client of the sender
 			// did not send the recipients.
 			out.known = true
-		case s != nil && s.mail && len(s.recipients) > 0:
+		case state != nil && state.mail && len(state.recipients) > 0 && (!webmail || state.sender == out.Sender):
 			// The event has the destinations of the aliases and the forwarders: the entry has
-			// the addresses of RCPT TO.
-			out.Recipients = slices.Clone(s.recipients)
-			out.addressed, out.known = slices.Clone(s.recipients), true
+			// the addresses of RCPT TO. A line of the queue of the webmail with a different
+			// sender than the state is of a different message.
+			out.Recipients = slices.Clone(state.recipients)
+			out.addressed, out.known = slices.Clone(state.recipients), true
 		}
 		if out.known && out.QueueID != "" {
 			b.queue(out.QueueID, out.addressed)
+		}
+		if webmail {
+			b.mix.queued()
 		}
 	case s == nil && out.QueueID != "":
 		out.addressed, out.known = b.queued[out.QueueID]
@@ -485,6 +501,10 @@ func (b *Builder) rateLimit(at time.Time, e Event, s *session) (Entry, bool) {
 	out := Entry{At: at.UTC(), Status: Refused, Event: e.Name, Remote: text(e.Keys[remoteClient])}
 	if s != nil {
 		out.Sender, out.Account = s.sender, s.account
+		if s == &b.webmail && b.mix.mixed {
+			// The sender of the state can be of a different message from the webmail.
+			out.Sender = ""
+		}
 		listener, _ := e.Keys["listenerId"].(string)
 		out.client = s.account != "" || listener != "smtp"
 		out.known = true

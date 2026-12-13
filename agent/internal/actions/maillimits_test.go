@@ -21,7 +21,7 @@ func domainLimits(domain string, mailbox, total int32) *agentv1.MailDomainLimits
 
 func TestTheSendingLimitsCheckTheirValues(t *testing.T) {
 	d := mailDeps(t)
-	many := make([]*agentv1.MailDomainLimits, mailMaxLimitDomains+1)
+	many := make([]*agentv1.MailDomainLimits, MaxMailLimitDomains+1)
 	for i := range many {
 		many[i] = domainLimits(fmt.Sprintf("d%d.example", i), 10, 0)
 	}
@@ -49,7 +49,7 @@ func TestTheSendingLimitsCheckTheirValues(t *testing.T) {
 	for name, req := range map[string]*agentv1.SetMailLimitsRequest{
 		"no limits":          {},
 		"limits":             {ServerPerHour: 5000, Domains: []*agentv1.MailDomainLimits{domainLimits("acme.example", 200, 0), domainLimits("shop.example", 0, 1000)}},
-		"the largest limits": {ServerPerHour: 1000000, Domains: append(many[:mailMaxLimitDomains-1], domainLimits("acme.example", 1000000, 1000000))},
+		"the largest limits": {ServerPerHour: 1000000, Domains: append(many[:MaxMailLimitDomains-1], domainLimits("acme.example", 1000000, 1000000))},
 	} {
 		job, err := d.SetMailLimits(req)
 		if err != nil || job.Key != mailKey || len(job.Steps) != 1 || job.Steps[0].Name != "Set sending limits" {

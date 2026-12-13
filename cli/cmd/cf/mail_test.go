@@ -170,9 +170,8 @@ func TestMailboxesAndAliases(t *testing.T) {
 			t.Fatalf("%v: %v", args, err)
 		}
 	}
-	// The spam filter, the virus scan, the relay and the sending limit: only the given values
-	// change. An empty password keeps the password of the same user. A new user needs a
-	// password. --sends-per-hour 0 removes the limit.
+	// The mail settings: only the given values change. An empty password keeps the password of
+	// the same user. A new user needs a password. --sends-per-hour 0 removes the limit.
 	a.in = strings.NewReader("new-secret\n")
 	for _, args := range [][]string{
 		{"servers", "mail-settings", "mail-1", "--spam-score", "6.5", "--no-reject"},

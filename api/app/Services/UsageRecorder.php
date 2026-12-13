@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Enums\NotificationEvent;
 use App\Events\UsageAlertRaised;
 use App\Events\UsageAlertResolved;
 use App\Models\DatabaseServer;
@@ -446,11 +447,10 @@ class UsageRecorder
     }
 
     /**
-     * The values of an alert for people, for example for an email. "subject" names the
-     * website, the database server, the mailbox or the mail domain, for example "mailbox
-     * info@example.com".
+     * The values of an alert for people, for example for an email. "subject" names the subject
+     * of the alert, for example "mailbox info@example.com".
      *
-     * @return array{resource: string, website: string, subject: string, used: string, limit: string, percent: string, level: string}
+     * @return array{resource: string, website: string, subject: string, advice: string, used: string, limit: string, percent: string, level: string}
      */
     public static function describe(UsageAlert $alert): array
     {
@@ -472,6 +472,7 @@ class UsageRecorder
             'resource' => $resource,
             'website' => $website,
             'subject' => $subject,
+            'advice' => NotificationEvent::usageAdvice($alert->resource),
             'used' => self::amount($alert, $alert->used),
             'limit' => self::amount($alert, $alert->limit),
             'percent' => (string) round($alert->percent),

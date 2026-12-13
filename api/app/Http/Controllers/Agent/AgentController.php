@@ -185,7 +185,8 @@ class AgentController extends Controller
             'mail.senders.*.address' => ['required', 'string', 'max:320'],
             'mail.senders.*.hour' => ['required', 'date'],
             'mail.senders.*.sent' => ['required', 'integer', 'min:0', 'max:2147483647'],
-            'mail.senders.*.refused' => ['required', 'integer', 'min:0', 'max:2147483647'],
+            'mail.senders.*.refusedMailbox' => ['required', 'integer', 'min:0', 'max:2147483647'],
+            'mail.senders.*.refusedDomain' => ['required', 'integer', 'min:0', 'max:2147483647'],
             // The tunnel key of the server and the state of its tunnels to other servers. An
             // agent of an earlier release does not send it.
             'mesh' => ['nullable', 'array'],

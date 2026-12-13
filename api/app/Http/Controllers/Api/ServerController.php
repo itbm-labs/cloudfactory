@@ -157,8 +157,8 @@ class ServerController extends Controller
             'relay.port' => ['required_with:relay', 'integer', Rule::in(MailSettings::RELAY_PORTS)],
             'relay.username' => ['nullable', 'string', 'max:500', 'regex:/^[^\x00-\x1f\x7f]*$/'],
             'relay.password' => ['sometimes', 'nullable', 'string', 'max:500', 'regex:/^[^\x00-\x1f\x7f]*$/'],
-            'virusScan' => ['required', 'boolean'],
             'sendsPerHour' => ['required', 'integer', 'min:0', 'max:'.MailSettings::MAX_SENDS_PER_HOUR],
+            'virusScan' => ['required', 'boolean'],
         ], [
             'rejectScore.gt' => 'The reject score must be more than the spam score.',
             'relay.port.in' => 'Use one of the ports 25, 465, 587 or 2525.',
@@ -191,8 +191,8 @@ class ServerController extends Controller
             'spamScore' => round((float) $data['spamScore'], 1),
             'rejectScore' => isset($data['rejectScore']) ? round((float) $data['rejectScore'], 1) : null,
             'relay' => $relay,
-            'virusScan' => (bool) $data['virusScan'],
             'sendsPerHour' => (int) $data['sendsPerHour'],
+            'virusScan' => (bool) $data['virusScan'],
         ];
         // The sending limit is not in the SetMailSettings job: SetMailLimits sends it. A change of
         // only the sending limit sends no SetMailSettings job.

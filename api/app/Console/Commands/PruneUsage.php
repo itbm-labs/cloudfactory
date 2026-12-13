@@ -36,7 +36,14 @@ class PruneUsage extends Command
         }
         $counts = MailSendCount::where('hour_at', '<', now()->utc()->subDays(MailLimits::KEEP_DAYS)->format('Y-m-d H:i:s'))->delete();
         // History of a subject that does not exist now.
-        foreach ([UsageAlert::WEBSITE => Website::class, UsageAlert::SERVER => Server::class, UsageAlert::DATABASE_SERVER => DatabaseServer::class, UsageAlert::MAILBOX => Mailbox::class, UsageAlert::MAIL_DOMAIN => MailDomain::class] as $type => $model) {
+        $models = [
+            UsageAlert::DATABASE_SERVER => DatabaseServer::class,
+            UsageAlert::MAIL_DOMAIN => MailDomain::class,
+            UsageAlert::MAILBOX => Mailbox::class,
+            UsageAlert::SERVER => Server::class,
+            UsageAlert::WEBSITE => Website::class,
+        ];
+        foreach ($models as $type => $model) {
             $table = (new $model)->getTable();
             $removed += DB::table('usage_samples')->where('subject_type', $type)->whereNotIn('subject_id', DB::table($table)->select('id'))->delete();
             foreach (UsageAlert::where('subject_type', $type)->whereNull('resolved_at')->whereNotIn('subject_id', DB::table($table)->select('id'))->get() as $alert) {

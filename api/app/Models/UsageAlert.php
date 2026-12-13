@@ -8,9 +8,8 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 /**
- * A resource of a website, a server, a database server, a mailbox or a mail domain that is near
- * its limit (App\Services\UsageRecorder and App\Services\MailLimits). The alert is open while
- * "resolved_at" is null.
+ * A resource of a subject that is near its limit (App\Services\UsageRecorder and
+ * App\Services\MailLimits). The alert is open while "resolved_at" is null.
  */
 #[Fillable(['subject_type', 'subject_id', 'customer_id', 'server_id', 'resource', 'level', 'used', 'limit', 'percent', 'notified_level', 'opened_at', 'resolved_at'])]
 class UsageAlert extends Model
@@ -23,10 +22,7 @@ class UsageAlert extends Model
 
     public const DATABASE_SERVER = 'database_server';
 
-    /**
-     * FR-603: a mailbox that is almost full (the resource "storage"), or a mailbox that sent
-     * almost all the emails of its sending limit in the current UTC hour (the resource "sends").
-     */
+    /** A mailbox (FR-603). A mailbox can have alerts for more than one resource. */
     public const MAILBOX = 'mailbox';
 
     /** A mail domain that sent almost all the emails of its sending limit. Its resource is "sends". */
@@ -43,8 +39,8 @@ class UsageAlert extends Model
         'disk' => 'Disk',
         'bandwidth' => 'Bandwidth',
         'processes' => 'Processes',
-        'storage' => 'Mailbox storage',
         'sends' => 'Hourly sending',
+        'storage' => 'Mailbox storage',
     ];
 
     protected function casts(): array
@@ -67,7 +63,7 @@ class UsageAlert extends Model
         return $this->resolved_at === null;
     }
 
-    /** The website, the server, the database server, the mailbox or the mail domain of the alert, or null when it was removed. */
+    /** The subject of the alert, or null when it was removed. */
     public function subject(): ?Model
     {
         return match ($this->subject_type) {
