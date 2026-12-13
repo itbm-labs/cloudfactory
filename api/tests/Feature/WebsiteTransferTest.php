@@ -501,7 +501,7 @@ class WebsiteTransferTest extends TestCase
         AgentJob::query()->update(['state' => JobState::Succeeded->value]);
 
         // The website keeps its plan.
-        $this->transfer($this->stranger)->assertJsonValidationErrors(['planId' => 'The website shop.example builds its image from a Dockerfile. The Bottom plan does not include own container images. Ask your provider for a different plan.']);
+        $this->transfer($this->stranger)->assertJsonValidationErrors(['planId' => 'The website shop.example builds its image from a Dockerfile. The Bottom plan does not include own container images. Select a different plan.']);
         $this->website->plan->update(['features' => ['container_images' => true]]);
         $this->transfer($this->stranger)->assertAccepted();
     }
