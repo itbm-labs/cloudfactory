@@ -7,7 +7,6 @@ use App\Enums\JobState;
 use App\Enums\Role;
 use App\Enums\TeamRole;
 use App\Enums\WebsiteStatus;
-use App\Http\Controllers\Api\DeployController;
 use App\Models\AccountExport;
 use App\Models\AgentJob;
 use App\Models\AuditEntry;
@@ -53,13 +52,11 @@ use App\Services\JobOutcome;
 use App\Services\Mail;
 use App\Services\Plugins\Outbound;
 use App\Services\Projects\Variables;
-use App\Services\Storage\StorageWebsites;
 use App\Services\WebsiteAccess;
 use App\Services\WebsiteEdge;
 use App\Services\WebsiteRebuild;
 use App\Services\WebsiteTransfer;
 use App\Services\WordPress;
-use App\Services\WordPressObjectCache;
 use Illuminate\Http\Client\Request as HttpRequest;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
@@ -487,10 +484,28 @@ class WebsiteTransferTest extends TestCase
         $worker->update(['environment' => ['DB_URL' => 'mysql://app@shop-db.internal.example.com/app'], 'project_environment_id' => $project->environments()->create(['name' => 'production'])->id]);
         $this->transfer($this->stranger)->assertJsonValidationErrors(['website' => $message]);
 
-        // A longer host name with the host in it is a different host.
         $project->update(['environment' => []]);
+
+        // On the same server, a website also connects with the host of the engine and the port
+        // of the database server. Without a port, a client uses the first port of the engine.
+        $engine = fn (string $variable) => "The variable {$variable} of the website worker.example has the host mariadb.internal and the port 3306 of the database server shop-db. A database server goes with the website only when no other website uses it. Change the variable, or transfer that website first.";
+        foreach ([
+            [['DB_HOST' => 'mariadb.internal', 'DB_PORT' => '3306'], 'DB_HOST'],
+            [['DATABASE_URL' => 'mysql://app:secret@mariadb.internal:3306/app'], 'DATABASE_URL'],
+            [['DB_HOST' => 'mariadb.internal'], 'DB_HOST'],
+        ] as [$environment, $variable]) {
+            $worker->update(['environment' => $environment]);
+            $this->transfer($this->stranger)->assertJsonValidationErrors(['website' => $engine($variable)]);
+        }
+        // A different port is a different database server of Bottom. A website on a different
+        // server reaches its own server with the host of the engine.
+        // A longer host name with the host in it is a different host.
+        $worker->update(['environment' => ['DB_HOST' => 'mariadb.internal', 'DB_PORT' => '3307', 'DB_URL' => 'mysql://app@mariadb.internal:3307/app', 'API_URL' => 'https://shop-db.internal.example.com/']]);
+        $elsewhere = $this->website($this->bottom, $this->server(['name' => 'web-2', 'agent_features' => ['transfers']]), $this->website->image, 'elsewhere.example', ['environment' => ['DB_HOST' => 'mariadb.internal']]);
+        AgentJob::query()->update(['state' => JobState::Succeeded->value]);
         $this->transfer($this->stranger)->assertAccepted();
         $this->assertSame($this->stranger->id, $this->databaseServer->fresh()->customer_id);
+        $this->assertSame($this->bottom->id, $elsewhere->fresh()->customer_id);
     }
 
     public function test_a_website_that_builds_its_image_needs_own_container_images_in_the_new_plans(): void
@@ -560,7 +575,16 @@ class WebsiteTransferTest extends TestCase
         // WordPress keeps the port of its object cache. Stranger uses the port 6379 on web-1.
         DatabaseServer::create(['customer_id' => $this->stranger->id, 'server_id' => $this->web->id, 'plan_id' => $this->stranger->plan_id, 'engine' => 'valkey',
             'name' => 'valkey-1', 'port' => 6379, 'status' => DatabaseServer::RUNNING, 'limits' => ['vcpus' => 1, 'memoryBytes' => 1024 ** 3, 'diskBytes' => 5 * 1024 ** 3]]);
-        $this->transfer($this->stranger)->assertJsonValidationErrors(['customerId' => 'The customer Stranger uses the port 6379 on the server web-1, so the database server valkey-1 gets a different port. The object cache of WordPress on shop.example uses this port. Turn off the object cache of the website first. Turn it on again after the transfer.']);
+        $port = 'The customer Stranger uses the port 6379 on the server web-1, so the database server valkey-1 gets a different port. The object cache of WordPress on shop.example uses this port. Turn off the object cache of the website first. Turn it on again after the transfer.';
+        $this->transfer($this->stranger)->assertJsonValidationErrors(['customerId' => $port]);
+        // The check without locks finds it, so the plugins do not get the hook for a transfer
+        // that cannot succeed.
+        try {
+            app(WebsiteTransfer::class)->prepare($this->user(), $this->website->fresh(), $this->stranger, null);
+            $this->fail('The check did not refuse the new port.');
+        } catch (ValidationException $e) {
+            $this->assertSame(['customerId' => [$port]], $e->errors());
+        }
         $this->assertSame([$this->bottom->id, 6379], [$valkey->fresh()->customer_id, $valkey->fresh()->port]);
         $this->transfer($this->sibling)->assertAccepted();
         $this->assertSame([$this->sibling->id, 6379], [$valkey->fresh()->customer_id, $valkey->fresh()->port]);
@@ -988,41 +1012,11 @@ class WebsiteTransferTest extends TestCase
         $this->assertSame($this->stranger->id, $this->website->fresh()->customer_id);
     }
 
-    public function test_a_change_that_read_the_website_before_a_transfer_makes_nothing_for_the_old_customer(): void
-    {
-        $this->web->update(['agent_features' => ['transfers', WordPress::FEATURE], 'database_engines' => ['mariadb', 'postgresql', 'valkey']]);
-        $site = $this->website->wordpress()->create(['status' => WordPressSite::READY, 'database_id' => Database::sole()->id, 'version' => '6.8.1']);
-        $source = $this->website->gitSource()->create(['repository' => 'git@git.example.com:bottom/shop.git', 'branch' => 'main', 'public_key' => 'ssh-ed25519 AAAAold bottom', 'private_key' => 'old-private-key',
-            'build_commands' => [], 'secrets' => []] + GitSource::newWebhook());
-        // The requests read the website before the transfer.
-        $stale = Website::with('customer')->findOrFail($this->website->id);
-        $site->setRelation('website', $stale);
-        $this->actingWith($admin = $this->user());
-        $this->transfer($this->stranger)->assertAccepted();
-        AgentJob::query()->update(['state' => JobState::Succeeded->value]);
-        $before = [AgentJob::count(), Database::count(), DatabaseServer::count(), StorageBucket::count(), StorageKey::count()];
-
-        foreach ([
-            ['objectCache', fn () => WordPressObjectCache::turnOn($site, $admin)],
-            ['website', fn () => DeployController::deploy(app(JobDispatcher::class), $stale, $source, GitSource::MANUAL)],
-            ['website', fn () => StorageWebsites::turnOn($stale, null, 'shop-files')],
-        ] as [$field, $request]) {
-            try {
-                $request();
-                $this->fail('The request did not stop.');
-            } catch (ValidationException $e) {
-                $this->assertSame([$field => ['The website went to a different customer. Reload the page and try again.']], $e->errors());
-            }
-        }
-        $this->assertSame($before, [AgentJob::count(), Database::count(), DatabaseServer::count(), StorageBucket::count(), StorageKey::count()]);
-        $this->assertFalse(Release::exists());
-    }
-
     /**
      * The method, the path below the website, the body and the field of the error. {database},
      * {environment} and {account} are a database, an environment of a project and a secret
      * manager account of the old customer. The website has a Git source for the paths below
-     * "deploy/" and for "previews".
+     * "deploy/" and for "previews", and a WordPress site for "wordpress".
      *
      * @return array<string, array{0: string, 1: string, 2: array<string, mixed>, 3: string}>
      */
@@ -1032,6 +1026,9 @@ class WebsiteTransferTest extends TestCase
             'a terminal' => ['POST', 'terminal-sessions', ['cols' => 80, 'rows' => 24], 'website'],
             'a command' => ['POST', 'commands', ['command' => 'ls'], 'website'],
             'SFTP access' => ['PUT', 'sftp', ['enabled' => false, 'authorizedKeys' => []], 'enabled'],
+            'a deploy' => ['POST', 'deploy/releases', [], 'website'],
+            'the object cache' => ['PATCH', 'wordpress', ['objectCache' => true], 'objectCache'],
+            'website storage' => ['POST', 'storage', ['name' => 'shop-files'], 'website'],
             'a WP-CLI command' => ['POST', 'wordpress/cli', ['args' => ['plugin', 'list']], 'website'],
             'a database user' => ['POST', 'database-users', ['engine' => 'mariadb', 'name' => 'app'], 'name'],
             'a database export' => ['POST', 'databases/{database}/dumps', [], 'database'],
@@ -1062,6 +1059,10 @@ class WebsiteTransferTest extends TestCase
             $this->website->gitSource()->create(['repository' => 'git@git.example.com:bottom/shop.git', 'branch' => 'main', 'public_key' => 'ssh-ed25519 AAAAold bottom', 'private_key' => 'old-private-key',
                 'build_commands' => [], 'secrets' => []] + GitSource::newWebhook());
         }
+        if ($path === 'wordpress') {
+            $this->website->wordpress()->create(['status' => WordPressSite::READY, 'database_id' => Database::sole()->id, 'version' => '6.8.1']);
+            $this->web->update(['database_engines' => ['mariadb', 'postgresql', 'valkey']]);
+        }
         $values = ['{database}' => Database::sole()->id, '{environment}' => $environment->id, '{account}' => $this->vault()->id];
         $path = strtr($path, $values);
         $body = json_decode(strtr(json_encode($body), $values), true);
@@ -1085,6 +1086,9 @@ class WebsiteTransferTest extends TestCase
         $this->assertSame($this->stranger->id, $this->website->fresh()->customer_id);
         $this->assertFalse(AgentJob::where('customer_id', $this->bottom->id)->whereIn('action', [AgentAction::OpenTerminal->value, AgentAction::RunCommand->value, AgentAction::RunWpCli->value,
             AgentAction::SetDatabaseUser->value, AgentAction::ExportDatabase->value, AgentAction::SetRuntime->value, AgentAction::SetSftp->value, AgentAction::SetVisitorStats->value])->exists());
+        // The request made no job, release, database server, bucket or key for the new customer.
+        $this->assertFalse(AgentJob::whereIn('action', [AgentAction::Deploy->value, AgentAction::SetWordPressObjectCache->value])->exists());
+        $this->assertSame([0, 1, 0, 0], [Release::count(), DatabaseServer::where('customer_id', $this->stranger->id)->count(), StorageBucket::count(), StorageKey::count()]);
         // The request did not link the website to data of the old customer, and the old
         // customer did not get the webhook that the transfer made for the new customer.
         $this->assertSame([null, false], [$this->website->fresh()->project_environment_id, SecretRef::exists()]);
