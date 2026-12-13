@@ -113,6 +113,11 @@ final class MailboxRestore
         $record = $deleted->record;
         $quota = (int) ($record['quotaBytes'] ?? Mailbox::MIN_QUOTA);
         $mailbox = Mail::locked($customer, function (Customer $customer) use ($deleted, $domain, $record, $quota) {
+            // A transfer of a website gives the mail domain to a different customer, and removes
+            // its deleted mailboxes (WebsiteTransfer). The lock on the customer waits for it.
+            if (MailDomain::whereKey($domain->id)->value('customer_id') !== $deleted->customer_id) {
+                throw ValidationException::withMessages(['mailbox' => 'The mail domain of this mailbox went to a different customer. The mailbox cannot come back.']);
+            }
             if (! Mail::addressFree($domain, $deleted->local_part)) {
                 throw ValidationException::withMessages(['mailbox' => "The address {$deleted->address} is in use now. Remove the mailbox or the alias with this address first."]);
             }

@@ -24,10 +24,12 @@ use App\Services\JobDispatcher;
 use App\Services\Previews;
 use App\Services\Secrets\Secrets;
 use App\Services\SshKey;
+use App\Services\WebsiteTransfer;
 use App\Validation\Input;
 use App\Validation\InputRules;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
@@ -165,18 +167,25 @@ class DeployController extends Controller
             || $source->branch !== $values['branch'] || $source->trigger !== $values['trigger'])) {
             $values += ['checked_at' => null, 'check_error' => null, 'deploy_queued' => false, 'queued_commit' => null];
         }
-        if ($source) {
-            $source->update($values);
 
-            return $source;
-        }
-        $key = SshKey::generate('cloudfactory-'.$website->unix_user);
+        // The checks above used the customer of the website, for example for its GitHub
+        // account. A transfer of the website can give it a different customer at the same time
+        // (WebsiteTransfer).
+        return DB::transaction(function () use ($website, $source, $values) {
+            WebsiteTransfer::lockCustomerOf($website, 'repository');
+            if ($source) {
+                $source->update($values);
 
-        return $website->gitSource()->create($values + GitSource::newWebhook() + [
-            'public_key' => $key['public'],
-            'private_key' => $key['private'],
-            'secrets' => [],
-        ]);
+                return $source;
+            }
+            $key = SshKey::generate('cloudfactory-'.$website->unix_user);
+
+            return $website->gitSource()->create($values + GitSource::newWebhook() + [
+                'public_key' => $key['public'],
+                'private_key' => $key['private'],
+                'secrets' => [],
+            ]);
+        });
     }
 
     /**
@@ -208,7 +217,12 @@ class DeployController extends Controller
         if ($this->source($website)->usesGitHubApp()) {
             throw ValidationException::withMessages(['trigger' => 'This website gets the events of GitHub from the GitHub App. It has no webhook address of its own.']);
         }
-        $this->source($website)->update(GitSource::newWebhook());
+        DB::transaction(function () use ($website) {
+            // The reply has the new address and secret. A transfer of the website can give it a
+            // different customer and a new webhook at the same time (WebsiteTransfer).
+            WebsiteTransfer::refuseNewCustomer($website, 'trigger');
+            GitSource::where('website_id', $website->id)->firstOrFail()->update(GitSource::newWebhook());
+        });
         Audit::record($request, 'Changed webhook address', $website->name, $website->customer_id);
 
         return response()->json(self::resource($request, $website->refresh()));
@@ -302,7 +316,12 @@ class DeployController extends Controller
         if ($image = ImageBuilds::ofRelease($release)) {
             $payload['website'] = ImageBuilds::apply($website, $payload['website'], $release->id, $image['containerPort']);
         }
-        $job = $this->jobs->dispatch($website->server, AgentAction::ActivateRelease, $payload + ['releaseId' => $release->id], 'Go back to release '.self::short($release), $website);
+        // As deploy().
+        $job = DB::transaction(function () use ($website, $payload, $release) {
+            WebsiteTransfer::refuseNewCustomer($website, 'release');
+
+            return $this->jobs->dispatch($website->server, AgentAction::ActivateRelease, $payload + ['releaseId' => $release->id], 'Go back to release '.self::short($release), $website);
+        });
         Audit::record($request, 'Activated release', "{$website->name}: ".self::short($release), $website->customer_id);
 
         return response()->json(['release' => self::release($request, $release), 'job' => new JobResource($job)], 202);
@@ -373,6 +392,22 @@ class DeployController extends Controller
      * @return array{Release, AgentJob}
      */
     public static function deploy(JobDispatcher $jobs, Website $website, GitSource $source, string $trigger, bool $forgetHostKey = false, ?string $commit = null): array
+    {
+        // A transfer of the website can give it a different customer at the same time
+        // (WebsiteTransfer). The job must have the customer of the website, so the deploy waits.
+        return DB::transaction(function () use ($jobs, $website, $source, $trigger, $forgetHostKey, $commit) {
+            WebsiteTransfer::refuseNewCustomer($website);
+
+            return self::makeRelease($jobs, $website, $source, $trigger, $forgetHostKey, $commit);
+        });
+    }
+
+    /**
+     * The deploy() part in the transaction.
+     *
+     * @return array{Release, AgentJob}
+     */
+    private static function makeRelease(JobDispatcher $jobs, Website $website, GitSource $source, string $trigger, bool $forgetHostKey, ?string $commit): array
     {
         self::refuseBusy($website);
         if ($source->buildsImage()) {

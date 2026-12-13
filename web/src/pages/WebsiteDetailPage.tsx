@@ -26,7 +26,7 @@ import { LogsTab } from "./website/LogsTab";
 import { RuntimeTab } from "./website/RuntimeTab";
 import { MalwareScanCard } from "./website/MalwareScanCard";
 import { SecurityTab } from "./website/SecurityTab";
-import { SettingsTab } from "./website/SettingsTab";
+import { canChoosePlan, largerPlanAdvice, planChangeNote, SettingsTab } from "./website/SettingsTab";
 import { StatisticsTab } from "./website/StatisticsTab";
 import { StorageTab } from "./website/StorageTab";
 import { canHaveWordPress, WordPressTab } from "./website/WordPressTab";
@@ -130,6 +130,7 @@ function RuntimeCard({ website }: { website: Website }) {
 export function ResourcesCard({ website }: { website: Website }) {
   const state = useStore();
   const plan = state.plans.find((p) => p.id === website.planId);
+  const customer = state.customers.find((c) => c.id === website.customerId);
   const { use, limits } = website;
   // Audit item U4: a limit that the server does not apply must not look like a limit that it applies.
   const notApplied = (limit: UnappliedLimit) => (limitNotApplied(website, limit) ? DISK_LIMIT_NOT_APPLIED : undefined);
@@ -159,7 +160,7 @@ export function ResourcesCard({ website }: { website: Website }) {
         {/* One link for all notes: the page of the server gives the cause and the fix. */}
         {admin && rows.some((r) => r[3]) && <p className="small" style={{ marginTop: 16 }}><Link to={`/servers/${website.serverId}`}>See the server</Link> for the cause and the fix.</p>}
         <p className="muted small" style={{ marginTop: 16 }}>
-          Limits come from the {plan?.name} plan. {state.session.user.role === "owner" ? "Only your provider can change the plan." : <Link to={`/websites/${website.id}/settings`}>Change plan</Link>}
+          Limits come from the {plan?.name} plan. {canChoosePlan(state, customer) ? <Link to={`/websites/${website.id}/settings`}>Change plan</Link> : planChangeNote(state, customer)}
         </p>
       </div>
     </Card>
@@ -171,7 +172,11 @@ export function ResourcesCard({ website }: { website: Website }) {
  * month (docs/plans.md). The container of the website continues to operate.
  */
 function BandwidthBlockNotice({ website }: { website: Website }) {
-  const owner = useStore().session.user.role === "owner";
+  const state = useStore();
+  const customer = state.customers.find((c) => c.id === website.customerId);
+  // Only an administrator or the direct reseller of the customer selects the plan.
+  const owner = state.session.user.role === "owner";
+  const advice = owner ? "To get more bandwidth, ask your provider for a larger plan." : planChangeNote(state, customer);
   return (
     <div className="alert alert-warning usage-alert mt" role="status" style={{ marginBottom: 20 }}>
       <AlertTriangle size={18} aria-hidden="true" />
@@ -179,7 +184,7 @@ function BandwidthBlockNotice({ website }: { website: Website }) {
         <strong>This website has used its bandwidth for this month.</strong>{" "}
         Visitors see a page that says that the website is not available. The block ends on {nextMonthUtc()} (UTC), or when the bandwidth limit becomes larger.
         SFTP, cron jobs, deploys and the panel continue to operate.{" "}
-        {owner ? "To get more bandwidth, ask your provider for a larger plan." : <>To end the block now, <Link to={`/websites/${website.id}/settings`}>select a plan</Link> with a larger bandwidth limit.</>}
+        {canChoosePlan(state, customer) ? <>To end the block now, <Link to={`/websites/${website.id}/settings`}>select a plan</Link> with a larger bandwidth limit.</> : advice}
       </p>
     </div>
   );
@@ -385,7 +390,7 @@ export function WebsiteDetailPage() {
             <p>A {WEBSITE_KIND[website.kind].toLowerCase()} has no public address, so it has no domains.</p>
           </Empty>
         ))}
-        {tab === "usage" && <UsagePanel key={website.id} subject="website" id={website.id} />}
+        {tab === "usage" && <UsagePanel key={website.id} subject="website" id={website.id} planAdvice={largerPlanAdvice(state, state.customers.find((c) => c.id === website.customerId))} />}
         {tab === "statistics" && (website.kind === "public" ? <StatisticsTab key={website.id} website={website} /> : (
           <Empty title="No visitor statistics">
             <p>A {WEBSITE_KIND[website.kind].toLowerCase()} gets no requests from the internet, so it has no visitor statistics.</p>

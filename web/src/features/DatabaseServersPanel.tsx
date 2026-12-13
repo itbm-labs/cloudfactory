@@ -1,6 +1,6 @@
 import { useState } from "react";
+import { isProviderOf, plansToGive, providerName } from "../api/customerTree";
 import { useAction, useStore } from "../api/hooks";
-import { plansUnder } from "../api/resellerPlans";
 import { contextCustomers, inContext } from "../api/selectors";
 import { createDatabaseServer, deleteDatabaseServer, moveDatabaseServer, retryDatabaseServer, setDatabaseServer } from "../api/store";
 import type { Customer, DatabaseEngine, DatabaseEngineInfo, DatabaseLimits, DatabaseServer, Plan, State } from "../api/types";
@@ -30,11 +30,17 @@ const tone = (ratio: number) => (ratio >= 0.9 ? "danger" : ratio >= 0.75 ? "warn
 
 /**
  * True when the user selects the plan of a database server of the customer: an administrator,
- * or the reseller of the customer. The other users get the plan of the customer.
+ * or the direct reseller of the customer. The other users get the plan of the customer.
  */
 function canSelectPlan(state: State, customer: Customer | undefined): boolean {
-  const role = state.session.user.role;
-  return role === "administrator" || (role === "reseller" && !!customer?.resellerId && customer.resellerId === state.session.contextId);
+  return state.session.user.role === "administrator" || (!!customer && isProviderOf(state, customer));
+}
+
+/** Who selects the plan of a database server of the customer, for a user who cannot (docs/resellers.md#rights). */
+function planNote(state: State, customer: Customer | undefined): string {
+  if (state.session.user.role !== "reseller") return "Only an administrator or your reseller can select a different plan.";
+  const provider = customer && providerName(state, customer);
+  return provider ? `Only an administrator or ${provider} can select a different plan.` : "Only an administrator can select a different plan.";
 }
 
 /**
@@ -333,8 +339,8 @@ function CreateDialog({ onClose }: { onClose: () => void }) {
         )}
         <div style={{ marginTop: 14 }}>
           {selectPlan
-            ? <PlanField plans={plansUnder(state, customer?.resellerId)} value={planId} onChange={pickPlan} error={create.error?.fields.planId} />
-            : plan && <p>Plan: <strong>{plan.name}</strong>. <span className="muted">{limitsText(plan.databaseLimits)} · {plan.databases} databases. Only an administrator or your reseller can select a different plan.</span></p>}
+            ? <PlanField plans={plansToGive(state, customer?.resellerId, customer?.planId)} value={planId} onChange={pickPlan} error={create.error?.fields.planId} />
+            : plan && <p>Plan: <strong>{plan.name}</strong>. <span className="muted">{limitsText(plan.databaseLimits)} · {plan.databases} databases. {planNote(state, customer)}</span></p>}
         </div>
         {admin && (
           <>
@@ -412,7 +418,7 @@ function ChangeDialog({ server, onClose }: { server: DatabaseServer; onClose: ()
   const selectPlan = canSelectPlan(state, customer);
   const plan = state.plans.find((p) => p.id === planId);
   // The plans that the list of the user has, for the customer. The plan of the database server is always in the list.
-  const plans = plansUnder(state, customer?.resellerId, server.planId);
+  const plans = plansToGive(state, customer?.resellerId, server.planId);
   const pickPlan = (id: string) => {
     setPlanId(id);
     const p = state.plans.find((x) => x.id === id);
@@ -445,7 +451,7 @@ function ChangeDialog({ server, onClose }: { server: DatabaseServer; onClose: ()
         <div style={{ marginTop: 14 }}>
           {selectPlan
             ? <PlanField plans={plans} value={planId} onChange={pickPlan} error={change.error?.fields.planId} />
-            : <p>Plan: <strong>{plan?.name ?? "Other plan"}</strong>. <span className="muted">{limitsText(server.limits)} · {server.maxDatabases} databases. Only an administrator or your reseller can select a different plan.</span></p>}
+            : <p>Plan: <strong>{plan?.name ?? "Other plan"}</strong>. <span className="muted">{limitsText(server.limits)} · {server.maxDatabases} databases. {planNote(state, customer)}</span></p>}
         </div>
         {admin && (
           <fieldset className="form-section">

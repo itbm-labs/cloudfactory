@@ -53,12 +53,14 @@ class Manifest
     public const SCOPE_OF = [
         'audit.recorded' => 'audit:read', 'job.finished' => 'websites:read',
         'website.created' => 'websites:read', 'website.changed' => 'websites:read', 'website.removed' => 'websites:read',
+        'website.transferred' => 'websites:read',
         'domain.added' => 'websites:read', 'domain.verified' => 'websites:read', 'domain.removed' => 'websites:read',
         'database.created' => 'databases:read', 'database.removed' => 'databases:read',
         'backup.started' => 'backups:read', 'restore.started' => 'backups:read', 'deploy.started' => 'websites:read',
         'customer.created' => 'customers:read', 'customer.changed' => 'customers:read', 'user.created' => 'users:read',
         'uptime.down' => 'websites:read', 'uptime.up' => 'websites:read',
         'website.creating' => 'websites:read', 'website.removing' => 'websites:read', 'domain.adding' => 'websites:read',
+        'website.transferring' => 'websites:read',
         'database.creating' => 'databases:read', 'customer.creating' => 'customers:read',
     ];
 

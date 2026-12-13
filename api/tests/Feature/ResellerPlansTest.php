@@ -333,7 +333,7 @@ class ResellerPlansTest extends TestCase
         $agency = $this->reseller->plan;
         $this->planOf($this->reseller);
         $small = $this->plan(['name' => 'Tiny', 'limits' => ['vcpus' => 0.5] + self::LIMITS]);
-        $message = 'The Northwind Small plan of Northwind Agency does not fit in the Agency plan. Change the Northwind Small plan first.';
+        $message = 'The Northwind Small plan of Northwind Agency does not fit in the Agency plan. Northwind Agency or an administrator must change the Northwind Small plan first.';
         $this->actingWith($this->user());
 
         $body = fn (array $limits) => ['name' => 'Agency', 'websites' => 10, 'mailboxes' => 10, 'databases' => 10, 'phpExtensions' => $agency->php_extensions, 'limits' => $limits + self::LIMITS];
@@ -342,7 +342,7 @@ class ResellerPlansTest extends TestCase
         $response = $this->patchJson("/api/v1/plans/{$agency->id}", $body(['vcpus' => 0.5]))->assertJsonValidationErrors(['limits.vcpus' => $message]);
         $this->assertSame(['limits.vcpus'], array_keys($response->json('errors')));
         $this->patchJson("/api/v1/customers/{$this->reseller->id}", ['planId' => $small->id])
-            ->assertJsonValidationErrors(['planId' => 'The Northwind Small plan of Northwind Agency does not fit in the Tiny plan. Change the Northwind Small plan first.']);
+            ->assertJsonValidationErrors(['planId' => 'The Northwind Small plan of Northwind Agency does not fit in the Tiny plan. Northwind Agency or an administrator must change the Northwind Small plan first.']);
         $this->assertSame(2, $agency->fresh()->limits['vcpus']);
         $this->patchJson("/api/v1/plans/{$agency->id}", $body(['vcpus' => 1]))->assertOk();
     }
@@ -518,13 +518,13 @@ class ResellerPlansTest extends TestCase
         $this->mailboxOf($sibling, 'info');
         $this->mailboxOf($middle, 'info');
 
-        // A customer two levels down. Its provider is Middle: the message does not show the plan
-        // of the reseller above Middle (white label).
+        // A customer two levels down. Its provider is Middle: the message does not show the
+        // reseller above Middle (white label).
         $this->actingWith($this->user(Role::Owner, $bottom));
-        $this->newMailbox($bottom, 'info')->assertUnprocessable()->assertJsonPath('errors.localPart', ['Your provider has no space for more mailboxes.']);
+        $this->newMailbox($bottom, 'info')->assertUnprocessable()->assertJsonPath('errors.localPart', ['Middle has no space for more mailboxes.']);
         // A customer of Top. Top is its provider.
         $this->actingWith($this->user(Role::Owner, $sibling));
-        $this->newMailbox($sibling, 'sales')->assertJsonValidationErrors(['localPart' => 'The Top plan of your provider allows 2 mailboxes in total.']);
+        $this->newMailbox($sibling, 'sales')->assertJsonValidationErrors(['localPart' => 'The plan of Top allows 2 mailboxes in total.']);
         // The reseller itself.
         $this->actingWith($this->user(Role::Reseller, $top));
         $this->newMailbox($top, 'info')->assertJsonValidationErrors(['localPart' => 'The Top plan allows 2 mailboxes in total, for you and your customers.']);
@@ -543,10 +543,10 @@ class ResellerPlansTest extends TestCase
         $this->mailboxOf($middle, 'info');
 
         $this->actingWith($this->user(Role::Owner, $bottom));
-        $this->newMailbox($bottom, 'info', 2 * self::GB)->assertUnprocessable()->assertJsonPath('errors.quotaBytes', ['Your provider has no space for more mail storage.']);
-        // Top is the provider of its own customer: the message gives the plan and the free space.
+        $this->newMailbox($bottom, 'info', 2 * self::GB)->assertUnprocessable()->assertJsonPath('errors.quotaBytes', ['Middle has no space for more mail storage.']);
+        // Top is the provider of its own customer: the message gives the limit and the free space.
         $this->actingWith($this->user(Role::Owner, $sibling));
-        $this->newMailbox($sibling, 'sales', 2 * self::GB)->assertJsonValidationErrors(['quotaBytes' => 'The Top plan of your provider allows 3 GB of mail storage in total. 1 GB is free.']);
+        $this->newMailbox($sibling, 'sales', 2 * self::GB)->assertJsonValidationErrors(['quotaBytes' => 'The plan of Top allows 3 GB of mail storage in total. 1 GB is free.']);
         $this->actingWith($this->user(Role::Owner, $bottom));
         $this->newMailbox($bottom, 'info', self::GB)->assertAccepted();
         $this->assertSame(3, Mailbox::count());
@@ -563,7 +563,7 @@ class ResellerPlansTest extends TestCase
 
         // The check leaves out the old size of the mailbox, and does not count it as a new mailbox.
         $this->patchJson("/api/v1/mail/mailboxes/{$mailbox->id}", ['quotaBytes' => 2 * self::GB])
-            ->assertJsonValidationErrors(['quotaBytes' => 'Your provider has no space for more mail storage.']);
+            ->assertJsonValidationErrors(['quotaBytes' => 'Middle has no space for more mail storage.']);
         $this->patchJson("/api/v1/mail/mailboxes/{$mailbox->id}", ['quotaBytes' => self::GB])->assertOk();
         $this->assertSame(self::GB, $mailbox->fresh()->quota_bytes);
         $top->plan->update(['mail_storage_bytes' => 4 * self::GB]);

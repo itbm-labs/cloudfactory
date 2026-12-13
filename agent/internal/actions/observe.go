@@ -215,6 +215,9 @@ func (d *Deps) FillReport(ctx context.Context, r *panel.Report) {
 	r.Features = append(r.Features, "imports")
 	// The storage instances of a storage server (storage.go).
 	r.Features = append(r.Features, storageFeature)
+	// The jobs of a transfer of a website to a different customer (SetRuntime and
+	// SetDatabaseServer with transfer).
+	r.Features = append(r.Features, "transfers")
 	r.DatabaseInstances = true
 	r.Services = append(r.Services, d.firewallService(ctx), d.helperService(), d.quotaService(sites), d.ioLimitService(sites), d.diskService())
 	r.Mail = d.mailReport(ctx)

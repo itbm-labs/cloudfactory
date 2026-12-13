@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { useAction, useLoad, useStore } from "../api/hooks";
+import { suspendedBy } from "../api/customerTree";
 import { contextCustomers, inContext } from "../api/selectors";
 import {
   createStorageInstance, listStorageBuckets, listStorageInstances, listStorageKeys, removeStorageInstance, retryStorageInstance, setStorageInstanceLimits, STORAGE_LIMITS, storageJobRef,
@@ -70,7 +71,7 @@ export function StoragePage() {
   }, [activeJobs, reload]);
   const done = () => { reload(); };
   // The customers that can get a bucket or a key. A plan with 0 buckets has no S3 storage.
-  const active = customers.filter((c) => !c.suspended);
+  const active = customers.filter((c) => !suspendedBy(state, c));
   const only = customers.length === 1 ? storagePlan(state, customers[0]) : undefined;
   const noStorage = only?.buckets === 0;
   const canBucket = active.length > 0 && !noStorage;
@@ -208,7 +209,7 @@ function LimitFields({ value, onChange, errors }: { value: LimitForm; onChange: 
 function CreateDialog({ instances, onClose }: { instances: StorageInstance[]; onClose: (made: boolean) => void }) {
   const state = useStore();
   // A customer has one storage instance on each storage server.
-  const customers = contextCustomers(state).filter((c) => !c.suspended);
+  const customers = contextCustomers(state).filter((c) => !suspendedBy(state, c));
   const [customerId, setCustomerId] = useState(customers.find((c) => !instances.some((i) => i.customerId === c.id))?.id ?? customers[0]?.id ?? "");
   const [serverId, setServerId] = useState("");
   const [limits, setLimits] = useState<LimitForm>(() => toForm(STORAGE_LIMITS.defaults));

@@ -120,8 +120,13 @@ class MailDomainController extends Controller
         if ($domain->status !== MailDomain::FAILED) {
             throw ValidationException::withMessages(['mailDomainId' => 'The mail server has this domain. Only a domain that the panel could not add can be added again.']);
         }
-        $domain->update(['status' => MailDomain::PENDING]);
-        $job = $this->send($domain, $domain->server);
+        $job = Mail::locked($domain->customer, function () use ($domain) {
+            // A transfer of a website can give the domain to a different customer (WebsiteTransfer).
+            Mail::refuseNewCustomer($domain, 'mailDomainId');
+            $domain->update(['status' => MailDomain::PENDING]);
+
+            return $this->send($domain, $domain->server);
+        });
         Audit::record($request, 'Added mail domain again', "{$domain->customer->name} {$domain->name}", $domain->customer_id);
 
         return response()->json(['mailDomain' => self::present($domain), 'job' => new JobResource($job)], 202);
@@ -148,8 +153,13 @@ class MailDomainController extends Controller
         }
         Mail::refuseOpenChange($domain, 'mailDomainId', 'mail domain');
         $previous = $domain->status;
-        $domain->update(['status' => MailDomain::REMOVING]);
-        $job = $this->jobs->dispatch($domain->server, AgentAction::DeleteMailDomain, ['domain' => $domain->name, 'mailDomainId' => $domain->id, 'previousStatus' => $previous], "Remove mail domain {$domain->name}", customerId: $domain->customer_id);
+        $job = Mail::locked($domain->customer, function () use ($domain, $previous) {
+            // As retry().
+            Mail::refuseNewCustomer($domain, 'mailDomainId');
+            $domain->update(['status' => MailDomain::REMOVING]);
+
+            return $this->jobs->dispatch($domain->server, AgentAction::DeleteMailDomain, ['domain' => $domain->name, 'mailDomainId' => $domain->id, 'previousStatus' => $previous], "Remove mail domain {$domain->name}", customerId: $domain->customer_id);
+        });
         Audit::record($request, 'Removed mail domain', "{$domain->customer->name} {$domain->name}", $domain->customer_id);
 
         return response()->json(['job' => new JobResource($job)], 202);

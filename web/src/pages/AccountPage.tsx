@@ -30,10 +30,14 @@ export function AccountPage() {
   const reseller = customer.role === "reseller";
   const self = state.session.user.id;
   const provided = provider ? provider.name : "the operator of this panel";
-  const databaseServers = state.databaseServers.filter((x) => x.customerId === customer.id).length;
+  // For a reseller, the API counts the resources of all customers below it too (docs/resellers.md#totals).
   const rows = plan ? [
     { label: "Websites", text: `${usage.websites} of ${plan.websites}`, value: ratio(usage.websites, plan.websites) },
-    { label: "Database servers", text: `${databaseServers} of ${plan.databaseServers}`, value: ratio(databaseServers, plan.databaseServers) },
+    { label: "Database servers", text: `${usage.databaseServers} of ${plan.databaseServers}`, value: ratio(usage.databaseServers, plan.databaseServers) },
+    ...(plan.mailboxes ? [
+      { label: "Mailboxes", text: `${usage.mailboxes} of ${plan.mailboxes}`, value: ratio(usage.mailboxes, plan.mailboxes) },
+      { label: "Mail storage", text: `${bytes(usage.mailStorageBytes)} of ${bytes(plan.mailStorageBytes)}`, value: ratio(usage.mailStorageBytes, plan.mailStorageBytes) },
+    ] : []),
     { label: "DNS zones", text: `${usage.dnsZones} of ${plan.dnsZones}`, value: ratio(usage.dnsZones, plan.dnsZones) },
     ...(plan.networks ? [{ label: "Named networks", text: `${usage.networks} of ${plan.networks}`, value: ratio(usage.networks, plan.networks) }] : []),
   ] : [];
@@ -62,9 +66,13 @@ export function AccountPage() {
                     {usage.websites >= plan.websites
                       ? `You use all the websites of your plan. To add a website, ask ${provided} for a larger plan.`
                       : `You can add ${plan.websites - usage.websites} more ${plan.websites - usage.websites === 1 ? "website" : "websites"}.`}
-                    {" "}Your websites have {usage.databases} {usage.databases === 1 ? "database" : "databases"} and use {bytes(usage.diskBytes)} of disk space.
+                    {" "}{reseller ? "Your own websites" : "Your websites"} have {usage.databases} {usage.databases === 1 ? "database" : "databases"} and use {bytes(usage.diskBytes)} of disk space.
                   </p>
-                  {reseller && usage.customers !== undefined && <p className="muted small" style={{ marginTop: 8 }}>You have {usage.customers} {usage.customers === 1 ? "customer" : "customers"}. Their websites are not in these numbers. <Link to="/customers">Open customers</Link></p>}
+                  {reseller && usage.customers !== undefined && (
+                    <p className="muted small" style={{ marginTop: 8 }}>
+                      You have {usage.customers} {usage.customers === 1 ? "customer" : "customers"}. The numbers above count your resources and the resources of all customers below you. CPU, memory and disk are limits of each website, so the panel does not add them. <Link to="/customers">Open customers</Link>
+                    </p>
+                  )}
                 </>
               )}
             </div>

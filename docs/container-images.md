@@ -216,6 +216,9 @@ job fails, the website goes back to that image.
   image only, and only when the image is an image of the customer of the website and the job
   has the reference of the image. Thus a job that waited in the queue never sends the sign-in
   of a different image to a different registry.
+- **Transfer.** The panel refuses the transfer of a website that runs an image of its
+  customer. The image and its sign-in stay with the customer. Change the runtime of the
+  website first.
 - **Signature policy.** The signature policy of the server
   (`/etc/containers/policy.json`) refuses each image with no signature of the release key or
   of the key of a pack. An image of a customer has no such signature. Thus its pull uses a

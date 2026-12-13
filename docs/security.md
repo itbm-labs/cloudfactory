@@ -1461,7 +1461,7 @@ directory with mode 0700:
 - For 7 days after such a change, the web panel shows a notice to each other administrator:
   who made, reset or deleted which administrator, and when.
 - An administrator can make, reset and delete all users. A reseller can do this only for the
-  users of its own customers. An owner sees the list of its users only. Only a sign-in session
+  users of the customers directly below it. An owner sees the list of its users only. Only a sign-in session
   of an administrator can make, reset or delete an administrator. An API token cannot. A user
   cannot reset or delete its own account in this way. A password reset signs the user out,
   deletes the API tokens and the passkeys of the user, disconnects the single sign-on
@@ -1491,12 +1491,16 @@ directory with mode 0700:
 - To make a token, the user must give the password and, if set, a TOTP code. A token needs the
   `tokens:write` scope to make a token. A new token cannot have a scope that the current token
   does not have.
-- An owner sees only the websites of the owner. A reseller sees only the websites of the
-  reseller's customers. Only an administrator can change servers and images.
-- Only an administrator or the reseller of the customer can change the plan of a website. The
-  panel checks the website limit of the plan in a database transaction, also for staging copies.
-- A reseller can give its customers only its own plan, the plans that an administrator sets
-  for it (`allowedPlanIds`) and the plans that it made. A plan of a reseller must fit in the
+- An owner sees only the websites of the owner. A reseller sees only the websites of its own
+  account and of the customers below it, at all depths. Only an administrator can change servers
+  and images.
+- Only an administrator or the direct reseller of the customer can change the plan of a website.
+  The panel checks the website limit of the plan in a database transaction, also for staging
+  copies.
+- A reseller can give its customers only its own plan, the plans that its provider sets for it
+  (`allowedPlanIds`) and the plans that it made. A reseller can allow only the plans that it can
+  give itself. For a sub-reseller, an allowed plan counts only while each reseller above can
+  still give it (refer to [resellers.md](resellers.md#plans)). A plan of a reseller must fit in the
   plan of the reseller, and only the customers below that reseller can have it. The websites,
   database servers, mailboxes, mail storage, DNS zones and named networks of all customers
   below a reseller also count against the plan of the reseller. To make, change or delete its
@@ -1506,8 +1510,11 @@ directory with mode 0700:
   reseller below cannot lift a suspension that a reseller above set.
 - A change of a plan sends the new limits to each website of the plan. Thus the panel limits a
   reseller to 60 plan changes in one hour. A website owner gets the status 403 for each plan ID,
-  so the answer does not tell which plans exist. An owner does not see the name of a reseller
-  above its own provider.
+  so the answer does not tell which plans exist. A customer does not see the name of a reseller
+  above its own provider, also not in a refusal (refer to
+  [resellers.md](resellers.md#messages-about-a-total)).
+- A customer cannot be below itself, and only a reseller can have customers. The reads of the
+  customer tree stop at a loop in bad data.
 - When an administrator suspends a customer, the panel deletes the API tokens of the customer.
   A suspended user cannot use the API. Only an administrator can lift a suspension that an
   administrator set. No request starts a website while its customer, or a reseller above its
@@ -1523,7 +1530,8 @@ directory with mode 0700:
   administrator. The plan switch `container_images` permits it. The panel connects only to a
   public address of the registry of the customer, and it follows no redirect. Refer to
   [container-images.md](container-images.md#security).
-- Only a reseller can set a brand. The panel domain of the brand cannot be a reserved domain. A
+- Only a reseller has a brand. Only the reseller itself or an administrator can change it, not a
+  reseller above it. The panel domain of the brand cannot be a reserved domain. A
   reseller must prove that it controls the panel domain, with a verified domain of its own or a
   DNS TXT record. The brand reserves only that exact name, not the names below it.
 - A website that has not verified its primary domain does not block the real owner of the
@@ -1669,7 +1677,7 @@ user sees it. This is a support session (`POST /v1/users/{id}/support-session`).
 open **Customers > Users**, open the menu of the user, and select **Sign in as this user**.
 
 - An administrator signs in as a user of a customer or of a reseller. A reseller signs in as a
-  user of its own customers.
+  user of each customer below it, at all depths.
 - Nobody signs in as an administrator, or as a user of the own account.
 - The staff member needs a sign-in session with the scope `users:write`. An API token cannot
   start a support session.

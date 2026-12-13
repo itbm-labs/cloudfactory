@@ -1016,7 +1016,7 @@ paths:
                 installCommand: { type: [string, 'null'], maxLength: 1000, description: 'Only for a Node.js or Python image: the command that installs the dependencies, for example "npm ci --omit=dev". The default for Node.js is "npm install --omit=dev", and for Python "python -m venv .venv && .venv/bin/pip install -r requirements.txt". An empty value or null means no install step.' }
                 application: { type: string, maxLength: 100 }
                 imageId: { type: string }
-                planId: { type: string, description: The plan of the customer when you do not give it. Only an administrator or the reseller of the customer can give a different plan. A plan of a reseller is only for the customers below that reseller. }
+                planId: { type: string, description: The plan of the customer when you do not give it. Only an administrator or the direct reseller of the customer can give a different plan. A plan of a reseller is only for the customers below that reseller. }
                 serverId: { type: string, description: 'Only an administrator. Each server with the web role, also a server outside the server group of the plan or a server that does not accept new websites.' }
                 customerId: { type: string, description: Necessary for administrators and resellers. }
                 wordpress:
@@ -1078,7 +1078,7 @@ paths:
     patch:
       tags: [Websites]
       summary: Change a website
-      description: Only administrators can set `limits` (FR-202). Only an administrator or the reseller of the customer can change `planId`. A plan of a reseller is only for the customers below that reseller.
+      description: Only administrators can set `limits` (FR-202). Only an administrator or the direct reseller of the customer can change `planId`. A plan of a reseller is only for the customers below that reseller.
       requestBody:
         required: true
         content:
@@ -1251,6 +1251,115 @@ paths:
                 type: object
                 properties:
                   website: { $ref: '#/components/schemas/Website' }
+                  jobs:
+                    type: array
+                    items: { $ref: '#/components/schemas/Job' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: The website moves to a different server now. }
+        '422': { $ref: '#/components/responses/Invalid' }
+
+  /v1/websites/{id}/transfer:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    post:
+      tags: [Websites]
+      summary: Transfer a website to a different customer
+      description: >-
+        Only an administrator, or a reseller with the two customers below it. The account of
+        the reseller is not below it. A move to a different server is
+        `POST /v1/websites/{id}/move`. The website keeps its ID, its
+        server, its Unix user, its domains, its databases, its backups, its cron jobs, its
+        environment variables and its Git source.
+
+
+        These go with the website: its staging copies and its previews, each database server
+        that only these websites use, and the mail domains and the DNS zones with the name of a
+        domain of the website or a name below one. A database server gets a free name and a
+        free port of the new customer when the new customer uses its name or its port. Then
+        change the database host in the settings of the application. The SFTP keys and the log
+        forwarders go, and SFTP goes off. A panel-only website gets a new access key. Each Git
+        source gets a new webhook address, webhook secret and deploy key. The website leaves
+        the lists of websites of the team members of the old customer. The websites and the
+        database servers leave the project of the old customer, and the websites lose its
+        shared variables. The deleted mailboxes of the mail domains go. The certificates, the
+        DNS accounts, the container images, the GitHub accounts, the secret manager accounts,
+        the S3 keys and the backup downloads stay with the old customer. The
+        records of the website in a DNS zone that stays with the old customer become records
+        of the old customer. When a job of the transfer fails, the next job of the website or
+        of the database server sends the failed step again.
+
+
+        The website keeps its plan when the new customer can have it. Otherwise it gets the
+        plan of the new customer, or the plan in "planId". Each staging copy, preview and
+        database server that goes with it keeps its plan by the same rule, else it gets the plan
+        of the website. For a reseller that is not the direct reseller of the new customer, the
+        website, its staging copies, its previews and its database servers keep their plans only
+        when the plan is the plan of the new customer or the direct reseller of the new customer
+        can give it (docs/resellers.md#transfer). The audit log of each customer names the other
+        customer only when the users of that log know it; else it says "a different account".
+        The token needs the scope
+        `databases:write`, `mail:write` or `dns:write` when the transfer moves database servers,
+        mail domains or DNS zones. The response is 422 when: the new customer is the same
+        customer, does not have the role owner or reseller, or is suspended; the old customer
+        is suspended; the website is a staging copy or a preview; a website that goes runs a
+        container image of the old customer, deploys from a GitHub account, has a secret
+        reference, or has the access key ID of an S3 key of the old customer in a variable; a
+        restore of the website from the deleted websites is not complete; the website, a database
+        server, a mail domain or a DNS zone changes now, or the panel removes it; a terminal
+        session of the website, an import of the old customer, a sign-in of the database tool
+        or a backup or a restore of a mailbox is in progress; a different website uses a
+        database server, a mail domain or a DNS zone of the website; an alias and its mailbox
+        do not go together; a DNS zone is at a DNS account of the old customer, or sends zone
+        transfers; the new customer has its mail domains on a different server; an agent
+        cannot do transfers; a database server has more databases than its new plan allows;
+        the website went to a different customer during the request; or the plans of the new
+        customer and of its resellers do not have the room or the features.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [customerId]
+              properties:
+                customerId: { type: string, description: The customer that gets the website. }
+                planId:
+                  type: [string, 'null']
+                  description: >-
+                    The plan of the website and of its staging copies and previews. A reseller
+                    selects a different plan only for a customer directly below it, and only a
+                    plan that it can give, or the plan of the customer. Without planId, the
+                    website keeps its plan when the provider of the customer can give it; else
+                    it gets the plan of the customer.
+      responses:
+        '202':
+          description: >-
+            The website is a website of the new customer. The agent changes the database
+            servers first, then the websites.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  website: { $ref: '#/components/schemas/Website' }
+                  moved:
+                    type: object
+                    description: What went with the website.
+                    properties:
+                      websites: { type: array, items: { type: string }, description: The names of the website, of its staging copies and of its previews. }
+                      databaseServers:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            id: { type: string }
+                            name: { type: string }
+                            port: { type: integer }
+                            previousName: { type: string, description: The name with the old customer. }
+                            previousPort: { type: integer, description: The port with the old customer. }
+                      mailDomains: { type: array, items: { type: string } }
+                      dnsZones: { type: array, items: { type: string } }
                   jobs:
                     type: array
                     items: { $ref: '#/components/schemas/Job' }
@@ -5231,8 +5340,8 @@ paths:
         have (`databaseServers` of the plan). For a reseller, the database servers of its
         customers count too. The new database server gets the plan of the customer: the plan
         gives its limits (`databaseLimits`) and the number of its databases (`databases`). Only
-        an administrator, or the reseller of the customer, can select a different plan. Only an
-        administrator can set `limits`.
+        an administrator, or the direct reseller of the customer, can select a different plan.
+        Only an administrator can set `limits`.
 
 
         The first database server of an engine has the usual port of the engine (3306, 5432 or
@@ -5298,8 +5407,8 @@ paths:
       summary: Change a database server
       description: >-
         Changes the name, the plan or the limits. A new plan gives the database server the
-        limits of that plan. Only an administrator, or the reseller of the customer, can select
-        the plan, and only an administrator can set `limits`. A plan of a reseller is only for
+        limits of that plan. Only an administrator, or the direct reseller of the customer, can
+        select the plan, and only an administrator can set `limits`. A plan of a reseller is only for
         the customers below that reseller. The response is 422 when the database server has more
         databases than the new plan allows, and when a change of the database server is in
         progress.
@@ -10441,6 +10550,7 @@ paths:
     get:
       tags: [Customers]
       summary: List customers
+      description: An administrator sees all customers. A reseller sees its own record and the customers below it, at all depths; resellerId and resellerName name the direct reseller of each customer. An owner sees its own record.
       responses:
         '200':
           description: The customers that you can see.
@@ -10453,7 +10563,7 @@ paths:
     post:
       tags: [Customers]
       summary: Add a customer
-      description: Administrators add resellers and owners. Resellers add owners only. A reseller gives the plans in its allowedPlanIds and the plans that it made. A plan of a reseller is only for the customers below that reseller, also when an administrator selects it. With createUser, the panel also makes the first user of the customer, and the answer has the temporary password of that user one time.
+      description: Administrators add customers of the panel, resellers and owners. A reseller adds resellers and owners directly below itself; the tree has no limit on the number of levels (docs/resellers.md). A reseller gives only the plans that it can give (its own plan, its allowedPlanIds and the plans that it made), else the answer is 422 on planId. A plan of a reseller is only for the customers below that reseller, also when an administrator selects it. With createUser, the panel also makes the first user of the customer, and the answer has the temporary password of that user one time.
       requestBody:
         required: true
         content:
@@ -10487,7 +10597,7 @@ paths:
     patch:
       tags: [Customers]
       summary: Change a customer
-      description: A customer cannot move to a plan that allows fewer websites, database servers, mailboxes, DNS zones, named networks or S3 buckets than the customer has, or less mail storage or S3 storage than the customer uses. For a reseller, the items of the customers below it count too. A reseller sets the branding (FR-106). A reseller that sets a new panel domain must prove that it controls the domain, with a verified domain of its own or a DNS TXT record that the error message gives. A reseller can give only the plans in its allowedPlanIds and the plans that it made, and cannot lift a suspension that an administrator set. Only an administrator or the direct reseller of the customer can change its plan or its suspension. A plan of a reseller is only for the customers below that reseller, also when an administrator selects it. A reseller cannot get a plan in which a plan that it made does not fit.
+      description: A customer cannot move to a plan that allows fewer websites, database servers, mailboxes, DNS zones, named networks or S3 buckets than the customer has, or less mail storage or S3 storage than the customer uses; for a reseller, those of all customers below it count too. A reseller sets the branding (FR-106). A reseller that sets a new panel domain must prove that it controls the domain, with a verified domain of its own or a DNS TXT record that the error message gives. A reseller can give only the plans in its allowedPlanIds and the plans that it made, and cannot lift a suspension that an administrator set. Only an administrator or the direct reseller of the customer can change its plan or its suspension. A plan of a reseller is only for the customers below that reseller, also when an administrator selects it. A reseller cannot get a plan in which a plan that it made does not fit. Only an administrator or the direct reseller of a reseller sets its allowedPlanIds. A reseller can allow only the plans that it can give itself, and an administrator can allow for a sub-reseller only the plans that the reseller above can give. Only the reseller itself or an administrator changes its branding. A reseller further up can change the name of a customer, but not its plan, allowed plans or suspension. A customer cannot change its own name, plan, allowed plans or suspension. The panel ignores a role, and the role of a customer does not change.
       requestBody:
         required: true
         content:
@@ -10499,7 +10609,7 @@ paths:
                 planId: { type: string }
                 suspended: { type: boolean }
                 branding: { $ref: '#/components/schemas/Branding' }
-                allowedPlanIds: { type: array, items: { type: string }, description: Only an administrator, for a reseller. The plans that the reseller can give to its customers, in addition to its own plan and the plans that it made. A plan of a different reseller must be of a reseller above it. }
+                allowedPlanIds: { type: array, items: { type: string }, description: For a reseller. An administrator or the direct reseller sets it. The plans that the reseller can give to its customers, in addition to its own plan and the plans that it made. A reseller can allow only the plans that it can give itself, else 422 on allowedPlanIds.N. For a sub-reseller, an administrator can allow only the plans that the reseller above can give, else 422 on allowedPlanIds.N. A plan of a different reseller must be of a reseller above it. An empty list removes all. }
       responses:
         '200':
           description: Changed.
@@ -10718,7 +10828,7 @@ paths:
     get:
       tags: [Customers]
       summary: List plans
-      description: An administrator sees all plans. A reseller sees the plans that it can give (its own plan, its allowedPlanIds and the plans that it made) and the plans of the customers below it. A website owner sees only its own plan.
+      description: An administrator sees all plans. A reseller sees the plans that it can give (its own plan, its allowedPlanIds and the plans that it made), the plans of the customers below it and the plans that the resellers below it made. A plan that a reseller sees is not always a plan that it can give. A website owner sees only its own plan.
       responses:
         '200':
           description: The plans.
@@ -10791,8 +10901,8 @@ paths:
       summary: Delete a plan
       description: >-
         The rights are the rights of a change. The panel refuses a plan that is in use: a
-        customer, a website or a database server has the plan, or an administrator lets a
-        reseller give it (allowedPlanIds). The message gives the number of the users of the plan.
+        customer, a website or a database server has the plan, or a reseller can give it
+        (allowedPlanIds of a reseller). The message gives the number of the users of the plan.
       responses:
         '204': { description: Deleted. }
         '403': { description: 'A website owner, or a reseller and a plan that it did not make.', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
@@ -10804,7 +10914,7 @@ paths:
     get:
       tags: [Users]
       summary: List users
-      description: An administrator sees all users. A reseller sees its own users and the users of its customers. A website owner sees the users of its own account.
+      description: An administrator sees all users. A reseller sees its own users and the users of the customers below it, at all depths. A website owner sees the users of its own account.
       responses:
         '200':
           description: The users that you can see.
@@ -10817,7 +10927,7 @@ paths:
     post:
       tags: [Users]
       summary: Add a user
-      description: The panel sends no email. The answer has a temporary password one time. Give it to the user. The user must set a new password at the first sign-in. An administrator adds users for all customers. A reseller adds users for its own customers only. With customerId null, the new user is an administrator. Only an administrator in a sign-in session can do this, with the password and, when TOTP is on, a code. An API token cannot. After 5 wrong passwords or codes, the answer is 429 for 15 minutes.
+      description: The panel sends no email. The answer has a temporary password one time. Give it to the user. The user must set a new password at the first sign-in. An administrator adds users for all customers. A reseller changes only the users of the customers directly below it. With customerId null, the new user is an administrator. Only an administrator in a sign-in session can do this, with the password and, when TOTP is on, a code. An API token cannot. After 5 wrong passwords or codes, the answer is 429 for 15 minutes.
       requestBody:
         required: true
         content:
@@ -10899,8 +11009,8 @@ paths:
       summary: Sign in as a user of a customer
       description: >-
         Starts a support session: a token that uses the panel as the user, for 60 minutes. An
-        administrator signs in as a user of a customer. A reseller signs in as a user of its own
-        customers. Nobody signs in as an administrator, or as a user of the own account. Only a
+        administrator signs in as a user of a customer. A reseller signs in as a user of the
+        customers below it, at all depths. The session has the rights of that user. Nobody signs in as an administrator, or as a user of the own account. Only a
         sign-in session can start a support session, with the scope users:write, your password
         and your TOTP code. The support session has the scopes of the user that your session also
         has, but not tokens:write. It cannot change how the user signs in. The user gets an email
@@ -11166,13 +11276,14 @@ paths:
                   usage:
                     type: [object, 'null']
                     properties:
-                      websites: { type: integer }
-                      databases: { type: integer }
-                      dnsZones: { type: integer, description: The number of DNS zones. For a reseller, the zones of the customers below it count too. }
-                      networks: { type: integer, description: The number of named networks. For a reseller, the named networks of the customers below it count too. }
-                      diskBytes: { type: integer }
-                      mailboxes: { type: integer, description: The number of mailboxes. For a reseller, the mailboxes of the customers below it count too. }
-                      mailStorageBytes: { type: integer, description: The total of the sizes of the mailboxes. For a reseller, the mailboxes of the customers below it count too. }
+                      websites: { type: integer, description: The number of websites. For a reseller, the websites of all customers below it count too, at all depths. }
+                      databaseServers: { type: integer, description: The number of database servers. For a reseller, the database servers of all customers below it count too, at all depths. }
+                      databases: { type: integer, description: Of the websites of the customer itself. }
+                      dnsZones: { type: integer, description: The number of DNS zones. For a reseller, the zones of the customers below it count too, at all depths. }
+                      networks: { type: integer, description: The number of named networks. For a reseller, the named networks of the customers below it count too, at all depths. }
+                      diskBytes: { type: integer, description: Of the websites of the customer itself. }
+                      mailboxes: { type: integer, description: The number of mailboxes. For a reseller, the mailboxes of the customers below it count too, at all depths. }
+                      mailStorageBytes: { type: integer, description: The total of the sizes of the mailboxes. For a reseller, the mailboxes of the customers below it count too, at all depths. }
                       bandwidthBytes: { type: integer, description: The traffic of the websites in the current calendar month (UTC). }
                       customers: { type: [integer, 'null'], description: Only for a reseller. The number of the customers below it, at all depths. }
                   backups:
@@ -12894,7 +13005,7 @@ components:
     PluginEvent:
       type: string
       description: An event that a plugin can receive. The named events are changes of the audit log with one action.
-      enum: [audit.recorded, job.finished, website.created, website.changed, website.removed, domain.added, domain.verified, domain.removed, database.created, database.removed, backup.started, restore.started, deploy.started, customer.created, customer.changed, user.created, uptime.down, uptime.up]
+      enum: [audit.recorded, job.finished, website.created, website.changed, website.removed, website.transferred, domain.added, domain.verified, domain.removed, database.created, database.removed, backup.started, restore.started, deploy.started, customer.created, customer.changed, user.created, uptime.down, uptime.up]
     PluginImage:
       type: object
       description: A container image for the panel to run. The digest is necessary, so the signature of the manifest covers the image.
@@ -12905,7 +13016,7 @@ components:
     PluginHook:
       type: object
       properties:
-        event: { type: string, enum: [website.creating, website.removing, domain.adding, database.creating, customer.creating] }
+        event: { type: string, enum: [website.creating, website.removing, website.transferring, domain.adding, database.creating, customer.creating] }
         path: { type: string }
         onError: { type: string, enum: [allow, refuse], description: What the panel does when the plugin does not answer in 5 seconds. }
     PluginAction:
@@ -16237,7 +16348,8 @@ components:
         email: { type: string }
         role: { type: string, enum: [reseller, owner] }
         planId: { type: string }
-        resellerId: { type: [string, 'null'] }
+        resellerId: { type: [string, 'null'], description: The direct reseller. Null for a customer of the panel. }
+        resellerName: { type: [string, 'null'], description: The name of the direct reseller. Null for a customer of the panel. }
         branding: { oneOf: [{ $ref: '#/components/schemas/Branding' }, { type: 'null' }] }
         brandStatus:
           type: [object, 'null']
@@ -16258,7 +16370,7 @@ components:
               type: object
               description: The public addresses of each name server of the panel. Each host name that the reseller gives to a name server needs the same A and AAAA records.
               additionalProperties: { type: array, items: { type: string } }
-        allowedPlanIds: { type: [array, 'null'], items: { type: string }, description: For a reseller, its own plan and the plans that an administrator lets it give to its customers. The reseller can also give the plans that it made (the Plan field resellerId), which are not in this list. }
+        allowedPlanIds: { type: [array, 'null'], items: { type: string }, description: For a reseller, its own plan and the plans that its provider (an administrator or the reseller above it) lets it give. For a sub-reseller, only the plans that the resellers above can still give count. The reseller can also give the plans that it made (the Plan field resellerId), which are not in this list. }
         suspended: { type: boolean }
         suspendedBy: { type: [string, 'null'], enum: [administrator, reseller, null] }
         websites: { type: [integer, 'null'] }

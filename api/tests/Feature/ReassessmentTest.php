@@ -177,7 +177,7 @@ class ReassessmentTest extends TestCase
         $this->website($reseller, $server, $image, 'one.example');
         $this->website($customer, $server, $image, 'two.example');
         $this->postJson('/api/v1/websites', ['name' => 'three.example', 'imageId' => $image->id, 'customerId' => $customer->id])
-            ->assertJsonValidationErrors(['name' => 'The Reseller S plan of your provider allows 2 websites in total.']);
+            ->assertJsonValidationErrors(['name' => 'The Reseller S plan allows 2 websites in total, for you and your customers.']);
     }
 
     /** R-14: the join command uses the installation script from GitHub Releases. */

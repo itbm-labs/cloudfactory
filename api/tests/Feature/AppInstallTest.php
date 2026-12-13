@@ -345,7 +345,7 @@ class AppInstallTest extends TestCase
     public function test_the_plan_and_the_server_must_permit_the_app(): void
     {
         $this->pack();
-        $this->actingWith($this->user(Role::Owner, $this->customer));
+        $this->actingWith($owner = $this->user(Role::Owner, $this->customer));
         $refused = function (string $message) {
             $this->postJson('/api/v1/websites', $this->input())->assertUnprocessable()->assertJsonPath('errors.app.0', $message);
             $this->assertSame(0, Website::count());
@@ -374,8 +374,11 @@ class AppInstallTest extends TestCase
         $plan->update(['features' => ['apps' => 5]]);
         $reseller = $this->customer($this->plan(['name' => 'Agency', 'features' => ['apps' => 0]]), ['name' => 'Agency Ltd', 'email' => 'it@agency.example', 'role' => 'reseller']);
         $this->customer->update(['reseller_id' => $reseller->id]);
-        $refused('The Agency plan of your provider allows 0 websites with an app in total.');
+        // The owner signs in again, so that the panel reads the new reseller of the account.
+        $this->actingWith($owner->fresh());
+        $refused('The plan of Agency Ltd allows 0 websites with an app in total.');
         $this->customer->update(['reseller_id' => null]);
+        $this->actingWith($owner->fresh());
 
         // The agent must install apps and have the version of the pack that the panel has. Only
         // an administrator can select a different server.

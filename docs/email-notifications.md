@@ -28,6 +28,9 @@ webhook. Refer to [notification-channels.md](notification-channels.md).
 | Password reset                | `password.reset`       | All users (always on)                              |
 | Malware found                 | `malware.found`        | Administrators, resellers, owners                  |
 
+In the list below, "its reseller" is the direct reseller of the customer. The resellers further
+up do not get the email.
+
 Who gets the email of an event:
 
 - **Failed job or backup:** the users of the customer of the website, the database server or
@@ -38,8 +41,8 @@ Who gets the email of an event:
   the order failed. You get one email for each certificate and expiry date. The panel cannot
   renew a certificate that you uploaded. The value `{{advice}}` tells you what to do for each
   type of certificate. Refer to [certificates.md](certificates.md).
-- **Suspension:** the users of the customer. When a reseller is suspended, the users of its
-  customers also get the email.
+- **Suspension:** the users of the customer. When a reseller is suspended, the users of each
+  customer below it, at all depths, also get the email.
 - **Sign-in from a new device:** the user. The web panel keeps a random device ID in the
   browser. The first sign-in of a user gives no email. A client with no device ID, for example
   the `cf` command, is known by its user agent.
@@ -116,8 +119,12 @@ brand name of the reseller and links to the panel domain of the reseller.
 If the reseller has no SMTP server, the emails to its customers go through the server of the
 panel. They still have the name of the reseller as the from name.
 
-The emails to the users of the reseller itself always come from the panel, because the
-reseller is a customer of the panel.
+The emails to the users of a top-level reseller always come from the panel, because the
+reseller is a customer of the panel. A sub-reseller is a customer of the reseller above it. Thus
+the emails to its users have the brand, the SMTP server and the templates of the reseller above.
+The emails to the customers of a sub-reseller use the SMTP server of the sub-reseller, else the
+server of the panel. They never use the server of the reseller above. Refer to
+[resellers.md](resellers.md#emails).
 
 For a reseller, the SMTP host must have a public address. The panel does not connect to a
 private address for a reseller. A reseller can send a test email only to its own address.
@@ -134,7 +141,8 @@ does not have is an error.
 
 The panel uses the first template that it finds:
 
-1. The template of the reseller, for a customer of a reseller.
+1. The template of the reseller, for a customer of a reseller. For a customer of a
+   sub-reseller, this is the template of the sub-reseller, not of the reseller above it.
 2. The template of the panel.
 3. The default template.
 
