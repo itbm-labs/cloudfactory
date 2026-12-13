@@ -375,6 +375,9 @@ class WebsiteTransfer
         }
 
         $servers = $this->databaseServers($ids, $locked);
+        foreach ($servers as $server) {
+            self::refuseNewCachePort($server, $to);
+        }
         [$mailDomains, $zones] = self::byName($from, $websites);
         self::refuseShared($from, $ids, $mailDomains, $zones);
         $mailboxes = Mailbox::with('domain')->whereIn('mail_domain_id', $mailDomains->pluck('id'))->get();
@@ -474,11 +477,12 @@ class WebsiteTransfer
                     .$others->implode(', ').'. A database server goes with the website only when no other website uses it. Move or remove those databases first.']);
             }
             // A website can also connect to the database server through a network with its host
-            // name, for example with the reference ${db.host} of a stack (docs/stacks.md). Such a
-            // use has no row, so the panel reads the variables of the other websites.
+            // name, for example with the reference ${db.host} of a stack (docs/stacks.md), or on
+            // the same server with the host of the engine and the port. Such a use has no row,
+            // so the panel reads the variables of the other websites.
             if ($use = self::hostUser($server, $ids)) {
-                [$user, $variable] = $use;
-                throw ValidationException::withMessages(['website' => "The variable {$variable} of the website {$user->name} has the host ".Networks::hostOf($server)." of the database server {$server->name}. "
+                [$user, $variable, $address] = $use;
+                throw ValidationException::withMessages(['website' => "The variable {$variable} of the website {$user->name} has {$address} of the database server {$server->name}. "
                     .'A database server goes with the website only when no other website uses it. Change the variable, or transfer that website first.']);
             }
             $restorable = $deleted->first(fn (DeletedWebsite $d) => collect([...($d->record['databases'] ?? []), ...($d->record['users'] ?? [])])->contains('database_server_id', $server->id));
@@ -497,26 +501,87 @@ class WebsiteTransfer
     }
 
     /**
-     * The first website of the customer of the database server that does not go, and that has
-     * the network host of the database server in a variable, with the name of the variable. Or
-     * null.
+     * The first website of the customer of the database server that does not go, and that
+     * connects to the database server by a host name in its variables: the name of the variable
+     * and the address in the message. Or null.
+     *
+     * A website connects by the network host of the database server (shop-db.internal), or, on
+     * the same server, by the host of the engine with the port of the database server
+     * (mariadb.internal and 3306, DatabaseServers::connection).
      *
      * @param  list<string>  $ids  The websites that go.
-     * @return array{0: Website, 1: string}|null
+     * @return array{0: Website, 1: string, 2: string}|null
      */
     private static function hostUser(DatabaseServer $server, array $ids): ?array
     {
         $host = Networks::hostOf($server);
-        if ($host === null) {
-            return null;
-        }
-        // The host, and not a longer name with the host in it.
-        $pattern = '/(?<![a-z0-9.-])'.preg_quote($host, '/').'(?!\.?[a-z0-9-])/i';
+        $engineHost = DatabaseEngines::isPack($server->engine) ? null : (DatabaseServer::HOSTS[$server->engine] ?? null);
         // The variables of the project and of the environment of a website count too.
         foreach (Website::with('projectEnvironment.project')->where('customer_id', $server->customer_id)->whereNotIn('id', $ids)->orderBy('name')->get() as $website) {
-            $variable = collect(Variables::plain(Variables::forWebsite($website)))->search(fn (string $value) => preg_match($pattern, $value) === 1);
+            $variables = Variables::plain(Variables::forWebsite($website));
+            $variable = $host === null ? false : collect($variables)->search(fn (string $value) => preg_match(self::hostPattern($host), $value) === 1);
             if ($variable !== false) {
-                return [$website, (string) $variable];
+                return [$website, (string) $variable, "the host {$host}"];
+            }
+            if ($engineHost !== null && $website->server_id === $server->server_id && ($variable = self::enginePortUser($variables, $engineHost, $server)) !== null) {
+                return [$website, $variable, "the host {$engineHost} and the port {$server->port}"];
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * WordPress has the port of the Valkey database server of its object cache in
+     * wp-config.php, and only the job of the object cache changes it (WordPressObjectCache).
+     * Thus the panel refuses a transfer that gives such a database server a new port.
+     *
+     * @throws ValidationException
+     */
+    private static function refuseNewCachePort(DatabaseServer $server, Customer $to): void
+    {
+        if (! DatabaseServers::portTaken($to->id, $server->server_id, $server->port)) {
+            return;
+        }
+        if ($cache = WordPressSite::with('website:id,name')->whereIn('object_cache_database_id', $server->databases()->select('id'))->first()) {
+            throw ValidationException::withMessages(['customerId' => "The customer {$to->name} uses the port {$server->port} on the server {$server->server->name}, so the database server {$server->name} gets a different port. "
+                ."The object cache of WordPress on {$cache->website?->name} uses this port. Turn off the object cache of the website first. Turn it on again after the transfer."]);
+        }
+    }
+
+    /** The host, and not a longer name with the host in it. */
+    private static function hostPattern(string $host): string
+    {
+        return '/(?<![a-z0-9.-])'.preg_quote($host, '/').'(?!\.?[a-z0-9-])/i';
+    }
+
+    /**
+     * The name of the first variable with the host of the engine that goes to the port of the
+     * database server, or null. The port is in the value (mariadb.internal:3307), or in a
+     * different variable (DB_PORT=3307). With no port, a client uses the first port of the
+     * engine.
+     *
+     * @param  array<string, string>  $variables
+     */
+    private static function enginePortUser(array $variables, string $engineHost, DatabaseServer $server): ?string
+    {
+        $port = (string) $server->port;
+        $ports = array_values(array_filter($variables, fn (string $value) => preg_match('/^\d{4,5}$/', trim($value)) === 1));
+        $ports = array_map('trim', $ports);
+        $withPort = '/(?<![a-z0-9.-])'.preg_quote($engineHost, '/').':(\d+)/i';
+        foreach ($variables as $name => $value) {
+            if (preg_match_all($withPort, $value, $found)) {
+                if (in_array($port, $found[1], true)) {
+                    return (string) $name;
+                }
+
+                continue;
+            }
+            if (preg_match(self::hostPattern($engineHost), $value) !== 1) {
+                continue;
+            }
+            if (in_array($port, $ports, true) || ($ports === [] && $server->port === (DatabaseServer::FIRST_PORT[$server->engine] ?? null))) {
+                return (string) $name;
             }
         }
 
@@ -751,18 +816,14 @@ class WebsiteTransfer
     {
         $changes = [];
         foreach ($servers as $server) {
+            // check() did this before the lock.
+            self::refuseNewCachePort($server, $to);
             $previous = ['previousName' => $server->name, 'previousPort' => $server->port];
             $port = $server->port;
             if (DatabaseServers::portTaken($to->id, $server->server_id, $port)) {
                 $port = DatabaseServers::freePort($to->id, $server->server_id, $server->engine);
                 if ($port === null) {
                     throw ValidationException::withMessages(['customerId' => "The customer {$to->name} has the maximum number of database servers of this engine on the server {$server->server->name}."]);
-                }
-                // WordPress has the port of the Valkey database server of its object cache in
-                // wp-config.php. Only the job of the object cache changes it (WordPressObjectCache).
-                if ($cache = WordPressSite::with('website:id,name')->whereIn('object_cache_database_id', $server->databases()->select('id'))->first()) {
-                    throw ValidationException::withMessages(['customerId' => "The customer {$to->name} uses the port {$server->port} on the server {$server->server->name}, so the database server {$server->name} gets a different port. "
-                        ."The object cache of WordPress on {$cache->website?->name} uses this port. Turn off the object cache of the website first. Turn it on again after the transfer."]);
                 }
             }
             $taken = $to->databaseServers()->where('name', $server->name)->exists()

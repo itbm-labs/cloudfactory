@@ -1441,7 +1441,9 @@ Before you transfer a website:
 7. Turn off the storage of each website. A bucket and its key stay with their customer.
 8. Make sure that no other website uses a database server of the website. A website also uses
    a database server when the host of the database server is in its environment variables,
-   or in the shared variables of its project. A stack writes the host for `${db.host}`.
+   or in the shared variables of its project. A stack writes the host for `${db.host}`. On
+   the same server, the host of the engine with the port of the database server is also a
+   use, for example `mariadb.internal` and `3306`.
 9. Move or remove the databases of the other websites in those database servers. Change the
    variables with the host, or transfer those websites first.
 10. Turn off the object cache of WordPress on each other website with its Valkey database in

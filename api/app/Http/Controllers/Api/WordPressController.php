@@ -89,7 +89,9 @@ class WordPressController extends Controller
     public function update(Request $request, string $websiteId): JsonResponse
     {
         $website = $this->changeable($request, $websiteId);
-        $site = $website->wordpress()->firstOrFail();
+        // The site keeps the website that the request read, so that WordPressObjectCache stops
+        // when a transfer gave the website to a different customer since (WebsiteTransfer).
+        $site = $website->wordpress()->firstOrFail()->setRelation('website', $website);
         $data = $request->validate([
             'autoUpdates' => ['required_without_all:debug,objectCache', 'array'],
             'autoUpdates.core' => ['sometimes', Rule::in(WordPressSite::CORE_POLICIES)],
