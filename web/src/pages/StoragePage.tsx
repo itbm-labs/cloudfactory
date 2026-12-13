@@ -7,6 +7,7 @@ import {
   createStorageInstance, listStorageBuckets, listStorageInstances, listStorageKeys, removeStorageInstance, retryStorageInstance, setStorageInstanceLimits, STORAGE_LIMITS, storageJobRef,
   type StorageInstance, type StorageInstanceStatus, type StorageLimits,
 } from "../api/storage";
+import type { Server } from "../api/types";
 import { Topbar } from "../components/Layout";
 import { Card, Empty, Field, FormError, JobError, Modal, PageHeader, RowMenu, Status, TableWrap, type Tone } from "../components/ui";
 import { NewBucketDialog, StorageBucketsCard, storagePlan } from "../features/StorageBucketsCard";
@@ -23,6 +24,13 @@ export const STORAGE_STATUS: Record<StorageInstanceStatus, { label: string; tone
   failed: { label: "Failed", tone: "danger" },
   removing: { label: "Removing", tone: "info" },
 };
+
+/**
+ * A storage server that can get a storage instance (StorageServers::ready): storage runs on it,
+ * and it answers.
+ */
+const storageReady = (s: Server) =>
+  s.roles.includes("storage") && s.storage?.status === "running" && s.state !== "offline" && s.state !== "lost";
 
 /** "1 vCPU · 512 MB memory · 10 GB disk" */
 export const storageLimitsText = (l: StorageLimits) => `${l.vcpus} vCPU · ${bytes(l.memoryBytes)} memory · ${bytes(l.diskBytes)} disk`;
@@ -48,7 +56,7 @@ export function StoragePage() {
   const customer = (id: string) => state.customers.find((c) => c.id === id);
   const showCustomer = customers.length > 1 || instances.some((i) => i.customerId !== customers[0]?.id);
   const storageServers = state.servers.filter((s) => s.roles.includes("storage"));
-  const ready = storageServers.filter((s) => s.storage?.status === "running");
+  const ready = storageServers.filter(storageReady);
   const busy = instances.some((i) => i.status === "starting" || i.status === "removing")
     || (buckets.data ?? []).some((b) => b.status === "creating" || b.status === "removing")
     || (keys.data ?? []).some((k) => k.status === "pending" || k.status === "removing");
@@ -215,8 +223,7 @@ function CreateDialog({ instances, onClose }: { instances: StorageInstance[]; on
   const [limits, setLimits] = useState<LimitForm>(() => toForm(STORAGE_LIMITS.defaults));
   const create = useAction(createStorageInstance);
   const used = new Set(instances.filter((i) => i.customerId === customerId).map((i) => i.serverId));
-  // A server that does not answer cannot get a storage instance (StorageServers::ready).
-  const servers = state.servers.filter((s) => s.roles.includes("storage") && s.storage?.status === "running" && s.state !== "offline" && s.state !== "lost" && !used.has(s.id));
+  const servers = state.servers.filter((s) => storageReady(s) && !used.has(s.id));
 
   return (
     <Modal

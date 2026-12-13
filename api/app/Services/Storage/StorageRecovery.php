@@ -80,10 +80,17 @@ final class StorageRecovery
      * transaction, and then fails the open jobs of the server: the removals then change
      * nothing, and a job that the websites get here is a job of the server or of a different
      * server.
+     *
+     * The locks are in the order of StorageInstances::make: the row of the storage server, then
+     * the storage instances. A change of a storage instance waits until the move is complete,
+     * then goes to the new storage server.
      */
-    public static function removeRemoving(Server $server): void
+    public static function fence(Server $server, ?Server $storageServer): void
     {
-        foreach (StorageInstance::where('server_id', $server->id)->orderBy('id')->get() as $instance) {
+        if ($storageServer) {
+            Server::whereKey($storageServer->id)->lockForUpdate()->first();
+        }
+        foreach (StorageInstance::where('server_id', $server->id)->orderBy('id')->lockForUpdate()->get() as $instance) {
             if ($instance->status === StorageInstance::REMOVING) {
                 // The websites on the lost server get their variables in the step "websites".
                 StorageWebsites::instanceRemoved($instance, $server->id);
@@ -147,6 +154,32 @@ final class StorageRecovery
         }
 
         return $items;
+    }
+
+    /**
+     * The parts that "Try again" sends in the step "storage": the parts that failed. A storage
+     * instance that is "failed" now possibly lost a part of its data, for example after a
+     * removal that failed: the panel makes it again, then all its buckets and its keys, as
+     * StorageInstanceController::makeAgain does.
+     *
+     * @param  list<string>  $failed
+     * @return list<string>
+     */
+    public static function retried(array $failed): array
+    {
+        $items = [];
+        foreach ($failed as $item) {
+            [$kind, $id] = explode(':', $item, 2) + [1 => ''];
+            $instanceId = $kind === 'storageBucket' ? StorageBucket::whereKey($id)->value('storage_instance_id') : $id;
+            if (is_string($instanceId) && StorageInstance::whereKey($instanceId)->where('status', StorageInstance::FAILED)->exists()) {
+                $notes = [];
+                $items = [...$items, ...self::items([$instanceId], $notes)];
+            } else {
+                $items[] = $item;
+            }
+        }
+
+        return array_values(array_unique($items));
     }
 
     /**

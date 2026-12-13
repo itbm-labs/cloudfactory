@@ -113,7 +113,7 @@ final class ServerRecoveries
             // The server is not a name server or a member of the mesh after the recovery.
             $server->forceFill(['state' => 'lost', 'agent_token_hash' => null, 'dns' => false, 'mesh_public_key' => null])->save();
             MeshTunnel::where('server_a_id', $server->id)->orWhere('server_b_id', $server->id)->delete();
-            StorageRecovery::removeRemoving($server);
+            StorageRecovery::fence($server, $storageServer);
             foreach (AgentJob::where('server_id', $server->id)->whereIn('state', [JobState::Queued, JobState::Running])->orderBy('created_at')->get() as $job) {
                 app(JobOutcome::class)->finish($job, JobState::Failed, 'The server is lost. The panel recovers its parts on a different server.');
             }
@@ -194,7 +194,8 @@ final class ServerRecoveries
             throw ValidationException::withMessages(['server' => "The server {$s->name} is not available now. Wait until it reports again."]);
         }
         $recovery->update(['state' => ServerRecovery::RUNNING]);
-        $this->startStep($recovery, (string) $recovery->step, (array) $recovery->failed);
+        $failed = (array) $recovery->failed;
+        $this->startStep($recovery, (string) $recovery->step, $recovery->step === 'storage' ? StorageRecovery::retried($failed) : $failed);
 
         return $recovery->fresh();
     }

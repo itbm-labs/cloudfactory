@@ -31,8 +31,10 @@ use App\Services\Dns\Zones;
 use App\Services\JobDispatcher;
 use App\Services\JobOutcome;
 use App\Services\ServerRecoveries;
+use App\Services\Storage\StorageKeys;
 use App\Services\Storage\StorageOutcome;
 use App\Services\Storage\StorageWebsites;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
 
@@ -472,6 +474,108 @@ class ServerRecoveryTest extends TestCase
         $this->postJson("/api/v1/servers/{$lost->id}/recovery/retry")->assertAccepted();
         $this->assertSame(['DeleteStorageInstance'], $this->open());
         $this->assertSame(ServerRecovery::COMPLETE, ServerRecovery::sole()->state);
+    }
+
+    public function test_try_again_makes_a_storage_instance_that_failed_again_with_its_buckets_and_its_keys(): void
+    {
+        $acme = $this->customer();
+        $lost = $this->storageServer('s3-1', ['state' => 'offline']);
+        $target = $this->storageServer('s3-2');
+        $instance = $this->storageInstance($acme, $lost, StorageInstance::FIRST_PORT);
+        $media = StorageBucket::create(['customer_id' => $acme->id, 'storage_instance_id' => $instance->id, 'name' => 'acme-media', 'status' => StorageBucket::READY]);
+        $logs = StorageBucket::create(['customer_id' => $acme->id, 'storage_instance_id' => $instance->id, 'name' => 'acme-logs', 'status' => StorageBucket::READY]);
+        $this->actingWith($this->user());
+        $this->postJson("/api/v1/servers/{$lost->id}/recovery", ['storageServerId' => $target->id])->assertAccepted();
+        $this->finishAll(AgentAction::SetStorageInstance);
+        $buckets = AgentJob::where(['action' => AgentAction::SetStorageBucket->value])->get()->keyBy(fn (AgentJob $j) => $j->payload['bucket']);
+        $this->finish($buckets['acme-logs']->id);
+        $this->finish($buckets['acme-media']->id, JobState::Failed);
+        $this->finishAll(AgentAction::SetStorageKeys);
+        $this->assertSame(["storageBucket:{$media->id}"], ServerRecovery::sole()->failed);
+
+        // A removal that fails after "Stop SeaweedFS" makes the storage instance "failed".
+        $this->deleteJson("/api/v1/storage-instances/{$instance->id}")->assertAccepted();
+        $removal = AgentJob::where(['action' => AgentAction::DeleteStorageInstance->value])->sole();
+        $removal->update(['step' => 1]);
+        $this->finish($removal->id, JobState::Failed);
+        $this->assertSame(StorageInstance::FAILED, $instance->fresh()->status);
+
+        // "Try again" makes the storage instance again, then all its buckets and its keys.
+        $this->postJson("/api/v1/servers/{$lost->id}/recovery/retry")->assertAccepted();
+        $this->assertSame(['SetStorageBucket', 'SetStorageBucket', 'SetStorageInstance', 'SetStorageKeys'], $this->open());
+        $this->assertSame([StorageInstance::STARTING, StorageBucket::CREATING, StorageBucket::CREATING], [$instance->fresh()->status, $media->fresh()->status, $logs->fresh()->status]);
+        $this->finishAll(AgentAction::SetStorageInstance);
+        $this->finishAll(AgentAction::SetStorageBucket);
+        $this->assertSame(ServerRecovery::RUNNING, ServerRecovery::sole()->state);
+        $this->finishAll(AgentAction::SetStorageKeys);
+        $this->assertSame(ServerRecovery::COMPLETE, ServerRecovery::sole()->state);
+        $this->assertSame([StorageInstance::RUNNING, StorageBucket::READY, StorageBucket::READY], [$instance->fresh()->status, $media->fresh()->status, $logs->fresh()->status]);
+    }
+
+    public function test_a_removal_that_fails_before_the_step_storage_makes_the_storage_instance_failed(): void
+    {
+        $acme = $this->customer();
+        $lost = $this->server(['name' => 'web-1', 'roles' => ['web', 'storage'], 'state' => 'offline', 'storage_hostname' => 's3.web-1.example', 'storage_status' => 'running', 'agent_features' => ['storage']]);
+        $target = $this->server(['name' => 'web-2']);
+        $storage = $this->storageServer('s3-2');
+        $this->website($acme, $lost, $this->image());
+        $instance = $this->storageInstance($acme, $lost, StorageInstance::FIRST_PORT);
+        $bucket = StorageBucket::create(['customer_id' => $acme->id, 'storage_instance_id' => $instance->id, 'name' => 'acme-media', 'status' => StorageBucket::READY]);
+        $this->actingWith($this->user());
+        $this->postJson("/api/v1/servers/{$lost->id}/recovery", ['serverId' => $target->id, 'storageServerId' => $storage->id])->assertAccepted()
+            ->assertJsonPath('recovery.step', 'websites');
+
+        // Until the step "storage", the storage instance has no job. A removal that fails in
+        // its first step makes it "failed", not "starting" with no job.
+        $this->deleteJson("/api/v1/storage-instances/{$instance->id}")->assertAccepted();
+        $removal = AgentJob::where(['action' => AgentAction::DeleteStorageInstance->value])->sole();
+        $this->assertSame([$storage->id, StorageInstance::STARTING], [$removal->server_id, $removal->payload['previousStatus']]);
+        $this->finish($removal->id, JobState::Failed);
+        $this->assertSame(StorageInstance::FAILED, $instance->fresh()->status);
+
+        // The step "storage" makes it.
+        $this->finishAll(AgentAction::CreateWebsite);
+        $this->assertSame([StorageInstance::STARTING, StorageBucket::CREATING], [$instance->fresh()->status, $bucket->fresh()->status]);
+        $this->finishAll(AgentAction::SetStorageInstance);
+        $this->finishAll(AgentAction::SetStorageBucket);
+        $this->finishAll(AgentAction::SetStorageKeys);
+        $this->assertSame(ServerRecovery::COMPLETE, ServerRecovery::sole()->state);
+        $this->assertSame([StorageInstance::RUNNING, StorageBucket::READY], [$instance->fresh()->status, $bucket->fresh()->status]);
+    }
+
+    public function test_a_change_of_a_storage_instance_that_the_recovery_moves_goes_to_the_new_storage_server(): void
+    {
+        $acme = $this->customer();
+        $old = $this->storageServer('s3-1');
+        $new = $this->storageServer('s3-2');
+        $instance = $this->storageInstance($acme, $old, StorageInstance::FIRST_PORT);
+        // The recovery moves the storage instance after the panel reads it, and before the lock.
+        $armed = false;
+        StorageInstance::retrieved(function (StorageInstance $i) use (&$armed, $new) {
+            if ($armed) {
+                $armed = false;
+                DB::table('storage_instances')->where('id', $i->id)->update(['server_id' => $new->id]);
+            }
+        });
+        $request = function (string $method, string $url, array $data, string $action) use (&$armed, $instance, $old, $new): void {
+            AgentJob::query()->update(['state' => JobState::Succeeded->value]);
+            DB::table('storage_instances')->where('id', $instance->id)->update(['server_id' => $old->id]);
+            $armed = true;
+            $this->json($method, $url, $data)->assertSuccessful();
+            $this->assertSame([$new->id], AgentJob::where('action', $action)->whereIn('state', ['queued', 'running'])->pluck('server_id')->unique()->values()->all(), "{$method} {$url}");
+        };
+        $this->actingWith($this->user());
+
+        $request('POST', '/api/v1/storage-keys', ['name' => 'Uploads', 'storageInstanceId' => $instance->id, 'grants' => []], AgentAction::SetStorageKeys->value);
+        $request('PATCH', "/api/v1/storage-instances/{$instance->id}", ['limits' => ['vcpus' => 1, 'memoryBytes' => 1024 ** 3, 'diskBytes' => 10 * 1024 ** 3]], AgentAction::SetStorageInstance->value);
+        $instance->fresh()->update(['status' => StorageInstance::FAILED]);
+        $request('POST', "/api/v1/storage-instances/{$instance->id}/retry", [], AgentAction::SetStorageInstance->value);
+        $this->assertSame([$new->id], AgentJob::where('action', AgentAction::SetStorageKeys->value)->where('state', 'queued')->pluck('server_id')->all());
+        DB::table('storage_instances')->where('id', $instance->id)->update(['server_id' => $old->id]);
+        $stale = StorageInstance::with('server')->find($instance->id);
+        DB::table('storage_instances')->where('id', $instance->id)->update(['server_id' => $new->id]);
+        $this->assertSame($new->id, StorageKeys::writeAgain($stale, null, 'Write the keys again')->server_id);
+        $request('DELETE', "/api/v1/storage-instances/{$instance->id}", [], AgentAction::DeleteStorageInstance->value);
     }
 
     public function test_the_fence_removes_the_storage_that_the_panel_removes(): void

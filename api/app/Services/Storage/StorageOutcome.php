@@ -87,7 +87,10 @@ class StorageOutcome
 
             return;
         }
-        $previous = is_string($p['previousStatus'] ?? null) ? $p['previousStatus'] : StorageInstance::FAILED;
+        // A storage instance that the recovery of a lost server moved is "starting" with no job
+        // until the step "storage" (StorageRecovery). After a removal that failed, it is
+        // "failed": "Try again" makes it, with its buckets and its keys.
+        $previous = is_string($p['previousStatus'] ?? null) && $p['previousStatus'] !== StorageInstance::STARTING ? $p['previousStatus'] : StorageInstance::FAILED;
         $instance->update(['status' => $step === 0 ? $previous : StorageInstance::FAILED]);
     }
 

@@ -196,10 +196,10 @@ its keys runs. Wait until the job is complete.
 
 A storage instance operates only on its storage server. While a storage server is offline, its
 storage instances do not operate, and the panel does not put a new storage instance on it. The
-panel also does not make a failed storage instance again on it: **Try again** and a change of
-the limits of a failed storage instance wait until the server reports again. The other jobs of
-its storage instances wait until the server reports again. A job that waits for more than 3
-hours fails.
+panel also does not make a failed storage instance again on it: the panel refuses **Try again**
+and a change of the limits of a failed storage instance until the server reports again. The
+other jobs of its storage instances wait until the server reports again. A job that waits for
+more than 3 hours fails.
 
 When a storage server does not come back, recover it. Refer to
 [Recover a lost server](installation.md#recover-a-lost-server). For storage, the recovery does
@@ -214,6 +214,10 @@ these steps:
    does not change.
 4. When the keys are active, the websites get their storage variables again, with the new
    endpoint.
+
+When a storage job of the recovery fails, **Try again** sends again only the jobs that failed.
+But when a storage instance is failed, for example after a removal that failed, **Try again**
+makes the storage instance again, then all its buckets and its keys.
 
 The buckets have no backups in this release. Thus the buckets come back with no objects. The
 recovery shows a note for each storage instance that has buckets.

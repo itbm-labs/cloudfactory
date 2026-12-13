@@ -197,16 +197,17 @@ class StorageKeys
      */
     public static function writeAgain(StorageInstance $instance, ?StorageBucket $bucket, string $title, array $extra = []): AgentJob
     {
-        $version = DB::transaction(function () use ($instance, $bucket) {
-            $version = self::nextVersion(self::lock($instance));
-            $instance->storageKeys()->where('status', '!=', StorageKey::REMOVING)
+        // The job goes to the server of the locked row: the recovery of a lost server possibly
+        // moved the storage instance after the caller read it.
+        return DB::transaction(function () use ($instance, $bucket, $title, $extra) {
+            $locked = self::lock($instance);
+            $version = self::nextVersion($locked);
+            $locked->storageKeys()->where('status', '!=', StorageKey::REMOVING)
                 ->when($bucket, fn ($q) => $q->whereHas('buckets', fn ($b) => $b->whereKey($bucket->id)))
                 ->update(['status' => StorageKey::PENDING, 'version' => $version]);
 
-            return $version;
+            return self::dispatch($locked, $version, $title, $extra);
         });
-
-        return self::dispatch($instance, $version, $title, $extra);
     }
 
     /**
