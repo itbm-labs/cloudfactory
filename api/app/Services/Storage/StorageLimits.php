@@ -6,6 +6,7 @@ use App\Models\Customer;
 use App\Models\Plan;
 use App\Models\StorageBucket;
 use App\Models\StorageInstance;
+use App\Plans\TreeTotals;
 use App\Services\Mail;
 use Illuminate\Validation\ValidationException;
 
@@ -17,9 +18,9 @@ use Illuminate\Validation\ValidationException;
 class StorageLimits
 {
     /**
-     * Refuses a new bucket when the plan of the customer allows no more buckets. For a customer
-     * of a reseller, the plan of the reseller also limits the total of the reseller and its
-     * customers, as for the database servers.
+     * Refuses a new bucket when the plan of the customer allows no more buckets. The buckets of
+     * the customers below a reseller, at all depths, also count against the plan of the
+     * reseller, as for the database servers (TreeTotals).
      *
      * @throws ValidationException
      */
@@ -32,13 +33,12 @@ class StorageLimits
         if (StorageBucket::where('customer_id', $customer->id)->count() >= $allowed) {
             throw ValidationException::withMessages([$field => "The {$customer->plan->name} plan allows {$allowed} ".self::plural($allowed).'. Remove a bucket, or ask for a larger plan.']);
         }
-        if ($customer->reseller_id || $customer->role === 'reseller') {
-            $reseller = $customer->reseller_id ? Customer::with('plan')->lockForUpdate()->findOrFail($customer->reseller_id) : $customer;
+        // The message names only the resellers that the reader knows (TreeTotals::refusal).
+        $holders = $customer->role === 'reseller' ? [$customer, ...$customer->ancestors()->load('plan')->all()] : $customer->ancestors()->load('plan')->all();
+        foreach ($holders as $reseller) {
             $total = $reseller->plan->limit('storage_buckets');
-            if (StorageBucket::whereIn('customer_id', self::resellerCustomerIds($reseller))->count() >= $total) {
-                throw ValidationException::withMessages([$field => $customer->reseller_id
-                    ? "The {$reseller->plan->name} plan of your provider allows {$total} ".self::plural($total).' in total.'
-                    : "The {$reseller->plan->name} plan allows {$total} ".self::plural($total).' in total, for you and your customers.']);
+            if (StorageBucket::whereIn('customer_id', TreeTotals::ids($reseller))->count() >= $total) {
+                throw ValidationException::withMessages([$field => TreeTotals::refusal($customer, $reseller, "allows {$total} ".self::plural($total), 'buckets')]);
             }
         }
     }
@@ -82,8 +82,7 @@ class StorageLimits
      */
     public static function checkPlanHasSpace(Customer $customer, Plan $plan): void
     {
-        $ids = $customer->role === 'reseller' ? self::resellerCustomerIds($customer) : [$customer->id];
-        $buckets = StorageBucket::whereIn('customer_id', $ids)->count();
+        $buckets = StorageBucket::whereIn('customer_id', TreeTotals::ids($customer))->count();
         $allowed = $plan->limit('storage_buckets');
         if ($buckets > $allowed) {
             throw ValidationException::withMessages(['planId' => "The {$plan->name} plan allows {$allowed} ".self::plural($allowed).". {$customer->name} has {$buckets}."]);
@@ -104,11 +103,5 @@ class StorageLimits
     private static function plural(int $n): string
     {
         return $n === 1 ? 'bucket' : 'buckets';
-    }
-
-    /** @return list<string> */
-    private static function resellerCustomerIds(Customer $reseller): array
-    {
-        return Customer::where('id', $reseller->id)->orWhere('reseller_id', $reseller->id)->pluck('id')->all();
     }
 }

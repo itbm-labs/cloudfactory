@@ -238,11 +238,13 @@ plans keeps the values that the administrator set for it.
 The plan of a reseller sets the totals of its whole tree. These items count:
 
 - The websites. A staging copy and a preview of a pull request are also websites.
+- The websites with an app.
 - The database servers.
 - The mailboxes.
 - The mail storage: the total of the sizes that the mailboxes get.
 - The DNS zones.
 - The named networks. The network `default` does not count.
+- The S3 buckets.
 
 The items of the reseller itself and of each customer of its tree, at all depths, count against
 the plan of the reseller. Each reseller above a customer checks its own total. Thus a new website
