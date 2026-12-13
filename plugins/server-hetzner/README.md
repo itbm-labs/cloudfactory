@@ -132,8 +132,8 @@ Cloudflare DNS plugin. The steps are the same.
 - The plugin gets the user data of each new server. The user data has a join token for that
   server. The token works one time, for 60 minutes. The plugin sends the user data only to
   Hetzner. It does not keep it and does not write it to the log.
-- The plugin removes the API token, the user data and each join token from its error texts and
-  from its log.
+- The plugin removes the API token, the user data, each line of the user data and each join
+  token from its error texts and from its log. Then it cuts each error text to 300 characters.
 - Give the plugin an address with `https://`. The requests have the API token and the user
   data. The developer mode of the panel permits an address with `http://`. Use it only for
   tests with a fake Hetzner API.

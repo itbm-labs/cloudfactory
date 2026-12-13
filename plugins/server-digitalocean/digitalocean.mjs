@@ -27,9 +27,6 @@ const TIMEOUT = 8000;
 const PER_PAGE = 200;
 const MAX_PAGES = 10;
 
-/** The longest text of a DigitalOcean error that the plugin gives to the panel. */
-const MAX_DETAIL = 200;
-
 const MIB = 1024 ** 2;
 const GIB = 1024 ** 3;
 
@@ -130,7 +127,10 @@ export class DigitalOcean {
     if (data === null || typeof data !== "object") throw new ProviderError(`DigitalOcean did not answer correctly (HTTP status ${r.status}).`);
     if (!r.ok) {
       const code = typeof data.id === "string" ? data.id.slice(0, 40) : "";
-      const detail = typeof data.message === "string" && data.message ? data.message.slice(0, MAX_DETAIL) : `HTTP status ${r.status}`;
+      // Most errors are {"id", "message"}. A refused tag is {"error", "messages", "root_causes"}.
+      // server.mjs cuts the text after it hides the secrets.
+      const text = [data.message, data.error].find((t) => typeof t === "string" && t.trim());
+      const detail = text ? text.trim() : `HTTP status ${r.status}`;
       const error = r.status >= 500
         ? new ProviderError(`DigitalOcean did not answer: ${detail}${code ? ` (${code})` : ""}`, 502, code)
         : new ProviderError(`DigitalOcean refused the request: ${detail}${code ? ` (${code})` : ""}`, 422, code);

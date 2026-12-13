@@ -82,7 +82,9 @@ one after the other. The panel waits 30 seconds for the answer to `create`.
 
 DigitalOcean accepts 250 requests in one minute and 5000 requests in one hour for each token.
 It accepts only 10 requests for the SSH keys in one minute. The panel keeps the catalogue for 10
-minutes, so **Try again** in the dialog seldom gets to this limit.
+minutes when you open the dialog again. But each **Try again** in the dialog asks DigitalOcean
+for the SSH keys again. When the dialog shows "DigitalOcean refused too many requests", wait
+one minute. Then select **Try again**.
 
 ## Make an API token
 
@@ -152,8 +154,9 @@ Cloudflare DNS plugin. The steps are the same.
 - The plugin gets the user data of each new Droplet. The user data has a join token for that
   Droplet. The token works one time, for 60 minutes. The plugin sends the user data only to
   DigitalOcean. It does not keep it and does not write it to the log.
-- The plugin removes the API token, the user data, each join token and each text that looks
-  like a token of DigitalOcean (`dop_v1_...`) from its error texts and from its log.
+- The plugin removes the API token, the user data, each line of the user data, each join token
+  and each text that looks like a token of DigitalOcean (`dop_v1_...`) from its error texts and
+  from its log. Then it cuts each error text to 300 characters.
 - Give the plugin an address with `https://`. The requests have the API token and the user
   data. The developer mode of the panel permits an address with `http://`. Use it only for
   tests with a fake DigitalOcean API.

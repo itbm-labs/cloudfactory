@@ -25,8 +25,6 @@ const PER_PAGE = 500;
 /** At most 20 pages of 500 entries for each list. */
 const MAX_PAGES = 20;
 
-/** The longest text of a Vultr error that the plugin gives to the panel. */
-const MAX_DETAIL = 200;
 
 const MIB = 1024 ** 2;
 const GIB = 1024 ** 3;
@@ -108,7 +106,8 @@ export class Vultr {
     if (data === null || typeof data !== "object") throw new ProviderError(`Vultr did not answer correctly (HTTP status ${r.status}).`);
     if (!r.ok) {
       // Vultr gives {"error": "Invalid API token.", "status": 401}. Some answers have no "status".
-      const detail = typeof data.error === "string" && data.error.trim() ? data.error.trim().slice(0, MAX_DETAIL) : `HTTP status ${r.status}`;
+      // server.mjs cuts the text after it hides the secrets.
+      const detail = typeof data.error === "string" && data.error.trim() ? data.error.trim() : `HTTP status ${r.status}`;
       const error = r.status >= 500
         ? new ProviderError(`Vultr did not answer: ${detail}`, 502)
         : new ProviderError(`Vultr refused the request: ${detail}`, 422);

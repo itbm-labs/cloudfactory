@@ -15,6 +15,9 @@ const CONTRACT = "cf-server-provider/1";
 // The user data of a server has up to 64 KiB, and JSON can make it longer.
 const MAX_BODY = 512 * 1024;
 const MAX_SEEN = 10000;
+// The longest error text for the panel. The plugin cuts it after it hides the secrets, so that no
+// part of a secret stays.
+const MAX_ERROR = 300;
 const seen = new Set();
 
 /** Checks the header "Cloudfactory-Signature": t=<Unix time>,v1=<HMAC-SHA256 of "<t>.<body>">. */
@@ -41,6 +44,10 @@ export function redact(text, request) {
   // The trimmed key is also in each copy of the key with spaces. The user data can also be in a JSON text.
   const secrets = [typeof key === "string" ? key.trim() : null, userData, typeof userData === "string" ? JSON.stringify(userData).slice(1, -1) : null, encoded];
   for (const s of secrets) if (typeof s === "string" && s.length >= 8) out = out.split(s).join("[hidden]");
+  // A provider can give the user data back with changed spaces or line ends. Each line of it
+  // stays a secret, the longest first.
+  const lines = typeof userData === "string" ? userData.split("\n").map((l) => l.trim()).filter((l) => l.length >= 12) : [];
+  for (const line of lines.sort((a, b) => b.length - a.length)) out = out.split(line).join("[hidden]");
   if (encoded && encoded.length >= 24) out = out.replace(/[A-Za-z0-9+/]{24,}={0,2}/g, (run) => (encoded.includes(run.replace(/=+$/, "")) ? "[hidden]" : run));
   return out.replace(/cfj_[A-Za-z0-9]+/g, "cfj_[hidden]");
 }
@@ -83,7 +90,7 @@ export function server(options = {}) {
       try {
         json(res, 200, await handle(request, { base: options.base ?? base, fetch: options.fetch, timeout: options.timeout }));
       } catch (error) {
-        if (error instanceof ProviderError) return json(res, error.status, { error: redact(error.message, request) });
+        if (error instanceof ProviderError) return json(res, error.status, { error: redact(error.message, request).slice(0, MAX_ERROR) });
         // Only the message: the error object and the request can have the key or the user data.
         console.error(`The plugin had an error: ${redact(error?.message ?? error, request)}`);
         json(res, 500, { error: "The plugin had an error. Look at its log." });

@@ -89,7 +89,7 @@ codes. Thus the plugin uses the HTTP status and the message.
 | -------------- | ------------------- |
 | 401 or 403, with `IP` in the message | 422: Vultr refused the IP address of the plugin. |
 | A different 401 or 403 | 422: Vultr refused the API key. |
-| 429, or a message with `rate limit` | 422 for `create`, because Vultr did not accept the request. 502 for the other operations. |
+| 429, or a message with `rate limit` or `too many requests` | 422 for `create`, because Vultr did not accept the request. 502 for the other operations. |
 | A message that the account reached the maximum of instances or of the monthly fee, or a message with `instance limit` or `fee limit` | 422: The Vultr account has reached its limit of instances or of monthly cost, with the message of Vultr. A different limit, for example the size of the user data, gets the answer for a different 4xx status. |
 | A message with `not available`, `unavailable`, `out of stock`, `sold out`, `insufficient resources`, `insufficient capacity` or `no capacity` on `create` | 422: Vultr has no free instance of the plan in the region, with the message of Vultr. |
 | 404 for an instance on `status` or `remove` | `{"server": null}` for `status`, `{}` for `remove`. |
@@ -170,8 +170,9 @@ Cloudflare DNS plugin. The steps are the same.
 - Vultr shows the user data of an instance in its console and in its API, for the life of the
   instance. This is acceptable, because the token has no use after the join or after 60
   minutes.
-- The plugin removes the API key, the user data, the Base64 text of the user data and each join
-  token from its error texts and from its log.
+- The plugin removes the API key, the user data, each line of the user data, the Base64 text of
+  the user data and each join token from its error texts and from its log. Then it cuts each
+  error text to 300 characters.
 - Give the plugin an address with `https://`. The requests have the API key and the user data.
   The developer mode of the panel permits an address with `http://`. Use it only for tests with
   a fake Vultr API.
@@ -193,11 +194,15 @@ We checked these facts against the documentation of Vultr, the official Go clien
 - The fields of an instance and of a new instance: `sshkey_id`, `user_data` in Base64,
   `enable_ipv6`, `backups`, `tags`, and the filter `tag` of the list of instances.
 - `POST /instances` gives 202. `DELETE /instances/{id}` gives 204.
-- The values of `server_status`, and the rate limit of 30 requests each second.
+- The values of `server_status`, and the rate limit of 30 requests each second for each IP
+  address, with the HTTP status 429.
 
 Not tested on a real account. These items are not confirmed:
 
-- The HTTP status of the rate limit (429 or 503). The plugin accepts the two statuses.
+- The answer to a request over the rate limit. The plugin accepts the status 429, and each
+  status with `rate limit` or `too many requests` in the message.
+- The firewall of a new instance. Some images of Vultr start with ufw on. The install script
+  of Cloudfactory turns off ufw, because the firewall of Cloudfactory replaces it.
 - The messages of Vultr for a refused IP address, for the limit of instances and for a plan
   that is not available. The plugin finds them by words in the message.
 - The tag `cloudfactory-reference:<reference>` with a `:`, and an exact match of the filter

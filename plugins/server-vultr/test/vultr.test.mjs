@@ -610,3 +610,28 @@ test("redact hides the key, the user data, its Base64 text and each join token",
   assert.equal(redact(`ok ${plain}`, req), `ok ${plain}`);
   assert.equal(redact("nothing secret", null), "nothing secret");
 });
+
+test("an error text has no part of the user data or of the key, also after the cut", async () => {
+  const api = new FakeVultr();
+  const { app, send } = await start(api);
+  // The user data of the panel has about 1 KB. A cut copy of it is also a secret.
+  const userData = `${USER_DATA}# ${"x".repeat(300)}\nCF_PANEL='https://panel.example.com'\n`;
+  const secret = credentials.apiKey;
+  const messages = [`invalid user_data: ${userData}`, ...[0, 150, 170, 190, 230, 270, 290].map((n) => `${"y".repeat(n)} ${secret} refused`)];
+  const answers = [];
+  try {
+    for (const message of messages) {
+      api.fault = (method, path) => (method === "POST" && path === "/instances" ? vultrError(400, message)() : null);
+      const r = await send(request("create", newServer({ userData })));
+      assert.equal(r.status, 422);
+      answers.push((await r.json()).error);
+    }
+  } finally {
+    app.close();
+  }
+  for (const text of answers) {
+    assert.ok(text.length <= 300, text);
+    for (const part of ["/root/cloudfactory-install.sh", "xxxxxxxx", "CF_PANEL=", "cfj_A"]) assert.equal(text.includes(part), false, text);
+    for (let i = 0; i + 6 <= secret.length; i++) assert.equal(text.includes(secret.slice(i, i + 6)), false, text);
+  }
+});

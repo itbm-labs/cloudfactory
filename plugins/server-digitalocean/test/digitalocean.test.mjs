@@ -665,3 +665,37 @@ test("the README gives a separate team as the instruction, lists what is not con
   const seconds = new DigitalOcean({ token: TOKEN }).timeout / 1000;
   assert.match(section("Errors"), new RegExp(`The plugin stops each request to DigitalOcean after ${seconds} seconds\\.`));
 });
+
+test("an error text has no part of the user data or of the token, also after the cut", async () => {
+  const api = new FakeDigitalOcean();
+  const { app, send } = await start(api);
+  // The user data of the panel has about 1 KB. A cut copy of it is also a secret.
+  const userData = `${USER_DATA}# ${"x".repeat(300)}\nCF_PANEL='https://panel.example.com'\n`;
+  const secret = TOKEN;
+  const messages = [`invalid user_data: ${userData}`, ...[0, 150, 170, 190, 230, 270, 290].map((n) => `${"y".repeat(n)} ${secret} refused`)];
+  const answers = [];
+  try {
+    for (const message of messages) {
+      api.fault = (method, path) => (method === "POST" && path === "/droplets" ? doError(422, "unprocessable_entity", message)() : null);
+      const r = await send(request("create", newServer({ userData })));
+      assert.equal(r.status, 422);
+      answers.push((await r.json()).error);
+    }
+  } finally {
+    app.close();
+  }
+  for (const text of answers) {
+    assert.ok(text.length <= 300, text);
+    for (const part of ["/root/cloudfactory-install.sh", "xxxxxxxx", "CF_PANEL=", "cfj_A"]) assert.equal(text.includes(part), false, text);
+    for (let i = 0; i + 6 <= secret.length; i++) assert.equal(text.includes(secret.slice(i, i + 6)), false, text);
+  }
+});
+
+test("an error in the form {error, messages, root_causes} keeps its text", async () => {
+  const api = new FakeDigitalOcean();
+  api.fault = (method, path) => (method === "POST" && path === "/tags"
+    ? new Response(JSON.stringify({ error: "tag names may only contain letters, numbers, colons, dashes and underscores", messages: null, root_causes: ["InvalidCharacters"] }), { status: 400 })
+    : null);
+  await assert.rejects(call(api, "create", newServer()), (e) => e.status === 422 && /DigitalOcean refused the request: tag names may only contain letters/.test(e.message));
+  assert.equal(api.requests.some((r) => r.method === "POST" && r.path === "/droplets"), false);
+});
