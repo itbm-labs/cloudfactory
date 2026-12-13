@@ -30,18 +30,22 @@ use App\Models\MailSenderRule;
 use App\Models\Plan;
 use App\Models\Preview;
 use App\Models\SecretRef;
+use App\Models\StackMember;
+use App\Models\StorageBucket;
 use App\Models\StorageKey;
 use App\Models\TerminalSession;
 use App\Models\UsageAlert;
 use App\Models\User;
 use App\Models\Website;
 use App\Models\WebsiteApp;
+use App\Models\WordPressSite;
 use App\Plans\PlanAccess;
 use App\Plans\PlanFeatures;
 use App\Plans\ProviderNames;
 use App\Services\Apps\Apps;
 use App\Services\Certificates\Certificates;
 use App\Services\Dns\Zones;
+use App\Services\Projects\Variables;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -63,12 +67,12 @@ use Illuminate\Validation\ValidationException;
  * The rows that hang on the website go with it: domains, databases, database users, backups,
  * cron jobs, the Git source, uptime checks, releases and the command log. The website leaves the
  * named networks of the old customer (Website::booted). The websites and the database servers
- * leave the project of the old customer, so the websites lose its shared variables. The SFTP
- * keys of the old customer, its log forwarders, its open usage alerts, the lists of websites of
- * its team members, the access key of a panel-only website, the deleted mailboxes of the mail
- * domains, and the webhook and the deploy key of each Git source go. The certificates, the DNS
- * accounts, the container images, the GitHub accounts, the secret manager accounts and the S3
- * keys stay with the old customer.
+ * leave the project of the old customer, so the websites lose its shared variables, and they
+ * leave its stack. The SFTP keys of the old customer and the SSH shell, its log forwarders, its
+ * open usage alerts, the lists of websites of its team members, the access key of a panel-only
+ * website, the deleted mailboxes of the mail domains, and the webhook and the deploy key of each
+ * Git source go. The certificates, the DNS accounts, the container images, the GitHub accounts,
+ * the secret manager accounts, the S3 keys and the buckets stay with the old customer.
  * The records of the website in a DNS zone that stays become records of the old customer.
  *
  * After the transaction, the agents get SetDatabaseServer and SetRuntime with "transfer": the
@@ -382,7 +386,19 @@ class WebsiteTransfer
         if ($restore = DeletedWebsite::whereIn('id', $ids)->whereNotNull('rebuild')->first()) {
             throw ValidationException::withMessages(['website' => "The restore of the deleted website {$restore->name} is not complete. Wait until it is complete, or try it again when it failed."]);
         }
-        if (TerminalSession::whereIn('website_id', $ids)->active()->exists()) {
+        // The storage of a website is a bucket and a key of the old customer (StorageWebsites).
+        // The website gets the key in its variables. The bucket and the key stay.
+        $storage = StorageBucket::whereIn('website_id', $ids)->first() ?? StorageKey::whereIn('website_id', $ids)->first();
+        if ($storage) {
+            $bucket = $storage instanceof StorageBucket ? " in the bucket {$storage->name}" : '';
+            throw ValidationException::withMessages(['website' => "The website {$websites->firstWhere('id', $storage->website_id)?->name} has storage{$bucket} of {$from->name}. A bucket and its key stay with their customer. Turn off the storage of the website first."]);
+        }
+        $sessions = TerminalSession::with('website:id,name')->whereIn('website_id', $ids)->active()->get();
+        // The panel cannot close an SSH session. The agent ends it when SFTP goes off.
+        if ($ssh = $sessions->first(fn (TerminalSession $s) => $s->isSsh())) {
+            throw ValidationException::withMessages(['website' => "An SSH session of the website {$ssh->website?->name} is open. Turn off the SFTP access of the website to end it, or wait until it ends."]);
+        }
+        if ($sessions->isNotEmpty()) {
             throw ValidationException::withMessages(['website' => 'A terminal session of this website is open. Close it, or wait until it ends.']);
         }
         if (Import::where('customer_id', $from->id)->whereIn('status', [Import::STARTING, Import::RUNNING])->exists()) {
@@ -478,9 +494,27 @@ class WebsiteTransfer
                 ->whereIn('id', Database::where('database_server_id', $server->id)->select('website_id'))
                 ->orWhereIn('id', DatabaseUser::where('database_server_id', $server->id)->select('website_id')))
                 ->orderBy('name')->pluck('name');
+            // The panel refuses the removal of the Valkey database of an object cache. When the
+            // object cache of the website that goes is off, the database server stays.
+            $caches = WordPressSite::with('website:id,name')->whereIn('object_cache_database_id', Database::where('database_server_id', $server->id)->select('id'))->get();
+            $otherCaches = $caches->reject(fn (WordPressSite $s) => in_array($s->website_id, $ids, true))->map(fn (WordPressSite $s) => $s->website?->name)->sort()->values();
+            if ($otherCaches->isNotEmpty()) {
+                $own = $caches->count() > $otherCaches->count() ? ', or of this website,' : '';
+                throw ValidationException::withMessages(['website' => "The database server {$server->name} has the object cache of WordPress on ".($otherCaches->count() === 1 ? 'the website ' : 'the websites ')
+                    .$otherCaches->implode(', ').'. A database server goes with the website only when no other website uses it. Turn off the object cache of '
+                    .($otherCaches->count() === 1 ? 'that website' : 'those websites')."{$own} first."]);
+            }
             if ($others->isNotEmpty()) {
                 throw ValidationException::withMessages(['website' => "The database server {$server->name} also has databases of ".($others->count() === 1 ? 'the website ' : 'the websites ')
                     .$others->implode(', ').'. A database server goes with the website only when no other website uses it. Move or remove those databases first.']);
+            }
+            // A website can also connect to the database server through a network with its host
+            // name, for example with the reference ${db.host} of a stack (docs/stacks.md). Such a
+            // use has no row, so the panel reads the variables of the other websites.
+            if ($use = self::hostUser($server, $ids)) {
+                [$user, $variable] = $use;
+                throw ValidationException::withMessages(['website' => "The variable {$variable} of the website {$user->name} has the host ".Networks::hostOf($server)." of the database server {$server->name}. "
+                    .'A database server goes with the website only when no other website uses it. Change the variable, or transfer that website first.']);
             }
             $restorable = $deleted->first(fn (DeletedWebsite $d) => collect([...($d->record['databases'] ?? []), ...($d->record['users'] ?? [])])->contains('database_server_id', $server->id));
             if ($restorable) {
@@ -495,6 +529,33 @@ class WebsiteTransfer
         }
 
         return $servers;
+    }
+
+    /**
+     * The first website of the customer of the database server that does not go, and that has
+     * the network host of the database server in a variable, with the name of the variable. Or
+     * null.
+     *
+     * @param  list<string>  $ids  The websites that go.
+     * @return array{0: Website, 1: string}|null
+     */
+    private static function hostUser(DatabaseServer $server, array $ids): ?array
+    {
+        $host = Networks::hostOf($server);
+        if ($host === null) {
+            return null;
+        }
+        // The host, and not a longer name with the host in it.
+        $pattern = '/(?<![a-z0-9.-])'.preg_quote($host, '/').'(?!\.?[a-z0-9-])/i';
+        // The variables of the project and of the environment of a website count too.
+        foreach (Website::with('projectEnvironment.project')->where('customer_id', $server->customer_id)->whereNotIn('id', $ids)->orderBy('name')->get() as $website) {
+            $variable = collect(Variables::plain(Variables::forWebsite($website)))->search(fn (string $value) => preg_match($pattern, $value) === 1);
+            if ($variable !== false) {
+                return [$website, (string) $variable];
+            }
+        }
+
+        return null;
     }
 
     /**
@@ -643,6 +704,9 @@ class WebsiteTransfer
         if ($website->visitor_stats) {
             self::requireSwitch($to, 'visitor_stats', $plan, "The website {$website->name} has visitor statistics on.");
         }
+        if ($website->gitSource?->buildsImage() || $website->built_image !== null) {
+            self::requireSwitch($to, 'container_images', $plan, "The website {$website->name} builds its image from a Dockerfile.");
+        }
     }
 
     /**
@@ -730,6 +794,12 @@ class WebsiteTransfer
                 if ($port === null) {
                     throw ValidationException::withMessages(['customerId' => "The customer {$to->name} has the maximum number of database servers of this engine on the server {$server->server->name}."]);
                 }
+                // WordPress has the port of the Valkey database server of its object cache in
+                // wp-config.php. Only the job of the object cache changes it (WordPressObjectCache).
+                if ($cache = WordPressSite::with('website:id,name')->whereIn('object_cache_database_id', $server->databases()->select('id'))->first()) {
+                    throw ValidationException::withMessages(['customerId' => "The customer {$to->name} uses the port {$server->port} on the server {$server->server->name}, so the database server {$server->name} gets a different port. "
+                        ."The object cache of WordPress on {$cache->website?->name} uses this port. Turn off the object cache of the website first. Turn it on again after the transfer."]);
+                }
             }
             $taken = $to->databaseServers()->where('name', $server->name)->exists()
                 || $to->websites()->where('unix_user', str_replace('-', '_', $server->name))->exists();
@@ -776,9 +846,9 @@ class WebsiteTransfer
 
     /**
      * The rows of the old customer that go with the website: the mail and the DNS zones, the
-     * jobs, and the open usage alerts. The deleted mailboxes of the mail domains go: their
-     * backups are data of the old customer, and a restore would make a mailbox of the new
-     * customer.
+     * jobs, and the open usage alerts. The links of the stacks of the old customer and the
+     * deleted mailboxes of the mail domains go. The backups of the deleted mailboxes are data
+     * of the old customer, and a restore would make a mailbox of the new customer.
      *
      * @param  array<string, mixed>  $moving
      */
@@ -804,6 +874,9 @@ class WebsiteTransfer
         // A member of the old customer with a list of websites must not get the website again
         // when it comes back to the old customer later.
         DB::table('user_websites')->whereIn('website_id', $ids)->delete();
+        // A stack of the old customer must not show, change or remove what goes. Its project
+        // keeps the file, so a later apply makes new members.
+        StackMember::whereIn('website_id', $ids)->orWhereIn('database_server_id', $servers)->delete();
         // The new customer gets new alerts when a resource is still near its limit.
         UsageAlert::where('customer_id', $from->id)->whereNull('resolved_at')
             ->where(fn ($q) => $q->where(fn ($q) => $q->where('subject_type', UsageAlert::WEBSITE)->whereIn('subject_id', $ids))
@@ -854,11 +927,12 @@ class WebsiteTransfer
 
     /**
      * Gives one website to the new customer, with its plan, and makes its jobs. The SFTP keys
-     * are keys of the old customer, so SFTP goes off until the new customer adds its keys. The
-     * users of the old customer have access cookies of a panel-only website, so the website
-     * gets a new access key (WebsiteAccess). The log forwarders send to the destinations of
-     * the old customer with its credentials, so they go. The website leaves the project of the
-     * old customer before the panel sends SetRuntime, so the job has no shared variables of it.
+     * are keys of the old customer, so SFTP and the SSH shell go off until the new customer
+     * turns them on again. The users of the old customer have access cookies of a panel-only
+     * website, so the website gets a new access key (WebsiteAccess). The log forwarders send to
+     * the destinations of the old customer with its credentials, so they go. The website leaves
+     * the project of the old customer before the panel sends SetRuntime, so the job has no
+     * shared variables of it.
      *
      * @return list<AgentJob>
      */
@@ -874,6 +948,8 @@ class WebsiteTransfer
             // SetRuntime gives the agent only the PHP extensions that the new plan allows.
             'extensions' => array_values(array_intersect($website->extensions, $plan->php_extensions)),
             ...($sftp ? ['sftp_enabled' => false, 'sftp_keys' => [], 'sftp_closed_by_suspension' => false] : []),
+            // The new customer turns on the SSH shell itself (docs/security.md#the-ssh-shell).
+            'sftp_shell' => false,
             ...($edge['access']['key'] !== null ? ['edge' => [...$edge, 'access' => WebsiteAccess::withNewKey($website)]] : []),
         ]);
         $newPlan = $website->wasChanged('plan_id');
@@ -895,6 +971,7 @@ class WebsiteTransfer
                 'websiteId' => $website->id,
                 'unixUser' => $website->unix_user,
                 'enabled' => false,
+                'shell' => false,
                 'authorizedKeys' => [],
             ], 'Remove the SFTP keys of the old customer', $website);
         }

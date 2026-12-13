@@ -10,6 +10,7 @@ is in [docs/packs.md](../../docs/packs.md).
 | [joomla](joomla/README.md) | The app Joomla, with MariaDB or PostgreSQL (`cf-pack/3`, `cf-app/1`). |
 | [mongodb](mongodb/README.md) | An example database pack for a publisher. It adds the engine MongoDB 9.0 (`cf-pack/2`, `cf-database/1`). The release does not publish it, because MongoDB uses the SSPL. |
 | [mysql](mysql/README.md) | An example database pack for a publisher. It adds the engine MySQL 8.4 (`cf-pack/2`, `cf-database/1`). The release does not publish it. |
+| [nextcloud](nextcloud/README.md) | The app Nextcloud, with MariaDB or PostgreSQL (`cf-pack/3`, `cf-app/1`). |
 | `php-legacy-frankenphp` | PHP 8.3 and 8.2 for FrankenPHP (`cf-php/1`). |
 | `php-legacy-apache` | PHP 8.3 and 8.2 for Apache + PHP-FPM (`cf-php/1`). |
 

@@ -57,7 +57,7 @@ describe("the transfer of a website to a different customer", () => {
     await waitFor(() => expect(dialog.textContent).toContain("The database server mariadb-1 goes with it."));
     expect(dialog.textContent).toContain("The mail domain goes with it, with its mailboxes and aliases: cornerbakery.example.org.");
     expect(dialog.textContent).toContain("The DNS zone goes with it: cornerbakery.example.org.");
-    expect(dialog.textContent).toContain("SFTP goes off");
+    expect(dialog.textContent).toContain("SFTP and the SSH shell go off");
     expect(dialog.textContent).toContain("A Git source gets a new webhook and a new deploy key.");
     // The website is in no project.
     expect(dialog.textContent).not.toContain("leaves the project");

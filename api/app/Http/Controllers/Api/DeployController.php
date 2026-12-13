@@ -316,7 +316,12 @@ class DeployController extends Controller
         if ($image = ImageBuilds::ofRelease($release)) {
             $payload['website'] = ImageBuilds::apply($website, $payload['website'], $release->id, $image['containerPort']);
         }
-        $job = $this->jobs->dispatch($website->server, AgentAction::ActivateRelease, $payload + ['releaseId' => $release->id], 'Go back to release '.self::short($release), $website);
+        // As deploy().
+        $job = DB::transaction(function () use ($website, $payload, $release) {
+            WebsiteTransfer::refuseNewCustomer($website, 'release');
+
+            return $this->jobs->dispatch($website->server, AgentAction::ActivateRelease, $payload + ['releaseId' => $release->id], 'Go back to release '.self::short($release), $website);
+        });
         Audit::record($request, 'Activated release', "{$website->name}: ".self::short($release), $website->customer_id);
 
         return response()->json(['release' => self::release($request, $release), 'job' => new JobResource($job)], 202);
@@ -387,6 +392,22 @@ class DeployController extends Controller
      * @return array{Release, AgentJob}
      */
     public static function deploy(JobDispatcher $jobs, Website $website, GitSource $source, string $trigger, bool $forgetHostKey = false, ?string $commit = null): array
+    {
+        // A transfer of the website can give it a different customer at the same time
+        // (WebsiteTransfer). The job must have the customer of the website, so the deploy waits.
+        return DB::transaction(function () use ($jobs, $website, $source, $trigger, $forgetHostKey, $commit) {
+            WebsiteTransfer::refuseNewCustomer($website);
+
+            return self::makeRelease($jobs, $website, $source, $trigger, $forgetHostKey, $commit);
+        });
+    }
+
+    /**
+     * The deploy() part in the transaction.
+     *
+     * @return array{Release, AgentJob}
+     */
+    private static function makeRelease(JobDispatcher $jobs, Website $website, GitSource $source, string $trigger, bool $forgetHostKey, ?string $commit): array
     {
         self::refuseBusy($website);
         if ($source->buildsImage()) {
