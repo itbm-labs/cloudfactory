@@ -1153,8 +1153,9 @@ paths:
         Starts the job that makes the website again, with the settings that the website has now.
         Use this request when the first job failed, for example because the server could not pull
         the image. The job keeps what a previous run made. The panel accepts the request only for
-        a website with the status `failed`. A staging copy cannot be made again: delete it, and
-        make the staging copy again.
+        a website with the status `failed`. A staging copy or a clone that the panel could not
+        make (`copyFailed`) cannot be made again: delete it, and make the copy again. After its
+        first job succeeded, a copy can be made again as each website.
       responses:
         '202': { $ref: '#/components/responses/WebsiteJob' }
         '409': { description: The customer of the website is suspended. }
@@ -1188,7 +1189,10 @@ paths:
         can index the clone. The panel does not clone a staging copy, a preview, an app website
         or a website that failed. When the server does not accept new websites, only an
         administrator can clone a website of the server. A clone of a WordPress site needs an
-        agent with the function `wordpress-clone`.
+        agent with the function `wordpress-clone`. The response is 422 when the website is not
+        ready (it starts, the panel has not made it, a job of its WordPress site runs, or the
+        panel removes it), and when the clone gets a different plan that cannot have websites
+        on the server of the website or that gives less disk than the files of the website use.
       requestBody:
         required: true
         content:
@@ -1245,8 +1249,9 @@ paths:
         gets the cron jobs of the website, turned off. As for a clone, the copy keeps the plan
         and the limits of the website only when the user can give them. The response shows the
         passwords of the new users once. The response is 422 when a database server has no
-        space for the copies, and when the website has a database in a database server on a
-        different server.
+        space for the copies, when the website has a database in a database server on a
+        different server, and when the website is not ready or the copy does not fit its plan,
+        as for a clone.
       responses:
         '202':
           description: The job makes the copy.

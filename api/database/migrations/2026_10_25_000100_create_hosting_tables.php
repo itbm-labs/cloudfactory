@@ -110,6 +110,8 @@ return new class extends Migration
             $table->ulid('staging_of')->nullable();
             // The source of a clone (App\Services\WebsiteCopy).
             $table->ulid('cloned_from')->nullable();
+            // True until the job CreateWebsite of a staging copy or a clone succeeds (WebsiteCopy::pending).
+            $table->boolean('copy_pending')->default(false);
             $table->boolean('managed_by_terraform')->default(false);
             $table->timestamps();
         });

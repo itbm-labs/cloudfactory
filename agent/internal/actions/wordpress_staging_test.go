@@ -15,7 +15,23 @@ import (
 const (
 	asCopy = "runuser -u staging_ab12 -- "
 	copyPW = "Copypassword12345678"
+	// wpReplaceCmd is the start of the replace of the site address, with its long time limit.
+	wpReplaceCmd = asSite + "env XDG_RUNTIME_DIR=/run/user/20001 timeout -k 10 9030 podman exec " +
+		"--workdir /app/public --env HOME=/tmp cf-acme_x7k2 timeout -k 10 9000 wp --path=/app/public "
+	// wpReplaceTail is the end of the replace of the site address.
+	wpReplaceTail = " --regex --regex-delimiter=~ --regex-flags=i --all-tables-with-prefix --skip-columns=guid --report-changed-only" + wpFlags
 )
+
+// replaces gives the replaces of the site address that the job ran.
+func replaces(calls []string) []string {
+	var replaced []string
+	for _, c := range calls {
+		if rest, ok := strings.CutPrefix(c, wpReplaceCmd+"search-replace "); ok {
+			replaced = append(replaced, rest)
+		}
+	}
+	return replaced
+}
 
 // liveConfig is wp-config.php of the live site, as WP-CLI writes it, with a second style of
 // quotes and spaces for DB_PASSWORD.
@@ -142,20 +158,14 @@ func TestStageWordPressReplacesTheAddressOfTheLiveSite(t *testing.T) {
 	if err := runSteps(t, job, nil); err != nil {
 		t.Fatal(err)
 	}
-	// The longest host first. The address of the copy is not a host to replace.
-	var replaced []string
-	for _, c := range f.Calls {
-		if rest, ok := strings.CutPrefix(c, wpCmd+"search-replace "); ok {
-			replaced = append(replaced, rest)
-		}
+	// One replace for all the hosts, the longest host first. The address of the copy is not a
+	// host to replace.
+	want := `(//|\\/\\/)(?:www\.acme\.example|acme\.example)(?![A-Za-z0-9-]|\.[A-Za-z0-9]) ${1}staging.acme.example` + wpReplaceTail
+	if got := replaces(f.Calls); len(got) != 1 || got[0] != want {
+		t.Errorf("search-replace:\n%s\nwant:\n%s", strings.Join(got, "\n"), want)
 	}
-	opts := " --all-tables-with-prefix --skip-columns=guid --report-changed-only" + wpFlags
-	want := []string{
-		"//www.acme.example //staging.acme.example" + opts, `\/\/www.acme.example \/\/staging.acme.example` + opts,
-		"//acme.example //staging.acme.example" + opts, `\/\/acme.example \/\/staging.acme.example` + opts,
-	}
-	if strings.Join(replaced, "\n") != strings.Join(want, "\n") {
-		t.Errorf("search-replace:\n%s\nwant:\n%s", strings.Join(replaced, "\n"), strings.Join(want, "\n"))
+	if !job.Long {
+		t.Error("the replace of a large database can take more than an hour, but the job is not long")
 	}
 	for _, c := range []string{
 		wpCmd + "config set WP_HOME https://staging.acme.example/blog --type=constant",
@@ -195,8 +205,8 @@ func TestStageWordPressOfACloneDoesNotHideTheSite(t *testing.T) {
 	if err := runSteps(t, job, nil); err != nil {
 		t.Fatal(err)
 	}
-	if !f.Called(wpCmd + "search-replace //acme.example //shop.example") {
-		t.Error("the agent did not replace the address of the source")
+	if got := replaces(f.Calls); len(got) != 1 || got[0] != `(//|\\/\\/)(?:acme\.example)(?![A-Za-z0-9-]|\.[A-Za-z0-9]) ${1}shop.example`+wpReplaceTail {
+		t.Errorf("the agent did not replace the address of the source: %v", got)
 	}
 	for _, c := range []string{wpCmd + "option update blog_public", wpCmd + "config set WP_ENVIRONMENT_TYPE"} {
 		if f.Called(c) {
@@ -205,8 +215,12 @@ func TestStageWordPressOfACloneDoesNotHideTheSite(t *testing.T) {
 	}
 }
 
-// When the address of the copy starts with a host of the live site, a plain replace of the
-// host also changes the addresses that an earlier replace wrote: acme.example.org.org.
+// When the address of the copy starts with a host of the live site, the replace of the host
+// must not change the addresses that it wrote: acme.example.org.org. PHP checked the regular
+// expression: it changes https://acme.example/shop, https://www.acme.example,
+// https:\/\/acme.example\/shop and "Go to https://acme.example.", and it does not change
+// https://acme.example.org/shop, https://acme.example-shop.net, https://acme.examples.net and
+// https://www.acme.example.org.uk.
 func TestStageWordPressReplacesAHostThatStartsTheNewAddressOnce(t *testing.T) {
 	d, f := withWordPress(t)
 	f.Rules = append([]execx.Rule{
@@ -218,16 +232,9 @@ func TestStageWordPressReplacesAHostThatStartsTheNewAddressOnce(t *testing.T) {
 		FromUrls: []string{"https://acme.example"}, Clone: true})); err != nil {
 		t.Fatal(err)
 	}
-	var replaced []string
-	for _, c := range f.Calls {
-		if rest, ok := strings.CutPrefix(c, wpCmd+"search-replace "); ok {
-			replaced = append(replaced, rest)
-		}
-	}
-	want := `(//|\\/\\/)(?:www\.acme\.example|acme\.example)(?![A-Za-z0-9-]|\.[A-Za-z0-9]) ${1}acme.example.org --regex --regex-delimiter=~ --regex-flags=i` +
-		" --all-tables-with-prefix --skip-columns=guid --report-changed-only" + wpFlags
-	if len(replaced) != 1 || replaced[0] != want {
-		t.Errorf("search-replace:\n%s\nwant:\n%s", strings.Join(replaced, "\n"), want)
+	want := `(//|\\/\\/)(?:www\.acme\.example|acme\.example)(?![A-Za-z0-9-]|\.[A-Za-z0-9]) ${1}acme.example.org` + wpReplaceTail
+	if got := replaces(f.Calls); len(got) != 1 || got[0] != want {
+		t.Errorf("search-replace:\n%s\nwant:\n%s", strings.Join(got, "\n"), want)
 	}
 	if !f.Called(wpCmd + "config set WP_HOME https://acme.example.org/blog --type=constant") {
 		t.Error("the agent did not change WP_HOME")

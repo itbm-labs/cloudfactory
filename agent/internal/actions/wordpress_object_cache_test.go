@@ -463,7 +463,7 @@ func TestTheObjectCacheIsFlushedAfterAChangeOfTheDatabase(t *testing.T) {
 	if err := run(t)(d.StageWordPress(&agentv1.StageWordPressRequest{JobId: jobID2, WebsiteId: websiteID, Url: "https://staging.acme.example", FromUrls: []string{"https://acme.example"}})); err != nil {
 		t.Fatal(err)
 	}
-	replace := slices.IndexFunc(f.Calls, func(c string) bool { return strings.HasPrefix(c, wpCmd+"search-replace") })
+	replace := slices.IndexFunc(f.Calls, func(c string) bool { return strings.HasPrefix(c, wpReplaceCmd+"search-replace") })
 	if flush := callIndex(f.Calls, wpCmd+"cache flush --skip-plugins --skip-themes"); flush < replace || replace < 0 {
 		t.Errorf("replace %d, flush %d: %v", replace, flush, f.Calls)
 	}

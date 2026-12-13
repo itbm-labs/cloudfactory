@@ -496,9 +496,6 @@ class WebsiteController extends Controller
         // their passwords.
         abort_if($source->databases()->exists() && ! $request->user()->tokenCan('databases:write'), 403,
             'This website has databases. A staging copy needs a token with the scope databases:write.');
-        if ($source->status === WebsiteStatus::Failed) {
-            throw ValidationException::withMessages(['website' => 'This website failed. Repair the website before you make a staging copy.']);
-        }
         $name = 'staging.'.preg_replace('/^www\./', '', $source->name);
         if (! preg_match(self::DOMAIN, $name)) {
             throw ValidationException::withMessages(['name' => "The name {$name} of the staging copy is not a valid domain."]);
@@ -511,16 +508,22 @@ class WebsiteController extends Controller
         if ($source->databases()->whereHas('databaseServer', fn ($q) => $q->where('server_id', '!=', $source->server_id))->exists()) {
             throw ValidationException::withMessages(['website' => 'This website has a database in a database server on a different server. The panel cannot make a staging copy of such a website yet.']);
         }
+        WebsiteCopy::check($source, $request->user(), 'staging copy');
         $proved = DomainController::checkName($this->domains, $name, $source->customer_id, $request);
         $domain = DomainController::newDomain($this->domains, $request, $source->customer_id, $name, DomainKind::Primary, $proved);
-        ['website' => $copy, 'payload' => $payload, 'credentials' => $credentials, 'wordpress' => $wordpress] = WebsiteCopy::make($source, $request->user(), [
-            'name' => $name,
-            'application' => "Staging copy of {$source->name}",
-            'staging_of' => $source->id,
-            // The environment "staging" of the project of the website (docs/projects.md).
-            'project_environment_id' => Projects::environmentForStaging($source),
-        ], $domain);
-        $job = $this->jobs->dispatch($copy->server, AgentAction::CreateWebsite, $payload, "Make staging copy of {$source->name}", $copy);
+        // The copy and its job are made together, so that the source cannot go between them
+        // (WebsiteCopy::copyingFrom).
+        ['website' => $copy, 'credentials' => $credentials, 'wordpress' => $wordpress, 'job' => $job] = DB::transaction(function () use ($source, $request, $name, $domain) {
+            $made = WebsiteCopy::make($source, $request->user(), [
+                'name' => $name,
+                'application' => "Staging copy of {$source->name}",
+                'staging_of' => $source->id,
+                // The environment "staging" of the project of the website (docs/projects.md).
+                'project_environment_id' => Projects::environmentForStaging($source),
+            ], $domain);
+
+            return $made + ['job' => $this->jobs->dispatch($made['website']->server, AgentAction::CreateWebsite, $made['payload'], "Make staging copy of {$source->name}", $made['website'])];
+        });
         // The passwords are in the payload for the agent only. The panel removes them when the job ends.
         Audit::record($request, 'Made staging copy', "{$source->name} → {$name}", $source->customer_id);
 

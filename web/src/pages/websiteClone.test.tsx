@@ -71,6 +71,34 @@ describe("the clone of a website", () => {
     expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
   });
 
+  it("shows why the panel does not remove a website that it copies now, and stays on the page", async () => {
+    const api = await signedIn("owner");
+    const id = website("acme.example.com").id;
+    api.on(`DELETE /websites/${id}`, () => [422, { message: "x", errors: { website: ["The panel makes a staging copy or a clone of this website now. Wait until it is complete."] } }]);
+    render(<MemoryRouter initialEntries={[`/websites/${id}`]}><App /></MemoryRouter>);
+    fireEvent.click(await screen.findByRole("button", { name: "More actions for acme.example.com" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Remove website" }));
+    const confirm = await screen.findByRole("dialog", { name: "Remove acme.example.com?" });
+    fireEvent.change(within(confirm).getByLabelText(/Type/), { target: { value: "acme.example.com" } });
+    fireEvent.click(within(confirm).getByRole("button", { name: "Remove website" }));
+    const error = await screen.findByRole("dialog", { name: "Cannot remove the website" });
+    expect(within(error).getByText(/The panel makes a staging copy or a clone of this website now/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "More actions for acme.example.com" })).toBeTruthy();
+  });
+
+  it("turns the copy actions off while the website starts", async () => {
+    const api = await signedIn("owner");
+    api.change<ApiWebsites>(WEBSITES, (body) => {
+      body.data.find((w) => w.name === "acme.example.com")!.status = "starting";
+    });
+    await refresh();
+    render(<MemoryRouter initialEntries={[`/websites/${website("acme.example.com").id}`]}><App /></MemoryRouter>);
+    fireEvent.click(await screen.findByRole("button", { name: "More actions for acme.example.com" }));
+    for (const name of ["Clone website", "Make staging copy"]) {
+      expect(screen.getByRole("menuitem", { name }).hasAttribute("disabled")).toBe(true);
+    }
+  });
+
   it("lets the owner try again for a clone that the panel made once", async () => {
     const api = await signedIn("owner");
     api.change<ApiWebsites>(WEBSITES, (body) => {

@@ -186,37 +186,24 @@ var wpReplaceOptions = []string{"--all-tables-with-prefix", "--skip-columns=guid
 // wpConstantAddress splits an address in wp-config.php into the scheme, the host and the rest.
 var wpConstantAddress = regexp.MustCompile(`^(https?://)([^/?#]+)(.*)$`)
 
-// wpReplaceHosts replaces the hosts in the addresses of the database with to. "//" keeps
-// http and https. "\/\/" is the same address in JSON, for example in the blocks of the editor.
-// hosts has the longest host first, so that the replace of acme.example does not change
-// acme.example.org before the replace of acme.example.org.
+// wpReplaceHosts replaces the hosts in the addresses of the database with to, in one pass
+// with a regular expression. "//" keeps http and https. "\/\/" is the same address in JSON,
+// for example in the blocks of the editor. The host must end where the name ends: the replace
+// of acme.example does not change acme.example.net, acme.example-cdn.com or the bucket
+// acme.example.s3.amazonaws.com. A plain replace would change them, and when the address of
+// the copy starts with a host, for example acme.example.org and acme.example, it would also
+// change the addresses that it wrote. The replace is the same when the job runs again.
 //
-// A plain replace is fast, because WP-CLI does it in SQL. But when the address of the copy
-// starts with a host, for example acme.example.org and acme.example, the plain replace of
-// the host also changes the addresses that an earlier replace wrote. Then the agent
-// replaces all the hosts in one pass with a regular expression, and the host must end where
-// the name ends. WP-CLI does a replace with a regular expression in PHP, row by row, which
-// is much slower.
+// WP-CLI does a replace with a regular expression in PHP, row by row. That is much slower
+// than a plain replace in SQL, so the command has a long time limit.
 func (d *Deps) wpReplaceHosts(ctx context.Context, site *Site, hosts []string, to string) error {
-	prefix := slices.ContainsFunc(hosts, func(h string) bool { return strings.HasPrefix(to, h) })
-	if !prefix {
-		for _, h := range hosts {
-			for _, slash := range []string{"//", `\/\/`} {
-				args := append([]string{"search-replace", slash + h, slash + to}, wpReplaceOptions...)
-				if _, err := d.wp(ctx, site, "", append(args, wpMaintenance...)...); err != nil {
-					return err
-				}
-			}
-		}
-		return nil
-	}
 	quoted := make([]string, len(hosts))
 	for i, h := range hosts {
 		quoted[i] = regexp.QuoteMeta(h)
 	}
 	pattern := `(//|\\/\\/)(?:` + strings.Join(quoted, "|") + `)(?![A-Za-z0-9-]|\.[A-Za-z0-9])`
 	args := append([]string{"search-replace", pattern, "${1}" + to, "--regex", "--regex-delimiter=~", "--regex-flags=i"}, wpReplaceOptions...)
-	_, err := d.wp(ctx, site, "", append(args, wpMaintenance...)...)
+	_, err := d.wpFor(ctx, site, wpReplaceLimit, "", append(args, wpMaintenance...)...)
 	return err
 }
 
@@ -259,11 +246,13 @@ func (d *Deps) StageWordPress(req *agentv1.StageWordPressRequest) (jobs.Job, err
 				}
 			}
 			hosts = slices.DeleteFunc(hosts, func(h string) bool { return h == to })
-			// The longest host first: acme.example.org before acme.example.
+			// The longest host first in the regular expression: acme.example.org before acme.example.
 			slices.SortFunc(hosts, func(a, b string) int { return cmp.Or(len(b)-len(a), strings.Compare(a, b)) })
 			hosts = slices.Compact(hosts)
-			if err := d.wpReplaceHosts(ctx, site, hosts, to); err != nil {
-				return err
+			if len(hosts) > 0 {
+				if err := d.wpReplaceHosts(ctx, site, hosts, to); err != nil {
+					return err
+				}
 			}
 			// wp-config.php can set the address in WP_HOME and WP_SITEURL.
 			for _, name := range []string{"WP_HOME", "WP_SITEURL"} {
@@ -314,6 +303,7 @@ func (d *Deps) StageWordPress(req *agentv1.StageWordPressRequest) (jobs.Job, err
 	if req.GetClone() {
 		steps = slices.DeleteFunc(steps, func(s jobs.Step) bool { return s.Name == "Hide from search engines" })
 	}
-	return jobs.Job{ID: req.GetJobId(), Key: req.GetWebsiteId(), Steps: steps,
+	// The replace of a large database can take more than an hour.
+	return jobs.Job{ID: req.GetJobId(), Key: req.GetWebsiteId(), Long: true, Steps: steps,
 		Result: func() map[string]any { return map[string]any{"wordpress": inv.result()} }}, nil
 }

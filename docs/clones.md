@@ -68,6 +68,10 @@ As for a new website, the edge proxy serves a new domain only after you prove co
 A subdomain of a verified domain of the customer does not need the proof. For a different
 domain, add the DNS TXT record that the **Domains** tab of the clone shows.
 
+When a website of a different customer has the domain, the panel refuses the clone and shows
+a DNS TXT record. Add the record, and clone the website again. The clone then gets the
+domain, as a new website does.
+
 ## The plan of the clone
 
 Only an administrator, or the reseller of the customer, can give a website a plan that is not
@@ -80,6 +84,10 @@ the plan of the customer. Only an administrator can give a website its own limit
   customer. Else it gets the plan of the customer.
 - When the user is not an administrator, the clone gets the limits of its plan. It keeps only
   the PHP extensions of its source that its plan allows.
+
+The clone is on the server of its source. When the clone gets a different plan, the panel
+refuses the clone if that plan cannot have websites on that server, or if the files of the
+source use more disk than that plan gives. Ask an administrator to make the clone.
 
 ## A clone of a WordPress site
 
@@ -99,6 +107,13 @@ database in `wp-config.php` of the clone.
 When the object cache of the source is on, the clone gets its own Valkey database for the
 object cache. Refer to [wordpress.md](wordpress.md#object-cache).
 
+The panel does not change the domains of a multisite network. The clone of a multisite
+network keeps the domains of its source in the tables `wp_blogs` and `wp_site` and in
+`DOMAIN_CURRENT_SITE`. Change them with WP-CLI.
+
+The replace of the addresses reads each row of the database. For a large database, it can
+take more than an hour.
+
 The agent on the server must have the function `wordpress-clone`. An older agent hides each
 copy of a WordPress site from search engines, so the panel refuses the clone. Update the agent
 of the server first.
@@ -110,9 +125,14 @@ The panel refuses a clone in these conditions:
 - The source is a staging copy, a preview of a pull request or an app website.
 - The source is a private website or a worker. These websites have no domain.
 - The source failed. Repair the source first.
+- The source is not ready: it starts, the panel has not made it yet, or a job of its WordPress
+  site runs. Wait until the source runs.
+- The panel removes the source.
 - The source has a database in a database server on a different server.
 - A database server has no space for the database copies.
 - The plan of the customer allows no more websites.
+- The clone gets a different plan, and that plan cannot have websites on the server of the
+  source, or the files of the source use more disk than that plan gives.
 - The server of the source does not accept new websites. An administrator can still clone
   the website. Refer to [server-groups.md](server-groups.md#stop-new-websites-on-a-server).
 - The API token does not have the scope `databases:write`, and the source has databases. The
@@ -128,5 +148,5 @@ clone, the clone is a usual website. When a later job fails, **Try again** opera
 each website.
 
 The job that makes a clone reads the files and the databases of the source on its server.
-While this job runs, the panel does not move or delete the source. After the job, you can
-delete the source. The clone stays.
+While this job runs, the panel does not move or delete the source. A stack apply with prune
+does not delete it either. After the job, you can delete the source. The clone stays.

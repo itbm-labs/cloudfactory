@@ -9,12 +9,16 @@ use App\Enums\Role;
 use App\Enums\TeamRole;
 use App\Models\AgentJob;
 use App\Models\CronJob;
+use App\Models\Customer;
+use App\Models\Domain;
 use App\Models\Preview;
+use App\Models\ServerGroup;
 use App\Models\Website;
 use App\Models\WebsiteApp;
 use App\Models\WordPressSite;
 use App\Services\JobOutcome;
 use App\Services\WebsiteAccess;
+use App\Services\WebsiteRemoval;
 use App\Services\WebsiteStatic;
 use App\Services\WordPress;
 use Illuminate\Support\Facades\Crypt;
@@ -225,6 +229,74 @@ class WebsiteCloneTest extends TestCase
         $this->assertSame($source->id, Website::findOrFail($job->website_id)->cloned_from);
     }
 
+    public function test_the_panel_copies_only_a_website_that_is_ready(): void
+    {
+        $source = $this->source();
+        $site = $this->withWordPress($source);
+        $refused = function (string $reason) use ($source) {
+            foreach (['clone' => ['name' => 'shop.example'], 'staging' => []] as $action => $body) {
+                $this->assertStringContainsString($reason, $this->postJson("/api/v1/websites/{$source->id}/{$action}", $body)->assertUnprocessable()->json('errors.website.0'));
+            }
+        };
+
+        // The job of the copy reads the files and the databases of the source.
+        $source->update(['status' => 'starting']);
+        $refused('This website is not ready. Wait until it runs');
+        $source->update(['status' => 'running', 'copy_pending' => true]);
+        $refused('This website is not ready. Wait until it runs');
+        $source->update(['copy_pending' => false]);
+        $site->update(['status' => WordPressSite::COPYING]);
+        $refused('WordPress in this website is not ready.');
+        $site->update(['status' => WordPressSite::READY]);
+        $backup = AgentJob::create(['server_id' => $source->server_id, 'website_id' => $source->id, 'customer_id' => $source->customer_id, 'action' => AgentAction::Backup, 'title' => 'Last backup',
+            'payload' => [WebsiteRemoval::AFTER_BACKUP => true], 'steps' => AgentAction::Backup->steps(), 'step' => 0, 'state' => JobState::Running]);
+        $refused('The panel removes this website now.');
+        $backup->update(['state' => JobState::Succeeded]);
+        $this->assertSame(1, Website::count());
+        $this->postJson("/api/v1/websites/{$source->id}/clone", ['name' => 'shop.example'])->assertAccepted();
+    }
+
+    public function test_a_clone_on_a_different_plan_must_fit_its_plan(): void
+    {
+        $source = $this->source();
+        $group = ServerGroup::create(['name' => 'Premium', 'reserved' => true]);
+        $premium = $this->plan(['name' => 'Premium', 'server_group_id' => $group->id]);
+        $source->server->update(['server_group_id' => $group->id]);
+        $source->update(['plan_id' => $premium->id]);
+        $url = "/api/v1/websites/{$source->id}/clone";
+
+        // The clone of the owner gets the plan of the customer, which cannot use the servers of
+        // a reserved group.
+        $this->postJson($url, ['name' => 'shop.example'])
+            ->assertJsonValidationErrors(['website' => 'The plan of the clone cannot have websites on the server of this website. Ask an administrator to make the clone.']);
+        $source->server->update(['server_group_id' => null]);
+        // The files of the source must fit in the disk limit of that plan.
+        $source->update(['usage' => ['diskBytes' => 30 * 1024 ** 3]]);
+        $this->postJson($url, ['name' => 'shop.example'])
+            ->assertJsonValidationErrors(['website' => 'The files of this website use 30.0 GB, and the plan of the clone gives a website 20.0 GB. Ask an administrator to make the clone.']);
+        $this->assertSame(1, Website::count());
+
+        // An administrator gives the clone the plan and the limits of the source.
+        $source->server->update(['server_group_id' => $group->id]);
+        $this->actingWith($this->user());
+        $this->postJson($url, ['name' => 'shop.example'])->assertAccepted()->assertJsonPath('website.planId', $premium->id);
+    }
+
+    public function test_a_clone_takes_a_domain_that_the_customer_proves_as_a_new_website_does(): void
+    {
+        $source = $this->source();
+        $other = $this->website($this->customer(null, ['name' => 'Other Ltd', 'email' => 'it@other.example']), $source->server, $source->image, 'shop.example');
+        $txt = [];
+        $policy = $this->fakeTxt($txt);
+        $url = "/api/v1/websites/{$source->id}/clone";
+        $this->assertStringContainsString('_cloudfactory-challenge.shop.example', $this->postJson($url, ['name' => 'shop.example'])->assertUnprocessable()->json('errors.name.0'));
+
+        $txt['_cloudfactory-challenge.shop.example'] = [$policy->claimToken($source->customer_id, 'shop.example')];
+        $clone = Website::findOrFail($this->postJson($url, ['name' => 'shop.example'])->assertAccepted()->json('website.id'));
+        $this->assertSame([$clone->id], Domain::where('name', 'shop.example')->pluck('website_id')->all());
+        $this->assertStringEndsWith('.invalid', $other->fresh()->name);
+    }
+
     public function test_a_clone_that_the_panel_could_not_make_cannot_be_made_again(): void
     {
         $source = $this->source();
@@ -247,6 +319,8 @@ class WebsiteCloneTest extends TestCase
         $clone->update(['status' => 'failed']);
         $this->getJson("/api/v1/websites/{$clone->id}")->assertJsonPath('data.copyFailed', false);
         $this->postJson("/api/v1/websites/{$clone->id}/retry")->assertAccepted();
+        // That job does not read the source, so the source can go.
+        $this->deleteJson("/api/v1/websites/{$source->id}")->assertAccepted();
     }
 
     public function test_a_preview_of_a_clone_is_not_a_clone(): void

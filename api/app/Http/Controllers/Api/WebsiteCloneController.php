@@ -4,7 +4,6 @@ namespace App\Http\Controllers\Api;
 
 use App\Enums\AgentAction;
 use App\Enums\DomainKind;
-use App\Enums\WebsiteStatus;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\JobResource;
 use App\Http\Resources\WebsiteResource;
@@ -19,6 +18,7 @@ use App\Services\WebsiteCopy;
 use App\Services\WordPress;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -46,9 +46,6 @@ class WebsiteCloneController extends Controller
         $user = $request->user();
         if (! $source->isPublic()) {
             throw ValidationException::withMessages(['website' => 'The panel clones only a website with a domain.']);
-        }
-        if ($source->status === WebsiteStatus::Failed) {
-            throw ValidationException::withMessages(['website' => 'This website failed. Repair the website before you clone it.']);
         }
         if ($source->staging_of) {
             throw ValidationException::withMessages(['website' => 'This website is a staging copy. Clone the live website.']);
@@ -80,22 +77,27 @@ class WebsiteCloneController extends Controller
         if ($source->wordpress()->where('status', WordPressSite::READY)->exists() && ! $source->server->hasAgentFeature(WordPress::CLONE_FEATURE)) {
             throw ValidationException::withMessages(['website' => "The agent on the server {$source->server->name} cannot clone a WordPress site yet. Update the agent of the server, then try again."]);
         }
+        WebsiteCopy::check($source, $user, 'clone');
+        // As for a new website, a customer who proves control of a domain takes it from a
+        // different website (DomainController::checkName). Then the name is free.
+        $proved = DomainController::checkName($this->domains, $name, $source->customer_id, $request);
+        $domain = DomainController::newDomain($this->domains, $request, $source->customer_id, $name, DomainKind::Primary, $proved);
         if (Website::where('name', $name)->exists()) {
             throw ValidationException::withMessages(['name' => 'The name has already been taken.']);
         }
-        $proved = DomainController::checkName($this->domains, $name, $source->customer_id, $request);
-        $domain = DomainController::newDomain($this->domains, $request, $source->customer_id, $name, DomainKind::Primary, $proved);
         // The plugins with the before hook can refuse the new website.
         app(Hooks::class)->check('website.creating', [
             'name' => $name, 'kind' => $source->kind, 'customerId' => $source->customer_id, 'customerName' => $source->customer->name,
             'planId' => WebsiteCopy::plan($source, $user)->id, 'imageId' => $source->image_id, 'serverId' => $source->server_id,
         ], $user);
 
-        ['website' => $clone, 'payload' => $payload, 'credentials' => $credentials, 'wordpress' => $wordpress] = WebsiteCopy::make($source, $user, [
-            'name' => $name,
-            'cloned_from' => $source->id,
-        ], $domain);
-        $job = $this->jobs->dispatch($clone->server, AgentAction::CreateWebsite, $payload, "Clone {$source->name} to {$name}", $clone);
+        // The clone and its job are made together, so that the source cannot go between them
+        // (WebsiteCopy::copyingFrom).
+        ['website' => $clone, 'credentials' => $credentials, 'wordpress' => $wordpress, 'job' => $job] = DB::transaction(function () use ($source, $user, $name, $domain) {
+            $made = WebsiteCopy::make($source, $user, ['name' => $name, 'cloned_from' => $source->id], $domain);
+
+            return $made + ['job' => $this->jobs->dispatch($made['website']->server, AgentAction::CreateWebsite, $made['payload'], "Clone {$source->name} to {$name}", $made['website'])];
+        });
         // A DNS zone of the customer with the name in it gets the address records of the clone.
         app(Zones::class)->websiteDomainAdded($clone, $name);
         // The passwords are in the payload for the agent only. The panel removes them when the job ends.

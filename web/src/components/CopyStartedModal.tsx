@@ -35,7 +35,8 @@ function subscribe(listener: () => void) {
 
 /** Shows the passwords of a new staging copy or clone. */
 export function showCopyStarted(copy: CopyStarted | null) {
-  current = copy;
+  // With no layout, for example after sign out, nobody can see the passwords: drop them.
+  current = listeners.size > 0 ? copy : null;
   notify();
 }
 

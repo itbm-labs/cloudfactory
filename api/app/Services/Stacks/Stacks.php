@@ -43,6 +43,7 @@ use App\Services\Plugins\Hooks;
 use App\Services\Previews;
 use App\Services\Projects\Projects;
 use App\Services\Projects\Variables;
+use App\Services\WebsiteCopy;
 use App\Services\WebsiteRemoval;
 use App\Validation\Input;
 use App\Validation\InputRules;
@@ -630,6 +631,10 @@ final class Stacks
         }
         if ($resource instanceof Website && $resource->status === WebsiteStatus::Moving) {
             $errors->add($path, "The website {$resource->name} moves to a different server now. Try again when the move is complete.");
+        }
+        // The job that makes a staging copy or a clone reads the files and the databases of the website.
+        if ($resource instanceof Website && WebsiteCopy::copyingFrom($resource)) {
+            $errors->add($path, "The panel makes a staging copy or a clone of the website {$resource->name} now. Try again when it is complete.");
         }
         // The removal of a network removes all its members from it. A person or a different
         // stack can add members to a network that the stack made: prune does not remove them.

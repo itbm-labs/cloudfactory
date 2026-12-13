@@ -64,6 +64,8 @@ export function WebsiteMenu({ website, bordered = false }: { website: Website; b
   // A website that moves accepts no change until the move is complete.
   const moving = website.status === "moving";
   const busy = website.status === "starting" || website.status === "stopping" || moving;
+  // The panel copies a website only when it runs or is stopped (WebsiteCopy::check).
+  const notReady = moving || website.status === "starting" || website.status === "failed";
 
   return (
     <div className="menu" ref={ref}>
@@ -89,8 +91,8 @@ export function WebsiteMenu({ website, bordered = false }: { website: Website; b
             // The API shows the passwords of the new database users once.
             if (credentials?.length) showCopyStarted({ websiteId, name, source: website.name, credentials, wordpress });
             else navigate(`/websites/${websiteId}`);
-          }), !!website.stagingOf || moving)}
-          {!limited && website.kind === "public" && item("Clone website", () => setConfirm("clone"), !!website.stagingOf || !!website.previewOf || website.status === "failed" || moving)}
+          }), !!website.stagingOf || notReady)}
+          {!limited && website.kind === "public" && item("Clone website", () => setConfirm("clone"), !!website.stagingOf || !!website.previewOf || notReady)}
           {admin && item("Move to a different server", () => setConfirm("move"), website.status !== "running" && website.status !== "stopped")}
           {item("Remove website", () => setConfirm("delete"), moving, true)}
         </ul>
@@ -134,9 +136,12 @@ export function WebsiteMenu({ website, bordered = false }: { website: Website; b
                 disabled={typed !== website.name}
                 onClick={() => {
                   setConfirm(null);
-                  // A failed job shows in the notifications.
-                  attempt("Cannot remove the website", () => deleteWebsite(website.id));
-                  navigate("/websites");
+                  // A failed job shows in the notifications. A refusal shows here, so the page
+                  // changes only after the panel accepts the removal.
+                  attempt("Cannot remove the website", async () => {
+                    await deleteWebsite(website.id);
+                    navigate("/websites");
+                  });
                 }}
               >
                 Remove website

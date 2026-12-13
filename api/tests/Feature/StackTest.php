@@ -967,6 +967,22 @@ class StackTest extends TestCase
         $this->assertNotNull($new->fresh());
     }
 
+    public function test_prune_keeps_a_website_while_the_panel_copies_it(): void
+    {
+        $this->owner($this->acme);
+        $this->apply(self::blog())->assertStatus(202);
+        $blog = $this->member($this->acme, 'website', 'blog');
+        // The job that makes a clone of the website reads its files and its databases.
+        $clone = $this->website($this->acme, $this->web, $this->php, 'shop.example', ['cloned_from' => $blog->id, 'copy_pending' => true, 'status' => 'starting']);
+        AgentJob::create(['server_id' => $this->web->id, 'website_id' => $clone->id, 'customer_id' => $this->acme->id, 'action' => AgentAction::CreateWebsite, 'title' => 'Clone',
+            'payload' => [], 'steps' => AgentAction::CreateWebsite->steps(), 'step' => 0, 'state' => JobState::Running]);
+
+        $file = ['websites' => ['news' => ['kind' => 'public', 'domain' => 'news.example.com', 'runtime' => ['family' => 'frankenphp', 'version' => '8.4']]]];
+        $this->apply($file, ['prune' => true])->assertStatus(422)
+            ->assertJsonValidationErrors(['websites.blog' => 'The panel makes a staging copy or a clone of the website blog.example.com now. Try again when it is complete.']);
+        $this->assertNotNull($blog->fresh());
+    }
+
     public function test_a_failed_member_is_made_again_and_a_member_removed_by_hand_is_added_again(): void
     {
         $this->owner($this->acme);

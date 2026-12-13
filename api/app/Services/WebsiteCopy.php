@@ -10,12 +10,16 @@ use App\Models\AgentJob;
 use App\Models\Database;
 use App\Models\DatabaseServer;
 use App\Models\Plan;
+use App\Models\Server;
 use App\Models\User;
 use App\Models\Website;
+use App\Models\WordPressSite;
 use App\Plans\PlanAccess;
 use App\Services\Secrets\Secrets;
 use App\Validation\Input;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Number;
+use Illuminate\Validation\ValidationException;
 
 /**
  * A new website with a copy of a source website, on the server of the source: a staging copy
@@ -40,7 +44,50 @@ final class WebsiteCopy
      * copy gets its own address when it joins a network.
      */
     private const NOT_COPIED = ['usage', 'managed_by_terraform', 'sftp_enabled', 'sftp_keys', 'sftp_shell', 'bandwidth_month', 'bandwidth_bytes', 'bandwidth_blocked', 'limits_not_applied',
-        'stopped_by_suspension', 'sftp_closed_by_suspension', 'previous_image_id', 'previous_image_tag', 'mesh_address', 'staging_of', 'cloned_from'];
+        'stopped_by_suspension', 'sftp_closed_by_suspension', 'previous_image_id', 'previous_image_tag', 'mesh_address', 'staging_of', 'cloned_from', 'copy_pending'];
+
+    /**
+     * Refuses a copy that the panel cannot make now. The caller runs this before it takes a
+     * domain from a different website (DomainController::checkName).
+     *
+     * @throws ValidationException
+     */
+    public static function check(Website $source, User $user, string $what): void
+    {
+        if ($source->status === WebsiteStatus::Failed) {
+            throw ValidationException::withMessages(['website' => "This website failed. Repair the website before you make a {$what}."]);
+        }
+        // The job of the copy reads the files and the databases of the source. They are not
+        // complete while the panel makes the source: a new website, a copy, or a website that
+        // the panel makes again.
+        if ($source->status === WebsiteStatus::Starting || $source->copy_pending) {
+            throw ValidationException::withMessages(['website' => "This website is not ready. Wait until it runs, then make the {$what}."]);
+        }
+        if ($source->wordpress()->whereIn('status', [WordPressSite::INSTALLING, WordPressSite::CHECKING, WordPressSite::COPYING])->exists()) {
+            throw ValidationException::withMessages(['website' => "WordPress in this website is not ready. Wait until its job is complete, then make the {$what}."]);
+        }
+        if (WebsiteRemoval::running($source)) {
+            throw ValidationException::withMessages(['website' => "The panel removes this website now. You cannot make a {$what} of it."]);
+        }
+        $plan = self::planOf($source, $user);
+        // The copy is on the server of its source. A different plan must be able to use that
+        // server (docs/server-groups.md).
+        if (! $user->isAdministrator() && $plan['plan_id'] !== $source->plan_id) {
+            $groupId = Plan::findOrFail($plan['plan_id'])->placementGroupId();
+            $server = Server::whereKey($source->server_id);
+            if (! ($groupId ? $server->where('server_group_id', $groupId) : Placement::outsideReservedGroups($server))->exists()) {
+                throw ValidationException::withMessages(['website' => "The plan of the {$what} cannot have websites on the server of this website. Ask an administrator to make the {$what}."]);
+            }
+        }
+        // The files of the source must fit in the disk limit of the plan of the copy. An
+        // administrator gives the copy the limits of the source.
+        $used = (int) ($source->usage['diskBytes'] ?? 0);
+        $limit = (int) ($plan['limits']['diskBytes'] ?? 0);
+        if (! $user->isAdministrator() && $limit > 0 && $used > $limit) {
+            throw ValidationException::withMessages(['website' => sprintf('The files of this website use %s, and the plan of the %s gives a website %s. Ask an administrator to make the %s.',
+                Number::fileSize($used, 1), $what, Number::fileSize($limit, 1), $what)]);
+        }
+    }
 
     /**
      * Makes the copy, its domain, its variables, its cron jobs, its databases and its WordPress
@@ -69,6 +116,8 @@ final class WebsiteCopy
                 'visitor_stats' => false,
                 'managed_by_terraform' => false,
                 'edge' => self::edgeOf($source),
+                // The panel can make the copy again only after its first job succeeded.
+                'copy_pending' => true,
                 ...$attributes,
             ])->save();
             $copy->domains()->create($domain);
@@ -139,12 +188,12 @@ final class WebsiteCopy
     /**
      * True while the panel has not made the copy: its first job copies the files and the
      * databases, with passwords that the panel does not keep. Such a copy cannot be made again.
-     * A copy that the panel made is a usual website, also when a later job fails.
+     * A copy that the panel made is a usual website, also when a later job fails. The column
+     * "copy_pending" keeps this: the jobs of a server go with the server.
      */
     public static function pending(Website $website): bool
     {
-        return ($website->staging_of || $website->cloned_from)
-            && ! AgentJob::where(['website_id' => $website->id, 'action' => AgentAction::CreateWebsite->value, 'state' => JobState::Succeeded->value])->exists();
+        return (bool) $website->copy_pending;
     }
 
     /**
@@ -153,7 +202,9 @@ final class WebsiteCopy
      */
     public static function copyingFrom(Website $website): bool
     {
-        $copies = Website::where(fn ($q) => $q->where('staging_of', $website->id)->orWhere('cloned_from', $website->id))->select('id');
+        // A copy that the panel made sends CreateWebsite again with no copy of the source, for
+        // example to try again or to recover its server.
+        $copies = Website::where(fn ($q) => $q->where('staging_of', $website->id)->orWhere('cloned_from', $website->id))->where('copy_pending', true)->select('id');
 
         return AgentJob::whereIn('website_id', $copies)->where('action', AgentAction::CreateWebsite->value)
             ->whereIn('state', [JobState::Queued->value, JobState::Running->value])->exists();

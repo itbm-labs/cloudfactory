@@ -2399,15 +2399,15 @@ the copy never connects to the live database.
 When the copy runs, the panel sends the job `StageWordPress`:
 
 1. **Replace the site address.** The agent reads the options `home` and `siteurl` in the
-   database copy. For each host of the live site, the longest host first, it runs
-   `wp search-replace //<live host> //<copy host>` on all the tables with the table prefix,
-   apart from the column `guid`. It does this again with `\/\/`, for the addresses in JSON.
-   When the copy host starts with a live host, for example `acme.example.org` and
-   `acme.example`, a second plain replace changes the addresses that the first replace wrote.
-   Then the agent runs one `wp search-replace --regex` for all the hosts, and a host must end
-   where the name ends. WP-CLI does this replace in PHP, row by row, so it is slower. When
-   `wp-config.php` sets `WP_HOME` or `WP_SITEURL` to a live address, the agent changes the
-   constant.
+   database copy. It runs one `wp search-replace --regex` for all the hosts of the live site
+   on all the tables with the table prefix, apart from the column `guid`. The expression
+   finds each host after `//`, or after `\/\/` for the addresses in JSON. The host must end
+   where the name ends, so the replace of `acme.example` does not change `acme.example.net`
+   or `acme.example.org`, also when the copy is `acme.example.org`. The replace is the same
+   when the job runs again. WP-CLI does this replace in PHP, row by row, so it can take more
+   than an hour for a large database: the command has a limit of 150 minutes, and the job is
+   long. When `wp-config.php` sets `WP_HOME` or `WP_SITEURL` to a live address, the agent
+   changes the constant. The agent does not change the domains of a multisite network.
 2. **Hide from search engines.** `wp option update blog_public 0`. The agent also sets the
    constant `WP_ENVIRONMENT_TYPE` to `staging`, so that plugins can see that the site is a
    copy.
@@ -2430,9 +2430,17 @@ the customer, and only an administrator gives limits. Else the copy gets the pla
 customer with its limits, as a new website does.
 
 Until its job `CreateWebsite` succeeds, a staging copy or a clone cannot be made again: that
-job has the passwords of the database copies, which the panel does not keep. The field
-`copyFailed` of the website tells the web panel. After that job, the copy is a usual website.
-While that job runs, the panel does not delete or move the source.
+job has the passwords of the database copies, which the panel does not keep. The column
+`copy_pending` of the website keeps this state, because the jobs of a server go with the
+server. The field `copyFailed` of the website tells the web panel. After that job, the copy
+is a usual website. While that job runs, the panel does not delete the source (also with a
+stack prune) or move it. The copy and its job are made in one transaction.
+
+`WebsiteCopy::check` refuses a copy of a source that is not ready: a source that starts, a
+copy that the panel has not made, a WordPress site with a job, or a source that the panel
+removes. It also refuses a copy whose plan cannot use the server of the source, and, for a
+user who is not an administrator, a source whose files use more disk than the plan of the
+copy gives.
 
 ### WordPress tools
 
