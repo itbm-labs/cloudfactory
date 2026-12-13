@@ -29,6 +29,9 @@ import (
 //	storage/<id>/disk.img    the disk image (ext4), only with no user quotas.
 //	storage/<id>/config      s3.json, the S3 identities. Root owns the directory and the file,
 //	                         and only the group of the user can read them.
+//	storage/<id>/config/cf-agent.json
+//	                         the key of the identity of the agent (storagebucketconfig.go).
+//	                         Only root can read it.
 //	homes/s3-<id>            the home directory of the Unix user, with its Podman storage.
 
 // The names of the operations of the root helper.
@@ -38,7 +41,9 @@ const (
 	opStorageStop   = "storage.stop"
 	opStorageRemove = "storage.remove"
 	opStorageBucket = "storage.bucket"
-	opStorageKeys   = "storage.keys"
+	// opStorageBucketConfig sets the public access block and the CORS rule of a bucket.
+	opStorageBucketConfig = "storage.bucket.config"
+	opStorageKeys         = "storage.keys"
 )
 
 // storageIn is the input of the operations of a storage instance.
@@ -50,12 +55,6 @@ type storageIn struct {
 
 // storageImageName is the name of the SeaweedFS image of the agent (images/seaweedfs).
 const storageImageName = "seaweedfs"
-
-// storageEmptyIdentities is the identity file of a new storage instance: no key. SeaweedFS
-// 4.55 refuses each request when it starts with an identity file that has no identity, also a
-// request with no signature (the start of NewIdentityAccessManagement in
-// weed/s3api/auth_credentials.go).
-var storageEmptyIdentities = storageIdentities(nil)
 
 func (d *Deps) storageRootOps() map[string]gate.Handler {
 	return map[string]gate.Handler{
@@ -87,14 +86,20 @@ func (d *Deps) storageRootOps() map[string]gate.Handler {
 			}
 			return d.storageBucket(ctx, in.ID, in.Bucket, in.Delete)
 		}),
+		opStorageBucketConfig: none(func(ctx context.Context, in storageBucketConfigIn) error {
+			if err := checkStorageBucketConfig(in); err != nil {
+				return err
+			}
+			return d.configureStorageBucket(ctx, in)
+		}),
 		opStorageKeys: none(func(ctx context.Context, in storageKeysIn) error {
 			if err := checkStorageIn(storageIn{ID: in.ID}, false); err != nil {
 				return err
 			}
-			if err := checkStorageKeys(in.Keys); err != nil {
+			if err := checkStorageKeys(in.Keys, in.Panel); err != nil {
 				return err
 			}
-			return d.setStorageKeys(ctx, in.ID, in.Keys)
+			return d.setStorageKeys(ctx, in.ID, in.Keys, in.Panel)
 		}),
 	}
 }
@@ -181,7 +186,14 @@ func (d *Deps) prepareStorage(ctx context.Context, key string, r StorageRecord) 
 	if err := d.makeDataDir(ctx, d.storageDataDir(key), account); err != nil {
 		return err
 	}
-	if _, err := d.writeStorageIdentities(ctx, key, storageEmptyIdentities, false); err != nil {
+	// The first identity file has only the identity of the agent: no key. The agent can thus
+	// configure a bucket before the first job of the keys. SeaweedFS refuses each request with
+	// no signature (the start of NewIdentityAccessManagement in weed/s3api/auth_credentials.go).
+	agent, err := d.ensureStorageAgentKey(ctx, key)
+	if err != nil {
+		return err
+	}
+	if _, err := d.writeStorageIdentities(ctx, key, storageIdentities(agent, nil, nil), false); err != nil {
 		return err
 	}
 	image := d.storageImage()

@@ -32,6 +32,10 @@ return new class extends Migration
             // WordPress tools use them (WordPressTools). Null is not known.
             $table->json('users')->nullable();
             $table->boolean('debug')->nullable();
+            // The object cache (WordPressObjectCache): true when it is on, and its Valkey
+            // database from the request to turn it on until it is off.
+            $table->boolean('object_cache')->default(false);
+            $table->foreignUlid('object_cache_database_id')->nullable()->constrained('databases')->nullOnDelete();
             $table->string('site_url', 300)->nullable();
             $table->string('admin_user', 60)->nullable();
             $table->timestamp('checked_at')->nullable();

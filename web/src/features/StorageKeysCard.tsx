@@ -1,5 +1,7 @@
 import { useState } from "react";
+import { Link } from "react-router-dom";
 import { useAction, useStore } from "../api/hooks";
+import { suspendedBy } from "../api/customerTree";
 import { contextCustomers, inContext } from "../api/selectors";
 import type { ApiError } from "../api/store";
 import {
@@ -56,13 +58,14 @@ export function StorageKeysCard({ keys, buckets, loading, error, onChange }: {
   const shown = keys.filter((k) => inContext(state, k.customerId));
   const customers = contextCustomers(state);
   const customer = (id: string) => state.customers.find((c) => c.id === id);
+  const websiteName = (id: string) => state.websites.find((w) => w.id === id)?.name;
   const showCustomer = customers.length > 1 || shown.some((k) => k.customerId !== customers[0]?.id);
 
   return (
     <Card title="Keys">
       <div className="card-body" style={{ paddingBottom: 12 }}>
         <p className="muted">
-          A key gives websites access to buckets. The S3 client of a website needs the endpoint, the region, the access key and the secret key. Read access lets the client read and list the objects. Read and write access also lets it add, change, tag and remove objects. A key cannot make or remove buckets, or change their access rules.
+          A key gives websites access to buckets. The S3 client of a website needs the endpoint, the region, the access key and the secret key. Read access lets the client read and list the objects. Read and write access also lets it add, change, tag and remove objects. A key cannot make or remove buckets, and it cannot make objects public.
         </p>
         <FormError error={remove.error ?? retry.error} />
       </div>
@@ -94,6 +97,7 @@ export function StorageKeysCard({ keys, buckets, loading, error, onChange }: {
                   <td>
                     <span className="cell-title">{k.name}</span>
                     {showCustomer && <span className="cell-sub">{customer(k.customerId)?.name ?? "Removed customer"}</span>}
+                    {k.websiteId && <span className="cell-sub">{websiteName(k.websiteId) ? <>Key of <Link to={`/websites/${k.websiteId}/storage`}>{websiteName(k.websiteId)}</Link></> : "Key of a website"}</span>}
                   </td>
                   <td><code className="nowrap">{k.accessKey}</code></td>
                   <td>
@@ -107,11 +111,12 @@ export function StorageKeysCard({ keys, buckets, loading, error, onChange }: {
                     {failed && <JobError job={failed} />}
                   </td>
                   <td className="cell-actions">
-                    {(k.status !== "removing" || removeAgain) && (
+                    {/* The Storage tab of its website changes and removes the key of a website. */}
+                    {(k.status !== "removing" || removeAgain) && (!k.websiteId || k.status === "failed") && (
                       <RowMenu label={`Actions for the key ${k.name}`} actions={[
                         ...(k.status === "failed" ? [{ label: "Try again", onSelect: () => void retry.run(k.id).then(onChange) }] : []),
-                        ...(k.status !== "removing" ? [{ label: "Change", onSelect: () => setEditing(k) }] : []),
-                        { label: "Remove", danger: true, onSelect: () => setRemoving(k) },
+                        ...(k.status !== "removing" && !k.websiteId ? [{ label: "Change", onSelect: () => setEditing(k) }] : []),
+                        ...(!k.websiteId ? [{ label: "Remove", danger: true, onSelect: () => setRemoving(k) }] : []),
                       ]} />
                     )}
                   </td>
@@ -188,7 +193,7 @@ function GrantsEditor({ buckets, grants, onChange, errors }: { buckets: StorageB
 export function NewKeyDialog({ buckets, instances, onClose }: { buckets: StorageBucket[]; instances: StorageInstance[]; onClose: (made: boolean) => void }) {
   const state = useStore();
   const usable = instances.filter((i) => i.status === "starting" || i.status === "running");
-  const customers = contextCustomers(state).filter((c) => !c.suspended);
+  const customers = contextCustomers(state).filter((c) => !suspendedBy(state, c));
   const first = (customerId: string) => usable.find((i) => i.customerId === customerId)?.id ?? "";
   // The customer of the context, when it has S3 storage. Else the first customer with S3 storage.
   const start = customers.find((c) => c.id === state.session.contextId && first(c.id)) ?? customers.find((c) => first(c.id)) ?? customers[0];

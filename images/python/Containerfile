@@ -15,9 +15,10 @@ FROM docker.io/library/python:${PYTHON_VERSION}-slim-trixie
 ARG DEBIAN_FRONTEND=noninteractive
 # Deploys from Git: the agent gets the code and runs the build commands in a container of this
 # image, so the image has Git and an SSH client. A package with no wheel for this Python
-# version builds its C code, which needs a C compiler.
+# version builds its C code, which needs a C compiler. The SSH shell runs rsync and the SFTP
+# server of OpenSSH in the container of the website (docs/security.md#the-ssh-shell).
 RUN apt-get update \
- && apt-get install -y --no-install-recommends git openssh-client ca-certificates gcc libc6-dev pkg-config \
+ && apt-get install -y --no-install-recommends git openssh-client openssh-sftp-server rsync ca-certificates gcc libc6-dev pkg-config \
  && rm -rf /var/lib/apt/lists/*
 # CVE scan, finding 3: take the Debian security fixes that are newer than the base image. The
 # release workflow gives CF_REFRESH a new value for each build, so this step never comes from

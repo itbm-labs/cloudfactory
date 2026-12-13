@@ -129,7 +129,8 @@ final class PlanFeatures
     /**
      * Refuses a request when a plan of the website or of the customer does not allow the switch
      * (plansOf). The switches of a website use the plan of the website. The switches of a
-     * customer, for example "email", use the plan of the customer.
+     * customer, for example "email", use the plan of the customer. The message names only the
+     * resellers that the reader knows (ProviderNames).
      *
      * @throws ValidationException
      */
@@ -137,12 +138,24 @@ final class PlanFeatures
     {
         $feature = self::get($key);
         $noun = $feature instanceof PlanSwitch ? $feature->noun() : $feature->label();
-        foreach (self::plansOf($subject, $plan) as $i => $each) {
-            if (! $each->allows($key)) {
-                throw ValidationException::withMessages(['plan' => $i === 0
-                    ? "The {$each->name} plan does not include {$noun}. Ask your provider for a different plan."
-                    : "The plan of the reseller does not include {$noun}. Ask your provider."]);
+        $customer = $subject instanceof Website ? $subject->customer : $subject;
+        $first = $plan ?? $subject->plan;
+        if ($first !== null && ! $first->allows($key)) {
+            throw ValidationException::withMessages(['plan' => "The {$first->name} plan does not include {$noun}. ".($customer ? ProviderNames::askForPlan($customer) : 'Ask your provider for a different plan.')]);
+        }
+        if ($customer?->reseller_id === null) {
+            return;
+        }
+        // The plan of each reseller above the customer, nearest first (plansOf).
+        foreach ($customer->ancestors()->load('plan') as $reseller) {
+            if ($reseller->plan === null || $reseller->plan->allows($key)) {
+                continue;
             }
+            throw ValidationException::withMessages(['plan' => match (true) {
+                ProviderNames::isOwn($customer, $reseller) => "Your {$reseller->plan->name} plan does not include {$noun}. Ask your provider for a different plan.",
+                ProviderNames::knows($customer, $reseller) => "The plan of {$reseller->name} does not include {$noun}.",
+                default => ProviderNames::provider($customer)." cannot give {$noun} now.",
+            }]);
         }
     }
 

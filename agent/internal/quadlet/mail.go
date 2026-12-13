@@ -31,6 +31,11 @@ const (
 	// WebmailPort is the port of the webmail on ServiceAddress. Only root and the edge proxy
 	// can connect to it.
 	WebmailPort = 19027
+	// MailScanPort is the port of the virus scanner (clamav-milter) on ServiceAddress, and its
+	// port in the container. Only root and the mail server can connect to it. The firewall
+	// rules of the mail server also refuse the edge proxy, which can connect to the other
+	// ports on ServiceAddress.
+	MailScanPort = 19028
 	// WebmailContainerUser is the user "nextjs" of the webmail image, and WebmailContainerGroup
 	// its group. The build of the image checks the IDs.
 	WebmailContainerUser  = "1001"

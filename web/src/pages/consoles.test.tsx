@@ -175,7 +175,7 @@ describe("the account page (audit item U1)", () => {
 
   it("shows a reseller its own account, with the number of its customers", async () => {
     await open("reseller", "/account");
-    expect(screen.getByRole("main").textContent).toContain("You have 2 customers.");
+    expect(screen.getByRole("main").textContent).toContain("You have 4 customers.");
   });
 });
 

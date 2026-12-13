@@ -22,6 +22,9 @@ const EXAMPLES = ["php artisan migrate --force", "composer install --no-dev", "w
 export function CommandResult({ command: c }: { command: WebsiteCommand }) {
   // The output of the terminal is in the recording of the session.
   if (c.source === "terminal") return <Status tone="neutral">In the terminal</Status>;
+  // The panel does not get the output of an SSH command. The first command of a session with
+  // no shell gets the exit code of the session when the session ends.
+  if (c.source === "ssh") return c.exitCode === null ? <Status tone="neutral">Over SSH</Status> : <Status tone={c.exitCode === 0 ? "success" : "danger"}>Over SSH, exit code {c.exitCode}</Status>;
   if (c.state === "running") return <Status tone="info">Running</Status>;
   if (c.state === "failed") return <Status tone="danger">Did not start</Status>;
   if (c.timedOut) return <Status tone="warning">Stopped at the time limit</Status>;
@@ -38,8 +41,28 @@ function between(from: string | null, to: string | null): string | null {
   return `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ""}`;
 }
 
-/** The time from the start to the end of a command. A command of the terminal has none. */
-const duration = (c: WebsiteCommand) => (c.source === "terminal" ? null : between(c.startedAt, c.finishedAt));
+/** The time from the start to the end of a command. A command of the terminal or of SSH has none. */
+const duration = (c: WebsiteCommand) => (c.source === "terminal" || c.source === "ssh" ? null : between(c.startedAt, c.finishedAt));
+
+/** The kinds of an SSH session (TerminalSession.mode). The mode "exec" is a command or a shell with no terminal. */
+const SSH_MODES: Record<NonNullable<TerminalSession["mode"]>, string> = {
+  shell: "Shell",
+  command: "Command",
+  exec: "No terminal",
+  sftp: "SFTP",
+};
+
+/** The kind of a session: the web terminal, or SSH with its mode. */
+function SessionKind({ session: s }: { session: TerminalSession }) {
+  if (s.kind === "web") return <>Web terminal</>;
+  return <><span className="badge badge-info">SSH</span>{s.mode && <span className="cell-sub">{SSH_MODES[s.mode]}</span>}</>;
+}
+
+/** The end of a session: the reason, and the exit code of an SSH session that ran a command. */
+function sessionEnd(s: TerminalSession): string | null {
+  const code = s.kind === "ssh" && (s.mode === "command" || s.mode === "exec") && s.exitCode !== null ? `Exit code ${s.exitCode}.` : null;
+  return [s.endReason, code].filter(Boolean).join(" ") || null;
+}
 
 /** The state of a session of the terminal, as a status with a text label. */
 function SessionState({ session: s }: { session: TerminalSession }) {
@@ -55,7 +78,8 @@ const when = (iso: string) => `${shortDate(iso)}, ${clockTime(iso)}`;
  * The web terminal, Run a command and the command log (FR-802). A user opens a shell in the
  * container of the website, or runs one command line without a terminal. The panel records each
  * command: who ran it, when, from which address, and the result. Each session of the terminal has
- * a recording of its output.
+ * a recording of its output. The command log and the list of the sessions also have the SSH
+ * sessions (docs/security.md#the-ssh-shell).
  */
 export function CommandsTab({ website }: { website: Website }) {
   const state = useStore();
@@ -158,7 +182,7 @@ export function CommandsTab({ website }: { website: Website }) {
                   <td><code style={{ wordBreak: "break-all" }}>{c.command}</code></td>
                   <td className="nowrap"><CommandResult command={c} />{duration(c) && <span className="cell-sub">{duration(c)}</span>}</td>
                   <td style={{ textAlign: "right" }}>
-                    {c.source === "terminal" && c.sessionId
+                    {c.source !== "run" && c.sessionId
                       ? <button type="button" className="btn btn-sm" onClick={() => setSession(c.sessionId)}>Show session<span className="visually-hidden"> of {c.command}</span></button>
                       : <button type="button" className="btn btn-sm" onClick={() => setShown(c.id)}>Show output<span className="visually-hidden"> of {c.command}</span></button>}
                   </td>
@@ -180,29 +204,30 @@ export function CommandsTab({ website }: { website: Website }) {
         )}
       </Card>
 
-      <Card title="Terminal sessions">
+      <Card title="Terminal and SSH sessions">
         {sessions.error && <div className="card-body" style={{ paddingBottom: 0 }}><FormError error={sessions.error} /></div>}
         <TableWrap>
           <table aria-busy={sessions.loading}>
-            <thead><tr><th scope="col">Opened</th><th scope="col">Person or token</th><th scope="col">State</th><th scope="col">Commands</th><th scope="col"><span className="visually-hidden">Actions</span></th></tr></thead>
+            <thead><tr><th scope="col">Opened</th><th scope="col">Kind</th><th scope="col">Person or token</th><th scope="col">State</th><th scope="col">Commands</th><th scope="col"><span className="visually-hidden">Actions</span></th></tr></thead>
             <tbody>
               {(sessions.data?.data ?? []).map((s) => (
                 <tr key={s.id}>
                   <td className="nowrap">{when(s.createdAt)}<span className="cell-sub">{relativeTime(s.createdAt)}</span></td>
+                  <td className="nowrap"><SessionKind session={s} /></td>
                   <td>{s.actor}{s.ip && <span className="cell-sub mono">{s.ip}</span>}</td>
-                  <td><SessionState session={s} />{s.endReason && <span className="cell-sub">{s.endReason}</span>}</td>
+                  <td><SessionState session={s} />{sessionEnd(s) && <span className="cell-sub">{sessionEnd(s)}</span>}</td>
                   <td>{s.commandCount}{between(s.startedAt, s.endedAt) && <span className="cell-sub">{between(s.startedAt, s.endedAt)}</span>}</td>
                   <td style={{ textAlign: "right" }}>
                     <button type="button" className="btn btn-sm" onClick={() => setSession(s.id)}>Show session<span className="visually-hidden"> of {when(s.createdAt)}</span></button>
                   </td>
                 </tr>
               ))}
-              {(sessions.data?.data ?? []).length === 0 && <tr><td colSpan={5} className="muted">{sessions.loading ? "Loading…" : "No one opened the terminal yet."}</td></tr>}
+              {(sessions.data?.data ?? []).length === 0 && <tr><td colSpan={6} className="muted">{sessions.loading ? "Loading…" : "No one opened the terminal or an SSH session yet."}</td></tr>}
             </tbody>
           </table>
         </TableWrap>
         {sessions.data && sessions.data.meta.lastPage > 1 && (
-          <nav className="pager" aria-label="Pages of the terminal sessions">
+          <nav className="pager" aria-label="Pages of the sessions">
             <span className="muted" role="status">{sessions.data.meta.total} sessions</span>
             <span className="pager-buttons">
               <button type="button" className="btn btn-sm" disabled={sessionPage <= 1} onClick={() => setSessionPage(sessionPage - 1)}>Newer</button>
@@ -219,7 +244,7 @@ export function CommandsTab({ website }: { website: Website }) {
   );
 }
 
-/** A session of the terminal: who opened it, its commands and the recording of its output. */
+/** A session of the terminal or of SSH: who opened it, its commands and the recording of its output. */
 function SessionView({ websiteId, sessionId, onClose }: { websiteId: string; sessionId: string; onClose: () => void }) {
   const loaded = useLoad(async () => {
     const s = await readTerminalSession(websiteId, sessionId);
@@ -240,7 +265,7 @@ function SessionView({ websiteId, sessionId, onClose }: { websiteId: string; ses
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
   return (
-    <Modal wide title="Terminal session" onClose={onClose} footer={
+    <Modal wide title={d?.session.kind === "ssh" ? "SSH session" : "Terminal session"} onClose={onClose} footer={
       <>
         {d?.recording && <button type="button" className="btn" onClick={download}>Download the recording</button>}
         <button type="button" className="btn btn-primary" onClick={onClose}>Close</button>
@@ -251,6 +276,7 @@ function SessionView({ websiteId, sessionId, onClose }: { websiteId: string; ses
         <>
           <table className="kv" style={{ marginBottom: 14 }}>
             <tbody>
+              <tr><th scope="row">Kind</th><td><SessionKind session={d.session} /></td></tr>
               <tr><th scope="row">State</th><td><SessionState session={d.session} />{d.session.endReason && <span className="cell-sub">{d.session.endReason}{d.session.exitCode !== null ? ` Exit code ${d.session.exitCode}.` : ""}</span>}</td></tr>
               <tr><th scope="row">By</th><td>{d.session.actor}{d.session.ip && <span className="cell-sub mono">{d.session.ip}</span>}</td></tr>
               <tr><th scope="row">Opened</th><td>{when(d.session.createdAt)}{between(d.session.startedAt, d.session.endedAt) && <span className="cell-sub">Open for {between(d.session.startedAt, d.session.endedAt)}</span>}</td></tr>
@@ -268,11 +294,17 @@ function SessionView({ websiteId, sessionId, onClose }: { websiteId: string; ses
               {d.session.recordingCut && <p className="muted small" style={{ marginBottom: 8 }}>The recording stopped at 1 MiB. The command log has all the commands.</p>}
               <RecordingView text={d.recording} label="Output of the session" />
             </>
-          ) : <p className="muted">{d.session.state === "open" || d.session.state === "opening" ? "The recording is ready when the session ends." : "The session has no recording."}</p>}
+          ) : <p className="muted">{noRecording(d.session)}</p>}
         </>
       )}
     </Modal>
   );
+}
+
+/** Why the view of a session shows no recording. A session with no terminal has no recording. */
+function noRecording(s: TerminalSession): string {
+  if (s.mode === "exec" || s.mode === "sftp") return "A session with no terminal has no recording. The panel does not get its output.";
+  return s.state === "open" || s.state === "opening" ? "The recording is ready when the session ends." : "The session has no recording.";
 }
 
 /** One entry of the command log, with the end of its output. */

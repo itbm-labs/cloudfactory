@@ -66,7 +66,8 @@ class ProjectTest extends TestCase
 
         $this->postJson('/api/v1/projects', ['name' => 'Blog'])->assertCreated()
             ->assertJsonPath('name', 'Blog')->assertJsonPath('customerId', $this->acme->id)->assertJsonPath('description', '')
-            ->assertJsonPath('environment', [])->assertJsonPath('environments.0.name', 'production')->assertJsonCount(1, 'environments');
+            ->assertJsonPath('environment', [])->assertJsonPath('environments.0.name', 'production')->assertJsonCount(1, 'environments')
+            ->assertJsonPath('stack', null);
         $project = $this->project(['description' => 'The shop and its API.']);
         $this->assertSame(['production', 'staging'], array_column($project['environments'], 'name'));
         $this->assertTrue(AuditEntry::where(['action' => 'Created project', 'target' => 'Shop', 'user_id' => $owner->id])->exists());
@@ -211,6 +212,8 @@ class ProjectTest extends TestCase
         $this->putJson("/api/v1/database-servers/{$database->id}/project", ['environmentId' => $production])->assertOk()
             ->assertJsonPath('project', ['id' => $project['id'], 'name' => 'Shop', 'environmentId' => $production, 'environmentName' => 'production']);
         $this->assertSame([$database->id], array_column($this->getJson("/api/v1/projects/{$project['id']}")->json('environments.0.databaseServers'), 'id'));
+        // No stack made the database server.
+        $this->getJson("/api/v1/projects/{$project['id']}")->assertJsonPath('environments.0.databaseServers.0.stackMember', null);
         $this->putJson("/api/v1/database-servers/{$database->id}/project", ['environmentId' => $env->id])->assertJsonValidationErrors('environmentId');
         $this->putJson("/api/v1/database-servers/{$database->id}/project", ['environmentId' => null])->assertOk()->assertJsonPath('project', null);
 

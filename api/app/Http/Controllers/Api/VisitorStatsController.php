@@ -8,9 +8,11 @@ use App\Plans\PlanFeatures;
 use App\Services\AgentCallException;
 use App\Services\Audit;
 use App\Services\VisitorStats;
+use App\Services\WebsiteTransfer;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -71,7 +73,13 @@ class VisitorStatsController extends Controller
             abort_if($website->customer?->isSuspended() ?? false, 409, 'This customer is suspended. Lift the suspension before you turn on the visitor statistics.');
             PlanFeatures::requireFor($website, 'visitor_stats');
         }
-        $job = $this->stats->dispatch($website, $enabled);
+        $job = DB::transaction(function () use ($website, $enabled) {
+            // The checks used the plans of the customer of the website. A transfer of the website
+            // can give it a different customer at the same time (WebsiteTransfer).
+            WebsiteTransfer::refuseNewCustomer($website, 'enabled');
+
+            return $this->stats->dispatch($website, $enabled);
+        });
         Audit::record($request, $enabled ? 'Turned on visitor statistics' : 'Turned off visitor statistics', $website->name, $website->customer_id);
 
         return response()->json(['enabled' => (bool) $website->visitor_stats, 'job' => new JobResource($job)], 202);

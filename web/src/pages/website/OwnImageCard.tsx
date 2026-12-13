@@ -28,6 +28,12 @@ export function OwnImageCard({ website }: { website: Website }) {
   const revert = useAction(revertRuntime);
   const busy = state.jobs.some((j) => j.websiteId === website.id && jobActive(j) && (j.title.startsWith("Change runtime") || j.title.startsWith("Update ")));
   const digest = website.runtime.digest;
+  // A deploy built the image of the live release from a Dockerfile (docs/container-images.md).
+  const built = website.runtime.builtRelease && (
+    <div className="alert alert-info" style={{ marginTop: 10 }}>
+      <p>The website runs the image of its live release, which a deploy built from a Dockerfile. It runs this image again after a deploy with build commands. Refer to the <Link to={`/websites/${website.id}/deploys`}>Deploys</Link> tab.</p>
+    </div>
+  );
 
   if (!current) {
     return (
@@ -37,13 +43,16 @@ export function OwnImageCard({ website }: { website: Website }) {
           {list.loading && !list.data ? <p className="muted">Loading…</p> : (
             <>
               <FormError error={revert.error} />
-              {website.runtime.ownImage
-                ? <p>The website runs the container image <code>{website.imageReference}</code> of the customer.</p>
-                : <p>The website runs the custom image <code>{website.imageReference ?? "of an administrator"}</code>. An administrator selected it.</p>}
-              {digest && <p className="muted small">Digest <code title={digest}>{shortDigest(digest)}</code></p>}
+              {/* A website that runs a built image keeps its own image for a deploy with build commands. */}
+              {website.runtime.builtRelease
+                ? <p>The own image of the website is the {website.runtime.ownImage ? "container image" : "custom image"} <code>{website.imageReference ?? "of an administrator"}</code>.</p>
+                : website.runtime.ownImage
+                  ? <p>The website runs the container image <code>{website.imageReference}</code> of the customer.</p>
+                  : <p>The website runs the custom image <code>{website.imageReference ?? "of an administrator"}</code>. An administrator selected it.</p>}
+              {built || (digest && <p className="muted small">Digest <code title={digest}>{shortDigest(digest)}</code></p>)}
               {website.runtime.behind && (
                 <div className="alert alert-warning" style={{ marginTop: 10 }}>
-                  <p>The website runs an older version of the image. The last update of the website failed, or the website moved to a different server during the update.{limited ? " Ask a manager of the account to update the image." : ""}</p>
+                  <p>The website runs an older version of the image. The last update of the website failed, or the website moved to a different server or deployed during the update.{limited ? " Ask a manager of the account to update the image." : ""}</p>
                 </div>
               )}
               {previous && <button type="button" className="btn" style={{ marginTop: 12 }} disabled={busy} onClick={() => void revert.run(website.id)}>Go back to {previous.name}</button>}
@@ -59,13 +68,15 @@ export function OwnImageCard({ website }: { website: Website }) {
       <form className="card-body" onSubmit={(e) => { e.preventDefault(); void change.run(website.id, imageId); }}>
         <FormError error={change.error ?? revert.error} />
         <p><strong>{current.name}</strong> · <code>{current.reference}:{current.tag}</code></p>
-        <p className="muted small" style={{ marginTop: 6 }}>
-          The website runs the digest <code title={digest ?? current.digest}>{shortDigest(digest ?? current.digest)}</code>{website.runtime.behind ? "" : <> on port <code>{current.containerPort}</code></>}.
-        </p>
+        {built || (
+          <p className="muted small" style={{ marginTop: 6 }}>
+            The website runs the digest <code title={digest ?? current.digest}>{shortDigest(digest ?? current.digest)}</code>{website.runtime.behind ? "" : <> on port <code>{current.containerPort}</code></>}.
+          </p>
+        )}
         {website.runtime.behind && (
           <div className="alert alert-warning" style={{ marginTop: 10 }}>
             <p>
-              The website runs an older version of the image. The last update of the website failed, or the website moved to a different server during the update.
+              The website runs an older version of the image. The last update of the website failed, or the website moved to a different server or deployed during the update.
               {" "}{canChange
                 ? <>Look at the jobs of the website, then select <strong>Get the latest digest</strong> on the <Link to="/container-images">Container images</Link> page again. The website then gets the current version.</>
                 : "Your plan does not include own container images, so the panel cannot update the image."}

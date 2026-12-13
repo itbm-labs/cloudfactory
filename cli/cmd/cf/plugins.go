@@ -40,6 +40,7 @@ func init() {
 		"secret-managers", "secret-manager",
 		"server-groups", "server-group",
 		"server-providers", "server-provider",
+		"stacks", "stack",
 		"stats",
 		"storage",
 		"customers", "customer", "users", "user", "plans", "plan", "audit", "account", "rollouts", "rollout", "tokens", "token",

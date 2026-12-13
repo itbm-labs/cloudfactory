@@ -11,6 +11,7 @@ use App\Models\Image;
 use App\Models\User;
 use App\Models\Website;
 use App\Plans\PlanFeatures;
+use App\Services\Deploys\ImageBuilds;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -93,7 +94,7 @@ final class ContainerImages
      */
     public static function behind(Website $website): bool
     {
-        return $website->image_pin !== null && $website->image->ofCustomer() && ! self::sameVersion($website->image_pin, self::version($website->image));
+        return $website->image_pin !== null && $website->built_image === null && $website->image->ofCustomer() && ! self::sameVersion($website->image_pin, self::version($website->image));
     }
 
     /**
@@ -160,10 +161,24 @@ final class ContainerImages
 
                 continue;
             }
+            // The website runs an image that a deploy built from a Dockerfile (ImageBuilds), and
+            // no deploy or go back that runs its own image is in progress. It gets the current
+            // version when it runs its own image again.
+            if ($website->built_image !== null && ! ImageBuilds::runsOwnImage($website)) {
+                if ($website->image_pin !== null) {
+                    $website->update(['image_pin' => null]);
+                }
+
+                continue;
+            }
             if (self::sameVersion($current, $new)) {
                 continue;
             }
-            if ($website->status === WebsiteStatus::Moving) {
+            // A website that moves keeps its version. So does a website whose deploy or go back
+            // runs a built image, or runs its own image after a built image. The job of the
+            // update would wait behind the job of the move or of the deploy. When that job fails
+            // and the website still runs a built image, the panel removes the pin (JobOutcome).
+            if ($website->status === WebsiteStatus::Moving || ImageBuilds::busy($website)) {
                 $website->update(['image_pin' => $current]);
 
                 continue;

@@ -30,6 +30,11 @@
                 }
             ],
             "debug": false,
+            "objectCache": {
+                "on": false,
+                "databaseId": null,
+                "database": null
+            },
             "checkedAt": "2026-10-04T10:00:00+00:00",
             "autoUpdates": {
                 "core": "off",

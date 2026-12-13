@@ -14,10 +14,13 @@ use App\Plans\Features\PhpWorkers;
 use App\Services\Apps\Apps;
 use App\Services\Audit;
 use App\Services\ContainerImages;
+use App\Services\Deploys\ImageBuilds;
 use App\Services\JobDispatcher;
 use App\Services\Previews;
 use App\Services\Projects\Variables;
 use App\Services\Secrets\Secrets;
+use App\Services\SessionAccess;
+use App\Services\Storage\StorageWebsites;
 use App\Validation\Input;
 use App\Validation\InputRules;
 use App\Validation\PhpIni;
@@ -41,6 +44,7 @@ class RuntimeController extends Controller
         $website = $this->findWebsite($request, $websiteId);
         // Adversarial review, finding X1-04: a new runtime starts the container.
         $this->refuseSuspended($website->customer);
+        self::refuseImageBuild($website);
         $data = $request->validate([
             'imageId' => ['sometimes', 'exists:images,id'],
             'workerMode' => ['sometimes', 'boolean'],
@@ -96,6 +100,10 @@ class RuntimeController extends Controller
             // after a different change.
             $changes['image_pin'] = null;
             $revert['image_pin'] = $website->image_pin;
+            // The website runs the new image, not an image that a deploy built (ImageBuilds).
+            // The next deploy of a Dockerfile builds the image again.
+            $changes['built_image'] = null;
+            $revert['built_image'] = $website->built_image;
             $newImage = $image;
         }
         if (isset($data['command']) && $data['command'] !== $website->command) {
@@ -199,6 +207,10 @@ class RuntimeController extends Controller
                 default => 'Apply PHP settings',
             }, $website);
         }
+        // Only a built-in image can have the SSH shell (SessionAccess::imageAllowsShell).
+        if (isset($changes['image_id'])) {
+            SessionAccess::revokeSsh($this->jobs, $website);
+        }
         Audit::record($request, 'Changed runtime', $website->name, $website->customer_id);
 
         return response()->json(['website' => new WebsiteResource($website), 'job' => new JobResource($job)], 202);
@@ -243,6 +255,7 @@ class RuntimeController extends Controller
     public function environment(Request $request, string $websiteId): JsonResponse
     {
         $website = $this->changeable($request, $websiteId);
+        self::refuseImageBuild($website);
         // A preview can get the variables of its website. The panel then sets them again before
         // each deploy (docs/projects.md).
         Previews::refuseVariableChange($website);
@@ -262,6 +275,7 @@ class RuntimeController extends Controller
                 $env[$name] = $value;
             }
         }
+        StorageWebsites::checkVariables($website, $env);
         if (count($env) > InputRules::MAX_ENVIRONMENT_VARIABLES) {
             throw ValidationException::withMessages(['variables' => 'A website can have '.InputRules::MAX_ENVIRONMENT_VARIABLES.' environment variables. Remove one first.']);
         }
@@ -293,6 +307,16 @@ class RuntimeController extends Controller
     private static function install(JobDispatcher $jobs, Website $website, array $payload, string $title): AgentJob
     {
         return $jobs->dispatch($website->server, AgentAction::InstallDependencies, $payload + ['command' => $website->install_command], $title, $website);
+    }
+
+    /**
+     * The job of a change waits behind a deploy or a go back that runs a built image, or that
+     * changes from a built image, with the image of before that job. The website would then not
+     * run the image that the panel records (ImageBuilds).
+     */
+    private static function refuseImageBuild(Website $website): void
+    {
+        abort_if(ImageBuilds::busy($website), 409, 'A deploy or a go back is in progress. Wait until it is complete.');
     }
 
     /** A website that can change: the panel made it, and its customer is not suspended. */

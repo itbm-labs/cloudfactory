@@ -88,14 +88,14 @@ class DemoTest extends TestCase
         $this->seed(DemoSeeder::class);
 
         $this->signInAs('admin@example.com');
-        $this->getJson('/api/v1/websites?perPage=100')->assertOk()->assertJsonCount(15, 'data');
+        $this->getJson('/api/v1/websites?perPage=100')->assertOk()->assertJsonCount(16, 'data');
         $this->getJson('/api/v1/servers')->assertOk()->assertJsonCount(4, 'data');
         $this->getJson('/api/v1/mail/domains')->assertOk()->assertJsonCount(4, 'data');
 
-        // The reseller: its own website and the websites of its two customers.
+        // The reseller: its own websites and the websites of the customers below it, at all depths.
         $this->signInAs('reseller@example.com');
         $this->assertEqualsCanonicalizing(
-            ['northwind.example.com', 'reports.northwind.example.com', 'cornerbakery.example.org', 'harbourbooks.example.net', 'events.harbourbooks.example.net'],
+            ['northwind.example.com', 'reports.northwind.example.com', 'cornerbakery.example.org', 'harbourbooks.example.net', 'events.harbourbooks.example.net', 'birchflorist.example.org'],
             $this->getJson('/api/v1/websites?perPage=100')->assertOk()->json('data.*.name'),
         );
         $this->getJson('/api/v1/servers')->assertForbidden();
@@ -195,10 +195,20 @@ class DemoTest extends TestCase
         $this->assertSame(JobState::Succeeded, $this->runJob($backup)->state);
         $this->assertSame($snapshots + 1, $website->snapshots()->count());
 
-        // Valkey: the agent gives the database number. The numbers 1 and 2 are in use on this server.
+        // Valkey: the agent gives the database number. The numbers 1, 2 and 3 are in use on this server.
         $database = $this->postJson("/api/v1/websites/{$website->id}/databases", ['engine' => 'valkey', 'name' => 'sessions'])->assertStatus(202)->json('job.id');
         $this->assertSame(JobState::Succeeded, $this->runJob($database)->state);
-        $this->assertSame(3, $website->databases()->where('engine', 'valkey')->value('number'));
+        $this->assertSame(4, $website->databases()->where(['engine' => 'valkey', 'name' => $website->unix_user.'_sessions'])->value('number'));
+
+        // The object cache of WordPress: the agent deactivates the plugin, and turns it on again
+        // with a free number.
+        $url = "/api/v1/websites/{$website->id}/wordpress";
+        $this->assertSame(JobState::Succeeded, $this->runJob($this->patchJson($url, ['objectCache' => false])->assertStatus(202)->json('job.id'))->state);
+        $this->getJson($url)->assertJsonPath('wordpress.objectCache.on', false)
+            ->assertJsonPath('wordpress.plugins', fn (array $p) => collect($p)->firstWhere('name', 'redis-cache')['status'] === 'inactive');
+        $this->assertSame(JobState::Succeeded, $this->runJob($this->patchJson($url, ['objectCache' => true])->assertStatus(202)->json('job.id'))->state);
+        $this->getJson($url)->assertJsonPath('wordpress.objectCache.on', true)->assertJsonPath('wordpress.objectCache.database', $website->unix_user.'_wpcache');
+        $this->assertSame(3, $website->databases()->where(['engine' => 'valkey', 'name' => $website->unix_user.'_wpcache'])->value('number'));
 
         $failed = $this->postJson("/api/v1/websites/{$website->id}/databases", ['engine' => 'mariadb', 'name' => 'will_fail'])->assertStatus(202)->json('job.id');
         $this->assertSame(JobState::Failed, $this->runJob($failed)->state);

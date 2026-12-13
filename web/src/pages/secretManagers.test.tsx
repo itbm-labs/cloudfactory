@@ -183,7 +183,8 @@ describe("the secret manager accounts", () => {
     fireEvent.click(within(section).getByRole("button", { name: "Add account" }));
     const dialog = screen.getByRole("dialog");
     const customer = within(dialog).getByLabelText("Customer") as HTMLSelectElement;
-    expect(options(customer)).toEqual(["Corner Bakery", "Harbour Books", "Northwind Agency"]);
+    // The tree of the reseller, at all depths: Birch Florist is a customer of the sub-reseller Fjord Web Studio.
+    expect(options(customer)).toEqual(["Birch Florist", "Corner Bakery", "Fjord Web Studio", "Harbour Books", "Northwind Agency"]);
     expect(customer.selectedOptions[0].textContent).toBe("Northwind Agency");
     fireEvent.change(customer, { target: { value: account("reseller", "Harbour Infisical").customerId } });
     fireEvent.change(within(dialog).getByLabelText("Kind"), { target: { value: "infisical" } });

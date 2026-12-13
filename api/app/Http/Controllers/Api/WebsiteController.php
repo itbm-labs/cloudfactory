@@ -26,6 +26,8 @@ use App\Models\Website;
 use App\Plans\Features\PhpWorkers;
 use App\Plans\PlanAccess;
 use App\Plans\PlanFeatures;
+use App\Plans\ProviderNames;
+use App\Plans\TreeTotals;
 use App\Plans\WebsiteLimits;
 use App\Services\Apps\Apps;
 use App\Services\Audit;
@@ -140,20 +142,14 @@ class WebsiteController extends Controller
         // CF-07: only an administrator, or the reseller of the customer, selects a different plan.
         $planId = $data['planId'] ?? $customer->plan_id;
         if ($planId !== $customer->plan_id && ! self::canChoosePlan($user, $customer, $planId)) {
-            throw ValidationException::withMessages(['planId' => 'Only an administrator or your reseller can select the plan.']);
+            throw ValidationException::withMessages(['planId' => ProviderNames::planChoiceRefusal($customer, 'select', 'website')]);
         }
         PlanAccess::refuseOutside($planId, $customer->reseller_id, 'planId');
 
         $image = Image::findOrFail($data['imageId']);
-        // Adversarial review, finding X1-12: the images of the panel itself are not for websites.
-        if ($image->family === 'edge') {
-            throw ValidationException::withMessages(['imageId' => 'Select an image for websites.']);
-        }
-        ContainerImages::refuseUse($image, $customer, $user, 'imageId');
-        if (! $user->isAdministrator() && (($image->custom && ! $image->ofCustomer()) || isset($data['serverId']))) {
-            throw ValidationException::withMessages($image->custom
-                ? ['imageId' => 'Select an official image.']
-                : ['serverId' => 'Only an administrator can select the server.']);
+        self::refuseImage($image, $customer, $user, 'imageId');
+        if (! $user->isAdministrator() && isset($data['serverId'])) {
+            throw ValidationException::withMessages(['serverId' => 'Only an administrator can select the server.']);
         }
         $plan = Plan::findOrFail($planId);
         // An administrator can select each server with the web role, also a server that does
@@ -210,32 +206,10 @@ class WebsiteController extends Controller
         $admin = $appAdmin = null;
         $website = DB::transaction(function () use ($data, $kind, $unixUser, $customer, $image, $plan, $server, $domain, $wordpress, $appInput, $user, &$admin, &$appAdmin) {
             self::checkWebsiteLimit($customer);
-            // The usual commands of the family, when the user gave none.
-            $defaults = $image->appDefaults();
-            $install = array_key_exists('installCommand', $data) ? trim((string) $data['installCommand']) : ($defaults['install'] ?? '');
-            $website = Website::create([
-                'name' => $data['name'],
-                'kind' => $kind,
-                'command' => isset($data['command']) ? trim($data['command']) : ($defaults['command'] ?? null),
-                'install_command' => $defaults && $install !== '' ? $install : null,
-                // A Node.js or Python website runs from its application directory: /app.
-                ...($defaults ? ['document_root' => '.'] : []),
-                ...(isset($data['documentRoot']) && ! $defaults ? ['document_root' => $data['documentRoot']] : []),
-                'application' => $data['application'] ?? '',
-                'customer_id' => $customer->id,
-                'server_id' => $server->id,
-                'plan_id' => $plan->id,
-                'image_id' => $image->id,
-                'unix_user' => $unixUser,
-                'status' => WebsiteStatus::Starting,
-                // The database drivers are on from the start: most PHP applications need one.
-                'extensions' => $image->isPhp() ? array_values(array_intersect(self::DEFAULT_EXTENSIONS, $plan->php_extensions)) : [],
-                'php_ini' => $image->isPhp() ? ['memory_limit' => '256M', 'upload_max_filesize' => '64M', 'max_execution_time' => '60'] : [],
-                'limits' => $plan->limits,
+            $website = self::newWebsite($customer, $plan, $image, $server, $kind, $data['name'], $unixUser, [
+                ...array_intersect_key($data, array_flip(['command', 'installCommand', 'documentRoot', 'application'])),
+                'domain' => $domain,
             ]);
-            if ($domain) {
-                $website->domains()->create($domain);
-            }
             // The database and the install request. The install starts when the website runs.
             if ($wordpress !== null) {
                 [$site, $password] = WordPress::prepare($website, $wordpress, $user);
@@ -288,7 +262,7 @@ class WebsiteController extends Controller
         }
         // CF-07: a website owner cannot move their website to a different plan.
         if (isset($data['planId']) && $data['planId'] !== $website->plan_id && ! self::canChoosePlan($request->user(), $website->customer, $data['planId'])) {
-            return response()->json(['message' => 'Only an administrator or your reseller can change the plan.'], 403);
+            return response()->json(['message' => ProviderNames::planChoiceRefusal($website->customer, 'change', 'website')], 403);
         }
 
         $changes = array_filter([
@@ -373,7 +347,9 @@ class WebsiteController extends Controller
             throw ValidationException::withMessages(['website' => 'The panel could not make this staging copy. Delete it, and make the staging copy again.']);
         }
         // The website gets the current version of its own container image (docs/container-images.md).
-        $website->update(['status' => WebsiteStatus::Starting, 'image_pin' => null]);
+        // The new website runs its own image: the server does not have an image that a deploy
+        // built (ImageBuilds).
+        $website->update(['status' => WebsiteStatus::Starting, 'image_pin' => null, 'built_image' => null]);
         // The install of an app continues when the website is made.
         Apps::madeAgain($website);
 
@@ -489,6 +465,7 @@ class WebsiteController extends Controller
             'stopped' => $stopped,
             'sftpEnabled' => (bool) $website->sftp_enabled,
             'sftpKeys' => $website->sftp_keys ?? [],
+            'sftpShell' => (bool) $website->sftp_shell,
             'cronJobs' => $website->cronJobs()->get()->map(fn (CronJob $c) => CronJobController::payload($c))->all(),
             // A blocked website stays blocked on the new server from its first route.
             'bandwidthBlocked' => (bool) $website->bandwidth_blocked,
@@ -560,7 +537,7 @@ class WebsiteController extends Controller
             // server does not apply to the source: the agent reports the copy. The member
             // address of the source is unique: the copy gets its own address when it joins a
             // network.
-            $copy = $source->replicate(['usage', 'managed_by_terraform', 'sftp_enabled', 'sftp_keys', 'bandwidth_month', 'bandwidth_bytes', 'bandwidth_blocked', 'limits_not_applied',
+            $copy = $source->replicate(['usage', 'managed_by_terraform', 'sftp_enabled', 'sftp_keys', 'sftp_shell', 'bandwidth_month', 'bandwidth_bytes', 'bandwidth_blocked', 'limits_not_applied',
                 'stopped_by_suspension', 'sftp_closed_by_suspension', 'previous_image_id', 'previous_image_tag', 'mesh_address'])->withoutRelations();
             $copy->fill([
                 'name' => $name,
@@ -676,30 +653,88 @@ class WebsiteController extends Controller
      * CF-09: the plan limits the number of websites of a customer. The caller runs this in a
      * transaction. The locks on the rows of the customer and of the resellers above it stop two
      * requests from passing at the same time. A staging copy and a preview are websites of the
-     * plan too.
+     * plan too. $new is the number of the new websites, for example of a stack file.
      *
      * @throws ValidationException
      */
-    public static function checkWebsiteLimit(Customer $customer): void
+    public static function checkWebsiteLimit(Customer $customer, int $new = 1, string $field = 'name'): void
     {
         $customer = Customer::lockForLimits($customer->id);
-        if ($customer->websites()->count() >= $customer->plan->websites) {
-            throw ValidationException::withMessages(['name' => "The {$customer->plan->name} plan allows {$customer->plan->websites} websites."]);
+        if ($customer->websites()->count() + $new > $customer->plan->websites) {
+            throw ValidationException::withMessages([$field => "The {$customer->plan->name} plan allows {$customer->plan->websites} websites."]);
         }
         // Audit finding R6: the total of a reseller applies when the reseller makes a website for itself.
-        if ($customer->role === 'reseller' && Website::whereIn('customer_id', $customer->treeIds())->count() >= $customer->plan->websites) {
-            throw ValidationException::withMessages(['name' => "The {$customer->plan->name} plan allows {$customer->plan->websites} websites in total, for you and your customers."]);
-        }
         // R-07: the websites of the customers below a reseller count against the plan of the reseller.
-        // Only the direct reseller is the provider of the customer. The message does not show the
-        // plan of a reseller above it.
-        foreach ($customer->ancestors()->load('plan') as $reseller) {
-            if (Website::whereIn('customer_id', $reseller->treeIds())->count() >= $reseller->plan->websites) {
-                throw ValidationException::withMessages(['name' => $reseller->id === $customer->reseller_id
-                    ? "The {$reseller->plan->name} plan of your provider allows {$reseller->plan->websites} websites in total."
-                    : 'Your provider has no space for more websites.']);
+        // The message names only the resellers that the reader knows (TreeTotals::refusal).
+        $holders = $customer->role === 'reseller' ? [$customer, ...$customer->ancestors()->load('plan')->all()] : $customer->ancestors()->load('plan')->all();
+        foreach ($holders as $reseller) {
+            $n = $reseller->plan->websites;
+            if (TreeTotals::websites($reseller) + $new > $n) {
+                throw ValidationException::withMessages([$field => TreeTotals::refusal($customer, $reseller, "allows {$n} ".($n === 1 ? 'website' : 'websites'), 'websites')]);
             }
         }
+    }
+
+    /**
+     * Refuses an image that is not for a new website of the customer: an image of the panel
+     * itself, a container image of a different customer, or a custom image of an administrator
+     * for a user who is not an administrator.
+     *
+     * @throws ValidationException
+     */
+    public static function refuseImage(Image $image, Customer $customer, User $user, string $field): void
+    {
+        // Adversarial review, finding X1-12: the images of the panel itself are not for websites.
+        if ($image->family === 'edge') {
+            throw ValidationException::withMessages([$field => 'Select an image for websites.']);
+        }
+        ContainerImages::refuseUse($image, $customer, $user, $field);
+        if (! $user->isAdministrator() && $image->custom && ! $image->ofCustomer()) {
+            throw ValidationException::withMessages([$field => 'Select an official image.']);
+        }
+    }
+
+    /**
+     * Makes the record of a new website with the defaults of its image and its plan. The caller
+     * runs this in a transaction, checks the plan limit, and sends the job CreateWebsite.
+     *
+     * With the key "installCommand", the website gets the install command of the user ("" for
+     * none). Without the key, it gets the default of the image.
+     *
+     * @param  array{command?: ?string, installCommand?: ?string, documentRoot?: string, application?: ?string, environment?: array<string, string>, projectEnvironmentId?: ?string, domain?: ?array}  $options
+     */
+    public static function newWebsite(Customer $customer, Plan $plan, Image $image, Server $server, string $kind, string $name, string $unixUser, array $options): Website
+    {
+        // The usual commands of the family, when the user gave none.
+        $defaults = $image->appDefaults();
+        $install = array_key_exists('installCommand', $options) ? trim((string) $options['installCommand']) : ($defaults['install'] ?? '');
+        $website = Website::create([
+            'name' => $name,
+            'kind' => $kind,
+            'command' => isset($options['command']) ? trim($options['command']) : ($defaults['command'] ?? null),
+            'install_command' => $defaults && $install !== '' ? $install : null,
+            // A Node.js or Python website runs from its application directory: /app.
+            ...($defaults ? ['document_root' => '.'] : []),
+            ...(isset($options['documentRoot']) && ! $defaults ? ['document_root' => $options['documentRoot']] : []),
+            'application' => $options['application'] ?? '',
+            'customer_id' => $customer->id,
+            'server_id' => $server->id,
+            'plan_id' => $plan->id,
+            'image_id' => $image->id,
+            'unix_user' => $unixUser,
+            'status' => WebsiteStatus::Starting,
+            // The database drivers are on from the start: most PHP applications need one.
+            'extensions' => $image->isPhp() ? array_values(array_intersect(self::DEFAULT_EXTENSIONS, $plan->php_extensions)) : [],
+            'php_ini' => $image->isPhp() ? ['memory_limit' => '256M', 'upload_max_filesize' => '64M', 'max_execution_time' => '60'] : [],
+            'limits' => $plan->limits,
+            ...(isset($options['environment']) ? ['environment' => $options['environment'] ?: null] : []),
+            ...(isset($options['projectEnvironmentId']) ? ['project_environment_id' => $options['projectEnvironmentId']] : []),
+        ]);
+        if (! empty($options['domain'])) {
+            $website->domains()->create($options['domain']);
+        }
+
+        return $website;
     }
 
     /**

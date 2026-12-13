@@ -13,6 +13,7 @@ use App\Models\DatabaseServer;
 use App\Models\Domain;
 use App\Models\Mailbox;
 use App\Models\Server;
+use App\Services\AgentRollouts;
 use App\Services\Certificates\Certificates;
 use App\Services\DatabaseEngines;
 use App\Services\Dns\Proxy;
@@ -341,6 +342,8 @@ class AgentController extends Controller
         if ($server->local) {
             PanelUpdates::reported($server, $data['agentVersion']);
         }
+        // G20: the new agent of a server in an update of the agents started.
+        AgentRollouts::reported($server, $data['agentVersion']);
 
         // Each agent trusts the CA of the panel, also when the panel has a certificate from
         // Let's Encrypt now. Thus a later change to the CA of the panel does not stop the agents.

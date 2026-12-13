@@ -112,6 +112,14 @@ func (d *Deps) allowRunuser(args []string) error {
 			return err
 		}
 		return allowImage(podman, []string{d.MailImage, d.MailDBImage, d.MailKeepImage})
+	case user == host.MailScanUser:
+		// The root helper makes the user and pulls the image before the first command
+		// (mail.scan.set). The virus scanner uses the image of the malware scanner.
+		podman, err := d.podmanOf(user, command)
+		if err != nil {
+			return err
+		}
+		return allowImage(podman, []string{d.ScanImage})
 	case user == host.ScanUser:
 		// The root helper makes the user before the first command (scan.prepare).
 		podman, err := d.podmanOf(user, command)

@@ -414,6 +414,7 @@ describe("the deploys of a website", () => {
       source: {
         repository: "https://example.com/shop.git", github: null, branch: "main", webDirectory: ".", trigger: "manual", checkMinutes: 5, checkedAt: null, checkError: null,
         buildCommands: ["composer install"], migrationCommand: null, deployKey: "ssh-ed25519 AAAA key", webhookUrl: "https://panel/hook", webhookSecret: "s3cret", deployQueued: false, secrets: [], secretReferences: [],
+        buildMode: "commands", dockerfile: "Dockerfile", buildContext: ".", containerPort: 8080,
       },
       releases: [],
     };
@@ -425,7 +426,7 @@ describe("the deploys of a website", () => {
     fireEvent.change(screen.getByLabelText("Build commands"), { target: { value: "composer install\n\n" } });
     fireEvent.click(screen.getByRole("button", { name: "Connect repository" }));
     expect(await screen.findByLabelText("Deploy key")).toBeTruthy();
-    expect(api.changes.at(-1)?.body).toEqual({ repository: "https://example.com/shop.git", branch: "main", webDirectory: ".", trigger: "manual", checkMinutes: 5, buildCommands: ["composer install"], migrationCommand: null });
+    expect(api.changes.at(-1)?.body).toEqual({ repository: "https://example.com/shop.git", branch: "main", webDirectory: ".", trigger: "manual", checkMinutes: 5, buildCommands: ["composer install"], migrationCommand: null, buildMode: "commands" });
   });
 });
 

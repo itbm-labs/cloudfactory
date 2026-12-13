@@ -66,6 +66,9 @@ final class InputRules
     /** The restic repository of the backups. It is S3 or compatible storage, Backblaze B2, Azure Blob Storage, Google Cloud Storage, an SFTP server or a restic REST server. The address has no user name or password of the REST server: they are credentials. The host of an SFTP server starts with a letter or a digit, so that ssh cannot read it as an option. */
     public const BACKUP_TARGET = '/^(?=[\\s\\S]{0,1000}\\z)(?![\\s\\S]*?(?:(^|[\\/:])\\.\\.?(\\/|$)))(?:^(s3:\\S+|(b2|azure|gs):\\S+|rest:https?:\\/\\/([A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?|\\[[0-9A-Fa-f:.]{2,45}\\])(:(0|[1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5]))?(\\/[A-Za-z0-9._~-]+(\\/[A-Za-z0-9._~-]+)*)?\\/?|sftp:([A-Za-z0-9_][A-Za-z0-9._-]{0,63}@)?[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?:\\/?[A-Za-z0-9._~-]+(\\/[A-Za-z0-9._~-]+)*\\/?|sftp:\\/\\/([A-Za-z0-9_][A-Za-z0-9._-]{0,63}@)?([A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?|\\[[0-9A-Fa-f:.]{2,45}\\])(:(0|[1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5]))?\\/\\/?[A-Za-z0-9._~-]+(\\/[A-Za-z0-9._~-]+)*\\/?)$)/D';
 
+    /** The directory of a Git repository that the build of a Dockerfile gets, for example "." or "web". "." is the top of the repository. It has at most 8 parts. A part does not start with a dot. */
+    public const BUILD_CONTEXT = '/^(?=[\\s\\S]{0,200}\\z)(?:^(\\.|[A-Za-z0-9_-][A-Za-z0-9._-]{0,99}(\\/[A-Za-z0-9_-][A-Za-z0-9._-]{0,99}){0,7})$)/D';
+
     /** One argument of the start command of a custom image. It has no control characters. */
     public const COMMAND_ARGUMENT = '/^(?=[\\s\\S]{0,1024}\\z)(?:^[^\\x00-\\x1f\\x7f]+$)/D';
 
@@ -122,6 +125,9 @@ final class InputRules
 
     /** The private DNSSEC key of a zone: an ECDSA P-256 key in the PKCS #8 PEM format. The panel makes it. */
     public const DNSSEC_KEY = '/^(?=[\\s\\S]{0,600}\\z)(?:^-----BEGIN PRIVATE KEY-----\\n([A-Za-z0-9+\\/]{1,76}={0,2}\\n){1,8}-----END PRIVATE KEY-----\\n$)/D';
+
+    /** The path of a Dockerfile in a Git repository, for example "Dockerfile" or "docker/web.Dockerfile". It has at most 8 parts. A part does not start with a dot. */
+    public const DOCKERFILE_PATH = '/^(?=[\\s\\S]{0,200}\\z)(?:^[A-Za-z0-9_-][A-Za-z0-9._-]{0,99}(\\/[A-Za-z0-9_-][A-Za-z0-9._-]{0,99}){0,7}$)/D';
 
     /** A directory in /app, for example "public" or "web/htdocs". "." is /app. It has at most 8 parts. A part does not start with a dot. An empty value is permitted: the agent then uses the default of the image. */
     public const DOCUMENT_ROOT = '/^(?:\\z|(?=[\\s\\S]{0,200}\\z)(?:^(\\.|[A-Za-z0-9_-][A-Za-z0-9._-]{0,99}(\\/[A-Za-z0-9_-][A-Za-z0-9._-]{0,99}){0,7})$))/D';
@@ -291,8 +297,14 @@ final class InputRules
     /** The name of an S3 bucket of a storage instance, for example "acme-photos". The names are unique in the panel, because the edge proxy of a storage server finds the storage instance from the name. A name has no dots, so that a later version can give each bucket a host name with a wildcard certificate. SeaweedFS uses the names filemeta, healthz, readyz and status. */
     public const STORAGE_BUCKET = '/^(?![\\s\\S]*?(?:^xn--))(?![\\s\\S]*?(?:^sthree-))(?![\\s\\S]*?(?:-s3alias$))(?![\\s\\S]*?(?:--ol-s3$))(?![\\s\\S]*?(?:--x-s3$))(?![\\s\\S]*?(?:--table-s3$))(?![\\s\\S]*?(?:^(filemeta|healthz|readyz|status)$))(?:^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$)/D';
 
+    /** An origin that can send requests to an S3 bucket from a browser (CORS), for example "https://shop.example.com" or "http://localhost:3000". "https://*.example.com" agrees with all the subdomains of example.com, and "*" agrees with all origins. An origin has no path. */
+    public const STORAGE_CORS_ORIGIN = '/^(?=[\\s\\S]{0,253}\\z)(?:^(\\*|https?:\\/\\/(\\*\\.)?[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*(:[0-9]{1,5})?)$)/D';
+
     /** The secret access key of an S3 key of a storage instance. The panel makes it: 40 letters and digits. */
     public const STORAGE_SECRET_KEY = '/^(?:^[A-Za-z0-9]{40}$)/D';
+
+    /** The terminal type (TERM) of an SSH session with a terminal, for example "xterm-256color". The agent uses "xterm-256color" for a type that does not agree. */
+    public const TERMINAL_TYPE = '/^(?:^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$)/D';
 
     /** The name of a time zone, for example Europe/London. The panel also finds the name in the list of time zones of PHP. */
     public const TIME_ZONE = '/^(?:^[A-Za-z][A-Za-z0-9_+-]{0,31}(\\/[A-Za-z0-9_+-]{1,32}){0,2}$)/D';
@@ -351,6 +363,7 @@ final class InputRules
         'autoresponderSubject' => self::AUTORESPONDER_SUBJECT,
         'autoresponderText' => self::AUTORESPONDER_TEXT,
         'backupTarget' => self::BACKUP_TARGET,
+        'buildContext' => self::BUILD_CONTEXT,
         'commandArgument' => self::COMMAND_ARGUMENT,
         'commandLine' => self::COMMAND_LINE,
         'cronSchedule' => self::CRON_SCHEDULE,
@@ -370,6 +383,7 @@ final class InputRules
         'dnsTlsaName' => self::DNS_TLSA_NAME,
         'dnsTxt' => self::DNS_TXT,
         'dnssecKey' => self::DNSSEC_KEY,
+        'dockerfilePath' => self::DOCKERFILE_PATH,
         'documentRoot' => self::DOCUMENT_ROOT,
         'domain' => self::DOMAIN,
         'edgePageMessage' => self::EDGE_PAGE_MESSAGE,
@@ -426,7 +440,9 @@ final class InputRules
         'sshPrivateKey' => self::SSH_PRIVATE_KEY,
         'storageAccessKey' => self::STORAGE_ACCESS_KEY,
         'storageBucket' => self::STORAGE_BUCKET,
+        'storageCorsOrigin' => self::STORAGE_CORS_ORIGIN,
         'storageSecretKey' => self::STORAGE_SECRET_KEY,
+        'terminalType' => self::TERMINAL_TYPE,
         'timeZone' => self::TIME_ZONE,
         'tsigName' => self::TSIG_NAME,
         'tsigSecret' => self::TSIG_SECRET,
@@ -462,6 +478,7 @@ final class InputRules
         'autoresponderSubject' => 'Enter a subject of up to 200 characters on one line.',
         'autoresponderText' => 'Enter a text of up to 2000 characters. A letter with an accent counts as two characters.',
         'backupTarget' => 'Enter a restic repository, for example s3:s3.amazonaws.com/bucket/path, sftp:user@host:/path or rest:https://host:8000/path.',
+        'buildContext' => 'Enter a directory of the repository, for example . or web. Use letters, digits, dots, underscores and hyphens, and at most 8 parts.',
         'commandArgument' => 'Each argument must have 1 to 1024 characters and no control characters.',
         'commandLine' => 'Enter a command of 1 to 1000 characters on one line.',
         'cronSchedule' => 'Enter 5 fields: minute, hour, day of the month, month and day of the week. For example */5 * * * * or 0 3 * * 1.',
@@ -481,6 +498,7 @@ final class InputRules
         'dnsTlsaName' => 'Start the name with the port and the protocol, for example _443._tcp for the domain itself or _25._tcp.mail for a mail server. The protocol is tcp, udp or sctp.',
         'dnsTxt' => 'Enter 1 to 2048 characters. Use only the letters, digits and signs of ASCII. Do not put quotation marks around the text.',
         'dnssecKey' => 'Enter a private key in the PKCS #8 PEM format.',
+        'dockerfilePath' => 'Enter the path of the Dockerfile in the repository, for example Dockerfile or docker/web.Dockerfile. Use letters, digits, dots, underscores and hyphens, and at most 8 parts.',
         'documentRoot' => 'Enter a directory in /app, for example public or web/htdocs. Use letters, digits, dots, underscores and hyphens, and at most 8 parts.',
         'domain' => 'Enter a domain name in lower-case letters, for example shop.example.com.',
         'edgePageMessage' => 'Enter a message of up to 1000 characters. A letter with an accent counts as two characters.',
@@ -537,7 +555,9 @@ final class InputRules
         'sshPrivateKey' => 'Paste a private SSH key with no passphrase. It starts with -----BEGIN OPENSSH PRIVATE KEY-----.',
         'storageAccessKey' => 'Use 20 capital letters and digits.',
         'storageBucket' => 'Use 3 to 63 lower-case letters, digits and "-". Start and end with a letter or a digit. Do not use the names filemeta, healthz, readyz and status.',
+        'storageCorsOrigin' => 'Use "*" or an origin such as "https://shop.example.com" or "https://*.example.com", in lower case, with no path.',
         'storageSecretKey' => 'Use 40 letters and digits.',
+        'terminalType' => 'Enter a terminal type of up to 64 letters, digits, ".", "_", "+" and "-", for example xterm-256color.',
         'timeZone' => 'Enter a time zone, for example Europe/London.',
         'tsigName' => 'Enter a key name in lower-case letters, digits, "-" and ".", for example cf-transfer.example.net.',
         'tsigSecret' => 'Enter the secret in base64, with 16 to 64 bytes.',
@@ -755,6 +775,12 @@ final class InputRules
 
     /** The largest number of sign-in paths of a website. */
     public const MAX_SIGN_IN_PATHS = 20;
+
+    /** The longest command of an SSH session, in characters. The agent refuses a longer command, so that the command log does not cut a command. */
+    public const MAX_SSH_COMMAND_CHARS = 8000;
+
+    /** The largest number of CORS origins of one S3 bucket. */
+    public const MAX_STORAGE_CORS_ORIGINS = 20;
 
     /** The largest number of grants of one S3 key: one grant for each bucket of a customer (the largest value of the plan limit storage_buckets). */
     public const MAX_STORAGE_KEY_GRANTS = 1000;

@@ -142,17 +142,18 @@ class Templates
     }
 
     /**
-     * The value of {mailHost} for the zones of a customer: the mail host name of the nearest
-     * brand in brands() that has one (Branding), else the host name of the mail server of the
-     * customer, else of the first server of the panel with a mail server that runs. Null for the
-     * customer gives the value for a customer of the panel with no mail domain.
+     * The value of {mailHost} for the zones of a customer: the mail host name of the brand of the
+     * customer (Branding::resellerOf), else the host name of the mail server of the customer,
+     * else of the first server of the panel with a mail server that runs. Null for the customer
+     * gives the value for a customer of the panel with no mail domain. The mail host name of a
+     * reseller above the brand does not apply: a customer does not learn the resellers above
+     * its provider (docs/resellers.md#brand-and-host-names).
      */
     public static function mailHost(?Customer $customer): ?string
     {
-        foreach (self::brands($customer) as $reseller) {
-            if (is_string($reseller->branding['mailHost'] ?? null)) {
-                return $reseller->branding['mailHost'];
-            }
+        $brand = Branding::resellerOf($customer);
+        if (is_string($brand?->branding['mailHost'] ?? null)) {
+            return $brand->branding['mailHost'];
         }
         $running = fn (?Server $s) => $s !== null && $s->hasMail() && $s->mail_status === 'running';
         // A customer has all its mail domains on one server (Mail::host).

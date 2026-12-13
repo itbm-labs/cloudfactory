@@ -171,6 +171,27 @@ func TestEnsurePullsOnceAndSharesOnlyTheMetadata(t *testing.T) {
 	}
 }
 
+// A pull of one image does not stop an Ensure of an image that the store has.
+func TestAnImageInTheStoreDoesNotWaitForAPull(t *testing.T) {
+	s, f := store(t)
+	f.Rules = []execx.Rule{pullRule(t, s, ref)}
+	if err := s.Ensure(context.Background(), ref); err != nil {
+		t.Fatal(err)
+	}
+	s.pullMu.Lock()
+	defer s.pullMu.Unlock()
+	done := make(chan error, 1)
+	go func() { done <- s.Ensure(context.Background(), ref) }()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the Ensure of an image in the store waited for a pull")
+	}
+}
+
 func TestEnsureRefusesATag(t *testing.T) {
 	s, f := store(t)
 	if err := s.Ensure(context.Background(), "ghcr.io/cloudfactory/frankenphp-php8.4:8.4.0-1"); err == nil {

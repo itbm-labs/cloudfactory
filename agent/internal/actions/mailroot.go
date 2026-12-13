@@ -66,6 +66,8 @@ type (
 		Password string
 		// Cluster is set on a member of a mail cluster. It has no secret.
 		Cluster *mailcluster.Cluster
+		// VirusScan is true while the virus scan of incoming mail is on (mailScanFlag).
+		VirusScan bool `json:"virusScan"`
 	}
 	mailCertificate struct {
 		// Found is true when the edge proxy has a certificate for the host name.
@@ -98,6 +100,9 @@ func (d *Deps) mailDoneFile() string { return filepath.Join(d.mailConfigDir(), "
 func (d *Deps) mailRootOps() map[string]gate.Handler {
 	ops := d.mailNodeRootOps()
 	for name, op := range d.mailLogRootOps() {
+		ops[name] = op
+	}
+	for name, op := range d.mailScanRootOps() {
 		ops[name] = op
 	}
 	for name, op := range d.mailServerRootOps() {
@@ -293,6 +298,8 @@ func (d *Deps) mailInfo(ctx context.Context) (info mailInfo, err error) {
 	if info.Password, err = d.mailPassword(); err != nil {
 		return info, err
 	}
+	_, err = os.Stat(d.mailScanFlag())
+	info.VirusScan = err == nil
 	info.Cluster, err = d.mailCluster()
 	return info, err
 }
@@ -302,7 +309,9 @@ func (d *Deps) mailInfo(ctx context.Context) (info mailInfo, err error) {
 //   - the public ports 25, 465, 587 and 993 go to the ports of the container;
 //   - the mail server can open connections only to the DNS, to port 25 of other mail servers
 //     and to the ports of an outbound relay (465, 587 and 2525). It cannot connect to a
-//     service of this server or to a private network.
+//     service of this server or to a private network;
+//   - while the virus scan is on, only root and the mail server can connect to the virus
+//     scanner, and the virus scanner can open no connection.
 //
 // The rules are in a file that the firewall file of the installer includes. A server with no
 // firewall file of the installer has a firewall that the administrator manages.
@@ -310,6 +319,12 @@ func (d *Deps) openMailPorts(ctx context.Context) error {
 	if d.Gate != nil {
 		return d.Gate.Call(ctx, opMailFirewall, nil, nil)
 	}
+	_, err := os.Stat(d.mailScanFlag())
+	return d.loadMailFirewall(ctx, err == nil)
+}
+
+// loadMailFirewall is openMailPorts. scan is true for the rules of the virus scanner.
+func (d *Deps) loadMailFirewall(ctx context.Context, scan bool) error {
 	d.firewallMu.Lock()
 	defer d.firewallMu.Unlock()
 	main := d.firewallFile()
@@ -333,7 +348,14 @@ func (d *Deps) openMailPorts(ctx context.Context) error {
 			return err
 		}
 	}
-	changed, err := host.WriteFile(filepath.Join(d.firewallDir(), mailFirewallFile), MailFirewall(uid, webmailUID, cluster), 0o644)
+	scanUID := 0
+	if scan {
+		// The root helper makes the user before it turns on the virus scan (mail.scan.set).
+		if scanUID, err = d.Host.LookupUID(host.MailScanUser); err != nil {
+			return err
+		}
+	}
+	changed, err := host.WriteFile(filepath.Join(d.firewallDir(), mailFirewallFile), MailFirewall(uid, webmailUID, scanUID, cluster), 0o644)
 	if err != nil {
 		return err
 	}
@@ -355,9 +377,10 @@ func (d *Deps) openMailPorts(ctx context.Context) error {
 
 // MailFirewall gives the firewall rules of the mail server. uid is the UID of its Unix user:
 // pasta opens each connection of the container as that user. webmailUID is the UID of the
-// Unix user of the webmail, or 0 with no webmail. cluster is nil on a server that is not a
+// Unix user of the webmail, or 0 with no webmail. scanUID is the UID of the Unix user of the
+// virus scanner, or 0 while the virus scan is off. cluster is nil on a server that is not a
 // member of a mail cluster.
-func MailFirewall(uid, webmailUID int, cluster *mailcluster.Cluster) string {
+func MailFirewall(uid, webmailUID, scanUID int, cluster *mailcluster.Cluster) string {
 	var redirects, local, ports []string
 	var clusterInput, clusterOutput, clusterMail string
 	if cluster != nil {
@@ -399,9 +422,9 @@ func MailFirewall(uid, webmailUID int, cluster *mailcluster.Cluster) string {
 		"  }",
 		webmailChain(webmailUID) + "  chain output {",
 		clusterOutput + "    ct state new meta skuid " + strconv.Itoa(uid) + " jump mail",
-		webmailJump(webmailUID) + "  }",
+		webmailJump(webmailUID) + mailScanOutput(scanUID) + "  }",
 		"}",
-		"",
+		mailScanAccess(uid, scanUID),
 	}, "\n")
 }
 

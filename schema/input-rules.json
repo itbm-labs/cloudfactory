@@ -160,6 +160,13 @@
       "maxLength": 1000,
       "message": "Enter a restic repository, for example s3:s3.amazonaws.com/bucket/path, sftp:user@host:/path or rest:https://host:8000/path."
     },
+    "buildContext": {
+      "what": "build directory",
+      "doc": "The directory of a Git repository that the build of a Dockerfile gets, for example \".\" or \"web\". \".\" is the top of the repository. It has at most 8 parts. A part does not start with a dot.",
+      "pattern": "^(\\.|{directory}(/{directory}){0,7})$",
+      "maxLength": 200,
+      "message": "Enter a directory of the repository, for example . or web. Use letters, digits, dots, underscores and hyphens, and at most 8 parts."
+    },
     "commandArgument": {
       "what": "argument of the start command",
       "doc": "One argument of the start command of a custom image. It has no control characters.",
@@ -305,6 +312,13 @@
       "maxLength": 600,
       "echo": false,
       "message": "Enter a private key in the PKCS #8 PEM format."
+    },
+    "dockerfilePath": {
+      "what": "Dockerfile",
+      "doc": "The path of a Dockerfile in a Git repository, for example \"Dockerfile\" or \"docker/web.Dockerfile\". It has at most 8 parts. A part does not start with a dot.",
+      "pattern": "^{directory}(/{directory}){0,7}$",
+      "maxLength": 200,
+      "message": "Enter the path of the Dockerfile in the repository, for example Dockerfile or docker/web.Dockerfile. Use letters, digits, dots, underscores and hyphens, and at most 8 parts."
     },
     "documentRoot": {
       "what": "document root",
@@ -719,12 +733,25 @@
       "not": ["^xn--", "^sthree-", "-s3alias$", "--ol-s3$", "--x-s3$", "--table-s3$", "^(filemeta|healthz|readyz|status)$"],
       "message": "Use 3 to 63 lower-case letters, digits and \"-\". Start and end with a letter or a digit. Do not use the names filemeta, healthz, readyz and status."
     },
+    "storageCorsOrigin": {
+      "what": "CORS origin of a bucket",
+      "doc": "An origin that can send requests to an S3 bucket from a browser (CORS), for example \"https://shop.example.com\" or \"http://localhost:3000\". \"https://*.example.com\" agrees with all the subdomains of example.com, and \"*\" agrees with all origins. An origin has no path.",
+      "pattern": "^(\\*|https?://(\\*\\.)?[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*(:[0-9]{1,5})?)$",
+      "maxLength": 253,
+      "message": "Use \"*\" or an origin such as \"https://shop.example.com\" or \"https://*.example.com\", in lower case, with no path."
+    },
     "storageSecretKey": {
       "what": "secret key of a storage key",
       "doc": "The secret access key of an S3 key of a storage instance. The panel makes it: 40 letters and digits.",
       "pattern": "^[A-Za-z0-9]{40}$",
       "echo": false,
       "message": "Use 40 letters and digits."
+    },
+    "terminalType": {
+      "what": "terminal type",
+      "doc": "The terminal type (TERM) of an SSH session with a terminal, for example \"xterm-256color\". The agent uses \"xterm-256color\" for a type that does not agree.",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$",
+      "message": "Enter a terminal type of up to 64 letters, digits, \".\", \"_\", \"+\" and \"-\", for example xterm-256color."
     },
     "timeZone": {
       "what": "time zone",
@@ -1104,6 +1131,14 @@
     },
     "signInPaths": {
       "doc": "The largest number of sign-in paths of a website.",
+      "value": 20
+    },
+    "sshCommandChars": {
+      "doc": "The longest command of an SSH session, in characters. The agent refuses a longer command, so that the command log does not cut a command.",
+      "value": 8000
+    },
+    "storageCorsOrigins": {
+      "doc": "The largest number of CORS origins of one S3 bucket.",
       "value": 20
     },
     "storageKeyGrants": {

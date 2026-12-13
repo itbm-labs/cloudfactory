@@ -305,7 +305,7 @@ check_arguments() {
 	# The same check as validate.SftpPort in the agent.
 	case "$SFTP_PORT" in
 	*[!0-9]* | 0*) problem "--sftp-port $SFTP_PORT is not a port number." ;;
-	22 | 80 | 443 | 3306 | 5432 | 6379 | 7443 | 8080 | 8443 | 19080 | 19081 | 19432 | 19443 | 19514 | 19515) problem "--sftp-port $SFTP_PORT is in use by a different Cloudfactory service." ;;
+	22 | 80 | 443 | 3306 | 5432 | 6379 | 7443 | 8080 | 8443 | 19025 | 19026 | 19027 | 19028 | 19080 | 19081 | 19432 | 19443 | 19514 | 19515) problem "--sftp-port $SFTP_PORT is in use by a different Cloudfactory service." ;;
 	*)
 		if [ "$SFTP_PORT" -gt 65535 ]; then
 			problem "--sftp-port $SFTP_PORT is not a port number."
@@ -422,6 +422,11 @@ table inet cloudfactory {
   set database_access {
     typeof meta skuid . ip daddr . tcp dport
   }
+  # A Unix user and a port on the service address that the user can connect to. The agent adds
+  # the elements in its files: the mail server and the port of its virus scanner.
+  set service_access {
+    typeof meta skuid . tcp dport
+  }
   # The networks of the customers. A network member is a database server or a website with a
   # name and an address of the mesh range. The agent writes the elements in its file network.nft.
   # The UID of a website of this server, the address of a member, and the port of the member.
@@ -503,6 +508,9 @@ table inet cloudfactory {
     # address and the port from before the change, so the address and the port of the
     # container give no access.
     ct state new meta l4proto tcp ct status dnat meta skuid . ct original ip daddr . ct original proto-dst @network_access accept
+    # A Unix user can connect to its ports on the service address (the set service_access). This
+    # rule comes before the rules that close the service address.
+    ct state new ip daddr $SERVICE_ADDRESS meta skuid . tcp dport @service_access accept
     # FR-1703: only root (the agent) and the edge proxy can connect to the website and panel
     # ports on the private service address. pasta opens each connection of a container as the
     # Unix user of the container, so a website cannot reach a different website. The rule
@@ -1073,12 +1081,14 @@ cat >/etc/containers/policy.json <<POLICY
 POLICY
 # The container images of the customers (docs/container-images.md) have no signature of the
 # release key. The agent pulls each one by its digest, as the Unix user of its website, with
-# this policy. Root owns the file, so a website user cannot change it.
+# this policy. It also loads with it the OCI archive of an image that it built from the
+# Dockerfile of a website. Root owns the file, so a website user cannot change it.
 cat >"$CF_ETC/container-images-policy.json" <<'POLICY'
 {
   "default": [{ "type": "reject" }],
   "transports": {
-    "docker": { "": [{ "type": "insecureAcceptAnything" }] }
+    "docker": { "": [{ "type": "insecureAcceptAnything" }] },
+    "oci-archive": { "": [{ "type": "insecureAcceptAnything" }] }
   }
 }
 POLICY

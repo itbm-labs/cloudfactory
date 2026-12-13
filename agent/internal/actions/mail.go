@@ -243,8 +243,8 @@ func (d *Deps) SetMailServer(req *agentv1.SetMailServerRequest) (jobs.Job, error
 }
 
 // RefreshMail starts the mail server of this server with the image and the unit of this
-// agent version, and gives it the current certificate. The agent calls it when it starts.
-// On a server with no mail server, it does nothing.
+// agent version, and gives it the current certificate. Then it does the same for the virus
+// scanner. The agent calls it when it starts. On a server with no mail server, it does nothing.
 func (d *Deps) RefreshMail(ctx context.Context) error {
 	info, err := d.mailInfo(ctx)
 	if err != nil || info.Hostname == "" {
@@ -263,7 +263,9 @@ func (d *Deps) RefreshMail(ctx context.Context) error {
 		return err
 	}
 	_, err = d.mailCertificateNow(ctx)
-	return err
+	// The virus scanner is last, and its error comes after the other work: a fault of the
+	// scanner never stops the mail server, the firewall or the certificate.
+	return errors.Join(err, d.refreshMailScan(ctx))
 }
 
 // RenewMailCertificate gives the mail server the certificate of the edge proxy after a
@@ -517,7 +519,8 @@ const (
 // connect to these ports only.
 var mailRelayPorts = []int{25, 465, 587, 2525}
 
-// SetMailSettings sets the spam filter and the outbound relay of the mail server.
+// SetMailSettings sets the spam filter, the outbound relay and the virus scan of the mail
+// server.
 func (d *Deps) SetMailSettings(req *agentv1.SetMailSettingsRequest) (jobs.Job, error) {
 	filter := stalwart.SpamFilter{Enable: req.GetSpamFilter(), SpamScore: req.GetSpamScore(), RejectScore: req.GetRejectScore()}
 	if filter.SpamScore < mailMinSpamScore || filter.SpamScore > mailMaxSpamScore {
@@ -544,6 +547,10 @@ func (d *Deps) SetMailSettings(req *agentv1.SetMailSettingsRequest) (jobs.Job, e
 			}
 		}
 	}
+	virusScan := req.GetVirusScan()
+	if virusScan && d.ScanImage == "" {
+		return jobs.Job{}, errors.New("this agent has no malware scanner image, so it has no virus scan")
+	}
 	return jobs.Job{ID: req.GetJobId(), Key: mailKey, Steps: []jobs.Step{
 		{Name: "Set spam filter", Do: func(ctx context.Context) error {
 			c, err := d.mailClient(ctx)
@@ -559,6 +566,7 @@ func (d *Deps) SetMailSettings(req *agentv1.SetMailSettingsRequest) (jobs.Job, e
 			}
 			return c.SetRelay(ctx, relay)
 		}},
+		{Name: "Set virus scan", Do: func(ctx context.Context) error { return d.setVirusScan(ctx, virusScan) }},
 	}}, nil
 }
 

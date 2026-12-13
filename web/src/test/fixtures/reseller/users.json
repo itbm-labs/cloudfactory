@@ -15,6 +15,28 @@
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
+                "id": 15,
+                "name": "Bo Birch",
+                "email": "bo@birchflorist.example.org",
+                "role": "owner",
+                "teamRole": "manager",
+                "customerId": "01m7cqzs80h56kh10000000007",
+                "totpEnabled": false,
+                "mustChangePassword": false,
+                "createdAt": "2026-11-14T10:00:00+00:00"
+            },
+            {
+                "id": 14,
+                "name": "Freya Fjord",
+                "email": "freya@fjordweb.example.net",
+                "role": "reseller",
+                "teamRole": "manager",
+                "customerId": "01m7cqzs80h56kh10000000006",
+                "totpEnabled": false,
+                "mustChangePassword": false,
+                "createdAt": "2026-11-14T10:00:00+00:00"
+            },
+            {
                 "id": 7,
                 "name": "Hari Books",
                 "email": "hari@harbourbooks.example.net",

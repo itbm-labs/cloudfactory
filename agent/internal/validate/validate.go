@@ -57,10 +57,10 @@ func PanelDomain(s string) error {
 }
 
 // SftpPort checks the public SFTP port of a server. The SSH service of the host keeps port 22,
-// and the agent and the edge proxy have their own ports.
+// and the agent, the edge proxy, the panel and the mail services have their own ports.
 func SftpPort(port int) error {
 	switch port {
-	case 22, 80, 443, 3306, 5432, 6379, 7443, 8080, 8443, 19080, 19081, 19432, 19443, 19514, 19515:
+	case 22, 80, 443, 3306, 5432, 6379, 7443, 8080, 8443, 19025, 19026, 19027, 19028, 19080, 19081, 19432, 19443, 19514, 19515:
 		return fmt.Errorf("the SFTP port %d is in use by a different service", port)
 	}
 	// The ports of the storage instances (quadlet.StorageFirstPort).

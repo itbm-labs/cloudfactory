@@ -257,13 +257,14 @@ func TestSftpUnit(t *testing.T) {
 	u := SftpUnit(Sftp{
 		Image: "ghcr.io/cloudfactory/sftp:0.2.0", Port: 2222, SitesDir: "/srv/cloudfactory/sites",
 		KeysDir: "/etc/cloudfactory/sftp", UsersDir: "/etc/cloudfactory/sftp-users", HostKeysDir: "/var/lib/cloudfactory/sftp-host-keys",
-		Gvisor: Runtime{RunscPath: "/usr/local/bin/runsc", Platform: "systrap"},
+		SSHSocketDir: "/run/cloudfactory-ssh", Gvisor: Runtime{RunscPath: "/usr/local/bin/runsc", Platform: "systrap"},
 	})
 	for _, want := range []string{
 		"ContainerName=cf-sftp",
 		"Pull=never",
-		// gVisor keeps no file of a website open after a session closes it.
-		"GlobalArgs=--runtime=/usr/local/bin/runsc --runtime-flag=platform=systrap --runtime-flag=network=sandbox --runtime-flag=ignore-cgroups --runtime-flag=dcache=0",
+		// gVisor keeps no file of a website open after a session closes it. The SSH relay
+		// can connect to a socket of the host, but not make one.
+		"GlobalArgs=--runtime=/usr/local/bin/runsc --runtime-flag=platform=systrap --runtime-flag=network=sandbox --runtime-flag=ignore-cgroups --runtime-flag=dcache=0 --runtime-flag=host-uds=open",
 		"Network=bridge",
 		"After=nftables.service",
 		"PartOf=nftables.service",
@@ -273,9 +274,13 @@ func TestSftpUnit(t *testing.T) {
 		"Volume=/etc/cloudfactory/sftp:/etc/cloudfactory/sftp:ro",
 		"Volume=/etc/cloudfactory/sftp-users:/var/lib/extrausers:ro",
 		"Volume=/var/lib/cloudfactory/sftp-host-keys:/etc/ssh/keys",
+		// The sockets of the SSH relay, read-only, and their directory at boot.
+		"Volume=/run/cloudfactory-ssh:/srv/cf-shell/sock:ro",
+		"ExecStartPre=/usr/bin/install -d -m 0711 /run/cloudfactory-ssh",
 		"NoNewPrivileges=true",
 		"DropCapability=all",
-		"AddCapability=SYS_CHROOT SETUID SETGID KILL",
+		// CHOWN: sshd gives the terminal of an SSH shell session to the website user.
+		"AddCapability=CHOWN SYS_CHROOT SETUID SETGID KILL",
 		"ReadOnly=true",
 		"WantedBy=multi-user.target",
 		"MemoryMax=512M",
@@ -297,6 +302,10 @@ func TestSftpUnit(t *testing.T) {
 	}
 	if !strings.Contains(SftpUnit(Sftp{Image: "x"}), "PublishPort=2200:2200\n") {
 		t.Error("the default SFTP port is not 2200")
+	}
+	// host-uds=create or all would let the container make sockets in the mounts.
+	if strings.Contains(u, "host-uds=create") || strings.Contains(u, "host-uds=all") || !strings.Contains(SftpUnit(Sftp{Image: "x"}), "Volume="+SSHSocketDir+":/srv/cf-shell/sock:ro\n") {
+		t.Errorf("the sockets of the SSH relay:\n%s", u)
 	}
 }
 

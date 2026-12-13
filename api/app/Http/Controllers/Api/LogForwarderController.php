@@ -9,10 +9,12 @@ use App\Models\Website;
 use App\Services\AgentCallException;
 use App\Services\Audit;
 use App\Services\LogForwarding;
+use App\Services\WebsiteTransfer;
 use App\Validation\Input;
 use App\Validation\InputRules;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -76,8 +78,14 @@ class LogForwarderController extends Controller
             'credentials' => self::credentials($data['credentials'] ?? []),
             'enabled' => $data['enabled'] ?? true,
         ]);
-        $forwarder = LogForwarder::create(['website_id' => $website->id, ...$values]);
-        $job = $this->forwarding->dispatch($website, 'Add a log forwarder');
+        [$forwarder, $job] = DB::transaction(function () use ($website, $values) {
+            // The destination is for the customer of the website. A transfer of the website can
+            // give it a different customer at the same time (WebsiteTransfer).
+            WebsiteTransfer::refuseNewCustomer($website);
+            $forwarder = LogForwarder::create(['website_id' => $website->id, ...$values]);
+
+            return [$forwarder, $this->forwarding->dispatch($website, 'Add a log forwarder')];
+        });
         Audit::record($request, 'Added log forwarder', "{$website->name}: {$forwarder->name} ({$forwarder->kind})", $website->customer_id);
 
         return response()->json(['logForwarder' => self::resource($forwarder, []), 'job' => new JobResource($job)], 202);
@@ -108,8 +116,13 @@ class LogForwarderController extends Controller
             'credentials' => array_key_exists('credentials', $data) ? self::credentials($data['credentials'] ?? []) : $keep,
             'enabled' => $data['enabled'] ?? $forwarder->enabled,
         ]);
-        $forwarder->update($values);
-        $job = $this->forwarding->dispatch($website, 'Change a log forwarder');
+        $job = DB::transaction(function () use ($website, $forwarder, $values) {
+            // As store().
+            WebsiteTransfer::refuseNewCustomer($website);
+            $forwarder->update($values);
+
+            return $this->forwarding->dispatch($website, 'Change a log forwarder');
+        });
         Audit::record($request, 'Changed log forwarder', "{$website->name}: {$forwarder->name} ({$forwarder->kind})", $website->customer_id);
 
         return response()->json(['logForwarder' => self::resource($forwarder, []), 'job' => new JobResource($job)], 202);

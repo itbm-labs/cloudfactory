@@ -83,6 +83,22 @@
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
+                "id": "01m7cqzs80cvkd1b0000000007",
+                "customerId": "01m7cqzs80h56kh10000000004",
+                "name": "shop",
+                "isDefault": false,
+                "websiteIds": [
+                    "01m7cqzs80jjfnwd0000000002",
+                    "01m7cqzs80jjfnwd000000000b",
+                    "01m7cqzs80jjfnwd000000000c"
+                ],
+                "databaseServerIds": [
+                    "01m7cqzs80df38970000000001",
+                    "01m7cqzs80df38970000000002"
+                ],
+                "createdAt": "2026-11-14T10:00:00+00:00"
+            },
+            {
                 "id": "01m7cqzs80cvkd1b0000000005",
                 "customerId": "01m7cqzs80h56kh10000000005",
                 "name": "default",
@@ -93,6 +109,26 @@
                 "databaseServerIds": [
                     "01m7cqzs80df38970000000007"
                 ],
+                "createdAt": "2026-11-14T10:00:00+00:00"
+            },
+            {
+                "id": "01m7cqzs80cvkd1b0000000009",
+                "customerId": "01m7cqzs80h56kh10000000006",
+                "name": "default",
+                "isDefault": true,
+                "websiteIds": [],
+                "databaseServerIds": [],
+                "createdAt": "2026-11-14T10:00:00+00:00"
+            },
+            {
+                "id": "01m7cqzs80cvkd1b0000000008",
+                "customerId": "01m7cqzs80h56kh10000000007",
+                "name": "default",
+                "isDefault": true,
+                "websiteIds": [
+                    "01m7cqzs80jjfnwd000000000h"
+                ],
+                "databaseServerIds": [],
                 "createdAt": "2026-11-14T10:00:00+00:00"
             }
         ]

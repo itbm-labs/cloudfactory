@@ -166,11 +166,15 @@ func (s *Store) ensure(ctx context.Context, ref string) error {
 	s.recent[name] = s.now()
 	s.mu.Unlock()
 
-	s.pullMu.Lock()
-	defer s.pullMu.Unlock()
+	// An image that the store has does not wait for a pull of a different image. Prune does not
+	// remove it: it is in recent now.
 	if !isDir(s.path(name)) {
-		if err := s.pull(ctx, ref, name); err != nil {
-			return err
+		s.pullMu.Lock()
+		defer s.pullMu.Unlock()
+		if !isDir(s.path(name)) {
+			if err := s.pull(ctx, ref, name); err != nil {
+				return err
+			}
 		}
 	}
 	s.mu.Lock()

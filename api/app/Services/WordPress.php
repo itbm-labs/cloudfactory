@@ -35,7 +35,7 @@ final class WordPress
     public const FEATURE = 'wordpress';
 
     /** The WordPress actions of the agent. */
-    public const ACTIONS = [AgentAction::InstallWordPress, AgentAction::CheckWordPress, AgentAction::ConfigureWordPress, AgentAction::UpdateWordPress, AgentAction::RestoreWordPress, AgentAction::RunWpCli, AgentAction::StageWordPress];
+    public const ACTIONS = [AgentAction::InstallWordPress, AgentAction::CheckWordPress, AgentAction::ConfigureWordPress, AgentAction::UpdateWordPress, AgentAction::RestoreWordPress, AgentAction::RunWpCli, AgentAction::SetWordPressObjectCache, AgentAction::StageWordPress];
 
     /** The health check after an update: most answers of the site in 60 seconds are not server errors. */
     public const HEALTH_CHECK = ['status' => 0, 'maxErrorRate' => 0.1, 'seconds' => 60];
@@ -207,13 +207,14 @@ final class WordPress
 
     /**
      * FR-205: the staging copy of a website with a WordPress site. The copy gets its own record
-     * of the site, with its database copy. In the job that makes the copy, the agent sets the
-     * database copy and its user in wp-config.php of the copy. When the copy runs, the panel
-     * sends the job that changes the address of the site (stage). The caller runs this in the
-     * transaction that makes the copy.
+     * of the site, with its database copy, and the Valkey database copy of its object cache. In
+     * the job that makes the copy, the agent sets the database copy, its user and the object
+     * cache in wp-config.php of the copy. When the copy runs, the panel sends the job that
+     * changes the address of the site (stage). The caller runs this in the transaction that
+     * makes the copy, after the database copies.
      *
      * @param  list<array{engine: string, name: string, password: string, databaseServer: string}>  $users  The database users of the copy.
-     * @return array{database: string, user: string}|null The WordPress copy for the agent, or null when the copy has no WordPress site.
+     * @return array{database: string, user: string, objectCache?: string}|null The WordPress copy for the agent, or null when the copy has no WordPress site.
      */
     public static function prepareCopy(Website $source, Website $copy, array $users): ?array
     {
@@ -230,9 +231,12 @@ final class WordPress
         if (! $new || ! $user) {
             return null;
         }
+        $cache = WordPressObjectCache::copyOf($site, $source, $copy, $users);
         WordPressSite::create([
             'website_id' => $copy->id,
             'database_id' => $new->id,
+            'object_cache' => $cache !== null,
+            'object_cache_database_id' => $cache?->id,
             'status' => WordPressSite::COPYING,
             'version' => $site->version,
             'plugins' => $site->plugins,
@@ -244,7 +248,7 @@ final class WordPress
             'auto_update_themes' => false,
         ]);
 
-        return ['database' => $name, 'user' => $user['name']];
+        return ['database' => $name, 'user' => $user['name']] + ($cache ? ['objectCache' => $cache->name] : []);
     }
 
     /**
@@ -428,6 +432,7 @@ final class WordPress
                 ? self::apply($site, $result['wordpress'] ?? [], ['status' => WordPressSite::READY, 'error' => null])
                 : $site->update(['status' => WordPressSite::READY, 'error' => 'The panel did not change the site address of the copy: '.JobResource::publicError($job)])),
             AgentAction::ConfigureWordPress => WordPressTools::jobFinished($job, $site, $succeeded, $result),
+            AgentAction::SetWordPressObjectCache => WordPressObjectCache::jobFinished($job, $site, $succeeded, $result),
             default => null,
         };
     }
@@ -700,6 +705,7 @@ final class WordPress
             'plugins' => $site->plugins ?? [],
             'themes' => $site->themes ?? [],
             'debug' => $site->debug,
+            'objectCache' => WordPressObjectCache::resource($site),
             'checkedAt' => $site->checked_at?->toIso8601String(),
             'autoUpdates' => ['core' => $site->auto_update_core, 'plugins' => $site->auto_update_plugins, 'themes' => $site->auto_update_themes],
             'lastUpdate' => $site->last_update,

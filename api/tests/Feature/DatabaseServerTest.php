@@ -174,7 +174,7 @@ class DatabaseServerTest extends TestCase
         $this->postJson('/api/v1/database-servers', ['engine' => 'mariadb', 'customerId' => $this->customer->id])->assertAccepted();
         $this->postJson('/api/v1/database-servers', ['engine' => 'mariadb'])->assertAccepted();
         $this->postJson('/api/v1/database-servers', ['engine' => 'valkey', 'customerId' => $this->customer->id])
-            ->assertJsonValidationErrors(['engine' => 'The Business plan of your provider allows 2 database servers in total.']);
+            ->assertJsonValidationErrors(['engine' => 'The Business plan allows 2 database servers in total, for you and your customers.']);
         $this->postJson('/api/v1/database-servers', ['engine' => 'valkey'])
             ->assertJsonValidationErrors(['engine' => 'The Business plan allows 2 database servers in total, for you and your customers.']);
     }

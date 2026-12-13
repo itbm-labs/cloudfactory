@@ -25,11 +25,14 @@ class BackupDownloadController extends Controller
 
     public function __construct(private BackupDownloads $downloads) {}
 
-    /** The downloads of the backups of a website, the newest first. */
+    /**
+     * The downloads of the backups of a website, the newest first. Not the downloads of the
+     * customer before a transfer of the website: they have its account in the archive.
+     */
     public function index(Request $request, string $websiteId): JsonResponse
     {
         $website = $this->visibleWebsites($request)->findOrFail($websiteId);
-        $exports = AccountExport::where('website_id', $website->id)->whereNotNull('snapshot_id')
+        $exports = AccountExport::where(['website_id' => $website->id, 'customer_id' => $website->customer_id])->whereNotNull('snapshot_id')
             ->with(['customer', 'user', 'parts'])->latest()->orderByDesc('id')->get();
         $hidden = Audit::hiddenActors($exports, $request->user()->visibleCustomerIds());
 

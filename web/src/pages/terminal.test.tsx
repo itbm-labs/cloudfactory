@@ -68,7 +68,7 @@ async function open(name: string): Promise<{ api: PanelApi; id: string }> {
 }
 
 const session = (over: Partial<TerminalSession> = {}): TerminalSession => ({
-  id: "s-1", websiteId: "", state: "opening", actor: "Olu Owner", ip: "203.0.113.14", jobId: "job-1", endReason: null, exitCode: null, commandCount: 0,
+  id: "s-1", websiteId: "", kind: "web", mode: null, state: "opening", actor: "Olu Owner", ip: "203.0.113.14", jobId: "job-1", endReason: null, exitCode: null, commandCount: 0,
   hasRecording: false, recordingCut: false, createdAt: "2026-11-14T10:00:00+00:00", startedAt: null, endedAt: null, ...over,
 });
 
@@ -153,6 +153,75 @@ describe("the web terminal", () => {
     const sessions = screen.getByRole("columnheader", { name: "Opened" }).closest("table")!;
     expect(within(sessions).getByText("Closed")).toBeTruthy();
     expect(within(sessions).getByText("48 s")).toBeTruthy();
+  });
+});
+
+describe("the SSH sessions", () => {
+  type Rows = { data: unknown[]; meta: { total: number } };
+  const at = (s: number) => new Date(Date.UTC(2026, 10, 14, 11, 0, s)).toISOString().replace(".000Z", "+00:00");
+  const ssh = (over: Partial<TerminalSession>): TerminalSession => session({
+    kind: "ssh", state: "ended", actor: "SSH key", ip: "198.51.100.7", jobId: null, createdAt: at(0), startedAt: at(0), endedAt: at(30), ...over,
+  });
+  const command = (id: string, sessionId: string, text: string, exitCode: number | null, s: number) => ({
+    id, websiteId: "", source: "ssh", sessionId, command: text, state: "done", exitCode, timedOut: false, timeoutSeconds: null,
+    actor: "SSH key", ip: "198.51.100.7", jobId: null, createdAt: at(s), startedAt: at(s), finishedAt: at(30),
+  });
+
+  /** Opens the Commands tab, with SSH sessions and their commands in the answers of the API. */
+  async function openWithSsh(name: string) {
+    const api = await signedIn("owner");
+    const id = website(name).id;
+    const sessions = [
+      ssh({ id: "ssh-exec", websiteId: id, mode: "exec", endReason: "The command ended.", exitCode: 23, commandCount: 1 }),
+      ssh({ id: "ssh-shell", websiteId: id, mode: "shell", endReason: "The shell ended.", exitCode: 0, commandCount: 1, hasRecording: true }),
+      ssh({ id: "ssh-sftp", websiteId: id, mode: "sftp", endReason: "The SFTP session ended.", exitCode: 0 }),
+    ];
+    const commands = [
+      command("c-ssh-2", "ssh-exec", "rsync --server -logDtpre.iLsfxCIvu . public/", 23, 20),
+      command("c-ssh-1", "ssh-shell", "composer install --no-dev", null, 10),
+    ];
+    api.change<Rows>(`/websites/${id}/terminal-sessions`, (body) => { body.data.unshift(...sessions); body.meta.total += sessions.length; });
+    api.change<Rows>(`/websites/${id}/commands`, (body) => { body.data.unshift(...commands); body.meta.total += commands.length; });
+    render(<MemoryRouter initialEntries={[`/websites/${id}/commands`]}><App /></MemoryRouter>);
+    return { api, id, sessions, commands };
+  }
+
+  it("shows the commands of SSH in the log, with the exit code of a command with no terminal", async () => {
+    await openWithSsh("api.acme.example.com");
+    const rsync = (await screen.findByText("rsync --server -logDtpre.iLsfxCIvu . public/")).closest("tr")!;
+    expect(within(rsync).getByText("Over SSH, exit code 23")).toBeTruthy();
+    expect(within(rsync).getByText("SSH key")).toBeTruthy();
+    // The log has no output of an SSH command, and the time is the time of the session.
+    expect(within(rsync).getByRole("button", { name: /^Show session/ })).toBeTruthy();
+    expect(within(rsync).queryByText("10 s")).toBeNull();
+    const typed = screen.getByText("composer install --no-dev").closest("tr")!;
+    expect(within(typed).getByText("Over SSH")).toBeTruthy();
+  });
+
+  it("shows the SSH sessions with a badge, the mode and the exit code", async () => {
+    await openWithSsh("api.acme.example.com");
+    const table = (await screen.findByRole("columnheader", { name: "Kind" })).closest("table")!;
+    await within(table).findAllByText("SSH");
+    const row = (mode: string) => within(table).getByText(mode).closest("tr")!;
+    expect(within(row("No terminal")).getByText("SSH")).toBeTruthy();
+    expect(within(row("No terminal")).getByText("The command ended. Exit code 23.")).toBeTruthy();
+    // A shell has an exit code too, but the list shows it only for a command.
+    expect(within(row("Shell")).getByText("The shell ended.")).toBeTruthy();
+    expect(within(row("SFTP")).getByText("The SFTP session ended.")).toBeTruthy();
+    expect(within(table).getByText("Web terminal")).toBeTruthy();
+  });
+
+  it("shows an SSH session with no terminal, which has no recording", async () => {
+    const { api, id, sessions, commands } = await openWithSsh("api.acme.example.com");
+    api.on(`GET /websites/${id}/terminal-sessions/ssh-exec`, () => ({ session: sessions[0] }));
+    api.on(`GET /websites/${id}/commands?sessionId=ssh-exec&perPage=200`, () => ({ data: [commands[0]], meta: { currentPage: 1, lastPage: 1, total: 1 } }));
+    const rsync = (await screen.findByText("rsync --server -logDtpre.iLsfxCIvu . public/")).closest("tr")!;
+    fireEvent.click(within(rsync).getByRole("button", { name: /^Show session/ }));
+    const dialog = await screen.findByRole("dialog", { name: "SSH session" });
+    expect(await within(dialog).findByText("A session with no terminal has no recording. The panel does not get its output.")).toBeTruthy();
+    expect(within(dialog).getByText("No terminal")).toBeTruthy();
+    expect(within(dialog).getByText("The command ended. Exit code 23.")).toBeTruthy();
+    expect(within(dialog).queryByRole("button", { name: "Download the recording" })).toBeNull();
   });
 });
 

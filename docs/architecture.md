@@ -189,6 +189,13 @@ an address of the database network. Refer to [Databases](#databases).
 The storage instances publish their S3 API on this address, on the ports 18000 to 18999. The
 edge proxy connects to them. Refer to [Storage](#storage).
 
+The virus scanner of the mail server publishes its milter on this address, on port 19028.
+Each element of the set `service_access` of the firewall is a Unix user and a port on this
+address that the user can also connect to. The agent adds the mail server (`cf-mail`) and
+port 19028. It also refuses the edge proxy for this port, so only root and the mail server
+can connect to the scanner. Refer to
+[Virus scan of incoming mail](#virus-scan-of-incoming-mail).
+
 ### Shared runtime images
 
 All websites on a server share one read-only copy of each runtime image. A new website with an
@@ -291,6 +298,13 @@ names that start with `CF_`. A value is on one line and has a maximum of 4096 ch
 - The panel keeps the values encrypted in the column `websites.environment`. The API gives the
   names only. The panel adds the values to the job when it sends the job, so they are not in
   the `agent_jobs` table.
+- While the storage of a website is on and its key is active, the panel also adds the 9
+  storage variables, for example `AWS_BUCKET` and `AWS_SECRET_ACCESS_KEY`. It adds them at
+  send time, to the same field of the job as the variables of the user
+  (`website.environment`). They are not in `websites.environment`, so the exports, the
+  previews and the staging copies do not have them. While the storage is on, a variable of the
+  user cannot have one of these names, and the storage variables count in the limit of 50.
+  Refer to [storage.md](storage.md#website-storage).
 - The agent writes the variables to the file `env` (or `env-b` for the second container of a
   runtime change) in the configuration directory of the website. The file has the mode `0600`
   and the website user is its owner. The container unit names it with `EnvironmentFile=`, so
@@ -737,16 +751,21 @@ worker also have files.
              2. website user: systemd-run ──► podman run (gVisor, no network) ──► clamscan /scan
 ```
 
-- The image `scan` has ClamAV from Alpine Linux (`clamav-scanner` and `freshclam`). It has no
-  signatures. The image does not have the RAR module, because the licence of that module is
-  not a free software licence.
+- The image `scan` has ClamAV from Alpine Linux (`clamav-scanner`, `clamav-daemon`,
+  `clamav-milter` and `freshclam`). It has no signatures. The image does not have the RAR
+  module, because the licence of that module is not a free software licence. The virus scan
+  of incoming mail uses the same image. Refer to
+  [Virus scan of incoming mail](#virus-scan-of-incoming-mail).
 - The service user `cf-scan` keeps the signatures of the server in
   `/var/lib/cf-scan/signatures`. Its home directory has the mode `0711`, and the signature
   directory has the mode `0755`. Thus each website user can read the signatures, and only
   `cf-scan` can change them. The root helper does not follow a symbolic link there.
+- The virus scanner of the mail (the user `cf-mail-scan`) uses the same signatures. It
+  mounts them read-only.
 - The unit `cf-scan-update.container` of `cf-scan` runs `freshclam` one time, and then stops.
   It has no `[Install]` section. The agent starts it before a scan, at most one time in each
-  hour. When the update fails and the server has signatures, the scan uses them. With no
+  hour. While the virus scan of incoming mail is on, the agent also starts it each 3 hours.
+  When the update fails and the server has signatures, the scan uses them. With no
   signatures, the scan fails.
 - The root helper puts the image in the shared image store. The website user then starts the
   image with no pull.
@@ -777,7 +796,8 @@ worker also have files.
 
 One SFTP container, `cf-sftp`, on each server serves all websites. It listens on port 2200 (the
 setting `sftpPort` in `/etc/cloudfactory/agent.json`). The SSH service of the host is only for
-the administrators. The image `sftp` has OpenSSH and `libnss-extrausers`.
+the administrators. The image `sftp` has OpenSSH, `libnss-extrausers` and the relay
+`/cf-ssh` of the SSH shell (refer to [The SSH shell](#the-ssh-shell)).
 
 ```text
  SFTP client ──► port 2200 ──► cf-sftp (root Podman, gVisor, bridge network)
@@ -806,6 +826,7 @@ the administrators. The image `sftp` has OpenSSH and `libnss-extrausers`.
   | `/etc/cloudfactory/sftp` (one `<user>.keys` file for each user) | `/etc/cloudfactory/sftp` | Read only |
   | `/etc/cloudfactory/sftp-users` (`passwd` and `group`) | `/var/lib/extrausers` | Read only |
   | `/var/lib/cloudfactory/sftp-host-keys` | `/etc/ssh/keys` | Read and write |
+  | `/run/cloudfactory-ssh` (one directory `<uid>` for each user with the SSH shell) | `/srv/cf-shell/sock` | Read only |
 
 - The disk image of a website is a mount below `/srv/cloudfactory/sites` (refer to
   [Disk limit of a website](#disk-limit-of-a-website)). With `rslave`, the container gets each
@@ -828,6 +849,82 @@ the administrators. The image `sftp` has OpenSSH and `libnss-extrausers`.
 - On a server from release 0.1, the agent then removes the SFTP configuration from the SSH
   service of the host. Until this step is complete, the agent reports port 22 to the panel.
   Refer to [installation.md](installation.md#servers-that-you-installed-with-release-01).
+
+### The SSH shell
+
+The owner of a website can turn on the SSH shell of the website. Then the SFTP key of the
+website also opens a shell or runs a command, for example rsync, Git, Composer or WP-CLI, in
+the container of the website. The security rules are in
+[security.md](security.md#the-ssh-shell).
+
+```text
+ SSH client ──► port 2200 ──► cf-sftp (gVisor): sshd checks the key (restrict,pty)
+                   │ Match Group cf-shell: chroot /srv/cf-shell, ForceCommand /cf-ssh
+                   ▼
+ /cf-ssh ──► /sock/<uid>/ssh.sock (/run/cloudfactory-ssh on the host, read-only)
+                   │
+                   ▼
+ worker of the agent: SO_PEERCRED, POST /api/agent/v1/ssh-sessions to the panel
+                   │
+                   ▼
+ root helper ──► runuser -u <user> -- podman exec … (container of the website)
+```
+
+Two switches turn on the shell: the plan switch `ssh_shell` (off in a new plan, refer to
+[plans.md](plans.md#features)) and the setting **SSH shell** of the website (the column
+`sftp_shell`, `sftp.shell` in the API). SFTP must be on, and the website must have a built-in
+image. The web panel has the setting on the tab **SFTP and SSH**. The CLI has
+`cf sftp set WEBSITE --shell` and `--no-shell`. The API has `shell` in
+`PUT /v1/websites/{id}/sftp`. The job `SetSftp` sends the setting to the agent (`shell`). The
+move of a website to a different server keeps it (`sftpShell` of `ReceiveWebsite`).
+
+These parts make the files and the sockets:
+
+| Item | Who makes it |
+| ---- | ------------ |
+| `/srv/cf-shell` and `/srv/cf-shell/cf-ssh` in the container | The image `sftp`. Root owns them, with the mode `0755`. |
+| `/run/cloudfactory-ssh` (mode `0711`) | The unit `cf-sftp` (`ExecStartPre`), because Podman refuses a bind mount with no source. The root helper also makes it. |
+| `/run/cloudfactory-ssh/<uid>` | The root helper, for each website user with the shell. The owner is `cf-agent`, the group is the group of the website user, and the mode is `0750`. |
+| `/run/cloudfactory-ssh/<uid>/ssh.sock` | The worker of the agent. The directory protects the socket. |
+| The key lines `restrict,pty <key>` in `/etc/cloudfactory/sftp/<user>.keys` | The root helper. The other users have `restrict <key>`. |
+| `<user>:x:<uid>:<gid>:Cloudfactory website:/:/cf-ssh` in `passwd` | The root helper. The other users have the home `/app` and the shell `/usr/sbin/nologin`. |
+| `cf-shell:x:60000:<user>,<user>` in `group` | The root helper, with the users in sorted order. The GID 60000 is outside the UID and GID ranges of the host, and it has a meaning only in the container. |
+| The session and its command | The panel, when the agent asks to open the session. |
+
+The root helper keeps the state of the shell only in these files: it finds the users with the
+shell from the first key line of each keys file. The container `cf-sftp` starts with
+`--runtime-flag=host-uds=open`. Then a process in gVisor can connect to a socket of the host
+in a mount, but it cannot make one.
+
+An SSH session goes through these steps:
+
+1. sshd checks the key, locks the user in `/srv/cf-shell` and runs `/cf-ssh`.
+2. `/cf-ssh` connects to `/sock/<uid>/ssh.sock`, and sends the facts of the session in one
+   message: `SSH_ORIGINAL_COMMAND`, whether it has a terminal, `TERM`, the size and the
+   client address. The protocol is in `agent/internal/sshwire`.
+3. The worker accepts the connection only when the UID and the GID of the peer are the UID
+   and the GID of the website of the socket. It finds the mode of the session (the table
+   below) and checks the command.
+4. The worker asks the panel to open the session (`POST /api/agent/v1/ssh-sessions`). The
+   panel makes a session of the kind `ssh`, and adds the command to the command log of the
+   website in the same transaction. When the panel refuses, nothing runs, and `/cf-ssh`
+   writes the reason to stderr.
+5. The root helper starts the command in the container of the website, in a PTY or with
+   separate pipes for stdin, stdout and stderr.
+6. `/cf-ssh` copies the bytes in the two directions. At the end, the worker sends the exit
+   code, and `/cf-ssh` exits with it. The worker sends the end of the session to the panel.
+
+| Command | Terminal | Mode | Command log at the start | Recording | Closes after |
+| ------- | -------- | ---- | ------------------------ | --------- | ------------ |
+| None | Yes | `shell` | None. The agent finds the commands in the output. | Yes | 30 minutes with no input |
+| None | No | `exec` | `(shell with no terminal: its input is not in the log)` | No | 60 minutes with no data |
+| `internal-sftp` (the SFTP subsystem) | Yes or no | `sftp` | None | No | 60 minutes with no data |
+| A different command | Yes | `command` | The command | Yes | 30 minutes with no input |
+| A different command | No | `exec` | The command | No | 60 minutes with no data |
+
+A session of the mode `sftp` runs the SFTP server of OpenSSH in the container
+(`/usr/lib/openssh/sftp-server -d /app -u 0027`). The FrankenPHP, Apache, Node.js and Python
+images have it and rsync.
 
 ## Email
 
@@ -859,6 +956,7 @@ job only for a domain of that customer.
 | Autoresponders | The data store of the mail server (JMAP `VacationResponse`) | The mail server is the source. The panel reads and changes an autoresponder through the agent at once, with no job, and keeps no copy. |
 | Catch-all addresses and sender rules | `catch_all` of `mail_domains` and the table `mail_sender_rules` in the panel, and the data store of the mail server | The panel is the source. Refer to [Catch-all address and sender rules](#catch-all-address-and-sender-rules). |
 | Spam filter and outbound relay | `mail_settings` of the server in the panel, and the data store of the mail server | An administrator sets them (`PUT /v1/servers/{id}/mail/settings`, or `cf servers mail-settings SERVER`). The panel keeps the password of the relay encrypted, and adds it to the `SetMailSettings` job each time that it sends the job. |
+| Virus scan of incoming mail | `virusScan` in `mail_settings` of the server in the panel, the file `/etc/cloudfactory/mail/virus-scan`, and the milter of the mail server | An administrator turns it on with the other mail settings. The file tells the agent that the virus scan is on. Refer to [Virus scan of incoming mail](#virus-scan-of-incoming-mail). |
 
 The first start of the mail server is in the recovery mode of Stalwart, which has only the
 management API. The agent sets the listeners, the host name and the certificate, and then
@@ -900,8 +998,179 @@ outbound strategy to use it. Mail for a domain of the server stays on the server
 must have a public address and one of the ports 25, 465, 587 or 2525. Port 465 uses TLS from
 the start, and the other ports use STARTTLS.
 
+The job `SetMailSettings` has three steps: "Set spam filter", "Set outbound relay" and "Set
+virus scan". The agent does not undo a step that completed. Thus, when the job fails, the
+panel keeps the new settings of the steps that completed. It puts back the settings from
+before the change for the step that failed and for the steps after it. It always puts back
+the setting of the virus scan from before the change (`App\Services\MailSettings::failed`).
+The agent sends the number of the step that failed in its last event of the job, so the panel
+has it also when an earlier event did not arrive.
+
+The panel does not keep the old password of a relay. Thus when the job changed the password
+and failed before the step "Set outbound relay" completed, the old relay comes back with no
+password. The next save of the mail settings asks for the password.
+
 A member of a mail cluster has the default settings: the panel does not change the settings
 of a cluster.
+
+### Virus scan of incoming mail
+
+An administrator turns on the virus scan in the mail settings of a server: the check box
+**Scan incoming mail for malware** on the Servers page,
+`cf servers mail-settings SERVER --virus-scan=true`, or `virusScan` in
+`PUT /v1/servers/{id}/mail/settings`. The default is off. The job `SetMailSettings` has the
+step "Set virus scan". For a job that fails, refer to
+[Spam filter and outbound relay](#spam-filter-and-outbound-relay).
+
+```text
+ other mail servers ──► port 25 ──► cf-mail: spam filter, then the milter at DATA
+                                       │
+                                       ▼ 169.254.77.1:19028
+                     cf-mail-scan (rootless Podman, gVisor): clamav-milter ──► clamd
+                                                                                │ read-only
+ cf-scan: freshclam, each 3 hours ──► /var/lib/cf-scan/signatures ◄─────────────┘
+```
+
+- The container `cf-mail-scan` of the Unix user `cf-mail-scan` runs ClamAV from the image
+  `scan`. The malware scan of the websites uses the same image. The start script
+  (`images/scan/mail-scan.sh`) starts `clamd` and waits for its socket. Then it starts
+  `clamav-milter`. When one of the two programs stops, the container stops, and systemd
+  starts it again.
+- The container publishes the milter on `169.254.77.1:19028` (`quadlet.MailScanPort`). The
+  agent adds one milter (`x:MtaMilter`) with this host and this port to the mail server, at
+  the stage `DATA`. The milter object has no name, so the agent finds its milter by the host
+  and the port (`agent/internal/stalwart/milter.go`).
+- The milter examines only the mail from a sender that did not sign in, thus the mail from
+  the internet. It uses the same expression as the spam filter (`is_empty(authenticated_as)`).
+  The mail that a user of the server sends with a mail program, the webmail or JMAP is not
+  scanned. This is also true when the mail goes to a mailbox on the same server.
+- The mail server runs the milter after the spam filter. Thus the scanner does not examine a
+  message that the spam filter refuses.
+- The mail server accepts a message of at most 100 MiB. clamav-milter sends all of such a
+  message to clamd. clamd examines each message up to its limits: 100 MiB for each file,
+  400 MiB for all the data of the message with the files that it unpacks from archives, 17
+  levels of nesting and 10,000 files. The last two limits are the defaults of ClamAV.
+- ClamAV does not examine the content after these limits or the content of an encrypted
+  archive. Such a message gets `X-Virus-Status: Clean`. Thus a clean result does not prove
+  that a message has no malware.
+- Do not set a lower limit in `clamd.conf` or `clamav-milter.conf`. With a lower limit, the
+  scanner examines only the start of a large message, and marks it as clean.
+
+The mail server gives one of these answers at the end of `DATA`:
+
+| Result | Answer of the mail server | What occurs |
+| ------ | ------------------------- | ----------- |
+| No malware found | `250` | The message gets the headers `X-Virus-Scanned` and `X-Virus-Status: Clean`. clamav-milter replaces these headers when the message has them (`AddHeader Replace`). |
+| Malware | `550 5.7.1 Virus found: <signature>` | The mail server keeps no copy. The mail server of the sender tells the sender. |
+| No answer or an error from the scanner | `451 4.3.5 Unable to accept message at this time.` | The mail server of the sender sends the message again later. |
+
+The virus scan fails closed. This is on purpose: the mail server does not accept mail from
+the internet while the scanner does not answer. The milter has `tempFailOnError`, and
+clamav-milter has `OnFail Defer`. While the scanner does not operate, the mail from the
+internet stays on the mail servers of the senders. These servers send the mail again,
+usually for some days.
+
+clamav-milter refuses a message with malware (`OnInfected Reject`). Do not use
+`OnInfected Quarantine`: the mail server has no quarantine, and it then puts the malware in
+the mailbox. The mail server waits at most 60 seconds for each answer of the milter
+(`dataTimeout`). clamav-milter waits at most 55 seconds for clamd (`ReadTimeout`). Thus a slow
+scan gives a clear 451.
+
+The signatures:
+
+- The scanner uses the signatures of the malware scan of the websites
+  (`/var/lib/cf-scan/signatures`). It mounts them read-only at `/var/lib/clamav`. Only
+  `cf-scan` can change them, with freshclam. Refer to [Malware scan](#malware-scan).
+- While the virus scan is on, the agent updates the signatures each 3 hours and at each
+  start of the agent.
+- clamd examines the signature directory each 10 minutes (`SelfCheck 600`). When the
+  signatures changed, clamd loads them again. The agent does not restart the scanner.
+- By default, clamd keeps the old signatures in memory while it loads the new signatures.
+  This needs two times the memory. The image sets `ConcurrentDatabaseReload no`, so clamd
+  keeps only one copy. During a reload, the new scans wait.
+- With `ConcurrentDatabaseReload no`, a reload starts only when all the worker threads of
+  clamd have stopped. A thread with no work stops after `IdleTimeout`. The default is 30
+  seconds, and the image sets 5 seconds. Thus the new scans wait for the scans that run, then
+  for 5 seconds at most, then for the load (approximately 10 to 15 seconds).
+- With no signatures, clamd does not start. Thus the agent updates the signatures before it
+  starts the scanner.
+- freshclam tests the new signatures before it installs them (`TestDatabases yes`). Thus a
+  bad signature file is rare. But with `ConcurrentDatabaseReload no`, clamd removes the old
+  signatures before it loads the new signatures. When the reload fails, clamd has no
+  signatures. It continues to run, but each scan fails, and each message from the internet
+  gets a 451.
+- The start script finds this state. Approximately each 60 seconds, it scans a small clean
+  input with clamd, and waits at most 120 seconds for the result. A reload can wait for a
+  long scan, so one check can fail during a reload. But a reload alone does not cause 2
+  failed checks in a row. After 2 failed checks in a row, the script stops clamd and
+  clamav-milter, and ends with an error. Then systemd starts the scanner again, and clamd
+  loads all the signatures.
+
+The memory:
+
+- clamd uses approximately 1 GB of memory for all the signatures (approximately 950 MiB
+  with ClamAV 1.4.4).
+- The messages that the scanner examines, and the files that clamd unpacks from them, are
+  also in memory: `/tmp` is a tmpfs of at most 512 MiB. clamd examines at most 4 messages at
+  the same time (`MaxThreads 4`).
+- The unit has a memory limit of 3 GiB and no swap. The tmpfs is in this limit. Thus the
+  scanner can use up to 3 GB while it examines large messages.
+- When `/tmp` is full, the scan that needs more space fails, and its message gets a 451. The
+  scanner continues to operate. Thus a large message does not stop the scanner.
+
+The agent turns the virus scan on and off in this sequence:
+
+- To turn it on, the agent starts the scanner and waits until the milter port answers, for
+  at most 5 minutes. With all the signatures, clamd needs approximately 10 seconds to start.
+  Then the agent adds the milter.
+- When the scanner starts again, for example with a new image, the mail from the internet
+  gets a 451 until clamd operates.
+- To turn it off, the agent removes the milter first. Then it stops the scanner. Thus no
+  message gets a 451 during the change. The agent keeps the Unix user `cf-mail-scan`.
+- When the scanner does not start in a job that turns on the virus scan, the agent removes
+  the scanner again. When the agent cannot stop the scanner, the job error says so.
+- When the agent cannot remove the scanner in a job that turns off the virus scan, it starts
+  the scanner again and adds the milter again. Thus the server agrees with the panel, which
+  shows the virus scan as on after the job failed. When the scanner cannot start again, the
+  mail server accepts mail with no virus scan, and the job error says so. In both cases, save
+  the mail settings again with the virus scan off.
+- The root helper writes the file `/etc/cloudfactory/mail/virus-scan` while the virus scan is
+  on. At each start of the agent and at "Restart services", the agent starts the scanner
+  again and sets the milter from this file. It also removes a milter when the file is not
+  there. A fault of the scanner does not stop the mail server, the firewall or the
+  certificate.
+
+The firewall:
+
+- The firewall of the installer has the set `service_access`. Each element is a Unix user and
+  a port on the private service address that the user can connect to. The agent adds the
+  element `<UID of cf-mail> . 19028` in `/etc/cloudfactory/firewall/mail.nft`. Thus the mail
+  server can connect to the scanner.
+- The file `mail.nft` also adds a rule to the chain `output` that refuses each new
+  connection to `169.254.77.1:19028` from a user that is not root. The rule of the set
+  `service_access` accepts the mail server before this rule. Thus only root and the mail
+  server can connect to the scanner. The edge proxy cannot connect.
+- The chain `output` refuses each new connection of the user `cf-mail-scan`. The scanner
+  opens no connection. When the agent brings a new scan image, the root helper stops the
+  scanner and removes the rules of the scanner. Then it pulls the image as `cf-mail-scan`,
+  and puts the rules back. During this time, the mail from the internet gets a 451.
+
+The state:
+
+- While the virus scan is on, the status report of the agent has the service
+  `mail-virus-scan`. When the unit `cf-mail-scan.service` does not operate, or the milter
+  port does not answer in 3 seconds, the server is degraded. systemd shows the unit as active
+  as soon as the container runs, also while clamd loads the signatures. Thus the report asks
+  the milter too. The page of the server shows the command that shows the cause:
+  `journalctl _SYSTEMD_USER_UNIT=cf-mail-scan.service -n 50`.
+- The delivery log shows a message with malware as `refused`. It shows a message that gets
+  a 451 because of the scanner as `deferred`. The log of the mail server does not have the
+  name of the signature. The sender gets the name in the answer, and the
+  journal of `cf-mail-scan.service` has it.
+
+A mail cluster has no virus scan. The members have one data store, so one milter applies to
+each member. Each member then needs its own scanner. The panel refuses the mail settings of a
+member of a cluster, and a server with a mail server cannot join a cluster.
 
 ### Catch-all address and sender rules
 
@@ -1216,9 +1485,12 @@ administrator searches the full mail server of a server on the Servers page, or 
 | `accepted` | The mail server took the message from a different mail server or from a mailbox. | `queue.message-queued`, `queue.authenticated-message-queued`, `queue.autogenerated-queued` |
 | `delivered` | A mailbox or the mail server of the recipient has the message. | `delivery.delivered`, `message-ingest.ham` |
 | `junk` | A mailbox has the message in its junk folder. | `message-ingest.spam` |
-| `deferred` | The mail server tries again later. | the temporary errors of `delivery.*`, `delivery.dsn-temp-fail`, `queue.rate-limit-exceeded`, `smtp.rcpt-to-greylisted`, `milter.action-temp-fail`, `message-ingest.error` |
+| `deferred` | The mail server tries again later, or it asks the sender to send the message again later. | the temporary errors of `delivery.*`, `delivery.dsn-temp-fail`, `queue.rate-limit-exceeded`, `smtp.rcpt-to-greylisted`, `milter.action-temp-fail`, `milter.action-connection-failure`, `milter.action-shutdown`, the errors of a milter (`milter.io-error`, `milter.timeout`, `milter.disconnected`, `milter.unexpected-response`, `milter.frame-too-large`, `milter.frame-invalid`, `milter.tls-invalid-name`), `message-ingest.error` |
 | `bounced` | The mail server stops and sends a bounce message to the sender. | `delivery.dsn-perm-fail`, `delivery.double-bounce` |
-| `refused` | The mail server refused the message or a recipient. The sender gets the error. | the refusals of `smtp.*`, `spam.classify`, `milter.*`, `mta-hook.*`, `queue.quota-exceeded`, and `sieve.action-reject` of the script `cf-block` (a block rule) |
+| `refused` | The mail server refused the message or a recipient. The sender gets the error. | the refusals of `smtp.*`, `spam.classify`, `milter.action-reject`, `milter.action-reply-code` (malware that the virus scan found), `milter.action-discard`, `mta-hook.*`, `queue.quota-exceeded`, and `sieve.action-reject` of the script `cf-block` (a block rule) |
+
+The event `milter.parse-error` gives no entry. The mail server ignores a parameter of the
+milter that it cannot read, and accepts the message.
 
 The search operates in these steps:
 
@@ -1687,19 +1959,28 @@ website. The command log keeps each command that the user types.
    job, and it connects to the relay. The relay sends `{"type":"paired"}` to the two sides
    when both are connected.
 3. The agent asks the root helper to start the shell in a PTY:
-   `runuser -u <user> -- podman exec -it --workdir /app <container> sh -c <script>`. The
-   script starts `bash -l`, or `sh -l` when the image has no bash.
+   `runuser -u <user> -- podman exec -it --workdir /app <container> sh -c <script>`, with
+   `--detach-keys=`, `-e TERM=xterm-256color` and `-e HOME=/tmp`. The script starts `bash -l`,
+   or `sh -l` when the image has no bash. With no detach keys, no key combination detaches
+   the shell.
 4. The relay copies each message to the other side and does not read it. A binary message
    is keys (from the browser) or output (from the shell). A text message is JSON:
    `{"type":"resize","cols":120,"rows":40}` from the browser, and
    `{"type":"exit","code":0}` from the agent when the shell ends.
 5. The agent finds the command lines in the output of the PTY (`internal/termlog`). It sends
    them to the panel each 2 seconds (`POST /api/agent/v1/terminal-sessions/{id}/commands`).
-   The panel adds each command to the command log of the website, with the source
-   `terminal`, the user and the IP address of the session.
+   A report has at most 1000 commands, and its JSON has at most 2 MiB. When more commands
+   wait, the agent sends the next report at once. The panel removes the spaces and the
+   invisible characters at the start and at the end of each command, and skips a command that
+   is then empty. It adds each other command to the command log of the website, with the
+   source `terminal`, the user and the IP address of the session.
 6. The agent also records the output in the asciicast v2 format, to 1 MiB. When the session
    ends, the agent sends the reason, the exit code, the last commands and the recording
-   (`POST /api/agent/v1/terminal-sessions/{id}/end`).
+   (`POST /api/agent/v1/terminal-sessions/{id}/end`). The commands of the end report have
+   the limits of one report, so the agent first sends the older commands in reports. When one
+   of these reports fails, for example with 409 or with no answer, the end report has the
+   oldest commands, and the agent writes the number of the other commands to its log. The
+   agent does not wait for a slow client of the SSH shell before it sends the end report.
 
 The relay is the unit `cf-panel-terminal` on the panel server. It runs `cf-terminal-relay`
 from the image of the panel API, on port 8090 in the container and on
@@ -1722,10 +2003,22 @@ Limits:
   30 minutes with no message, and after 12 hours. The agent closes a session after 12 hours.
 - When the panel does not get the commands for 2 minutes, the agent closes the terminal.
   Thus a user cannot type commands that the command log does not keep.
-- When the browser or the agent closes the connection, the agent sends `SIGHUP` to the shell.
-  `podman exec` does not stop the process in the container when its client stops.
-- A session with no end report after 12 hours and 10 minutes shows as closed, and it does not
-  count for the limit of 2.
+- The agent reports each open session each 30 seconds, also with no new command (an empty
+  list of commands). The panel then checks the session again. When the panel answers 409 or
+  404, the agent closes the session with the text of the panel. When the panel does not answer
+  for 5 minutes, the agent closes the session. The SSH shell uses the same reports.
+- When the panel refuses the commands of a report with 422 or 413, the agent closes the
+  session. The panel does not keep these commands. The agent writes their number to its log,
+  and sends the end report without them. When the panel refuses the commands of the end
+  report in the same way, the agent sends the end report again with no commands. Thus the
+  panel gets the end of the session and the recording.
+- When the browser or the agent closes the connection, the agent sends `SIGHUP` to the process
+  group of the shell, and `SIGKILL` after 5 seconds. `podman exec` does not stop the process in
+  the container when its client stops.
+- When the shell ends, the agent continues to read the output of the PTY until no output comes
+  for 2 seconds. While the browser is slow to read the output, the agent waits for it.
+- A session with no report of the agent for 10 minutes shows as closed, and it does not count
+  for the limit of 2. The panel keeps the time of the last report (`seen_at`).
 - `GET /websites/{id}/terminal-sessions/{sessionId}/recording` gives the recording as a file
   (`application/x-asciicast`). The lists do not have the recording.
 
@@ -1737,8 +2030,9 @@ shows the public key.
 
 The job `Deploy` has these steps:
 
-1. **Get the code.** The agent clones the branch into `releases/<release ID>` in the
-   directory of the website.
+1. **Get the code.** The agent gets the last commit of the branch into
+   `releases/<release ID>` in the directory of the website. The Git directory is in the home
+   directory of the website user, not in the release (`GIT_DIR`), and Git runs no hook.
 2. **Build.** The agent runs the build commands in that directory.
 3. **Migrate the database.** The agent runs the migration command, if the source has one.
    This step is the last step before the switch. When a build command fails, no migration
@@ -1769,6 +2063,32 @@ The job `Deploy` has these steps:
   Runtime tab. Change the web directory of the Git source.
 - For a Node.js or Python website, the install command is the first build command. It runs in
   the web directory of the release. The default web directory is `.`.
+- A website that runs a container image can build its image from a Dockerfile in place of the
+  build commands (`App\Services\Deploys\ImageBuilds`, `agent/internal/actions/imagebuilds.go`).
+  The job has `imageBuild` with the Dockerfile and the build directory, and the website part
+  has the image `localhost/cf-build:<release ID>`. In step 1, Git runs in the builder image
+  (`images/builder`). The root helper puts the builder image in the shared image store
+  (`builder.prepare`). In step 2, Buildah builds the image in a build container from the
+  builder image, and the agent loads it into the storage of the website user, with no layer of
+  the shared image store. runsc keeps the root file system of the build container in a file in
+  the directory of the website (`--overlay2=root:dir=`), so the disk limit of the website
+  applies to the build. The migration command runs in the built image with no ENTRYPOINT. The
+  result has `imageId`. The panel keeps the image of each release (`releases.built_image`) and the image
+  that the website runs (`websites.built_image`). `JobDispatcher::websitePayload` gives the
+  built image to each later job of the website. **Go back** gives the image of the release.
+  Step 5 also removes each built image in the storage of the website user that is not the
+  image of a kept release (`pruneBuiltImages`). The panel finds a busy website from the open
+  `Deploy` or `ActivateRelease` job, not from the settings (`ImageBuilds::busy`): the website
+  runs a built image, or the job runs one. For a busy website, the panel refuses a change of
+  the runtime or of the environment variables. An update of the image and a rollout do not
+  change a busy website. The job of such a change waits behind the deploy, and it has the image
+  of before the deploy. A roll back of a rollout puts its job in the payload of the open job
+  (`thenRuntime`), and so does the new version after an update of a rollout. The panel sends
+  that job when the open job ends (`Deploys::jobFinished`).
+  When a release with a built image goes live, the website loses its update pin and its
+  rollout tag. When a deploy or a go back fails and the website still runs a built image, the
+  website loses them too. Refer to
+  [container-images.md](container-images.md#builds-from-a-dockerfile).
 
 #### The health check after the switch (FR-1008 and FR-1009)
 
@@ -1824,6 +2144,11 @@ The trigger of the Git source is `manual`, `webhook` or `schedule`.
   GitHub API, not through the agent (`BranchChecks::checkOnGitHub`). The panel sends the
   requests to the agents first. After the first temporary error of GitHub, it stops the GitHub
   checks of that run and records the error on the sources that it did not check.
+  For a website that runs a container image, Git runs in the builder image. The agent gets
+  the builder image in the background, with one pull at a time and a limit of 25 minutes. A
+  check waits 30 seconds at most for it. After a pull that failed, the checks give its error for
+  5 minutes, and then a check starts a new pull. An image that the shared image store has does
+  not wait for a pull of a different image.
 
 #### Deploys from GitHub with the GitHub App
 
@@ -2100,6 +2425,22 @@ undo commands when it does not. A sign-in link adds the must-use plugin
 give plugins and a theme to each new site: the job `InstallWordPress` installs them after
 WordPress. Refer to [wordpress.md](wordpress.md).
 
+### Object cache of a WordPress site
+
+The object cache of a WordPress site is the plugin Redis Object Cache with a Valkey database
+of the website (`WordPressObjectCache`). The panel makes the rows of the Valkey database and
+its user before the job, and removes them when the job fails or turns the object cache off.
+One job `SetWordPressObjectCache` makes the database, writes the connection to a block of
+lines in `wp-config.php`, activates the plugin and copies its drop-in. The agent writes
+`wp-config.php` to a temporary file and then renames it, so that PHP never reads half a
+file. The connection sets `WP_REDIS_GRACEFUL`, so WordPress operates with no object cache when
+Valkey does not answer. The panel refuses a removal and a new password for the Valkey database
+while the object cache uses it. A staging copy gets its own Valkey database, and the job
+`StageWordPress` clears the object cache. A roll back of an update keeps the object cache as
+it is: the agent reads the block, the drop-in and the plugin before it puts back the restore
+point, and makes the site agree with them again after. Refer to
+[wordpress.md](wordpress.md#object-cache).
+
 ## Uptime checks
 
 An uptime check is an address of a website that the panel requests on a schedule. When the
@@ -2219,7 +2560,7 @@ The panel has the rules, and the agent applies them:
 | The number of database servers of a customer | The plan of the customer (`databaseServers`). The database servers of the customers of a reseller count against the plan of the reseller too. |
 | The limits of a database server: vCPUs, memory and disk space | The plan of the database server (`databaseLimits`). An administrator can set different limits for one database server. |
 | The number of databases in a database server | The plan of the database server (`databases`) |
-| The plan of a database server | The plan of the customer. An administrator, or the reseller of the customer, can select a different plan. |
+| The plan of a database server | The plan of the customer. An administrator, or the direct reseller of the customer, can select a different plan. |
 
 The panel makes a database server in two cases: when a user makes one (API
 `POST /v1/database-servers`), and when a website gets its first database of an engine and its
@@ -2587,7 +2928,8 @@ The flow of a storage instance:
 2. An administrator makes a storage instance for a customer. The panel gives it a free port
    from 18000 to 18999 and sends `SetStorageInstance`.
 3. The root helper makes the Unix user, the disk (a user quota or a disk image), the data
-   directory, an empty identity file and the unit. It starts the unit.
+   directory, the key of the identity `cf-agent`, an identity file with only this identity,
+   and the unit. It starts the unit.
 4. The worker waits until the S3 API answers on the port. A request with no key gets the
    status 403, so a status below 500 shows that SeaweedFS operates.
 5. `DeleteStorageInstance` stops the unit, removes the Unix user and removes the files.
@@ -2802,13 +3144,22 @@ server:
    TCP port 7445, only for the time of the move.
 3. The old server stops the website and turns off its SFTP access. A stopped website has a
    unit with no `[Install]` section, so the website does not start again at a restart of the
-   server. Then the root helper connects from its mesh address, and sends the token and two
-   parts: the files of `/app`, and the known SSH hosts of the deploys. `tar` runs as the
-   website user for each part (CF-05), and each part is in frames. A frame of length 0 ends
-   a part. `tar` writes that frame only after it read all files, so an incomplete stream is
-   never complete for the new server.
+   server. Then the root helper connects from its mesh address, and sends the token and three
+   parts: the files of `/app`, the known SSH hosts of the deploys, and the image that the
+   website built from a Dockerfile. The third part is empty for a website with no built image.
+   `podman save` writes the full archive before it sends a byte. Thus the old server sends all
+   the data of the first two parts before the save starts. The new server waits up to 30
+   minutes for data in the third part, and 2 minutes in the other parts.
+   `tar` and Podman run as the website user for each part (CF-05), and each part is in frames.
+   A frame of length 0 ends a part. `tar` writes that frame only after it read all files, so
+   an incomplete stream is never complete for the new server.
 4. The root helper of the new server compares the token, and writes the files with `tar` as
-   the website user, with no owner from the stream. It answers `ok`.
+   the website user, with no owner from the stream. It loads the built image into the storage
+   of the website user. It refuses an image part that is larger than 64 GiB and than the disk
+   limit of the website, and an archive without the image of the website. It does not load an
+   image part for a website that runs no built image. It answers `ok`. The panel then marks
+   each other release with a built image as removed, also the live release when the website
+   runs a different image. Their images are not on the new server.
 5. The new server pulls and checks the image, starts the website in gVisor, makes the route
    of the edge proxy, sets the SFTP keys and the cron jobs, and gets the TLS certificate.
 6. The panel records the new server. The DNS zones of the panel get the addresses of the new
@@ -3033,6 +3384,54 @@ batches. The first batch is the canary. If a job fails in a batch, the rollout s
 operator can roll back a rollout. The API then stops the jobs in the queue and changes the
 updated websites back to the old tag.
 
+The panel changes a website only when its job succeeds. The website then gets the new tag, and
+the digest of the job in `image_pin`, because the image keeps the old digest until the end of
+the rollout. Thus its later jobs do not go back to the old version. An empty digest pulls the
+tag. A job that fails, or that the roll back stops, changes nothing in the panel.
+
+A job that the panel sends while the update runs has the version of before the update, because
+the update can fail. The agent runs that job after the update. Thus when the update succeeds,
+the panel sends the new version again after that job (`RolloutEngine::updated`). When a deploy
+or a go back is in progress, the panel sends the new version when that job is complete
+(`thenRuntime`).
+
+When a job fails, the agent keeps the container of before the job. For these jobs, the panel
+then finds the version that the container runs from the results of the jobs of the website
+(`RolloutEngine::failed`):
+
+- The job of the new version.
+- The job of a roll back.
+- A job that was open when an update succeeded or when a roll back started, and that puts back
+  the image when it fails.
+- The job that applies the changes from the time of a move on the new server.
+
+The agent runs the jobs of a website in order, so the container runs the version of the last
+job that succeeded. When jobs are open, the version of the last open job counts, because the
+next job of the website runs after them. Only the jobs of the server of the website count. An
+update of a rollout counts only when it succeeds, and a job of a built image does not count. A
+job that waits for a deploy or a go back gets the version that the website has when that job is
+complete, so the website keeps its version.
+
+A website whose deploy or go back is in progress gets the update in a later stage. When no
+later stage remains, the website keeps the old version until the next update of the image. A
+roll back gives the old tag and no `image_pin`, and it also waits for a deploy or a go back. A
+website that changes to a different image during the rollout does not get the update.
+
+Known limit: when two or more jobs of a website fail during one update, in some orders the
+panel shows a different version from the version that the container runs. The next rollout of
+the image sends its version to the website again.
+
+At the end of a rollout, the updated websites that run the new version lose their
+`image_pin`. A different website keeps the old tag. It also keeps the old digest in
+`image_pin`, or the older `image_pin` that it has. Thus its next job does not run the new
+version with no health check. Two types of website follow the image:
+
+- A website that the panel could not make.
+- A website that runs a built image, when no deploy or go back of its own image is in progress.
+
+The `image_pin` of an image of an administrator has the digest only. Thus a change of the HTTP
+port or of the start command of the image applies to all its websites.
+
 ## Updates of the host and the agent
 
 - **Host updates.** The agent installs security updates with `apt`. It holds the Podman,
@@ -3043,7 +3442,12 @@ updated websites back to the old tag.
   release, so that an operator can roll back with `cf-agent gvisor rollback`.
 - **Agent.** The agent downloads the new binary and its signature. It verifies the signature
   with the release public key. It keeps the previous binary. If the new agent does not start,
-  the service `cf-agent-rollback` puts the previous binary back.
+  the service `cf-agent-rollback` puts the previous binary back. An administrator updates the
+  agents of all servers apart from the panel server in the stages of a rollout
+  (`App\Services\AgentRollouts`): one server, then 10%, 50% and all servers. The panel sends
+  `UpdateAgent` to the servers of a stage. A server is complete when its new agent reports the
+  new version, at most 10 minutes after the job. A failure pauses the rollout. The table
+  `agent_rollouts` keeps the state of each server.
 - **Edge proxy and SFTP.** A new agent version brings new images for the edge proxy and the
   SFTP container. The agent starts each of them again when its unit changed.
 - **Panel.** The installation script of a new release, or `cf-agent panel update`, changes the
@@ -3240,6 +3644,13 @@ a support email. Each reseller sets its own brand on the **Brand** page. The res
 customers see only the brand of the reseller. A field that the reseller did not set comes from
 the reseller (its name and its email) or from the built-in values. It never comes from the
 default brand, so a customer of a reseller does not see the name of the hosting company.
+
+A sub-reseller has its own brand in the same way. It and its direct customers see only that
+brand. A field that it did not set never comes from the reseller above it: the panel domain,
+the name servers and the mail host are those of the panel until the sub-reseller sets its own.
+A change of a brand updates only the reseller and its direct customers that are not resellers
+(`Branding::brandCustomerIds`). Refer to
+[resellers.md](resellers.md#brand-and-host-names).
 
 - **Checks.** White text on the colour must have a contrast of 4.5:1 or more (WCAG 2.2 AA). A
   logo is a PNG, JPEG or WebP image of 256 KB or less and 2048 by 2048 pixels or less. The

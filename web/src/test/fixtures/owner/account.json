@@ -70,6 +70,7 @@
                 "page_cache": true,
                 "php_workers": 10,
                 "self_restore": true,
+                "ssh_shell": false,
                 "staging": true,
                 "storage_buckets": 5,
                 "storage_bytes": 26843545600,
@@ -80,9 +81,10 @@
         },
         "usage": {
             "websites": 9,
-            "databases": 8,
+            "databaseServers": 5,
+            "databases": 9,
             "dnsZones": 3,
-            "networks": 1,
+            "networks": 2,
             "diskBytes": 33491517440,
             "mailboxes": 4,
             "mailStorageBytes": 20401094656,
@@ -94,7 +96,7 @@
         },
         "users": [
             {
-                "id": 15,
+                "id": 17,
                 "name": "Dev Freelancer",
                 "email": "dev@freelance.example",
                 "role": "owner",

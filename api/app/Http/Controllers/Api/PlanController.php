@@ -20,6 +20,7 @@ use App\Plans\WordPressDefaults;
 use App\Services\Audit;
 use App\Services\BandwidthBlocks;
 use App\Services\JobDispatcher;
+use App\Services\SessionAccess;
 use App\Validation\Input;
 use App\Validation\PhpIni;
 use Illuminate\Http\JsonResponse;
@@ -246,9 +247,12 @@ class PlanController extends Controller
      * Gives a website the limits and the extensions of its plan, and sends the changes to the
      * agent. A website keeps only the extensions that the plan has. A new bandwidth limit can
      * start or end the bandwidth block of the website.
+     *
+     * @return list<AgentJob> the jobs of the change
      */
-    public static function applyPlan(JobDispatcher $jobs, Website $website, Plan $plan, bool $limits = true, ?int $oldWorkers = null): void
+    public static function applyPlan(JobDispatcher $jobs, Website $website, Plan $plan, bool $limits = true, ?int $oldWorkers = null): array
     {
+        $made = [];
         $extensions = array_values(array_intersect($website->extensions, $plan->php_extensions));
         $limitsChanged = $limits && $website->limits != $plan->limits;
         // $oldWorkers is the PHP worker limit of the plan before the change.
@@ -260,14 +264,18 @@ class PlanController extends Controller
             'extensions' => $extensionsChanged ? $extensions : null,
         ], fn ($v) => $v !== null));
         if ($limitsChanged) {
-            $jobs->dispatch($website->server, AgentAction::SetLimits, ['websiteId' => $website->id, 'unixUser' => $website->unix_user, 'limits' => $website->limits], 'Apply resource limits', $website);
+            $made[] = $jobs->dispatch($website->server, AgentAction::SetLimits, ['websiteId' => $website->id, 'unixUser' => $website->unix_user, 'limits' => $website->limits], 'Apply resource limits', $website);
             app(BandwidthBlocks::class)->sync($website);
         }
         if ($extensionsChanged || $workersChanged) {
-            self::applyRuntime($jobs, $website, $extensionsChanged ? 'Apply PHP extensions of the plan' : 'Apply PHP workers of the plan');
+            $made[] = self::applyRuntime($jobs, $website, $extensionsChanged ? 'Apply PHP extensions of the plan' : 'Apply PHP workers of the plan');
         } elseif ($limitsChanged) {
-            self::applyMemoryToPhpIni($jobs, $website, $oldMemory);
+            $made[] = self::applyMemoryToPhpIni($jobs, $website, $oldMemory);
         }
+        // A plan with no SSH shell turns off the shell of the website.
+        $made[] = SessionAccess::revokeSsh($jobs, $website, $plan);
+
+        return array_values(array_filter($made));
     }
 
     /**
@@ -276,16 +284,18 @@ class PlanController extends Controller
      * memory limit can give the website its value again. In both cases, the website gets a new
      * container with the new file.
      */
-    public static function applyMemoryToPhpIni(JobDispatcher $jobs, Website $website, int $oldMemoryBytes): void
+    public static function applyMemoryToPhpIni(JobDispatcher $jobs, Website $website, int $oldMemoryBytes): ?AgentJob
     {
         if ($website->image?->isPhp() && PhpIni::memoryChangesFile((array) $website->php_ini, $oldMemoryBytes, (int) ($website->limits['memoryBytes'] ?? 0))) {
-            self::applyRuntime($jobs, $website, 'Apply the memory limit to php.ini');
+            return self::applyRuntime($jobs, $website, 'Apply the memory limit to php.ini');
         }
+
+        return null;
     }
 
-    private static function applyRuntime(JobDispatcher $jobs, Website $website, string $title): void
+    private static function applyRuntime(JobDispatcher $jobs, Website $website, string $title): AgentJob
     {
-        $jobs->dispatch($website->server, AgentAction::SetRuntime, JobDispatcher::websitePayload($website) + [
+        return $jobs->dispatch($website->server, AgentAction::SetRuntime, JobDispatcher::websitePayload($website) + [
             'previousImageId' => $website->image_id,
             'previousTag' => $website->currentTag(),
         ], $title, $website);

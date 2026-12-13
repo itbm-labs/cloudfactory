@@ -23,7 +23,7 @@ describe("the page of the private networks", () => {
     await open("owner");
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Private networks");
     const main = screen.getByRole("main");
-    expect(main.textContent).toContain("Acme Ltd has 1 of 3 named networks.");
+    expect(main.textContent).toContain("Acme Ltd has 2 of 3 named networks.");
     const row = within(main).getByText("reports").closest("tr")!;
     // The members show their network names.
     expect(row.textContent).toContain(website("storefront.acme.example.com").networkHost);

@@ -106,6 +106,8 @@ final class WordPressTools
             throw ValidationException::withMessages(['active' => "The {$kind} {$name} is ".($on ? 'active' : 'inactive').' already.']);
         }
         if (! $active) {
+            WordPressObjectCache::refusePluginChange($site, $kind, $name);
+
             return self::dispatch($site, "Deactivate the WordPress plugin {$name}", self::deactivation($name), ['purgeCache' => true], $userId);
         }
 
@@ -123,6 +125,7 @@ final class WordPressTools
     public static function delete(WordPressSite $site, string $kind, string $name, ?int $userId): AgentJob
     {
         $item = self::changeableItem($site, $kind, $name);
+        WordPressObjectCache::refusePluginChange($site, $kind, $name);
         if ($kind === 'theme' && in_array($item['status'], ['active', 'parent'], true)) {
             throw ValidationException::withMessages(['name' => "The site uses the theme {$name}. Activate a different theme first."]);
         }

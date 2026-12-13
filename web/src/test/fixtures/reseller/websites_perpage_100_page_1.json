@@ -4,6 +4,100 @@
     "body": {
         "data": [
             {
+                "id": "01m7cqzs80jjfnwd000000000h",
+                "name": "birchflorist.example.org",
+                "application": "WordPress",
+                "app": null,
+                "customerId": "01m7cqzs80h56kh10000000007",
+                "serverId": "01m7cqzs807rnxfq0000000002",
+                "movingToServerId": null,
+                "planId": "01m7cqzs80tpf66h0000000005",
+                "unixUser": "birchflo_d9c2",
+                "networkHost": "birchflo-d9c2.internal",
+                "networkPort": 80,
+                "kind": "public",
+                "command": null,
+                "installCommand": null,
+                "environment": [],
+                "project": null,
+                "status": "running",
+                "maintenance": false,
+                "runtime": {
+                    "imageId": "01m7cqzs80g1zfka0000000002",
+                    "family": "frankenphp",
+                    "image": "ghcr.io/itbm/frankenphp-php8.5:0.1.9",
+                    "digest": "sha256:afb8d84dc8308b7282ae0ffc18a43ae2964ce03b9b3d5e8dd6297f3203a6bba1",
+                    "ownImage": false,
+                    "builtRelease": null,
+                    "behind": false,
+                    "signatureVerified": true,
+                    "phpVersion": "8.5",
+                    "version": null,
+                    "workerMode": false,
+                    "extensions": [
+                        "opcache",
+                        "intl",
+                        "gd",
+                        "zip"
+                    ],
+                    "phpIni": {
+                        "memory_limit": "256M",
+                        "upload_max_filesize": "64M"
+                    },
+                    "phpWorkers": null,
+                    "phpWorkersLimit": 10,
+                    "previousImageId": null,
+                    "documentRoot": ".",
+                    "supportEndsAt": "2029-12-31"
+                },
+                "updateReady": false,
+                "limits": {
+                    "vcpus": 0.5,
+                    "memoryBytes": 536870912,
+                    "diskBytes": 5368709120,
+                    "diskIoBytesPerSecond": 26214400,
+                    "processes": 50,
+                    "bandwidthBytes": 53687091200
+                },
+                "limitsNotApplied": null,
+                "usage": {
+                    "cpuPercent": 3,
+                    "memoryBytes": 199229440,
+                    "diskBytes": 1468006400,
+                    "processes": 9
+                },
+                "bandwidthBytes": 0,
+                "bandwidthBlocked": false,
+                "domains": [
+                    {
+                        "name": "birchflorist.example.org",
+                        "kind": "primary",
+                        "verified": true,
+                        "verification": null,
+                        "dnsPointsHere": true,
+                        "certificate": {
+                            "state": "valid",
+                            "expiresAt": "2026-12-24T10:00:00+00:00",
+                            "source": "automatic",
+                            "certificateId": null
+                        }
+                    }
+                ],
+                "sftp": {
+                    "enabled": false,
+                    "shell": false,
+                    "host": "web-2.panel.example",
+                    "port": 2222,
+                    "username": "birchflo_d9c2",
+                    "authorizedKeys": []
+                },
+                "stagingOf": null,
+                "previewOf": null,
+                "managedByTerraform": false,
+                "createdAt": "2026-09-20T10:00:00+00:00",
+                "updatedAt": "2026-11-13T04:00:00+00:00"
+            },
+            {
                 "id": "01m7cqzs80jjfnwd0000000007",
                 "name": "cornerbakery.example.org",
                 "application": "WordPress",
@@ -28,6 +122,7 @@
                     "image": "ghcr.io/itbm/apache-php8.4:0.1.9",
                     "digest": "sha256:2c769f34728835f87dbb42aa4aeb6b443fd1ec20ce7100ba72602ebea79af8d2",
                     "ownImage": false,
+                    "builtRelease": null,
                     "behind": false,
                     "signatureVerified": true,
                     "phpVersion": "8.4",
@@ -97,6 +192,7 @@
                 ],
                 "sftp": {
                     "enabled": true,
+                    "shell": false,
                     "host": "web-2.panel.example",
                     "port": 2222,
                     "username": "cornerba_f8cd",
@@ -135,6 +231,7 @@
                     "image": "ghcr.io/itbm/frankenphp-php8.5:0.1.9",
                     "digest": "sha256:afb8d84dc8308b7282ae0ffc18a43ae2964ce03b9b3d5e8dd6297f3203a6bba1",
                     "ownImage": false,
+                    "builtRelease": null,
                     "behind": false,
                     "signatureVerified": true,
                     "phpVersion": "8.5",
@@ -191,6 +288,7 @@
                 ],
                 "sftp": {
                     "enabled": false,
+                    "shell": false,
                     "host": "web-3.panel.example",
                     "port": 2222,
                     "username": "eventsha_08d5",
@@ -235,6 +333,7 @@
                     "image": "ghcr.io/itbm/frankenphp-php8.4:0.1.9",
                     "digest": "sha256:d7d6deae0d2513f9811ddf0ba35dda532d605c37a724c2b090e9591a99d2b88b",
                     "ownImage": false,
+                    "builtRelease": null,
                     "behind": false,
                     "signatureVerified": true,
                     "phpVersion": "8.4",
@@ -291,6 +390,7 @@
                 ],
                 "sftp": {
                     "enabled": false,
+                    "shell": false,
                     "host": "web-2.panel.example",
                     "port": 2222,
                     "username": "harbourb_fe76",
@@ -327,6 +427,7 @@
                     "image": "ghcr.io/itbm/frankenphp-php8.5:0.1.9",
                     "digest": "sha256:afb8d84dc8308b7282ae0ffc18a43ae2964ce03b9b3d5e8dd6297f3203a6bba1",
                     "ownImage": false,
+                    "builtRelease": null,
                     "behind": false,
                     "signatureVerified": true,
                     "phpVersion": "8.5",
@@ -383,6 +484,7 @@
                 ],
                 "sftp": {
                     "enabled": false,
+                    "shell": false,
                     "host": "web-2.panel.example",
                     "port": 2222,
                     "username": "northwin_8223",
@@ -422,6 +524,7 @@
                     "image": "ghcr.io/itbm/python3.14:0.1.9",
                     "digest": "sha256:289d83678e0d77b4871108c8d8b2039d34fb10292576080e8708592b1993f19f",
                     "ownImage": false,
+                    "builtRelease": null,
                     "behind": false,
                     "signatureVerified": true,
                     "phpVersion": null,
@@ -473,6 +576,7 @@
                 ],
                 "sftp": {
                     "enabled": false,
+                    "shell": false,
                     "host": "web-1.panel.example",
                     "port": 2222,
                     "username": "reportsn_bc3b",
@@ -517,8 +621,8 @@
             ],
             "path": "http://localhost/api/v1/websites",
             "per_page": 100,
-            "to": 5,
-            "total": 5
+            "to": 6,
+            "total": 6
         }
     }
 }

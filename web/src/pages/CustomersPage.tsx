@@ -1,7 +1,9 @@
 import { useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
+import { givablePlans, isProviderOf, plansToGive, suspendedBy, treeIds } from "../api/customerTree";
 import { useAction, useStore } from "../api/hooks";
 import { plansUnder } from "../api/resellerPlans";
+import { isBelow } from "../api/selectors";
 import { addCustomer, addUser, deleteUser, resetUserPassword, setCustomer, type NewAccess } from "../api/store";
 import type { Customer, ManagedUser, PluginAction } from "../api/types";
 import { PluginActionDialog, pluginRowActions, usePluginActions } from "../components/PluginActions";
@@ -10,6 +12,7 @@ import { Topbar } from "../components/Layout";
 import { Card, Field, FormError, Modal, PageHeader, RowMenu, Status, TableWrap, Tabs, type RowAction } from "../components/ui";
 import { bytes, shortDate } from "../lib/format";
 import { ROLE_LABEL, TEAM_ROLE_LABEL } from "../lib/roles";
+import { AllowedPlansDialog } from "./AllowedPlansDialog";
 import { CopyField } from "./website/AccessTab";
 import { AccountExportsPanel } from "../features/AccountExports";
 import { SupportSessionDialog } from "../features/SupportSession";
@@ -28,7 +31,7 @@ export function CustomersPage() {
           title="Customers"
           description={admin
             ? "Resellers and website owners. Each customer has a plan, and users who sign in."
-            : "The website owners that you give service to. Each customer has a plan, and users who sign in."}
+            : "The resellers and the website owners below you. Each customer has a plan, and users who sign in."}
         />
         <Tabs label="Sections" current={tab} onSelect={(id) => navigate(id === "users" ? "/customers/users" : "/customers")} items={[{ id: "customers", label: "Customers" }, { id: "users", label: "Users" }]} />
         {tab === "customers" ? <Customers /> : <Users />}
@@ -40,8 +43,9 @@ export function CustomersPage() {
 function Customers() {
   const state = useStore();
   const [open, setOpen] = useState(false);
-  // A new customer of an administrator has no reseller. A new customer of a reseller can also get the plans of the reseller.
-  const plans = plansUnder(state, state.session.user.role === "administrator" ? null : state.session.contextId);
+  const admin = state.session.user.role === "administrator";
+  // A new customer of an administrator has no reseller. A reseller adds a customer directly below itself, with a plan that it can give.
+  const plans = admin ? plansUnder(state, null) : givablePlans(state);
   const [form, setForm] = useState<Pick<Customer, "name" | "email" | "planId" | "role">>({ name: "", email: "", planId: plans[0]?.id ?? "", role: "owner" });
   // Audit finding B5: the panel sends no email, so it makes the first user and shows a temporary password.
   const [createUser, setCreateUser] = useState(true);
@@ -49,45 +53,60 @@ function Customers() {
   const [planFor, setPlanFor] = useState<Customer | null>(null);
   const [suspending, setSuspending] = useState<Customer | null>(null);
   const [exporting, setExporting] = useState<Customer | null>(null);
+  const [allowing, setAllowing] = useState<Customer | null>(null);
   const add = useAction(addCustomer);
   const change = useAction(setCustomer);
-  const admin = state.session.user.role === "administrator";
+  const write = state.session.user.scopes.includes("customers:write");
   // Batch 3, issue 2: a reseller cannot change its own plan or suspend itself.
   const own = (c: Customer) => !admin && c.id === state.session.contextId;
   const plan = (id: string) => state.plans.find((p) => p.id === id);
   const reseller = (c: Customer) => state.customers.find((r) => r.id === c.resellerId)?.name;
-  // A reseller sees its customers. Its own account is on the page "My account".
+  // A reseller sees the customers below it, at all depths. Its own account is on the page "My account".
   const customers = state.customers.filter((c) => !own(c));
+  // The plan of a reseller counts the resources of all customers below it (docs/resellers.md#totals).
+  const counted = (c: Customer) => new Set(c.role === "reseller" ? treeIds(state, c.id) : [c.id]);
+  // A customer below a suspended reseller is suspended too (docs/resellers.md#suspension).
+  const statusOf = (c: Customer) => {
+    const by = suspendedBy(state, c);
+    if (!by) return <Status tone="success">Active</Status>;
+    return <><Status tone="danger">Suspended</Status>{by.id !== c.id && <span className="cell-sub">{by.name} is suspended</span>}</>;
+  };
   const pluginActions = usePluginActions("customer");
   const [pluginAction, setPluginAction] = useState<{ action: PluginAction; customer: Customer } | null>(null);
+  // Only an administrator or the direct reseller changes the plan, the allowed plans and the suspension.
+  const provider = (c: Customer) => write && isProviderOf(state, c);
   const actions = (c: Customer): RowAction[] => [
-    { label: "Change plan…", onSelect: () => setPlanFor(c) },
-    c.suspended
-      ? { label: "Lift the suspension", onSelect: () => void change.run(c.id, { suspended: false }), disabled: change.busy }
-      : { label: "Suspend…", onSelect: () => setSuspending(c), danger: true },
+    ...(provider(c) ? [
+      { label: "Change plan…", onSelect: () => setPlanFor(c) },
+      ...(c.role === "reseller" ? [{ label: "Allowed plans…", onSelect: () => setAllowing(c) }] : []),
+      c.suspended
+        ? { label: "Lift the suspension", onSelect: () => void change.run(c.id, { suspended: false }), disabled: change.busy }
+        : { label: "Suspend…", onSelect: () => setSuspending(c), danger: true },
+    ] : []),
     { label: "Export account…", onSelect: () => setExporting(c) },
     ...pluginRowActions(pluginActions, (action) => setPluginAction({ action, customer: c })),
   ];
   return (
-    <Card title="Customers" actions={<button type="button" className="btn btn-primary" onClick={() => setOpen(true)}>Add customer</button>}>
+    <Card title="Customers" actions={write && <button type="button" className="btn btn-primary" onClick={() => setOpen(true)}>Add customer</button>}>
       {change.error && !planFor && <div className="card-body"><FormError error={change.error} /></div>}
       <TableWrap>
         <table>
-          <thead><tr><th scope="col">Customer</th>{admin && <th scope="col">Role</th>}<th scope="col">Plan</th><th scope="col">Websites</th><th scope="col">Database servers</th><th scope="col">Since</th><th scope="col">Status</th><th scope="col"><span className="visually-hidden">Actions</span></th></tr></thead>
+          <thead><tr><th scope="col">Customer</th><th scope="col">Role</th><th scope="col">Plan</th><th scope="col">Websites</th><th scope="col">Database servers</th><th scope="col">Since</th><th scope="col">Status</th><th scope="col"><span className="visually-hidden">Actions</span></th></tr></thead>
           <tbody>
             {customers.map((c) => (
               <tr key={c.id}>
-                <td><strong>{c.name}</strong><span className="cell-sub">{c.email}{admin && reseller(c) && ` · customer of ${reseller(c)}`}</span></td>
-                {admin && <td>{c.role === "reseller" ? "Reseller" : "Website owner"}</td>}
+                {/* A reseller sees the reseller of each customer that is not directly below it. */}
+                <td><strong>{c.name}</strong><span className="cell-sub">{c.email}{(admin || c.resellerId !== state.session.contextId) && reseller(c) && ` · customer of ${reseller(c)}`}</span></td>
+                <td>{c.role === "reseller" ? "Reseller" : "Website owner"}</td>
                 <td>{plan(c.planId)?.name ?? "No plan"}</td>
-                <td>{state.websites.filter((w) => w.customerId === c.id).length} of {plan(c.planId)?.websites ?? "?"}</td>
-                <td>{state.databaseServers.filter((x) => x.customerId === c.id).length} of {plan(c.planId)?.databaseServers ?? "?"}</td>
+                <td>{state.websites.filter((w) => counted(c).has(w.customerId)).length} of {plan(c.planId)?.websites ?? "?"}</td>
+                <td>{state.databaseServers.filter((x) => counted(c).has(x.customerId)).length} of {plan(c.planId)?.databaseServers ?? "?"}</td>
                 <td>{shortDate(c.createdAt)}</td>
-                <td>{c.suspended ? <Status tone="danger">Suspended</Status> : <Status tone="success">Active</Status>}</td>
+                <td>{statusOf(c)}</td>
                 <td className="cell-actions"><RowMenu label={`Actions for ${c.name}`} actions={actions(c)} /></td>
               </tr>
             ))}
-            {customers.length === 0 && <tr><td colSpan={admin ? 7 : 6} className="muted">No customers yet. Add the first customer.</td></tr>}
+            {customers.length === 0 && <tr><td colSpan={8} className="muted">No customers yet. Add the first customer.</td></tr>}
           </tbody>
         </table>
       </TableWrap>
@@ -105,7 +124,7 @@ function Customers() {
             <Field label="Name" error={add.error?.fields.name}>{(p) => <input {...p} className="input" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />}</Field>
             <Field label="Email" hint={createUser ? "The first user signs in with this address." : "The contact address of the customer."} error={add.error?.fields.email}>{(p) => <input {...p} className="input" type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />}</Field>
             <div className="form-row" style={{ marginTop: 14 }}>
-              {admin && <Field label="Role">{(p) => <select {...p} className="select" value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value as Customer["role"] })}><option value="owner">Website owner</option><option value="reseller">Reseller</option></select>}</Field>}
+              <Field label="Role" hint={admin ? undefined : "A reseller can add its own customers. It can give only the plans that you allow."}>{(p) => <select {...p} className="select" value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value as Customer["role"] })}><option value="owner">Website owner</option><option value="reseller">Reseller</option></select>}</Field>
               <Field label="Plan">{(p) => <select {...p} className="select" value={form.planId} onChange={(e) => setForm({ ...form, planId: e.target.value })}>{plans.map((pl) => <option key={pl.id} value={pl.id}>{pl.name}</option>)}</select>}</Field>
             </div>
             <label className="check" style={{ marginTop: 14 }}><input type="checkbox" checked={createUser} onChange={(e) => setCreateUser(e.target.checked)} />Make a user who can sign in</label>
@@ -115,13 +134,14 @@ function Customers() {
       )}
       {pluginAction && <PluginActionDialog action={pluginAction.action} targetId={pluginAction.customer.id} targetName={pluginAction.customer.name} onClose={() => setPluginAction(null)} />}
       {planFor && <PlanChangeDialog customer={planFor} onClose={() => { setPlanFor(null); change.clear(); }} />}
+      {allowing && <AllowedPlansDialog customer={allowing} onClose={() => setAllowing(null)} />}
       {suspending && (
         <Modal
           title={`Suspend ${suspending.name}?`}
           onClose={() => setSuspending(null)}
           footer={<><button type="button" className="btn" onClick={() => setSuspending(null)}>Cancel</button><button type="button" className="btn btn-danger-solid" onClick={() => { void change.run(suspending.id, { suspended: true }); setSuspending(null); }}>Suspend</button></>}
         >
-          <p>The panel stops the websites of {suspending.name}{suspending.role === "reseller" ? " and of its customers" : ""}. The users of the customer cannot sign in. The files, the databases and the {plan(suspending.planId)?.name} plan stay.</p>
+          <p>The panel stops the websites of {suspending.name}{suspending.role === "reseller" ? " and of all customers below it" : ""}. The users of the customer cannot sign in. The files, the databases and the {plan(suspending.planId)?.name} plan stay.</p>
           <p style={{ marginTop: 8 }}>You can lift the suspension at any time. The panel then starts the websites again.</p>
         </Modal>
       )}
@@ -145,8 +165,8 @@ function PlanChangeDialog({ customer, onClose }: { customer: Customer; onClose: 
   const change = useAction(setCustomer);
   const current = state.plans.find((p) => p.id === customer.planId);
   const next = state.plans.find((p) => p.id === planId);
-  // The plan of a reseller also counts the websites of its customers.
-  const ids = new Set([customer.id, ...(customer.role === "reseller" ? state.customers.filter((c) => c.resellerId === customer.id).map((c) => c.id) : [])]);
+  // The plan of a reseller also counts the websites of all customers below it.
+  const ids = new Set(customer.role === "reseller" ? treeIds(state, customer.id) : [customer.id]);
   const websites = state.websites.filter((w) => ids.has(w.customerId)).length;
   const changed = planId !== customer.planId;
   const over = !!next && websites > next.websites;
@@ -158,7 +178,7 @@ function PlanChangeDialog({ customer, onClose }: { customer: Customer; onClose: 
     >
       <FormError error={change.error} />
       <Field label="Plan" hint={current ? `The current plan is ${current.name}.` : undefined}>
-        {(p) => <select {...p} className="select" value={planId} onChange={(e) => setPlanId(e.target.value)}>{plansUnder(state, customer.resellerId, customer.planId).map((pl) => <option key={pl.id} value={pl.id}>{pl.name}</option>)}</select>}
+        {(p) => <select {...p} className="select" value={planId} onChange={(e) => setPlanId(e.target.value)}>{plansToGive(state, customer.resellerId, customer.planId).map((pl) => <option key={pl.id} value={pl.id}>{pl.name}</option>)}</select>}
       </Field>
       {next && (
         <table className="kv" style={{ marginTop: 14 }}>
@@ -199,7 +219,8 @@ export function AccessDialog({ access, onClose }: { access: NewAccess; onClose: 
 
 /**
  * Audit finding B5: the users who can sign in. An administrator changes all users. A reseller
- * changes the users of its own customers.
+ * changes the users of the customers directly below it, and signs in as a user of each customer
+ * below it (docs/resellers.md#rights).
  */
 function Users() {
   const state = useStore();
@@ -223,6 +244,8 @@ function Users() {
   // Only a manager (the scope team:write) changes administrators (UserController::refuse).
   const manager = state.session.user.scopes.includes("team:write");
   const canChange = (u: ManagedUser) => !self(u) && (admin ? (!!u.customerId || manager) : role === "reseller" && customer(u.customerId)?.resellerId === state.session.contextId);
+  // Sign in as a customer: not for an administrator, and not for a user with a temporary password. A reseller signs in at all depths.
+  const canSupport = (u: ManagedUser) => !self(u) && !!u.customerId && !u.mustChangePassword && (admin || (role === "reseller" && isBelow(state, u.customerId, state.session.contextId)));
   // Without customers, a new user of an administrator is an administrator, which needs a manager.
   const canAdd = (admin && (manager || customers.length > 0)) || (role === "reseller" && customers.length > 0);
   return (
@@ -245,12 +268,13 @@ function Users() {
                 </td>
                 <td>{u.createdAt ? shortDate(u.createdAt) : ""}</td>
                 <td className="cell-actions">
-                  {self(u) ? <span className="muted small nowrap">Your account</span> : canChange(u) && (
+                  {self(u) ? <span className="muted small nowrap">Your account</span> : (canChange(u) || canSupport(u)) && (
                     <RowMenu label={`Actions for ${u.email}`} actions={[
-                      // Sign in as a customer: not for an administrator, and not for a user with a temporary password.
-                      ...(u.customerId && !u.mustChangePassword ? [{ label: "Sign in as this user…", onSelect: () => setSupporting(u) }] : []),
-                      { label: "Reset password…", onSelect: () => setResetting(u) },
-                      { label: "Delete user…", onSelect: () => setDeleting(u), danger: true },
+                      ...(canSupport(u) ? [{ label: "Sign in as this user…", onSelect: () => setSupporting(u) }] : []),
+                      ...(canChange(u) ? [
+                        { label: "Reset password…", onSelect: () => setResetting(u) },
+                        { label: "Delete user…", onSelect: () => setDeleting(u), danger: true },
+                      ] : []),
                     ]} />
                   )}
                 </td>

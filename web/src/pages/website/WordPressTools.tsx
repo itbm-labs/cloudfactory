@@ -29,7 +29,7 @@ import { JOB_TITLE as SECURITY_JOB_TITLE } from "./SecurityTab";
 // WP-CLI in the container of the website. The tab loads WordPress again when a job ends.
 
 /** An action that waits for its job. A job that fails stays on the card with its error. */
-function useJob<A extends unknown[]>(fn: (...args: A) => Promise<Job>) {
+export function useJob<A extends unknown[]>(fn: (...args: A) => Promise<Job>) {
   const [failed, setFailed] = useState<Job | null>(null);
   const action = useAction(async (...args: A) => {
     setFailed(null);
@@ -40,7 +40,7 @@ function useJob<A extends unknown[]>(fn: (...args: A) => Promise<Job>) {
   return { ...action, failed };
 }
 
-function FailedJob({ job }: { job: Job | null }) {
+export function FailedJob({ job }: { job: Job | null }) {
   return job ? <ul className="job-list" style={{ margin: "12px 0" }}><JobRow job={job} /></ul> : null;
 }
 

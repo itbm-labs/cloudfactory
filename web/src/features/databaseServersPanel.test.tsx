@@ -194,6 +194,25 @@ describe("the database servers panel", () => {
   });
 });
 
+describe("the plan of a database server for a reseller", () => {
+  // The reseller of the sample data is Northwind Agency. Corner Bakery is directly below it, and
+  // Birch Florist is below the reseller Fjord Web Studio (docs/resellers.md#rights).
+  const customer = (name: string) => getState().customers.find((c) => c.name === name)!;
+
+  it("offers the plans that the reseller can give for a direct customer, and names the provider of a deeper customer", async () => {
+    await open("reseller");
+    fireEvent.click(screen.getByRole("button", { name: "New database server" }));
+    const dialog = screen.getByRole("dialog");
+    fireEvent.change(within(dialog).getByLabelText("Customer"), { target: { value: customer("Corner Bakery").id } });
+    // Not Fjord Mini: Fjord Web Studio made it.
+    expect([...(within(dialog).getByLabelText("Plan") as HTMLSelectElement).options].map((o) => o.textContent!.split(":")[0])).toEqual(["Agency", "Business", "Northwind Small", "Starter"]);
+    fireEvent.change(within(dialog).getByLabelText("Customer"), { target: { value: customer("Birch Florist").id } });
+    expect(within(dialog).queryByLabelText("Plan")).toBeNull();
+    expect(dialog.textContent).toContain("Plan: Fjord Mini.");
+    expect(dialog.textContent).toContain("Only an administrator or Fjord Web Studio can select a different plan.");
+  });
+});
+
 describe("the database server of a new database", () => {
   const shop = () => website("shop.acme.example.com");
   const databases = async () => {
@@ -231,12 +250,13 @@ describe("the database server of a new database", () => {
 
   it("shows only the database servers of the engine, and does not offer a full one", async () => {
     await databases();
-    server("valkey-1").maxDatabases = 2;
+    const full = server("valkey-1");
+    full.maxDatabases = full.databases;
     fireEvent.click(screen.getByRole("button", { name: "New database" }));
     const dialog = screen.getByRole("dialog");
     fireEvent.click(within(dialog).getByRole("radio", { name: /Valkey/ }));
     const select = within(dialog).getByLabelText("Database server") as HTMLSelectElement;
-    expect([...select.options].map((o) => [o.textContent, o.disabled])).toEqual([["Automatic: the first database server with space", false], ["valkey-1 · port 6379 · 2 of 2 databases", true]]);
+    expect([...select.options].map((o) => [o.textContent, o.disabled])).toEqual([["Automatic: the first database server with space", false], [`valkey-1 · port 6379 · ${full.databases} of ${full.databases} databases`, true]]);
   });
 
   it("offers a database server for each new database", async () => {

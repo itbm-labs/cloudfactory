@@ -94,7 +94,10 @@ export function TransferDialog({ website, onClose }: { website: Website; onClose
             )}
             {goes.mailDomains.length > 0 && <li>{goes.mailDomains.length === 1 ? "The mail domain goes with it, with its mailboxes and aliases" : "The mail domains go with it, with their mailboxes and aliases"}: {goes.mailDomains.map((d) => d.name).join(", ")}.</li>}
             {goes.dnsZones.length > 0 && <li>{goes.dnsZones.length === 1 ? "The DNS zone goes with it" : "The DNS zones go with it"}: {goes.dnsZones.map((z) => z.name).join(", ")}. A zone at a DNS account of the old customer cannot go.</li>}
-            {website.sftp?.enabled && <li>The SFTP keys of the old customer go, and SFTP goes off. The new customer adds its keys.</li>}
+            {website.sftp?.enabled && <li>The SFTP keys of the old customer go, and SFTP and the SSH shell go off. The new customer adds its keys.</li>}
+            {website.project && <li>The website leaves the project {website.project.name} of the old customer, with its staging copies, its previews and its database servers. It loses the shared variables of the project.</li>}
+            <li>The environment variables go with it. Remove the credentials of the old customer first, for example an S3 key. A website with storage, with a secret reference, or with a deploy from a GitHub account of the old customer, cannot go.</li>
+            <li>A Git source gets a new webhook and a new deploy key. Give them to the Git host after the transfer. The log forwarders of the old customer go.</li>
             <li>The old customer cannot see the website, its backups or its jobs after the transfer.</li>
           </ul>
         </div>

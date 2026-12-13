@@ -72,7 +72,7 @@ func TestStagingCopyConnectsWordPressToItsDatabaseCopy(t *testing.T) {
 	if !f.Called(asCopy + "sh -c " + wpConfigScript + " sh " + path + " " + d.Host.AppDir("staging_ab12") + "/wp-config.php") {
 		t.Errorf("no read of wp-config.php: %v", f.Calls)
 	}
-	call, in := called(f, asCopy+`sh -c cat > "$1" sh `+path)
+	call, in := called(f, asCopy+"sh -c "+writeWPConfigScript+" sh "+path)
 	if call == "" || !strings.Contains(in, "define( 'DB_NAME', 'staging_ab12_wp' );") || !strings.Contains(in, "'"+copyPW+"'") {
 		t.Errorf("wp-config.php = %q (call %q)", in, call)
 	}

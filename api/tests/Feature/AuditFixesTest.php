@@ -312,8 +312,9 @@ class AuditFixesTest extends TestCase
         $this->website($customer, $server, $image, 'two.example');
         $this->actingWith($this->user());
 
+        // An administrator reads the message, so it names the reseller.
         $this->postJson('/api/v1/websites', ['name' => 'own.example', 'imageId' => $image->id, 'customerId' => $reseller->id])
-            ->assertJsonValidationErrors(['name' => 'The Small plan allows 2 websites in total, for you and your customers.']);
+            ->assertJsonValidationErrors(['name' => 'The plan of Host Ltd allows 2 websites in total.']);
     }
 
     public function test_a_plan_change_needs_space_in_the_new_plan(): void
@@ -360,14 +361,16 @@ class AuditFixesTest extends TestCase
     public function test_a_staging_copy_does_not_get_the_sftp_settings(): void
     {
         $customer = $this->customer();
-        $website = $this->website($customer, $this->server(), $this->image(), 'acme.example', ['sftp_enabled' => true, 'sftp_keys' => ['ssh-ed25519 AAAA test']]);
+        $website = $this->website($customer, $this->server(), $this->image(), 'acme.example', ['sftp_enabled' => true, 'sftp_keys' => ['ssh-ed25519 AAAA test'], 'sftp_shell' => true]);
         $this->actingWith($this->user());
 
         $id = $this->postJson("/api/v1/websites/{$website->id}/staging")->assertAccepted()->json('website.id');
         $copy = Website::findOrFail($id);
         $this->assertFalse((bool) $copy->sftp_enabled);
         $this->assertEmpty($copy->sftp_keys);
+        $this->assertFalse($copy->sftp_shell);
         $this->assertTrue((bool) $website->fresh()->sftp_enabled);
+        $this->assertTrue($website->fresh()->sftp_shell);
     }
 
     // R8

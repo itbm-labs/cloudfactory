@@ -67,6 +67,7 @@
                 "page_cache": true,
                 "php_workers": 10,
                 "self_restore": true,
+                "ssh_shell": false,
                 "staging": true,
                 "storage_buckets": 20,
                 "storage_bytes": 107374182400,
@@ -76,7 +77,8 @@
             }
         },
         "usage": {
-            "websites": 2,
+            "websites": 6,
+            "databaseServers": 3,
             "databases": 1,
             "dnsZones": 4,
             "networks": 0,
@@ -84,7 +86,7 @@
             "mailboxes": 183,
             "mailStorageBytes": 98666807296,
             "bandwidthBytes": 18419801769,
-            "customers": 2
+            "customers": 4
         },
         "backups": {
             "available": true

@@ -254,9 +254,11 @@ type WebsiteApp struct {
 	AdminURL    string `json:"adminUrl"`
 }
 
-// Sftp is the SFTP access of a website.
+// Sftp is the SFTP access of a website. Shell is the SSH shell in the container of the website.
+// It has effect only when Enabled is true.
 type Sftp struct {
 	Enabled        bool     `json:"enabled"`
+	Shell          bool     `json:"shell"`
 	Host           *string  `json:"host"`
 	Port           int      `json:"port"`
 	Username       string   `json:"username"`

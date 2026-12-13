@@ -16,25 +16,26 @@ describe("the state from the panel API", () => {
     await signedIn("administrator");
     const s = getState();
     expect(s.session).toMatchObject({ signedIn: true, user: { name: "Alex Admin", role: "administrator" }, contextId: "platform" });
-    // 14 websites and the preview of a pull request.
-    expect(s.websites).toHaveLength(15);
+    // 15 websites and the preview of a pull request.
+    expect(s.websites).toHaveLength(16);
     expect(s.servers.map((x) => x.name)).toEqual(["mail-1", "web-1", "web-2", "web-3"]);
     expect(s.servers.find((x) => x.name === "web-3")).toMatchObject({ state: "degraded", agentUpdateAvailable: true, stateDetail: "Degraded: cf-sftp failed" });
     expect(s.images.find((i) => i.name === "FrankenPHP · PHP 8.4")).toMatchObject({ running: "0.1.9", available: "0.1.10" });
     expect(s.rollout).toMatchObject({ state: "done", rolledBack: 1 });
-    expect(s.customers.map((c) => c.name).sort()).toEqual(["Acme Ltd", "Corner Bakery", "Harbour Books", "Lawson & Co", "Northwind Agency"]);
+    expect(s.customers.map((c) => c.name).sort()).toEqual(["Acme Ltd", "Birch Florist", "Corner Bakery", "Fjord Web Studio", "Harbour Books", "Lawson & Co", "Northwind Agency"]);
     // The databases and the snapshots of each website.
     const shop = website("shop.acme.example.com");
     expect(s.databases.filter((d) => d.websiteId === shop.id).map((d) => d.engine).sort()).toEqual(["mariadb", "valkey"]);
     expect(s.snapshots.some((x) => x.websiteId === shop.id && x.kind === "manual")).toBe(true);
   });
 
-  it("gives a reseller its own websites and the websites of its customers, and no servers", async () => {
+  it("gives a reseller its own websites and the websites of the customers below it, at all depths, and no servers", async () => {
     await signedIn("reseller");
     const s = getState();
     expect(s.session.user.role).toBe("reseller");
-    expect(visibleWebsites(s).map((w) => w.name).sort()).toEqual(["cornerbakery.example.org", "events.harbourbooks.example.net", "harbourbooks.example.net", "northwind.example.com", "reports.northwind.example.com"]);
-    expect(contextCustomers(s).map((c) => c.name).sort()).toEqual(["Corner Bakery", "Harbour Books", "Northwind Agency"]);
+    // Birch Florist is below Fjord Web Studio, which is below Northwind Agency.
+    expect(visibleWebsites(s).map((w) => w.name).sort()).toEqual(["birchflorist.example.org", "cornerbakery.example.org", "events.harbourbooks.example.net", "harbourbooks.example.net", "northwind.example.com", "reports.northwind.example.com"]);
+    expect(contextCustomers(s).map((c) => c.name).sort()).toEqual(["Birch Florist", "Corner Bakery", "Fjord Web Studio", "Harbour Books", "Northwind Agency"]);
     expect(s.servers).toEqual([]);
     // A reseller cannot list all images. It gets the images for a new website.
     expect(s.images.length).toBeGreaterThan(0);
@@ -55,7 +56,8 @@ describe("the state from the panel API", () => {
     await signedIn("administrator");
     const northwind = getState().customers.find((c) => c.name === "Northwind Agency")!;
     setContext(northwind.id);
-    expect(visibleWebsites(getState())).toHaveLength(5);
+    // Also the website of Birch Florist, two levels below Northwind Agency.
+    expect(visibleWebsites(getState())).toHaveLength(6);
   });
 
   it("lists the website that the panel could not make first", async () => {
@@ -185,19 +187,19 @@ describe("checks before a request", () => {
   it("accepts only OpenSSH public keys for SFTP", async () => {
     const api = await signedIn("owner");
     const id = website("acme.example.com").id;
-    await expect(setSftp(id, { enabled: true, authorizedKeys: ["not a key"] })).rejects.toMatchObject({ fields: { key: expect.any(String) } });
+    await expect(setSftp(id, { enabled: true, shell: false, authorizedKeys: ["not a key"] })).rejects.toMatchObject({ fields: { key: expect.any(String) } });
     const key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHk2b3hZQ2dQa1dGa1lQa1dGa1lQa1dGa1lQa1dGa1lQ me@laptop";
-    await expect(setSftp(id, { enabled: true, authorizedKeys: [key, key] })).rejects.toBeInstanceOf(ApiError);
+    await expect(setSftp(id, { enabled: true, shell: false, authorizedKeys: [key, key] })).rejects.toBeInstanceOf(ApiError);
     // SFTP accepts keys only, so it cannot be on with no key.
-    await expect(setSftp(id, { enabled: true, authorizedKeys: [] })).rejects.toMatchObject({ fields: { key: expect.any(String) } });
+    await expect(setSftp(id, { enabled: true, shell: false, authorizedKeys: [] })).rejects.toMatchObject({ fields: { key: expect.any(String) } });
     // The panel sent none of these changes to the API.
     expect(api.changes).toHaveLength(1);
 
     api.on("PUT /websites/*/sftp", (body) => [202, { job: apiJob({ action: "SetSftp" }), sftp: { ...(body as object), host: null, port: 2222, username: "acmeexam" } }]);
-    await setSftp(id, { enabled: true, authorizedKeys: [`  ${key}  `] });
-    expect(api.changes[1].body).toEqual({ enabled: true, authorizedKeys: [key] });
+    await setSftp(id, { enabled: true, shell: true, authorizedKeys: [`  ${key}  `] });
+    expect(api.changes[1].body).toEqual({ enabled: true, shell: true, authorizedKeys: [key] });
     // The API gives no host name: the panel keeps the host that it has.
-    expect(website("acme.example.com").sftp).toMatchObject({ enabled: true, host: "web-1.panel.example", authorizedKeys: [key] });
+    expect(website("acme.example.com").sftp).toMatchObject({ enabled: true, shell: true, host: "web-1.panel.example", authorizedKeys: [key] });
   });
 
   it("knows the public names, as the agent does", () => {

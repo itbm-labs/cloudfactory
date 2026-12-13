@@ -6,6 +6,7 @@ import { checkImage, pauseRollout, rollBackAll, setImagePolicy, startRollout } f
 import type { Rollout, UpdatePolicy } from "../api/types";
 import { Topbar } from "../components/Layout";
 import { Card, ConfirmButton, FormError, PageHeader, Status, TableWrap } from "../components/ui";
+import { AgentRolloutCard } from "../features/AgentRolloutCard";
 import { PanelUpdateCard } from "../features/PanelUpdateCard";
 import { clockTime, shortDate } from "../lib/format";
 import { POLICY_LABEL } from "../lib/labels";
@@ -121,6 +122,9 @@ export function UpdatesPage() {
   // have it. The team role Viewer only reads it.
   const scopes = state.session.user.scopes;
   const platform = scopes.includes("platform:read") || scopes.includes("platform:write");
+  // The update of the agents needs the servers scope. A team member who only reads the servers
+  // sees the update, but cannot change it.
+  const serverScope = scopes.includes("servers:read") || scopes.includes("servers:write");
   return (
     <>
       <Topbar placeholder="Search servers, images, customers and jobs">
@@ -130,6 +134,7 @@ export function UpdatesPage() {
         <PageHeader title="Images and updates" description="Every runtime is a signed container image. Roll it out in stages, check each website's health, and roll back on its own if a check fails." />
         {rollout && showRollout(rollout, dismissed) && <RolloutCard rollout={rollout} onDismiss={() => dismiss(rollout.id)} />}
         {platform && <PanelUpdateCard canUpdate={scopes.includes("platform:write")} />}
+        {serverScope && <AgentRolloutCard canUpdate={scopes.includes("servers:write")} />}
         <Card title="Runtime images" className="mt" actions={<Link className="btn" to="/apps">Add your own image</Link>}>
           <FormError error={start.error ?? check.error} />
           <TableWrap>

@@ -225,7 +225,7 @@ func TestTheBuilderKeepsTheStateOfEachConnection(t *testing.T) {
 		{e: event("smtp.mail-from", 4000, `from = "bob@b.example"`)},
 		{e: event("smtp.rcpt-to", 4000, `to = "y@acme.example.com"`)},
 		{e: event("smtp.rset", 4000, ``)},
-		{e: event("milter.action-reject", 4000, `reason = "No"`), want: "refused milter.action-reject  →  (192.0.2.7): No"},
+		{e: event("milter.action-reject", 4000, `queueId = (null), name = "MtaMilter with id jr17zc7ibbqa", elapsed = 0ms`), want: "refused milter.action-reject  →  (192.0.2.7): Text"},
 		// An event of MAIL FROM does not take the recipients of the message before it.
 		{e: event("smtp.mail-from", 4000, `from = "carl@c.example"`)},
 		{e: event("smtp.rcpt-to", 4000, `to = "z@acme.example.com"`)},
@@ -253,7 +253,7 @@ func TestTheBuilderKeepsTheStateOfEachConnection(t *testing.T) {
 
 	// A connection with no line for sessionAge starts again with no state.
 	b.Add(at, event("smtp.mail-from", 3000, `from = "old@a.example"`))
-	e, _ := b.Add(at.Add(sessionAge+time.Second), event("milter.action-reject", 3000, `reason = "No"`))
+	e, _ := b.Add(at.Add(sessionAge+time.Second), event("milter.action-reject", 3000, `queueId = (null), name = "MtaMilter with id jr17zc7ibbqa", elapsed = 0ms`))
 	if e.Sender != "" {
 		t.Errorf("sender after sessionAge = %q, want none", e.Sender)
 	}

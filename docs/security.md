@@ -51,17 +51,21 @@ The product specification, section 6.4, gives the requirements.
   only for the administrators.
 - The container runs OpenSSH in gVisor. Root in the container starts sshd, because each session
   must change to the Unix user of its website. The container has only the capabilities
-  `SYS_CHROOT`, `SETUID`, `SETGID` and `KILL`, cannot get new privileges, and has a read-only
-  root file system.
+  `CHOWN`, `SYS_CHROOT`, `SETUID`, `SETGID` and `KILL`, cannot get new privileges, and has a
+  read-only root file system. sshd needs `CHOWN` to give the terminal of an SSH shell session
+  to the website user. Refer to [The SSH shell](#the-ssh-shell).
 - After the sign-in, the session runs as the website user, locked in the directory of the
   website (`ChrootDirectory`). The kernel of gVisor checks the file permissions, so a session
   cannot read the files of a different website. A bug in sshd after the sign-in has only the
-  permissions of the website user.
-- The container sees only the website directories in `/srv/cloudfactory/sites`. It does not
-  see the home directories, with the Podman storage of each user, or the disk image files.
+  permissions of the website user. A user with the SSH shell is locked in a different
+  directory, `/srv/cf-shell`. Refer to [The SSH shell](#the-ssh-shell).
+- The container sees only the website directories in `/srv/cloudfactory/sites`, and the
+  sockets of the SSH shell (read-only). It does not see the home directories, with the Podman
+  storage of each user, or the disk image files.
   It gets the mounts of the host below `/srv/cloudfactory/sites` (`rslave`), and it cannot
   give a mount to the host.
-- SFTP accepts SSH keys only. A key cannot open a shell, a terminal or a forwarded port.
+- SFTP accepts SSH keys only. A key of a website with no SSH shell cannot open a shell, a
+  terminal or a forwarded port. Refer to [The SSH shell](#the-ssh-shell).
 - Only a website user with at least one key is in the user list of the container. The agent
   never puts a user with a UID or GID below 1000 in the list.
 - The keys and the user list are read-only in the container. Root owns them.
@@ -70,9 +74,10 @@ The product specification, section 6.4, gives the requirements.
 - When SFTP goes off for a website, or the last key is removed, the agent stops the open SFTP
   sessions of that website user. A session does not stay open after the access is removed.
 - When a customer is suspended, the panel turns off SFTP for the websites of the customer and
-  keeps the keys. When the suspension ends, the panel turns SFTP on again for these websites.
-  The panel refuses to turn on SFTP for a suspended customer and for a website in the state
-  `failed`.
+  keeps the keys and the setting **SSH shell**. When the suspension ends, the panel turns SFTP
+  on again for these websites. A website gets its SSH shell again only when the plans and the
+  image still permit it. The panel refuses to turn on SFTP for a suspended customer and for a
+  website in the state `failed`.
 
 ## Files, logs, cron jobs, commands and deploys
 
@@ -133,8 +138,29 @@ The product specification, section 6.4, gives the requirements.
 - A check of the branch for a deploy on a schedule runs `git ls-remote` in the build
   container of the website, as the website user, with the deploy key of the website. The
   host of the agent runs no Git command. The agent removes the key after the check.
+- The website can write in a new release while the step "Get the code" writes the files. The
+  Git directory of that step is thus not in the release. It is in the home directory of the
+  website user, which the website and SFTP cannot open, and only the build container mounts
+  it. Git runs no hook. Thus the website cannot give Git a hook or a configuration file that
+  reads the deploy key.
 - The migration command runs in the build container, before the switch, with the build
   secrets. A customer controls this command, as it controls the build commands.
+- A deploy that builds the image of a website from a Dockerfile runs Buildah in the builder
+  image, in the build container of the website: gVisor, the Unix user of the website and the
+  limits of the website. Buildah is root only in the user namespace of the website user. The
+  container has only the capabilities that Buildah needs for the files of the image (`CHOWN`,
+  `DAC_OVERRIDE`, `FOWNER`, `FSETID`, `SETFCAP`, `SETGID`, `SETUID` and `SYS_CHROOT`), cannot
+  get new privileges, and sees the release read-only. The build gets no build secrets and no
+  deploy key. gVisor keeps the changes of the root file system of the build container, with
+  the storage of Buildah, in a file with no name in the directory of the website. Thus the disk
+  limit of the website applies to the build: the user quota or the disk image. The built image
+  stays in the storage of the website user, as an image of the customer, with no layer of the
+  shared image store. Refer to
+  [container-images.md](container-images.md#builds-from-a-dockerfile).
+- A move to a different server sends a built image only for a website that runs one. The new
+  server refuses an archive without the image of the website, and an image part that is larger
+  than 64 GiB and than the disk limit of the website. It does not load an image part for a
+  website that runs no built image.
 - A preview of a pull request clones the branch from the repository of the Git source, not
   from the fork of the pull request. The panel ignores a pull request from a fork. A pull
   request event needs the same signature as a push. Thus a preview gets only the code of a
@@ -321,6 +347,10 @@ The GitHub App is optional. With no app, the panel makes no request to GitHub. R
   - The command log has the line that the terminal showed when the user pressed Enter. When
     a program in the shell shows its own prompt, for example a database client, the command
     log can also have the lines that the user typed there.
+  - The agent follows at most 4 lines that the user ended with Enter and that the output did
+    not show yet. The browser sends a paste in one message, and the agent reads no output
+    between the lines of one message. Thus the command log gets at most 4 commands from a
+    paste of many lines. The recording has the output of the other commands.
   - A full-screen program, for example an editor, gives no commands. The recording has its
     output.
   - A user can hide a command from the command log, for example with a script that does not
@@ -330,9 +360,14 @@ The GitHub App is optional. With no app, the panel makes no request to GitHub. R
   configuration file. Only the users who can see the website can read the recording.
 - When the panel does not get the commands for 2 minutes, the agent closes the terminal. Thus
   a user cannot continue to type commands that the command log does not keep.
-- When the connection closes, the agent sends `SIGHUP` to the shell, because `podman exec`
-  does not stop the process in the container. A program that the user starts with `nohup`
-  can continue to run, the same as in the container of the website.
+- The agent reports each open terminal to the panel each 30 seconds, also when it has no new
+  command. The panel checks the plan switch, the suspension of the customer and the state of
+  the website again at each report. When the panel refuses the terminal, the agent closes it.
+  When the panel does not answer for 5 minutes, the agent closes it too.
+- When the connection closes, the agent sends `SIGHUP` to the process group of the shell, and
+  `SIGKILL` after 5 seconds, because `podman exec` does not stop the process in the container.
+  A program that leaves the process group, for example with `setsid`, can continue to run, the
+  same as in the container of the website.
 - The terminal relay (`cf-panel-terminal`) is a separate container on the panel server. It has
   no capabilities and a read-only root file system. It reads only `APP_KEY`, and it has no
   connection to the database. It copies the messages between the browser and the agent and
@@ -350,6 +385,193 @@ The GitHub App is optional. With no app, the panel makes no request to GitHub. R
   relay port on the private service address.
 - A website can have 2 open terminals. The shell closes after 30 minutes with no input, and a
   session closes after 12 hours. The API accepts 30 new terminals each minute from one user.
+
+## The SSH shell
+
+The owner of a website can use SSH with the SFTP key of the website: a shell, a command such as
+rsync, Git, Composer or WP-CLI, and SFTP. The session runs in the container of the website.
+The command log keeps the command line of each SSH session and the commands typed in a
+terminal. These rules apply:
+
+- The SSH shell is off by default. The plan of the website must have the switch `ssh_shell`
+  (off in a new plan), SFTP must be on, and the owner must turn on **SSH shell** for the
+  website. For a customer of a reseller, the plan of the reseller must also have the switch.
+  Only a website with a built-in image of Cloudfactory can have the shell. A pack image and a
+  custom image cannot have it.
+- When the website gets a plan with the switch off, when its plan loses the switch, or when
+  the website gets a pack image or a custom image, the panel turns off the SSH shell of the
+  website. When SFTP goes on again and the plans or the image do not permit the shell, the
+  panel turns off the shell too.
+- These cases do not turn off the setting **SSH shell** of a website:
+  - The plan of the reseller does not have the switch. The panel then refuses the sessions of
+    the website. When the website gets a different plan with the switch, it keeps the
+    setting. When SFTP of the website goes on again, the panel turns off the shell.
+  - A suspension of the customer turns off SFTP. The website keeps the setting.
+  - The website moves to a different server. The new server gets the setting. When the plan
+    or the image of the website changes during the move and does not permit the shell, the
+    panel then turns off the shell on the new server.
+- The SSH service is sshd in `cf-sftp`. sshd gives the shell only to the members of the group
+  `cf-shell`. The agent puts a website user in this group only when the panel turned the shell
+  on. Each other user keeps the global settings of `images/sftp/sshd_config`: SFTP only, in the
+  directory of the website.
+- sshd locks a member of `cf-shell` in the chroot `/srv/cf-shell` and runs the forced command
+  `/cf-ssh`. The chroot has only this program and the mount point of the sockets. Root owns
+  them, and only root can change them. The login shell of the user in the container is
+  `/cf-ssh` too.
+- `/cf-ssh` is a small static program with no logic for the session. It sends the facts of the
+  session to the agent: the command, the terminal and its size, and the client address. Then
+  it copies the bytes. The agent decides what runs. `/cf-ssh` refuses a UID that is not in the
+  range of the website users.
+- The root helper makes the directory `/run/cloudfactory-ssh/<uid>` for each website user with
+  the shell. The worker of the agent owns it, its group is the group of that website user, and
+  its mode is `0750`. The worker binds the socket `ssh.sock` in it. The parent directory has
+  the mode `0711`, so a user cannot list the directories of other websites.
+- `cf-sftp` mounts `/run/cloudfactory-ssh` read-only at `/srv/cf-shell/sock`. gVisor runs with
+  `host-uds=open`: a process in the sandbox can connect to a socket of the host, but it cannot
+  make one. The SSH sockets are the only sockets of the host in the mounts of `cf-sftp`.
+- The agent identifies the website user of a session in three ways:
+  - By the path. `/cf-ssh` runs as the website user, and it can connect only to the socket in
+    the directory of its own group. The sentry of gVisor and the kernel of the host check the
+    permissions with the UID and the GID of the session.
+  - By the credentials of the peer (`SO_PEERCRED`). The UID and the GID must be the UID and
+    the GID of the website. The agent refuses the UID 0, so it refuses all sessions when gVisor
+    does not give the credentials of the session.
+  - By the panel, which approves each session.
+
+  The agent takes the website from the socket that accepted the connection, never from the
+  message of `/cf-ssh`.
+- Each session runs in the gVisor container of the website, as the website user, with the
+  limits of the website: `runuser -u <user> -- podman exec`, the same as the web terminal. The
+  firewall rules of the website user apply. The session sees the same files as the website, and
+  starts in `/app`. sshd and `/cf-ssh` do not run the command.
+- The SFTP of a member of `cf-shell` also runs in the container of the website: the SFTP server
+  of OpenSSH in the image, in `/app`, with the umask `0027`. Thus it needs the website, the
+  agent and the panel. When the website is stopped, or the agent or the panel is not available,
+  the user cannot use SFTP. When the shell goes off, the user gets the SFTP of the chroot again.
+- `podman exec` runs with no detach keys (`--detach-keys=`). Thus binary data from rsync, Git
+  or SFTP cannot detach the session.
+- The agent asks the panel before each session (`POST /api/agent/v1/ssh-sessions`). The panel
+  checks the SSH shell and SFTP of the website, the image, the plan switch, the suspension of
+  the customer, and that the website runs. The plan switch does not apply to SFTP. When the
+  panel refuses, or does not answer in 15 seconds, nothing runs, and `/cf-ssh` writes the
+  reason to stderr. sshd does not send stderr to an SFTP client, so an SFTP client sees only
+  that the connection closed.
+- The agent reports each open session to the panel each 30 seconds, also when it has no new
+  command. The panel checks the session again at each report. When the panel refuses the
+  session (409) or does not know it (404), the agent closes the session with the reason of the
+  panel. When the panel refuses the commands with a different status from 400 to 499, for
+  example 422, the agent closes the session at once. When the status is 422 or 413, the panel
+  does not keep the commands of that report. The agent writes their number to its log, and it
+  sends the end report without them. When the panel refuses the commands of the end report in
+  the same way, the agent sends the end report again with no commands. Thus the panel gets the
+  end of the session and the recording. A status 429 is not a refusal: the agent sends the
+  report again. When the panel does not answer for 5 minutes, the agent closes the session.
+  Thus a change of the plan, a change of the plan of the reseller, a suspension or a stop
+  closes the open sessions in 30 seconds. The web terminal has the same reports.
+- The panel records each SSH session: the actor `SSH key`, the client address, the mode, the
+  times, the reason of the end and the exit code. It adds the command to the command log of
+  the website, with the source `ssh`, before the command starts. A customer cannot change or
+  remove a session or its commands. The panel records the change of the SSH shell of a website
+  in the audit log, not each session.
+- The command log shows a control character in a command as an escape, for example `\n`. It
+  shows a backslash as `\\`. Thus a new line and the text `\n` give different lines. The
+  agent refuses a command that has more than 8000 characters in the command log, with the
+  escapes (`sshCommandChars` in `schema/input-rules.json`). It also refuses a command that is
+  not valid UTF-8 or that has a NUL character. Thus the command log does not cut a command line.
+- The panel removes the spaces and the invisible characters, for example U+2800, at the start
+  and at the end of each command in a report. It does not keep a command that is then empty,
+  and it keeps the other commands of the report.
+- These limits of the command log apply:
+  - A command with no terminal, for example `rsync --server …` or `git-upload-pack`, gives
+    only its command line. The command log does not have its input or its output.
+  - `ssh host sh < script` gives only `sh`. The command log does not have the script.
+  - A shell with no terminal (`ssh -T host < script`) gives the fixed line
+    `(shell with no terminal: its input is not in the log)`.
+  - With a terminal, the agent follows at most 4 lines that the client ended with Enter and
+    that the output did not show yet. `/cf-ssh` sends the input of each read to the agent in
+    one frame of at most 32 KiB. The agent reads no output between the lines of one frame.
+    Thus the command log gets at most 4 commands from each frame, for example from a paste of
+    many lines or from the input of `ssh -tt host < script`. A script of more than 32 KiB, or
+    a script that arrives in parts while the output comes back, gives more frames, and thus
+    it can give more commands. The other commands are only in the recording, which stops at
+    1 MiB.
+  - SFTP has no entry for each file operation. The panel records the session with the mode
+    `sftp`, and no command.
+  - Only the journal of `cf-sftp` has the fingerprint of the key of a session
+    (`Accepted publickey`).
+- With a terminal, the agent finds the command lines in the output, the same as in the web
+  terminal, and records the output to 1 MiB. A session with no terminal has no recording.
+- The keys of a member of `cf-shell` have the options `restrict,pty`: `restrict` turns off all
+  forwarding and `~/.ssh/rc`, and `pty` permits a terminal again. The keys of the other users
+  have `restrict`. sshd also has `DisableForwarding yes`, `PermitUserRC no` and
+  `PermitUserEnvironment no` for all users, and no `AcceptEnv`. Thus a client cannot forward a
+  port, a socket or the agent, and cannot set an environment variable, for example
+  `LD_PRELOAD`. The session gets the variables of the website, `HOME=/tmp`, and `TERM` when it
+  has a terminal. The agent checks `TERM` with the rule `terminalType`.
+- These limits apply to the sessions:
+  - A website can have 4 SSH sessions at the same time, in addition to its 2 web terminals. A
+    server can have 32 SSH sessions.
+  - A website user can have 4 connections that did not start yet, and a server 64. `/cf-ssh`
+    must send the facts of the session in 10 seconds.
+  - A session with a terminal closes after 30 minutes with no input. A session with no
+    terminal closes after 60 minutes with no data in the two directions. Each session closes
+    after 12 hours.
+  - The agent accepts 120 new SSH sessions each minute for one website, with a burst of 30.
+    When a website opens more, `/cf-ssh` writes
+    `Too many SSH sessions opened for this website. Wait a minute.`
+  - The panel accepts 150 new SSH sessions each minute for one website, and 1200 each minute
+    from one server. Thus one website can use at most 150 of the 1200 sessions of its server
+    in one minute. When the panel refuses a session for these limits, `/cf-ssh` writes the
+    reason of the panel. The agent does not ask the panel again.
+  - The panel counts a request for these limits only after the agent check (the token and the
+    client certificate). Thus a leaked token alone cannot use up the limits of a server.
+  - These limits count each session, also each SFTP session of a website with the shell.
+    Thus the agent or the panel can refuse a tool that opens many sessions, for example
+    Ansible with no pipelining, which opens some sessions for each task. Turn on pipelining
+    in Ansible.
+- These events close the SSH sessions of a website:
+  - The SSH shell or SFTP goes off, or a key goes away. The agent stops the sessions of the
+    user in `cf-sftp` (`pkill`). When the shell goes off, the root helper also removes the
+    directory of the socket, and the worker closes the socket.
+  - The website stops, or the panel removes it.
+  - The panel refuses a report of the session.
+  - A time limit ends.
+  - The agent stops or restarts.
+- When a session closes, the agent sends `SIGHUP` to the process group of the session in the
+  container, and `SIGKILL` after 5 seconds. A process that leaves the process group, for
+  example with `setsid` or a double fork, does not get these signals. It can run until the
+  container of the website starts again. This is the same as a process that the code of the
+  website starts.
+- A restart or an update of the agent closes all SSH sessions of the server, also a long rsync.
+- When an update changes the unit of `cf-sftp`, for example to a new image, the agent starts
+  `cf-sftp` again. This closes all SFTP sessions of the server. The update to the first
+  release with the SSH shell always does this, because the unit gets the mount of the sockets.
+- The exit codes 125, 126 and 127 of Podman look like the exit codes of the command.
+- A session with no terminal sends the exit code after the end of its output, as sshd does.
+  Thus a program that continues in the background and keeps stdout open also keeps the
+  session open. The session then closes when the client closes it or when a time limit ends.
+- With a terminal, the agent continues to read the output of the terminal after the command
+  ends, until no output comes for 2 seconds. While the client is slow to read the output, the
+  agent waits for it. Thus a slow client gets all the output, for example of
+  `ssh -t host cat big-file`. A program that continues in the background and writes to the
+  terminal each 2 seconds or more frequently also keeps the session open. The session then
+  closes when the client closes it or when a time limit ends.
+- When the command ends, the agent waits for a slow client to read the last output and the
+  exit code. It waits for the idle time of the session at most: 30 minutes with a terminal, 60
+  minutes with no terminal. When the agent closes a session, it waits for 5 seconds at most.
+  The end report does not wait for the client: the agent sends the reason of the end, the
+  exit code, the last commands and the recording to the panel during this wait. The session
+  counts for the limits of the sessions until the client has the exit code or the wait ends.
+- stdout and stderr of a session go through one connection. A client that stops reading
+  stderr thus also stops stdout. OpenSSH always reads the two.
+- Root in `cf-sftp` can change to each website user, and it can read and write the files of all
+  websites. With `CHOWN`, it can also change the owner of these files. With the SSH shell, root
+  in `cf-sftp` can also connect to the socket of each website that has the shell, as its
+  website user. Thus it can run commands in the container of that website, with the
+  environment variables (secrets) and the network address of the website. These items limit
+  this: only the websites with the shell have a socket, the panel checks each session, and the
+  worker of the agent writes the command log. The only full correction is one sshd for each
+  website.
 
 ## Databases
 
@@ -417,7 +639,10 @@ The GitHub App is optional. With no app, the panel makes no request to GitHub. R
 
 ## Storage
 
-> Not tested on a real server.
+> Not tested on a real server. The requests to the S3 API of SeaweedFS (the public access
+> block, the CORS rule, and the requests of the panel) have tests with a fake S3 server only.
+> The route of the edge proxy that refuses the requests with no signature has a test of its
+> configuration only. The ACL rules come from the source of SeaweedFS 4.55.
 
 - Each customer has its own storage instance on a storage server: one SeaweedFS process in
   its own gVisor sandbox, with its own Unix user and its own limits for the CPU, the memory
@@ -432,22 +657,90 @@ The GitHub App is optional. With no app, the panel makes no request to GitHub. R
   server and the filer listen only on `127.0.0.1` in the container. The IAM API, the
   embedded IAM API on the S3 port, WebDAV, SFTP, the Iceberg endpoint and the Lance endpoint
   are off.
-- A new storage instance has no S3 key. SeaweedFS refuses each request with no key of the
-  identity file `s3.json`, also a request with no signature. Root owns the identity file and
-  its directory. Only the group of the Unix user of the storage instance can read them, so
-  SeaweedFS can read the keys but cannot change them.
+- The first identity file of a new storage instance has only the identity `cf-agent`, and no
+  key of a customer. SeaweedFS refuses each request that has no key of the identity file
+  `s3.json`, with two exceptions. It answers the preflight request of a browser (`OPTIONS`)
+  with the CORS rule of the bucket. It lets a request with no signature read an object with a
+  public ACL, but the public access block of each bucket stops this. Root owns the identity
+  file and its directory. Only the group of the Unix user of the storage instance can read
+  them, so SeaweedFS can read the keys but cannot change them.
 - The panel keeps each secret key of an S3 key encrypted with `APP_KEY`. It shows the secret
   key one time only: in the answer to the request that makes the key. The list and the details
   of a key show only the access key ID.
 - The job that the panel keeps does not have the secret keys. The panel adds the current keys
   only when it sends the job to the agent.
-- The worker of the agent gives the keys to the root helper on its socket, not on a command
-  line. The root helper examines each key and each grant, and writes `s3.json` itself. The
-  commands of `weed shell` go on its standard input.
-- No key has the S3 action `Admin`. A key cannot make or remove a bucket, and it cannot change
-  the ACLs or the policy of a bucket. Thus a key cannot make a bucket or an object public. Each
+- The worker of the agent gives the keys and the panel key to the root helper on its socket,
+  not on a command line. The root helper examines each key, each grant and the panel key, and
+  writes `s3.json` itself. The commands of `weed shell` go on its standard input.
+- No key has the S3 action `Admin` or `DeleteBucket`. A key cannot make or remove a bucket,
+  and it cannot change the public access block, the policy or the CORS rule of a bucket. Each
   action of a key applies only to the buckets of its grants. The IAM API is off, so a key
   cannot make keys.
+- A key with the access `write` has the S3 actions `WriteAcp` and `ReadAcp`, and a key with
+  the access `read` has `ReadAcp`. SeaweedFS examines `WriteAcp` for each upload with an ACL
+  header, also `x-amz-acl: private`, and Laravel (Flysystem) sends an ACL with each upload.
+  Each bucket has a public access block with its four values true.
+  SeaweedFS then refuses each public ACL (a grant to `AllUsers` or `AuthenticatedUsers`, for
+  example `public-read`) with the status 403, and ignores the public ACLs when it reads an
+  object. Thus a key can set only ACLs that are not public, and it cannot make an object or a
+  bucket public. Refer to [storage.md](storage.md#acls).
+- The agent sets the public access block in the step **Configure bucket** of the job of the
+  bucket. This step comes before the step that gives the bucket its route in the edge proxy.
+- The edge proxy refuses each request for a bucket with no signature, with the status 403:
+  a request with no `Authorization` header and with no query parameter that makes SeaweedFS
+  examine a presigned link (`X-Amz-Credential` or `AWSAccessKeyId`). SeaweedFS reads a request
+  with only `X-Amz-Signature` or `Signature` as a request with no signature, so the edge proxy
+  refuses it too. The query parser of Go reads no parameter of a query with more than 10000
+  parameters, so the edge proxy also refuses a request with no `Authorization` header and a
+  query of 1000 parameters or more. `OPTIONS` and `POST` go to SeaweedFS: a preflight request
+  has no signature, and a form upload has its signature in the body. This check does not
+  depend on the access control of SeaweedFS. The edge proxy removes the `Connection` header
+  before it sends a request, so that the proxy cannot remove the `Authorization` header that
+  the check found. The edge proxy does not examine the signature: SeaweedFS does. The edge
+  proxy does not change the `Host` header or the path, because the signature includes them.
+  Refer to [storage.md](storage.md#requests-with-no-signature).
+- Each storage instance has the identity `cf-agent` with the S3 action `Admin` for all its
+  buckets. Only the root helper uses it, to set the public access block and the CORS rule of
+  a bucket. The root helper makes its key one time with `crypto/rand`, and keeps it in
+  `config/cf-agent.json` (mode 0600, owner root). The worker of the agent and the panel never
+  get the secret key. The worker gives only the ID of the storage instance, the port, the
+  bucket and the CORS origins (`storage.bucket.config`), and the root helper examines them
+  again. The root helper sends the requests only to the private service address. SeaweedFS
+  also reads the key in `s3.json`, and the key also operates through the edge proxy. A person
+  who reads `s3.json` or `cf-agent.json` thus controls all the buckets of that storage
+  instance.
+- Each storage instance has a panel key, the identity `cf-panel`, with the S3 actions `List`,
+  `Read`, `Tagging` and `Write` for all its buckets. The panel uses it for the bucket browser
+  and the presigned links. The panel keeps its secret key encrypted with `APP_KEY`, and no API
+  answer has it. The panel sends it only to the storage server of the storage instance, in the
+  jobs that write the keys. The panel key has no `Admin`, `DeleteBucket`, `ReadAcp` or
+  `WriteAcp` action. A storage instance has the buckets of one customer only, so the panel key
+  gives access only to the data of that customer. Refer to
+  [storage.md](storage.md#the-panel-key).
+- A presigned link of the panel is valid for 1 minute to 7 days. Anyone with the link can
+  download that object, or upload it with a link for `put`, until the link expires. The panel
+  cannot cancel a link. The audit log records each link and each removal of an object.
+- The panel refuses an object key with a control character, a `/` at the start, `//`, or a
+  part `.` or `..`. The edge proxy cleans such a path, and could send the request to a
+  different bucket.
+- SeaweedFS starts with `-s3.allowedOrigins=` with no value. A bucket with no CORS rule thus
+  gives no access to a browser on a different origin. The default of SeaweedFS is all origins.
+  Each bucket gets a CORS rule with the origins of the panel and the origins of the customer.
+  A CORS rule gives no access alone: each request also needs a key or a presigned link.
+- The storage variables of a website are not in `websites.environment`, in the jobs in the
+  database, in the exports, in the previews or in the staging copies. The panel adds them only
+  when it sends a job with the website, and only while the key of the website is active. The
+  key of a website has a write grant for the bucket of the website only. The panel never shows
+  its secret key. Refer to [storage.md](storage.md#website-storage).
+- A user who turns the storage of a website on or off needs write access to the websites and
+  to the storage (`websites:write` and `storage:write`). Of the team roles, only Manager has
+  the two scopes. A user who can change a website can
+  read its environment variables, for example in the web terminal. Without the second scope, a
+  Collaborator could attach a bucket of the customer to a website and read a write key for it.
+  A team member with a list of websites cannot turn the storage on or off.
+- Each removal of a website removes the key of the website, also the removal of a preview.
+  The panel refuses to turn on the storage of a website while its removal runs, and removes a
+  key of the website again when the agent has removed the website.
 - The panel accepts a grant only for a bucket in the storage instance of the key.
 - The automatic creation of buckets is off (`-s3.autoCreateBucket=false`). An upload to a
   bucket that does not exist does not make the bucket. Only the panel makes buckets, so each
@@ -489,7 +782,8 @@ The GitHub App is optional. With no app, the panel makes no request to GitHub. R
 - The mail server opens connections only to the DNS and to the ports 25, 465, 587 and 2525 of
   public addresses. The ports 465, 587 and 2525 are for an outbound relay. It cannot connect
   to a service of the server, to a private network or to the metadata service of a cloud
-  provider.
+  provider. The one exception is its virus scanner on `169.254.77.1:19028`, while the virus
+  scan is on.
 - The panel keeps the password of an outbound relay encrypted with the key of the
   application. The job record does not have it: the panel adds it each time that it sends the
   job. The API never shows it again.
@@ -513,6 +807,32 @@ The GitHub App is optional. With no app, the panel makes no request to GitHub. R
   store of the mail server. It has no capabilities, cannot get new privileges, and has a
   read-only root file system. The worker cannot run a program as `cf-webmail` or in its
   container.
+- The virus scanner of the mail runs as the Unix user `cf-mail-scan`, not as `cf-mail` or
+  `cf-scan`. clamd reads hostile mail, so it runs in gVisor. It has no capabilities, cannot
+  get new privileges, and has a read-only root file system. It cannot read the data store of
+  the mail server.
+- The scanner mounts the signatures read-only. Only `cf-scan` can change them. Thus a message
+  that attacks clamd cannot change the signatures of the malware scan of the websites.
+- The scanner opens no connection: the firewall refuses each new connection of
+  `cf-mail-scan`. The firewall keeps the port of the scanner (`169.254.77.1:19028`) for root
+  and the mail server (the set `service_access`). The edge proxy cannot connect to it.
+- When the agent brings a new scan image, the root helper stops the scanner and removes the
+  rules of the scanner from the firewall. Then it pulls the image as `cf-mail-scan`, and puts
+  the rules back. During this time, the mail from the internet gets a 451.
+- The worker cannot run a program as `cf-mail-scan` or in its container. The root helper lets
+  it only pull the scan image of this agent version, and start and stop the service.
+- The virus scan examines only the mail from the internet. The mail that a user of the server
+  sends is not scanned. When the scanner does not operate, the mail server asks the senders
+  to send again later (451). It does not accept mail while the scanner does not answer. A
+  mail cluster has no virus scan. Refer to
+  [architecture.md](architecture.md#virus-scan-of-incoming-mail).
+- ClamAV does not examine the content after its size limits or the content of an encrypted
+  archive. It marks such a message as clean. A clean result does not prove that a message
+  has no malware.
+- The scanner keeps the messages that it examines, and the files that it unpacks from them,
+  in a tmpfs of at most 512 MiB. The tmpfs is in the memory limit of the unit (3 GiB). When
+  the tmpfs is full, the message gets a 451, and the scanner continues to operate. Thus
+  large messages from the internet do not stop the scanner.
 - The edge proxy sends only the JMAP and DAV paths of the mail host name to the mail server.
   The JMAP path is also the path of the management API. Thus the edge proxy refuses a
   request that signs in as the administrator of the mail server (`admin`), with status 403.
@@ -748,6 +1068,8 @@ not trust it:
 - The service user `cf-scan` updates the signatures. The worker can run only `podman image
   exists` and `podman pull` with the scan image as `cf-scan`, and start or reload its units.
   It cannot run a program of its choice as `cf-scan`.
+- The virus scanner of the mail (`cf-mail-scan`) also uses the signatures. It reads them, and
+  cannot change them. Refer to [Email](#email).
 - A scan changes no file. The owner of the website deletes a file that the scan found.
 - A scan does not find all malware. It finds only the malware of the ClamAV signatures. A
   clean scan does not prove that a website is safe.
@@ -806,9 +1128,9 @@ helper does only the work of three lists:
 
 | List | What the worker can ask for |
 | --- | --- |
-| Commands | A program as the Unix user of a website (`runuser -u <user>`), also in a PTY for the web terminal. A command of a fixed form as the Unix user of a database server or as `cf-edge`, for example a database client in the container of that database server. Some root commands with fixed arguments: the commands of the status report, the updates of the operating system, the reboot, and restic with paths that the root helper examines. |
+| Commands | A program as the Unix user of a website (`runuser -u <user>`), also in a PTY for the web terminal and the SSH shell, or with separate pipes and an exit code for an SSH command. A command of a fixed form as the Unix user of a database server or as `cf-edge`, for example a database client in the container of that database server. Some root commands with fixed arguments: the commands of the status report, the updates of the operating system, the reboot, and restic with paths that the root helper examines. |
 | Operations | Root work that has a name, for example `user.ensure`, `unit.write`, `user.quota`, `site.resize` and `db.prepare`. Each operation has typed values, and the root helper examines each value. |
-| Connections | The admin socket of the edge proxy, and some ports on the private service address and on the database network. One of these ports is the management API of the mail server. |
+| Connections | The admin socket of the edge proxy, and some ports on the private service address and on the database network. One of these ports is the management API of the mail server. A different one is the virus scanner of the mail: the worker only checks that it answers. |
 
 These rules apply to the three lists:
 
@@ -839,10 +1161,12 @@ These rules apply to the three lists:
   worker cannot give a path, the text of the unit or the identity file. Refer to
   [Storage](#storage).
 - For the buckets and the keys of a storage instance, the worker gives the ID of the storage
-  instance, a bucket name and the keys (`storage.bucket` and `storage.keys`). The root helper
-  examines the bucket name, each key and each grant. It makes the commands of `weed shell`
-  and the identity file itself. It runs `weed shell` only as the Unix user of the storage
-  instance, in its own container.
+  instance, a bucket name, the CORS origins and the keys (`storage.bucket`,
+  `storage.bucket.config` and `storage.keys`). The root helper examines the bucket name, the
+  origins, each key and each grant. It makes the commands of `weed shell`, the identity file
+  and the signed requests of the bucket configuration itself. It runs `weed shell` only as the
+  Unix user of the storage instance, in its own container. Only the root helper has the key of
+  the identity `cf-agent`.
 - The root helper examines the signature and the version of a new agent release again. It
   installs a release only when the signed manifest has the line `rootHelper=1`. Thus the
   worker cannot install a release that has no root helper.
@@ -865,6 +1189,10 @@ These rules apply to the three lists:
   removes that previous binary when the worker has operated for 10 minutes. Thus a person
   who can stop the worker again and again cannot make the service go back to an agent that
   is one root process.
+- The root helper makes the directory of the SSH socket of each website user with the SSH
+  shell, from the keys file of that user. The worker gives only the Unix user, the state of
+  SFTP and of the shell, and the keys. The worker binds the socket in that directory. Refer to
+  [The SSH shell](#the-ssh-shell).
 - The root helper connects the worker to the port of a website, to the HTTPS port of the edge
   proxy, to the SFTP port, to the agent port of the panel and to the terminal relay of the
   panel on the private service address.
@@ -970,7 +1298,8 @@ each row of each table.
 | Sign-in and API tokens | SHA-256 hash. The panel shows a token one time only. |
 | Agent tokens and join tokens | SHA-256 hash. |
 | Database passwords | Not kept. The panel shows a new password one time only. |
-| Secret keys of the S3 keys of the customers | Encrypted with `APP_KEY`. The panel shows a secret key one time only, and sends it only to the storage server of the key. |
+| Secret keys of the S3 keys of the customers | Encrypted with `APP_KEY`. The panel shows a secret key one time only. It sends it to the storage server of the key, and the key of a website also to the server of the website, as an environment variable. |
+| Secret keys of the panel keys of the storage instances | Encrypted with `APP_KEY`. The panel uses them for its bucket browser, and sends them only to the storage server of the storage instance. |
 | SFTP | No passwords. SFTP accepts SSH keys only. The panel keeps the public keys. The SFTP container keeps its own host keys in `/var/lib/cloudfactory/sftp-host-keys` (mode `0700`). |
 
 The shared variables of a project and of its environments are encrypted with `APP_KEY`, as the
@@ -996,7 +1325,8 @@ directory with mode 0700:
 - `APP_KEY` in `/var/lib/cloudfactory/panel/panel.env`. Anyone with this key can decrypt the
   secrets above. Keep a copy of this file in a safe place. If you lose it, you must enter
   the backup credentials again, users must set up TOTP again, and the customers must remove
-  their S3 keys and make new keys.
+  their S3 keys and make new keys. The panel keys of the storage instances also stop working,
+  and the panel cannot make new panel keys yet.
 - The private key of the panel for mutual TLS, in `/var/lib/cloudfactory/panel/pki/panel.key`.
 - The private key of the panel CA, in `/var/lib/cloudfactory/caddy/caddy/pki/authorities/cloudfactory/`.
 
@@ -1127,7 +1457,7 @@ directory with mode 0700:
 - For 7 days after such a change, the web panel shows a notice to each other administrator:
   who made, reset or deleted which administrator, and when.
 - An administrator can make, reset and delete all users. A reseller can do this only for the
-  users of its own customers. An owner sees the list of its users only. Only a sign-in session
+  users of the customers directly below it. An owner sees the list of its users only. Only a sign-in session
   of an administrator can make, reset or delete an administrator. An API token cannot. A user
   cannot reset or delete its own account in this way. A password reset signs the user out,
   deletes the API tokens and the passkeys of the user, disconnects the single sign-on
@@ -1157,12 +1487,16 @@ directory with mode 0700:
 - To make a token, the user must give the password and, if set, a TOTP code. A token needs the
   `tokens:write` scope to make a token. A new token cannot have a scope that the current token
   does not have.
-- An owner sees only the websites of the owner. A reseller sees only the websites of the
-  reseller's customers. Only an administrator can change servers and images.
-- Only an administrator or the reseller of the customer can change the plan of a website. The
-  panel checks the website limit of the plan in a database transaction, also for staging copies.
-- A reseller can give its customers only its own plan, the plans that an administrator sets
-  for it (`allowedPlanIds`) and the plans that it made. A plan of a reseller must fit in the
+- An owner sees only the websites of the owner. A reseller sees only the websites of its own
+  account and of the customers below it, at all depths. Only an administrator can change servers
+  and images.
+- Only an administrator or the direct reseller of the customer can change the plan of a website.
+  The panel checks the website limit of the plan in a database transaction, also for staging
+  copies.
+- A reseller can give its customers only its own plan, the plans that its provider sets for it
+  (`allowedPlanIds`) and the plans that it made. A reseller can allow only the plans that it can
+  give itself. For a sub-reseller, an allowed plan counts only while each reseller above can
+  still give it (refer to [resellers.md](resellers.md#plans)). A plan of a reseller must fit in the
   plan of the reseller, and only the customers below that reseller can have it. The websites,
   database servers, mailboxes, mail storage, DNS zones and named networks of all customers
   below a reseller also count against the plan of the reseller. To make, change or delete its
@@ -1172,8 +1506,11 @@ directory with mode 0700:
   reseller below cannot lift a suspension that a reseller above set.
 - A change of a plan sends the new limits to each website of the plan. Thus the panel limits a
   reseller to 60 plan changes in one hour. A website owner gets the status 403 for each plan ID,
-  so the answer does not tell which plans exist. An owner does not see the name of a reseller
-  above its own provider.
+  so the answer does not tell which plans exist. A customer does not see the name of a reseller
+  above its own provider, also not in a refusal (refer to
+  [resellers.md](resellers.md#messages-about-a-total)).
+- A customer cannot be below itself, and only a reseller can have customers. The reads of the
+  customer tree stop at a loop in bad data.
 - When an administrator suspends a customer, the panel deletes the API tokens of the customer.
   A suspended user cannot use the API. Only an administrator can lift a suspension that an
   administrator set. No request starts a website while its customer, or a reseller above its
@@ -1189,7 +1526,8 @@ directory with mode 0700:
   administrator. The plan switch `container_images` permits it. The panel connects only to a
   public address of the registry of the customer, and it follows no redirect. Refer to
   [container-images.md](container-images.md#security).
-- Only a reseller can set a brand. The panel domain of the brand cannot be a reserved domain. A
+- Only a reseller has a brand. Only the reseller itself or an administrator can change it, not a
+  reseller above it. The panel domain of the brand cannot be a reserved domain. A
   reseller must prove that it controls the panel domain, with a verified domain of its own or a
   DNS TXT record. The brand reserves only that exact name, not the names below it.
 - A website that has not verified its primary domain does not block the real owner of the
@@ -1335,7 +1673,7 @@ user sees it. This is a support session (`POST /v1/users/{id}/support-session`).
 open **Customers > Users**, open the menu of the user, and select **Sign in as this user**.
 
 - An administrator signs in as a user of a customer or of a reseller. A reseller signs in as a
-  user of its own customers.
+  user of each customer below it, at all depths.
 - Nobody signs in as an administrator, or as a user of the own account.
 - The staff member needs a sign-in session with the scope `users:write`. An API token cannot
   start a support session.
@@ -1383,6 +1721,10 @@ session and go back to your own session.
   website user, with the policy `/etc/cloudfactory/container-images-policy.json`, which root
   owns. The image never goes into the shared image store. Refer to
   [container-images.md](container-images.md#security).
+- An image that a deploy builds from a Dockerfile has no signature. The agent loads it from an
+  OCI archive in the home directory of the website user, as the website user, with the same
+  policy. That policy accepts the transport `oci-archive` for this load. The image stays in the
+  storage of the website user.
 - The release pipeline signs the agent binary, the CLI and the installation script. Each
   release has a `.sig` file and a `.sha256` file for each file.
 - The agent and the CLI build with the Go release in the `toolchain` line of `go.mod`. CI runs
@@ -1845,6 +2187,11 @@ The table also limits the outgoing connections:
   service address. Only root and the user `cf-panel` can connect to the database of the panel.
   The worker of the agent (the user `cf-agent`) has no rule. It gets a connection only from
   the root helper (refer to [The root helper of the agent](#the-root-helper-of-the-agent)).
+- Each element of the set `service_access` is a Unix user and a port on the private service
+  address that the user can also connect to. The agent writes the elements in its files.
+  With the virus scan of the mail, the file `mail.nft` adds the user `cf-mail` and the port
+  of its virus scanner (19028). The file also refuses the edge proxy for this port. Thus
+  only root and the mail server can connect to the scanner.
 - Each customer has one address of the database network `169.254.80.0/20` on a server for
   its database servers. Only root and the website users can connect to this network. The
   set `database_access` has one element for each website and each database server of its
@@ -1865,6 +2212,9 @@ The table also limits the outgoing connections:
   opens the mail ports 25, 465, 587 and 993 and redirects them to the ports of the mail
   container. The chain `mail` gets each new connection of the user `cf-mail`. It permits DNS
   and the ports 25, 465, 587 and 2525 of public addresses, and refuses all other connections.
+  With the virus scan, the file also refuses each new connection of the user `cf-mail-scan`.
+  The root helper removes the rules of the scanner while it pulls a new scan image. Refer to
+  [Email](#email).
 - The chain `webmail` gets each new connection of the user `cf-webmail`. It permits DNS, the
   edge proxy of the server (port 443, which the firewall sends to 8443) and port 443 of public
   addresses. It refuses all other addresses of the server and the private networks.
@@ -1982,7 +2332,14 @@ These items stay open in release 0.1:
   website. It does not limit the home directory of the website user, which has the files of
   Podman, the log file of the website (10 MB at most) and, for a custom image, the copy of
   the image. A customer with a custom image can thus use disk space of the server with the
-  size of that image. A user quota counts these files.
+  size of that image. The images of the releases that deploys built from a Dockerfile are
+  there too. Between two deploys, there are at most 6 images: the images of the 4 releases
+  that the panel keeps, of the new release, and of the release that was live before the
+  deploy. During a deploy, the image of that deploy is there too, so there are at most 7
+  images. The last step of each deploy removes the other built images. A build on a server
+  with disk limits makes an image that is smaller than the disk limit of the website. But a
+  moved image can be larger, up to 64 GiB. An image from before a change of the plan can be as
+  large as the disk limit of the old plan. A user quota counts these files.
 - **Sum of the disk limits.** A user quota and a disk image use only the disk space that
   the website or the database server uses, and the sum of the disk limits can be more than
   the disk of the server. Monitor the free disk space of the server.

@@ -282,6 +282,13 @@ func TestSetSftp(t *testing.T) {
 	if !strings.Contains(string(passwd), "\nacme_x7k2:x:20001:20002:Cloudfactory website:/app:/usr/sbin/nologin\n") || !strings.Contains(string(group), "\nacme_x7k2:x:20002:\n") {
 		t.Errorf("user list:\n%s\n%s", passwd, group)
 	}
+	// SFTP with no SSH shell: the user is not in cf-shell, and has no socket of the SSH relay.
+	if strings.Contains(string(group), "cf-shell") {
+		t.Errorf("group:\n%s", group)
+	}
+	if entries, _ := os.ReadDir(rootOf(d).sshSocketDir()); len(entries) != 0 {
+		t.Errorf("the directories of the SSH sockets: %v", entries)
+	}
 	if err := run(t)(d.SetSftp(&agentv1.SetSftpRequest{JobId: jobID2, WebsiteId: websiteID, UnixUser: "acme_x7k2", AuthorizedKeys: []string{key}})); err != nil {
 		t.Fatal(err)
 	}

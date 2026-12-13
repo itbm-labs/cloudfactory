@@ -19,12 +19,14 @@
                         "id": "01m7cqzs80jjfnwd000000000d",
                         "name": "dashboard.acme.example.com",
                         "kind": "public",
-                        "status": "running"
+                        "status": "running",
+                        "stackMember": null
                     }
                 ],
                 "databaseServers": []
             }
         ],
+        "stack": null,
         "createdAt": "2026-11-14T10:00:00+00:00",
         "updatedAt": "2026-11-14T10:00:00+00:00"
     }

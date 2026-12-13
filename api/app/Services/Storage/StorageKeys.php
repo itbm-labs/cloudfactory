@@ -92,6 +92,9 @@ class StorageKeys
             if ($grants === null || array_diff_key(self::grantsOf($key), $removing) == $grants) {
                 return false;
             }
+            if ($key->website_id !== null) {
+                throw ValidationException::withMessages(['grants' => 'This is the key of a website. It can use only the bucket of the website. Turn off the storage of the website first.']);
+            }
             StorageBuckets::checkUsable($instance, 'grants');
             $key->buckets()->sync(self::pivot($grants + $removing));
             $key->update(['status' => StorageKey::PENDING, 'version' => self::nextVersion($instance)]);
@@ -110,6 +113,10 @@ class StorageKeys
         DB::transaction(function () use ($key) {
             $instance = self::lock($key->storageInstance);
             StorageBuckets::checkUsable($instance, 'storageKey');
+            $key = StorageKey::lockForUpdate()->findOrFail($key->id);
+            if ($key->website_id !== null) {
+                throw ValidationException::withMessages(['storageKey' => 'A website uses this key. Turn off the storage of the website first.']);
+            }
             $key->update(['status' => StorageKey::REMOVING, 'version' => self::nextVersion($instance)]);
         });
     }
@@ -197,6 +204,12 @@ class StorageKeys
             return $version;
         });
 
+        return self::dispatch($instance, $version, $title);
+    }
+
+    /** Sends a job that writes the keys of the storage instance with the keys version $version. */
+    public static function dispatch(StorageInstance $instance, int $version, string $title): AgentJob
+    {
         return app(JobDispatcher::class)->dispatch($instance->server, AgentAction::SetStorageKeys, [
             'storageInstance' => $instance->forAgent(),
             'keysVersion' => $version,
@@ -211,7 +224,8 @@ class StorageKeys
 
     /**
      * The keys of the storage instance of a job, for the agent. The keys are not in the job: the
-     * panel adds them each time that it sends the job.
+     * panel adds them each time that it sends the job. The panel key is in "panel": it is not
+     * one of the keys of the customer.
      */
     public static function forAgent(AgentJob $job): array
     {
@@ -238,6 +252,7 @@ class StorageKeys
                     'secretKey' => $k->secret_key,
                     'grants' => $k->buckets->sortBy('name')->values()->map(fn (StorageBucket $b) => ['bucket' => $b->name, 'access' => $b->pivot->access])->all(),
                 ])->all(),
+                'panel' => ['accessKey' => $instance->panel_access_key, 'secretKey' => $instance->panel_secret_key],
             ]];
         });
     }
@@ -246,7 +261,8 @@ class StorageKeys
      * Records the result of a job that wrote the keys with the keys version $version, or a
      * newer version. The keys with this version or an older version are now on the server:
      * the panel removes the keys that it removes, and the other keys are active. When the job
-     * failed, the keys of the job (the keys with this version) failed.
+     * failed, the keys of the job (the keys with this version) failed. A website gets the
+     * variables of its key when the key becomes active.
      */
     public static function written(StorageInstance $instance, int $version, bool $succeeded): void
     {
@@ -257,7 +273,10 @@ class StorageKeys
             return;
         }
         (clone $keys)->where('status', StorageKey::REMOVING)->delete();
-        $keys->whereIn('status', [StorageKey::PENDING, StorageKey::FAILED])->update(['status' => StorageKey::ACTIVE]);
+        $keys->whereIn('status', [StorageKey::PENDING, StorageKey::FAILED]);
+        $websites = (clone $keys)->whereNotNull('website_id')->pluck('website_id')->all();
+        $keys->update(['status' => StorageKey::ACTIVE]);
+        StorageWebsites::keysActive($websites);
     }
 
     public static function present(StorageKey $k): array
@@ -274,6 +293,8 @@ class StorageKeys
             'region' => StorageInstances::REGION,
             'accessKey' => $k->access_key,
             'status' => $k->status,
+            // The website that gets the key in its environment variables, or null.
+            'websiteId' => $k->website_id,
             'grants' => $k->buckets->sortBy('name')->values()->map(fn (StorageBucket $b) => [
                 'bucketId' => $b->id,
                 'bucketName' => $b->name,

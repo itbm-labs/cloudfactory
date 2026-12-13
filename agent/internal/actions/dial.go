@@ -72,9 +72,10 @@ func (d *Deps) RootDial(ctx context.Context, name string) (net.Conn, error) {
 // allowAddress checks a TCP address from the worker. The worker can connect to:
 //
 //   - the port of a website, the HTTPS port of the edge proxy, the port of the SFTP
-//     container, the agent port and the terminal relay of the panel and the management port of
-//     the mail server, on the private service address. The management API of the mail server also needs the
-//     password of its administrator;
+//     container, the agent port and the terminal relay of the panel, the management port of
+//     the mail server and the port of its virus scanner, on the private service address. The
+//     management API of the mail server also needs the password of its administrator. The
+//     agent connects to the virus scanner only to see that it answers;
 //   - a Valkey database server on the address of its customer. The agent manages the users
 //     of Valkey through a connection. It manages MariaDB and PostgreSQL with a client in the
 //     container.
@@ -91,7 +92,7 @@ func (d *Deps) allowAddress(address string) error {
 	}
 	if host == quadlet.ServiceAddress {
 		website := d.State != nil && port >= d.State.FirstPort && port <= d.State.LastPort
-		if website || port == edgeHTTPSPort || port == d.sftpPort() || port == quadlet.PanelAgentPort || port == quadlet.PanelTerminalPort || port == quadlet.MailAdminPort {
+		if website || port == edgeHTTPSPort || port == d.sftpPort() || port == quadlet.PanelAgentPort || port == quadlet.PanelTerminalPort || port == quadlet.MailAdminPort || port == quadlet.MailScanPort {
 			return nil
 		}
 		// The S3 API of a storage instance. It refuses each request with no key.
