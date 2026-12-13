@@ -11,6 +11,7 @@ use App\Models\WordPressCommand;
 use App\Models\WordPressSite;
 use App\Plans\WordPressDefaults;
 use App\Services\Audit;
+use App\Services\WebsiteTransfer;
 use App\Services\WordPress;
 use App\Services\WordPressObjectCache;
 use App\Services\WordPressTools;
@@ -63,7 +64,12 @@ class WordPressController extends Controller
             throw ValidationException::withMessages(['wordpress' => 'This website has WordPress.']);
         }
         $this->refuseBusy($website);
-        [$site, $password] = DB::transaction(fn () => WordPress::prepare($website, $data, $request->user()));
+        [$site, $password] = DB::transaction(function () use ($website, $data, $request) {
+            // A transfer of the website can give it a different customer and database servers.
+            WebsiteTransfer::lockCustomerOf($website, 'wordpress');
+
+            return WordPress::prepare($website, $data, $request->user());
+        });
         $job = WordPress::install($site);
         Audit::record($request, 'Installed WordPress', $website->name, $website->customer_id);
 
@@ -83,7 +89,9 @@ class WordPressController extends Controller
     public function update(Request $request, string $websiteId): JsonResponse
     {
         $website = $this->changeable($request, $websiteId);
-        $site = $website->wordpress()->firstOrFail();
+        // The site keeps the website that the request read, so that WordPressObjectCache stops
+        // when a transfer gave the website to a different customer since (WebsiteTransfer).
+        $site = $website->wordpress()->firstOrFail()->setRelation('website', $website);
         $data = $request->validate([
             'autoUpdates' => ['required_without_all:debug,objectCache', 'array'],
             'autoUpdates.core' => ['sometimes', Rule::in(WordPressSite::CORE_POLICIES)],
@@ -218,7 +226,12 @@ class WordPressController extends Controller
         abort_if($website->status !== WebsiteStatus::Running, 409, 'The website does not run. Start it before you run a WP-CLI command.');
         WordPress::checkWebsite($website);
         $args = array_map(fn ($a) => is_scalar($a) ? (string) $a : "\0", array_values($data['args']));
-        $command = WordPress::run($website, $args, Audit::actorId($request));
+        $command = DB::transaction(function () use ($request, $website, $args) {
+            // A transfer of the website can give it a different customer (WebsiteTransfer).
+            WebsiteTransfer::refuseNewCustomer($website);
+
+            return WordPress::run($website, $args, Audit::actorId($request));
+        });
         Audit::record($request, 'Ran WP-CLI command', "{$website->name}: {$command->command}", $website->customer_id);
 
         return response()->json(['command' => $this->presentCommands($request, collect([$command->load('user')]))[0], 'job' => new JobResource(AgentJob::findOrFail($command->agent_job_id))], 202);

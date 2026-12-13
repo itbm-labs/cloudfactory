@@ -30,12 +30,20 @@ class Hooks
     public const FIELDS = [
         'website.creating' => 'name',
         'website.removing' => 'website',
+        'website.transferring' => 'customerId',
         'domain.adding' => 'name',
         'database.creating' => 'name',
         'customer.creating' => 'name',
     ];
 
-    public const NAMES = ['website.creating', 'website.removing', 'domain.adding', 'database.creating', 'customer.creating'];
+    public const NAMES = [
+        'website.creating',
+        'website.removing',
+        'website.transferring',
+        'domain.adding',
+        'database.creating',
+        'customer.creating',
+    ];
 
     public function __construct(private Caller $caller) {}
 

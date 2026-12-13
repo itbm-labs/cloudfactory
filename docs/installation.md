@@ -1358,6 +1358,174 @@ If the move fails, the website stays on the old server and operates there. The n
 removes what it received. Look at the jobs of the two servers on **Jobs** for the cause,
 correct it, and move the website again.
 
+#### Transfer a website to a different customer
+
+A transfer gives a website to a different customer. The website stays on its server. A move to
+a different server is a different function (see the section above).
+
+An administrator can transfer each website to each customer. A reseller can transfer a website
+of a customer below it to a different customer below it, at all depths. The account of the
+reseller is not below it. An owner cannot transfer a website.
+
+The website keeps its ID, its Unix user, its domains, its databases, its backups, its cron
+jobs, its Git source, its environment variables and its uptime checks. These go with the
+website:
+
+- Its staging copies and the previews of its pull requests.
+- Each database server of its databases. No other website can use the database server.
+- Each mail domain with the name of a domain of the website, or with a name below one, with
+  its mailboxes and aliases. No other website of the old customer can have the name of the
+  mail domain, or a nearer name above it.
+- Each DNS zone with the name of a domain of the website, or with a name below one, with its
+  records. No other website of the old customer can have a name in the zone.
+
+These do not go with the website:
+
+- The SFTP keys. SFTP and the SSH shell go off. The new customer adds its own keys and turns
+  them on again.
+- The log forwarders. The agent stops them. The new customer adds its own log forwarders.
+- The access key of a panel-only website. The website gets a new key, and each user must
+  sign in to the website again.
+- The webhook address, the webhook secret and the deploy key of each Git source. Each Git
+  source gets new ones. Deploys from the Git host do not operate until the new customer gives
+  them to the Git host.
+- The lists of websites of the team members of the old customer. The website is not in these
+  lists after the transfer.
+- The certificates that the old customer uploaded, and the DNS accounts of the old customer.
+- The container images of the old customer. The panel refuses the transfer of a website that
+  runs one.
+- The GitHub accounts of the old customer. The panel refuses the transfer of a website that
+  deploys from one.
+- The secret manager accounts of the old customer. The panel refuses the transfer of a website
+  with a secret reference.
+- The S3 keys of the old customer. The panel refuses the transfer of a website with the access
+  key ID of such a key in a variable.
+- The buckets of the old customer. The panel refuses the transfer of a website with storage.
+- The named networks of the old customer. The website and its database servers join the
+  network `default` of the new customer.
+- The projects of the old customer. The website, its staging copies, its previews and its
+  database servers leave the project. The websites lose the shared variables of the project.
+- The stacks of the old customer. The website and its database servers are not members of the
+  stack after the transfer. A later apply of the stack makes new members.
+- The deleted mailboxes of the mail domains. Nobody can restore them after the transfer.
+- The backup downloads of the old customer. The new customer makes new downloads.
+- The records of the website in a DNS zone that stays with the old customer. They become
+  records of the old customer. The names continue to work, but the panel does not change
+  these records again. The old customer changes or removes them.
+- The entries of the audit log. Each customer gets the entry "Transferred website".
+
+The website keeps its plan when the new customer can have it. A plan of a reseller is only for
+the customers below that reseller. When the new customer cannot have the plan, the website
+gets the plan of the new customer. You can also select a plan. A reseller can select only the
+plans that it can give.
+
+Before you transfer a website:
+
+1. Make sure that the agents of the server of the website and of the servers of its database
+   servers are of this release or later. The panel refuses the transfer when an agent cannot
+   do transfers.
+2. Make sure that the old customer and the new customer are not suspended. A customer below a
+   suspended reseller is also suspended.
+3. Change the runtime of each website that runs a container image of the old customer to an
+   image of the panel. A container image stays with its customer. This also applies to the
+   staging copies and the previews.
+4. Connect each Git source that deploys from a GitHub account of the old customer with a
+   deploy key, or disconnect it. A GitHub account stays with its customer. During the
+   transfer, each preview gets the Git source of its website again.
+5. Remove the secret references of the websites and of their Git sources. A secret manager
+   account stays with its customer. A preview that gets the environment variables of its
+   website also gets its secret references again during the transfer.
+6. Remove the credentials of the old customer from the environment variables and the build
+   secrets of the websites, for example an S3 key. They go with the website. A preview that
+   gets the environment variables of its website also gets them again during the transfer.
+7. Turn off the storage of each website. A bucket and its key stay with their customer.
+8. Make sure that no other website uses a database server of the website. A website also uses
+   a database server when the host of the database server is in its environment variables,
+   or in the shared variables of its project. A stack writes the host for `${db.host}`. On
+   the same server, the host of the engine with the port of the database server is also a
+   use, for example `mariadb.internal` and `3306`.
+9. Move or remove the databases of the other websites in those database servers. Change the
+   variables with the host, or transfer those websites first.
+10. Turn off the object cache of WordPress on each other website with its Valkey database in
+    those database servers.
+11. Make sure that no deleted website of the old customer had databases in those database
+    servers. A restore of a deleted website makes its databases again in the same database
+    servers.
+12. Restore that deleted website, and move or remove its databases. Or wait until the panel
+    removes the backups of the deleted website.
+13. Make sure that no other website of the old customer has a name in a DNS zone of the website.
+14. Make sure that no other website of the old customer has the name of a mail domain of the
+    website.
+15. Transfer those other websites first, or remove their domains.
+16. Make sure that each alias and its mailbox go together, or stay together. Change or remove
+    an alias that sends to a mailbox on the other side. A forwarder can stay.
+17. Restore each deleted mailbox of the mail domains that the old customer needs again.
+18. Move a DNS zone at a DNS account of the old customer to the DNS servers of the panel. A
+    DNS account stays with its customer.
+19. Stop the zone transfers of each DNS zone that goes with the website. The new customer can
+    set them up again.
+20. Make sure that the mail domains of the website are on the mail server of the new customer.
+    A customer has all its mail domains on one server.
+21. Make sure that the plan of the new customer has the room for the websites, the websites
+    with an app, the database servers, the mailboxes, the mail storage and the DNS zones that
+    go with the website. The plans of the resellers above the new customer must also have the
+    room.
+22. Make sure that the new plan of each database server allows the number of its databases.
+23. Make sure that the plans include the features that the website uses, for example WordPress,
+    deploys from Git, staging copies, visitor statistics, own container images for a build
+    from a Dockerfile, email and DNS.
+24. Wait until all changes of the website, its database servers, its mail and its DNS zones are
+    complete. The website must run or be stopped.
+25. Complete each restore of the website from the deleted websites.
+26. Wait until each backup or restore of a mailbox that goes with the website is complete.
+27. Close the terminal sessions of the website. The panel cannot close an SSH session. To end
+    it, turn off the SFTP access of the website.
+28. Wait until the imports of the old customer and the sign-ins of the database tool to the
+    database servers are complete.
+
+To transfer a website:
+
+1. Open the website.
+2. Open the tab **Settings**.
+3. In the card **Customer**, select **Transfer to a different customer**.
+4. Select the new customer.
+5. Optional: select a plan.
+6. Read the list of what goes with the website.
+7. Select **Transfer website**.
+
+With the CLI:
+
+```sh
+cf websites transfer shop.example.com --customer 01m7cqzs80h56kh10000000003
+```
+
+With the API: `POST /v1/websites/{id}/transfer`. A token needs the scope `databases:write`,
+`mail:write` or `dns:write` when the transfer moves database servers, mail domains or DNS
+zones.
+
+The new customer can use the name or the port of a database server of the website already.
+Then the database server gets a free name and a free port of the new customer. The panel shows
+the new name and port after the transfer. Change the database host in the settings of the
+application, for example `DB_HOST` in `wp-config.php`. The application cannot connect to the
+database server until you change it. The panel refuses a new port for the Valkey database
+server of the object cache of WordPress. Turn off the object cache first, and turn it on again
+after the transfer.
+
+After the transfer, the agent writes the address of the new customer into the units, the
+hosts files and the firewall of the server. The old customer cannot see the website, its
+backups or its jobs.
+
+A website with a Git source gets a new webhook address, a new webhook secret and a new deploy
+key. Add the new deploy key to the repository, and change the webhook in the Git host. The
+deploy settings of the website show them.
+
+If a job of the agent fails, the website stays with the new customer. The panel does not go
+back to the old customer, and it does not send the job again. When the agent kept the old
+limits of a database server, the panel shows the old limits again. Look at the job on **Jobs**
+for the cause, and correct it. Then change the runtime of the website, or the limits of the
+database server. The next job of the website or of the database server gives it to the new
+customer on the server again, and the agent writes the units again.
+
 #### Limits of a database server
 
 - **Memory.** When MariaDB or PostgreSQL uses more memory than its limit, the kernel stops

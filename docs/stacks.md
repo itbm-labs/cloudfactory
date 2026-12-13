@@ -341,6 +341,9 @@ change of a value. Refer to
   have. This includes the network of the stack, when the file does not name it.
 - A website or a database server that a person made is never in the stack. Thus `prune` never
   removes it, also when it is in the same project and environment.
+- A website that goes to a different customer leaves the stack, with its database servers
+  ([transfer](installation.md#transfer-a-website-to-a-different-customer)). Thus `prune` never
+  removes it. The next apply makes a new member for its name in the file.
 - The members of the stack leave the network of the previous file when the file names a
   different network or none. If a person made that network, it stays.
 - The panel refuses `prune` for the network of the stack when the network has members that the

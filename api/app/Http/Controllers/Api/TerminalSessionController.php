@@ -7,11 +7,11 @@ use App\Enums\WebsiteStatus;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\JobResource;
 use App\Models\TerminalSession;
-use App\Models\Website;
 use App\Plans\PlanFeatures;
 use App\Services\Audit;
 use App\Services\JobDispatcher;
 use App\Services\TerminalTickets;
+use App\Services\WebsiteTransfer;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -85,7 +85,8 @@ class TerminalSessionController extends Controller
 
         [$session, $job] = DB::transaction(function () use ($request, $website, $data) {
             // The lock on the website row makes two requests at the same time wait for each other.
-            Website::whereKey($website->id)->lockForUpdate()->first();
+            // A transfer of the website can give it a different customer (WebsiteTransfer).
+            WebsiteTransfer::refuseNewCustomer($website);
             abort_if($website->terminalSessions()->web()->active()->count() >= TerminalSession::OPEN_MAX, 409,
                 TerminalSession::OPEN_MAX.' terminals of this website are open now. Close one first.');
             $session = $website->terminalSessions()->create([

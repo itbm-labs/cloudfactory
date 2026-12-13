@@ -86,6 +86,7 @@ class MailboxController extends Controller
         // transaction, with a lock on the customer. Two requests at the same time cannot go
         // above the plan, or make one address two times.
         $mailbox = Mail::locked($customer, function (Customer $customer) use ($domain, $data, $keys) {
+            Mail::refuseNewCustomer($domain, 'domainId');
             if (! Mail::addressFree($domain, $data['localPart'])) {
                 throw ValidationException::withMessages(['localPart' => 'This address is in use.']);
             }
@@ -189,6 +190,7 @@ class MailboxController extends Controller
         // A larger size: the check and the change are in one transaction, with the locks of a
         // new mailbox (Mail::locked). Two changes at the same time cannot go above the plan.
         Mail::locked($mailbox->customer, function (Customer $customer) use ($mailbox, $quota, $changes) {
+            Mail::refuseNewCustomer($mailbox, 'mailboxId');
             if ($quota > $mailbox->quota_bytes) {
                 Mail::checkPlan($customer, $quota, $mailbox);
             }
@@ -244,6 +246,7 @@ class MailboxController extends Controller
         // A change of the catch-all address also locks the customer. Thus the address that the
         // check sees cannot become the catch-all address before it has the status "removing".
         $removed = Mail::locked($mailbox->customer, function () use ($mailbox) {
+            Mail::refuseNewCustomer($mailbox, 'mailboxId');
             MailPolicy::refuseCatchAll($mailbox->domain->refresh(), [$mailbox->local_part]);
             MailPolicy::refuseOpenPolicy($mailbox);
             $aliases = MailAlias::with('domain.server')->where('customer_id', $mailbox->customer_id)->where('kind', MailAlias::ALIAS)->where('status', '!=', MailDomain::REMOVING)

@@ -73,6 +73,7 @@ use App\Http\Controllers\Api\UsageController;
 use App\Http\Controllers\Api\UserController;
 use App\Http\Controllers\Api\WebsiteCommandController;
 use App\Http\Controllers\Api\WebsiteController;
+use App\Http\Controllers\Api\WebsiteTransferController;
 use App\Http\Controllers\Api\WordPressController;
 use Illuminate\Support\Facades\Route;
 
@@ -158,6 +159,8 @@ Route::prefix('v1')->group(function () {
             Route::post('websites/{id}/retry', [WebsiteController::class, 'retry']);
             Route::post('websites/{id}/staging', [WebsiteController::class, 'staging']);
             Route::post('websites/{id}/move', [WebsiteController::class, 'move']);
+            // A transfer to a different customer. "Move" is a move to a different server.
+            Route::post('websites/{id}/transfer', [WebsiteTransferController::class, 'store']);
             // Audit finding S5: limits for each customer (AppServiceProvider).
             Route::post('websites/{websiteId}/domains', [DomainController::class, 'store'])->middleware('throttle:domain-changes');
             Route::post('websites/{websiteId}/domains/{name}/verify', [DomainController::class, 'verify'])->middleware('throttle:domain-checks');

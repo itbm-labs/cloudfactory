@@ -1986,13 +1986,20 @@ export interface Previews {
 export type PluginEvent =
   | "audit.recorded" | "job.finished"
   | "website.created" | "website.changed" | "website.removed"
+  | "website.transferred"
   | "domain.added" | "domain.verified" | "domain.removed"
   | "database.created" | "database.removed"
   | "backup.started" | "restore.started" | "deploy.started"
   | "customer.created" | "customer.changed" | "user.created";
 
 /** A before hook: the panel asks the plugin before the change, and the plugin can refuse it. */
-export type PluginHookEvent = "website.creating" | "website.removing" | "domain.adding" | "database.creating" | "customer.creating";
+export type PluginHookEvent =
+  | "website.creating"
+  | "website.removing"
+  | "website.transferring"
+  | "domain.adding"
+  | "database.creating"
+  | "customer.creating";
 
 export interface PluginHook {
   event: PluginHookEvent;

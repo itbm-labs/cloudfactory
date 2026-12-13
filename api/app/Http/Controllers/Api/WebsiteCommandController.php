@@ -6,11 +6,11 @@ use App\Enums\AgentAction;
 use App\Enums\WebsiteStatus;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\JobResource;
-use App\Models\Website;
 use App\Models\WebsiteCommand;
 use App\Plans\PlanFeatures;
 use App\Services\Audit;
 use App\Services\JobDispatcher;
+use App\Services\WebsiteTransfer;
 use App\Validation\Input;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -91,7 +91,8 @@ class WebsiteCommandController extends Controller
 
         [$command, $job] = DB::transaction(function () use ($request, $website, $text, $timeout) {
             // The lock on the website row makes two requests at the same time wait for each other.
-            Website::whereKey($website->id)->lockForUpdate()->first();
+            // A transfer of the website can give it a different customer (WebsiteTransfer).
+            WebsiteTransfer::refuseNewCustomer($website);
             abort_if($website->commands()->where('state', WebsiteCommand::RUNNING)->count() >= self::RUNNING_MAX, 409,
                 self::RUNNING_MAX.' commands of this website run now. Wait until one ends.');
             $command = $website->commands()->create([

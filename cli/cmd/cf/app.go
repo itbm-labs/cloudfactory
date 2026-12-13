@@ -52,6 +52,10 @@ Usage:
                                                        Move a website to a different server. Only an administrator. It keeps
                                                        its domains, its databases and its network name. It does not operate
                                                        while its files move through the tunnel between the two servers.
+  cf websites transfer WEBSITE --customer ID [--plan ID]
+                                                       Give a website to a different customer. Only an administrator, or a
+                                                       reseller with the two customers below it. Its database servers, its
+                                                       mail domains and its DNS zones go with it.
   cf apps list [--customer ID]                         The apps that you can install in a new website, and the number of
                                                        websites with an app that the plan of the customer allows.
   cf domains add WEBSITE DOMAIN --kind redirect|alias  A new domain needs a DNS TXT record. The command shows it.
@@ -1423,7 +1427,14 @@ func (a *app) websites(ctx context.Context, sub string, args []string) error {
 		return a.websiteSet(ctx, args)
 	case "deleted", "undelete":
 		return a.deletedWebsites(ctx, sub, args)
-	case "delete", "start", "stop", "restart", "staging", "retry", "move":
+	case "delete",
+		"move",
+		"restart",
+		"retry",
+		"staging",
+		"start",
+		"stop",
+		"transfer":
 		if err := need(args, 1, "a website"); err != nil {
 			return err
 		}
@@ -1440,6 +1451,8 @@ func (a *app) websites(ctx context.Context, sub string, args []string) error {
 			return a.change(ctx, http.MethodPost, "/websites/"+w.ID+"/retry", nil)
 		case "move":
 			return a.moveWebsite(ctx, w, args[1:])
+		case "transfer":
+			return a.transferWebsite(ctx, w, args[1:])
 		}
 		return a.change(ctx, http.MethodPost, "/websites/"+w.ID+"/power", map[string]string{"action": sub})
 	}

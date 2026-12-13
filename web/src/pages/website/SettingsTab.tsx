@@ -9,11 +9,13 @@ import { GB, MB } from "../../lib/format";
 import { DISK_LIMIT_NOT_APPLIED } from "../../lib/labels";
 import { MaintenanceCard } from "./MaintenanceCard";
 import { ProjectCard } from "./ProjectCard";
+import { TransferDialog } from "./TransferDialog";
 
 /** Resource limits of the website (FR-202). Only administrators can change them. */
 export function SettingsTab({ website }: { website: Website }) {
   const state = useStore();
   const isAdmin = state.session.user.role === "administrator";
+  const [transferring, setTransferring] = useState(false);
   const [form, setForm] = useState({
     vcpus: String(website.limits.vcpus),
     memory: String(website.limits.memoryBytes / MB),
@@ -88,6 +90,18 @@ export function SettingsTab({ website }: { website: Website }) {
       <MaintenanceCard website={website} />
       {/* A preview follows the project of its website (docs/projects.md). */}
       {!state.session.user.limitedWebsites && !website.previewOf && <ProjectCard website={website} />}
+      {/* G33: an administrator, or a reseller, gives the website to a different customer. A
+          reseller transfers only the websites of the customers below it. */}
+      {(isAdmin || (state.session.user.role === "reseller" && website.customerId !== state.session.contextId)) && (
+        <Card title="Customer">
+          <div className="card-body">
+            <p>This website is a website of <strong>{state.customers.find((c) => c.id === website.customerId)?.name ?? "a customer"}</strong>.</p>
+            {website.stagingOf || website.previewOf
+              ? <p className="muted small" style={{ marginTop: 10 }}>A staging copy and a preview go to a different customer with their website.</p>
+              : <button type="button" className="btn" style={{ marginTop: 10 }} disabled={website.status !== "running" && website.status !== "stopped"} onClick={() => setTransferring(true)}>Transfer to a different customer</button>}
+          </div>
+        </Card>
+      )}
       <Card title="Isolation">
         <div className="card-body">
           <table className="kv">
@@ -106,6 +120,7 @@ export function SettingsTab({ website }: { website: Website }) {
         </div>
       </Card>
       </div>
+      {transferring && <TransferDialog website={website} onClose={() => setTransferring(false)} />}
     </div>
   );
 }

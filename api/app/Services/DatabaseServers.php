@@ -132,16 +132,7 @@ class DatabaseServers
      */
     public static function freePort(string $customerId, string $serverId, string $engine): ?int
     {
-        $used = DatabaseServer::where(['customer_id' => $customerId, 'server_id' => $serverId, 'engine' => $engine])->pluck('port')->all();
-        // Adversarial review, finding A4-09: a database server that moves to this server has
-        // its new port in the job of the move. That port is not free.
-        $moving = DatabaseServer::where(['customer_id' => $customerId, 'moving_to_server_id' => $serverId, 'engine' => $engine])->pluck('id');
-        if ($moving->isNotEmpty()) {
-            $reserved = AgentJob::whereIn('database_server_id', $moving)->where('action', AgentAction::ReceiveDatabaseServer->value)
-                ->whereIn('state', [JobState::Queued->value, JobState::Running->value])->get()
-                ->map(fn (AgentJob $job) => $job->payload['databaseServer']['port'] ?? null)->filter()->all();
-            $used = array_merge($used, array_map('intval', $reserved));
-        }
+        $used = self::usedPorts($customerId, $serverId, $engine);
         $first = DatabaseEngines::firstPort($engine);
         if ($first === null) {
             return null;
@@ -153,6 +144,37 @@ class DatabaseServers
         }
 
         return null;
+    }
+
+    /**
+     * True when a database server of the customer on the server has the port, or when a
+     * database server of the customer that moves to the server has it (usedPorts).
+     */
+    public static function portTaken(string $customerId, string $serverId, int $port): bool
+    {
+        return in_array($port, self::usedPorts($customerId, $serverId), true);
+    }
+
+    /**
+     * The ports of the database servers of a customer on a server, of all engines or of one.
+     *
+     * @return list<int>
+     */
+    private static function usedPorts(string $customerId, string $serverId, ?string $engine = null): array
+    {
+        $engines = $engine !== null ? ['engine' => $engine] : [];
+        $used = DatabaseServer::where(['customer_id' => $customerId, 'server_id' => $serverId] + $engines)->pluck('port')->all();
+        // Adversarial review, finding A4-09: a database server that moves to this server has
+        // its new port in the job of the move. That port is not free.
+        $moving = DatabaseServer::where(['customer_id' => $customerId, 'moving_to_server_id' => $serverId] + $engines)->pluck('id');
+        if ($moving->isNotEmpty()) {
+            $reserved = AgentJob::whereIn('database_server_id', $moving)->where('action', AgentAction::ReceiveDatabaseServer->value)
+                ->whereIn('state', [JobState::Queued->value, JobState::Running->value])->get()
+                ->map(fn (AgentJob $job) => $job->payload['databaseServer']['port'] ?? null)->filter()->all();
+            $used = array_merge($used, $reserved);
+        }
+
+        return array_values(array_map('intval', $used));
     }
 
     /** A name that the customer does not use, for example "mariadb-2". */
