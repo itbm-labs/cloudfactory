@@ -345,7 +345,9 @@ class WebsiteController extends Controller
                 : 'The panel could not make this clone. Delete it, and clone the website again.']);
         }
         // The website gets the current version of its own container image (docs/container-images.md).
-        $website->update(['status' => WebsiteStatus::Starting, 'image_pin' => null]);
+        // The new website runs its own image: the server does not have an image that a deploy
+        // built (ImageBuilds).
+        $website->update(['status' => WebsiteStatus::Starting, 'image_pin' => null, 'built_image' => null]);
         // The install of an app continues when the website is made.
         Apps::madeAgain($website);
 

@@ -138,8 +138,29 @@ The product specification, section 6.4, gives the requirements.
 - A check of the branch for a deploy on a schedule runs `git ls-remote` in the build
   container of the website, as the website user, with the deploy key of the website. The
   host of the agent runs no Git command. The agent removes the key after the check.
+- The website can write in a new release while the step "Get the code" writes the files. The
+  Git directory of that step is thus not in the release. It is in the home directory of the
+  website user, which the website and SFTP cannot open, and only the build container mounts
+  it. Git runs no hook. Thus the website cannot give Git a hook or a configuration file that
+  reads the deploy key.
 - The migration command runs in the build container, before the switch, with the build
   secrets. A customer controls this command, as it controls the build commands.
+- A deploy that builds the image of a website from a Dockerfile runs Buildah in the builder
+  image, in the build container of the website: gVisor, the Unix user of the website and the
+  limits of the website. Buildah is root only in the user namespace of the website user. The
+  container has only the capabilities that Buildah needs for the files of the image (`CHOWN`,
+  `DAC_OVERRIDE`, `FOWNER`, `FSETID`, `SETFCAP`, `SETGID`, `SETUID` and `SYS_CHROOT`), cannot
+  get new privileges, and sees the release read-only. The build gets no build secrets and no
+  deploy key. gVisor keeps the changes of the root file system of the build container, with
+  the storage of Buildah, in a file with no name in the directory of the website. Thus the disk
+  limit of the website applies to the build: the user quota or the disk image. The built image
+  stays in the storage of the website user, as an image of the customer, with no layer of the
+  shared image store. Refer to
+  [container-images.md](container-images.md#builds-from-a-dockerfile).
+- A move to a different server sends a built image only for a website that runs one. The new
+  server refuses an archive without the image of the website, and an image part that is larger
+  than 64 GiB and than the disk limit of the website. It does not load an image part for a
+  website that runs no built image.
 - A preview of a pull request clones the branch from the repository of the Git source, not
   from the fork of the pull request. The panel ignores a pull request from a fork. A pull
   request event needs the same signature as a push. Thus a preview gets only the code of a
@@ -1691,6 +1712,10 @@ session and go back to your own session.
   website user, with the policy `/etc/cloudfactory/container-images-policy.json`, which root
   owns. The image never goes into the shared image store. Refer to
   [container-images.md](container-images.md#security).
+- An image that a deploy builds from a Dockerfile has no signature. The agent loads it from an
+  OCI archive in the home directory of the website user, as the website user, with the same
+  policy. That policy accepts the transport `oci-archive` for this load. The image stays in the
+  storage of the website user.
 - The release pipeline signs the agent binary, the CLI and the installation script. Each
   release has a `.sig` file and a `.sha256` file for each file.
 - The agent and the CLI build with the Go release in the `toolchain` line of `go.mod`. CI runs
@@ -2288,7 +2313,14 @@ These items stay open in release 0.1:
   website. It does not limit the home directory of the website user, which has the files of
   Podman, the log file of the website (10 MB at most) and, for a custom image, the copy of
   the image. A customer with a custom image can thus use disk space of the server with the
-  size of that image. A user quota counts these files.
+  size of that image. The images of the releases that deploys built from a Dockerfile are
+  there too. Between two deploys, there are at most 6 images: the images of the 4 releases
+  that the panel keeps, of the new release, and of the release that was live before the
+  deploy. During a deploy, the image of that deploy is there too, so there are at most 7
+  images. The last step of each deploy removes the other built images. A build on a server
+  with disk limits makes an image that is smaller than the disk limit of the website. But a
+  moved image can be larger, up to 64 GiB. An image from before a change of the plan can be as
+  large as the disk limit of the old plan. A user quota counts these files.
 - **Sum of the disk limits.** A user quota and a disk image use only the disk space that
   the website or the database server uses, and the sum of the disk limits can be more than
   the disk of the server. Monitor the free disk space of the server.

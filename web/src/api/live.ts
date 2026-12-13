@@ -228,7 +228,7 @@ interface ApiJob { id: string; title: string; ref: string | null; action?: strin
 interface ApiWebsite {
   id: string; name: string; application: string; app?: Website["app"] | null; customerId: string; serverId: string; movingToServerId?: string | null; planId: string; unixUser: string; networkHost?: string | null; networkPort?: number | null; kind?: Website["kind"]; command?: string | null; installCommand?: string | null; environment?: string[]; status: Website["status"];
   project?: Website["project"];
-  runtime: { imageId: string; family: string; image: string; phpVersion: string | null; version?: string | null; workerMode: boolean; extensions: string[]; phpIni: Record<string, string>; phpWorkers?: number | null; phpWorkersLimit?: number | null; previousImageId: string | null; documentRoot?: string; digest?: string | null; ownImage?: boolean; behind?: boolean; signatureVerified?: boolean };
+  runtime: { imageId: string; family: string; image: string; phpVersion: string | null; version?: string | null; workerMode: boolean; extensions: string[]; phpIni: Record<string, string>; phpWorkers?: number | null; phpWorkersLimit?: number | null; previousImageId: string | null; documentRoot?: string; digest?: string | null; ownImage?: boolean; behind?: boolean; builtRelease?: string | null; signatureVerified?: boolean };
   sftp?: { enabled: boolean; shell: boolean; host: string | null; port: number; username: string; authorizedKeys: string[] };
   maintenance?: boolean;
   limits: Limits; limitsNotApplied?: string[] | null; usage: Partial<Website["use"]> | null; bandwidthBytes?: number; bandwidthBlocked?: boolean;
@@ -357,7 +357,7 @@ export function toWebsite(w: ApiWebsite): Website {
       previous: w.runtime.previousImageId ? { imageId: w.runtime.previousImageId, tag: "" } : undefined,
       documentRoot: w.runtime.documentRoot ?? (w.runtime.family === "node" || w.runtime.family === "python" || runtimeKind(w.runtime.family) === "app" ? "." : "public"),
       digest: w.runtime.digest ?? undefined, signatureVerified: w.runtime.signatureVerified ?? undefined,
-      ownImage: w.runtime.ownImage ?? false, behind: w.runtime.behind ?? false,
+      ownImage: w.runtime.ownImage ?? false, behind: w.runtime.behind ?? false, builtRelease: w.runtime.builtRelease ?? undefined,
     },
     use: { cpuPercent: 0, memoryBytes: 0, diskBytes: 0, processes: 0, diskIoBytesPerSecond: 0, ...(w.usage ?? {}) },
     bandwidthBytes: w.bandwidthBytes ?? 0,

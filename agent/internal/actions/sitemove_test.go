@@ -69,8 +69,18 @@ func sitePair(t *testing.T) (from, to *Deps, fromRun, toRun *execx.Fake) {
 }
 
 // transfer sends the website from one server to the other through a pipe, and gives the
-// result of the server that receives.
+// result of the server that receives. The new server has the website that the old server has.
 func transfer(t *testing.T, from, to *Deps) (sent error, ok bool, received error) {
+	t.Helper()
+	w := &agentv1.Website{Id: websiteID, UnixUser: "acme_x7k2"}
+	if site, err := from.State.Get(websiteID); err == nil && site != nil && site.Website != nil {
+		w = site.Website
+	}
+	return transferAs(t, from, to, w)
+}
+
+// transferAs sends the website through a pipe to a new server that has the website w.
+func transferAs(t *testing.T, from, to *Deps, w *agentv1.Website) (sent error, ok bool, received error) {
 	t.Helper()
 	a, b := net.Pipe()
 	done := make(chan error, 1)
@@ -79,7 +89,7 @@ func transfer(t *testing.T, from, to *Deps) (sent error, ok bool, received error
 		a.Close()
 		done <- err
 	}()
-	ok, received = to.receiveSiteFrom(context.Background(), b, testTransfer)
+	ok, received = to.receiveSiteFrom(context.Background(), b, testTransfer, w)
 	b.Close()
 	return <-done, ok, received
 }
@@ -153,7 +163,7 @@ func TestAWebsiteMoveRefusesAWrongToken(t *testing.T) {
 		_, _ = a.Write([]byte(siteHello + strings.Repeat("f", 64) + "\n"))
 		a.Close()
 	}()
-	ok, err := to.receiveSiteFrom(context.Background(), b, testTransfer)
+	ok, err := to.receiveSiteFrom(context.Background(), b, testTransfer, &agentv1.Website{Id: websiteID, UnixUser: "acme_x7k2"})
 	if ok || err != nil {
 		t.Errorf("a wrong token: %v %v", ok, err)
 	}

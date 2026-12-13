@@ -32,8 +32,10 @@ import (
 //     mesh address of the old server connect to TransferPort on its own mesh address, for the
 //     time of the move only.
 //  2. The old server stops the website and closes its SFTP access. It connects from its mesh
-//     address and sends the token, and then two parts in frames: the files of the website, and
-//     the known SSH hosts of its deploys. tar makes each part as the website user.
+//     address and sends the token, and then three parts in frames: the files of the website,
+//     the known SSH hosts of its deploys, and the image that the website built from its
+//     Dockerfile (an empty part for no such image). tar and Podman make each part as the
+//     website user.
 //  3. The new server checks the token, and gives each part to tar, which writes the files as
 //     the website user. It answers "ok" after the last frame.
 //  4. The new server starts the website, and adds its edge route, its SFTP access and its cron
@@ -311,9 +313,9 @@ func (d *Deps) sendSite(ctx context.Context, in siteTransferIn) error {
 	return nil
 }
 
-// writeSiteTransfer writes the token and the two parts of a website: the files, and the known
-// SSH hosts of its deploys. Each part is the output of tar as the website user, in frames, and
-// a frame of length 0 ends it. tar does not follow a link.
+// writeSiteTransfer writes the token and the parts of a website: the files, the known SSH
+// hosts of its deploys, and its built image. Each part is the output of tar or of Podman as the
+// website user, in frames, and a frame of length 0 ends it. tar does not follow a link.
 func (d *Deps) writeSiteTransfer(ctx context.Context, conn io.Writer, in siteTransferIn) error {
 	w := bufio.NewWriterSize(conn, 1<<20)
 	if _, err := w.WriteString(siteHello + in.Token + "\n"); err != nil {
@@ -337,6 +339,19 @@ func (d *Deps) writeSiteTransfer(ctx context.Context, conn io.Writer, in siteTra
 		}
 	}
 	if err := hosts.end(); err != nil {
+		return err
+	}
+	// "podman save" sends nothing until it has the full archive. The new server must get the
+	// end of the first two parts first: it waits builtImageIdle only in the image part.
+	if err := w.Flush(); err != nil {
+		return err
+	}
+	// The image that the website built from its Dockerfile (imagebuilds.go), or nothing.
+	image := frameWriter{w: w}
+	if err := d.writeBuiltImage(ctx, image, in); err != nil {
+		return err
+	}
+	if err := image.end(); err != nil {
 		return err
 	}
 	return w.Flush()
@@ -376,7 +391,7 @@ func (d *Deps) receiveSite(ctx context.Context, in siteTransferIn) error {
 		return err
 	}
 	err = d.acceptTransfer(ctx, own, peer, in.Timeout, "the website "+in.User, marker, in.Token, func(conn net.Conn) (bool, error) {
-		return d.receiveSiteFrom(ctx, conn, in)
+		return d.receiveSiteFrom(ctx, conn, in, site.Website)
 	})
 	if err == nil {
 		slog.Info("received a website", "website", in.WebsiteID, "from", peer)
@@ -384,9 +399,10 @@ func (d *Deps) receiveSite(ctx context.Context, in siteTransferIn) error {
 	return err
 }
 
-// receiveSiteFrom reads the token and the two parts of a website from one connection. ok is
-// false when the connection does not have the token of the move.
-func (d *Deps) receiveSiteFrom(ctx context.Context, conn net.Conn, in siteTransferIn) (ok bool, err error) {
+// receiveSiteFrom reads the token and the parts of a website from one connection. w is the
+// website as the job that records it on this server gives it. ok is false when the connection
+// does not have the token of the move.
+func (d *Deps) receiveSiteFrom(ctx context.Context, conn net.Conn, in siteTransferIn, w *agentv1.Website) (ok bool, err error) {
 	idle := &idleReader{conn: conn, timeout: 30 * time.Second}
 	r := bufio.NewReaderSize(idle, 1<<20)
 	if !readHello(r, siteHello, in.Token) {
@@ -394,11 +410,13 @@ func (d *Deps) receiveSiteFrom(ctx context.Context, conn net.Conn, in siteTransf
 	}
 	// The files can take hours. A connection that sends nothing for transferIdle ends.
 	idle.timeout = transferIdle
-	return true, d.writeSiteParts(ctx, r, in.User)
+	return true, d.writeSiteParts(ctx, r, in.User, w, func() { idle.timeout = builtImageIdle })
 }
 
-// writeSiteParts writes the two parts of a website from r, as the website user.
-func (d *Deps) writeSiteParts(ctx context.Context, r io.Reader, user string) error {
+// writeSiteParts writes the parts of a website from r, as the website user. w is the website
+// as the job that records it on this server gives it. imagePart runs before the image part,
+// which can have a long time with no data (builtImageIdle).
+func (d *Deps) writeSiteParts(ctx context.Context, r io.Reader, user string, w *agentv1.Website, imagePart func()) error {
 	app := d.Host.AppDir(user)
 	// The directory is empty before the files arrive, also after a move that stopped. The
 	// website user removes the files.
@@ -428,6 +446,14 @@ func (d *Deps) writeSiteParts(ctx context.Context, r io.Reader, user string) err
 		if err := d.Run.Stream(ctx, bytes.NewReader(hosts), nil, "runuser", "-u", user, "--", "tar", "--extract", "--file=-", "--directory="+filepath.Dir(dir), "--no-same-owner", "--preserve-permissions", "--", filepath.Base(dir)); err != nil {
 			return fmt.Errorf("write the known SSH hosts of the website: %w", err)
 		}
+	}
+	want := ""
+	if isBuiltImage(w.GetImage()) {
+		want = w.GetImage()
+	}
+	imagePart()
+	if err := d.readBuiltImage(ctx, &frameReader{r: r}, user, want, builtImageLimit(w)); err != nil {
+		return err
 	}
 	// The old server removes its copy after this answer, so the files are on the disk first.
 	unix.Sync()

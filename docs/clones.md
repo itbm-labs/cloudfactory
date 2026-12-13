@@ -25,6 +25,8 @@ its source:
 - The environment variables, also the references to secret managers.
 - The cron jobs. The cron jobs of the clone are off.
 - The runtime, the PHP settings, the project environment and the settings of the edge proxy.
+- The image that the source runs, when a deploy of the source built it from a Dockerfile.
+  Refer to [container-images.md](container-images.md#builds-from-a-dockerfile).
 - The plan and the limits, when you can give them. Refer to
   [The plan of the clone](#the-plan-of-the-clone).
 

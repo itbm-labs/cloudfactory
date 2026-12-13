@@ -1547,6 +1547,7 @@ paths:
       responses:
         '202': { $ref: '#/components/responses/WebsiteJob' }
         '200': { description: Nothing changed. `job` is null. }
+        '409': { description: The customer of the website is suspended, or a deploy or a go back is in progress and the website or the job uses a built image. }
         '422': { $ref: '#/components/responses/Invalid' }
 
   /v1/php-ini-settings:
@@ -1661,7 +1662,7 @@ paths:
         '202': { $ref: '#/components/responses/WebsiteJob' }
         '200': { description: The variables of the container did not change. The panel keeps a change of the variables of the website. `job` is null. }
         '403': { $ref: '#/components/responses/Forbidden' }
-        '409': { description: The customer of the website is suspended. }
+        '409': { description: The customer of the website is suspended, or a deploy or a go back is in progress and the website or the job uses a built image. }
         '422': { $ref: '#/components/responses/Invalid' }
 
   /v1/websites/{websiteId}/secret-references:
@@ -3884,7 +3885,8 @@ paths:
         Each deploy makes a release: the directory `releases/<id>` in the files of the website.
         The agent gets the code and runs the build commands in a build container: a container
         from the image of the website, as the Unix user of the website, in a gVisor sandbox,
-        with the limits of the website. Thus the image must have `git`. The working directory of
+        with the limits of the website. Thus the image must have `git`. For a website that runs a
+        container image, Git runs in the builder image instead. The working directory of
         the build commands is the release. The directory `/app/shared` is for the files that all
         releases use, for example an `.env` file. The link `/app/current` points to the release
         that the website serves.
@@ -3898,6 +3900,16 @@ paths:
 
         The trigger `schedule` checks the branch each `checkMinutes` minutes, and deploys each new
         commit one time. A commit whose deploy failed does not deploy again on the next check.
+
+
+        With `buildMode` "dockerfile", each deploy builds an image from the Dockerfile of the
+        release, in place of the build commands. The website then runs the image of the release
+        on `containerPort`. Only a website that runs a container image can do this
+        (`canBuildImage`), and the plan must include own container images. A go back to a release
+        runs the image of that release. The files of the website are at `/app` when the image
+        runs, so the image must keep its own files in a different directory. The migration
+        command runs with `sh` in the new image, with no ENTRYPOINT, in the directory of the
+        release. Refer to docs/container-images.md.
       requestBody:
         required: true
         content:
@@ -3914,6 +3926,10 @@ paths:
                 checkMinutes: { type: integer, minimum: 1, maximum: 1440, default: 5, description: The interval of the branch check for the trigger "schedule". }
                 buildCommands: { type: array, maxItems: 10, items: { type: string, maxLength: 1000 }, example: ['composer install --no-dev', 'ln -s /app/shared/.env .env'] }
                 migrationCommand: { type: [string, 'null'], maxLength: 1000, example: 'php artisan migrate --force', description: A command that changes the database. Empty or null removes it. }
+                buildMode: { type: string, enum: [commands, dockerfile], default: commands, description: '"commands" runs the build commands. "dockerfile" builds the image of the website from a Dockerfile.' }
+                dockerfile: { type: string, maxLength: 200, default: Dockerfile, example: docker/web.Dockerfile, description: The path of the Dockerfile in the repository. }
+                buildContext: { type: string, maxLength: 200, default: '.', example: web, description: 'The directory of the repository that the build gets. "." is the top of the repository.' }
+                containerPort: { type: [integer, 'null'], minimum: 1, maximum: 65535, description: The HTTP port of the image that the build makes. null is the port of the image that the website has now, or 8080. The default keeps the port of the settings. }
       responses:
         '200':
           description: The repository and the releases.
@@ -13809,6 +13825,7 @@ components:
             digest: { type: [string, 'null'], description: The digest that the website runs. }
             ownImage: { type: boolean, description: True for a container image of the customer (docs/container-images.md). }
             behind: { type: boolean, description: True when the website runs an older version of its own image. Its last update failed, or it moved to a different server during the update. }
+            builtRelease: { type: [string, 'null'], description: The release whose image the website runs. A deploy built that image from a Dockerfile. Null when the website runs its own image. }
             signatureVerified: { type: boolean }
             phpVersion: { type: [string, 'null'] }
             version: { type: [string, 'null'], description: 'The version of Node.js or Python, for example "24".' }
@@ -14123,6 +14140,10 @@ components:
             checkError: { type: [string, 'null'], description: The error of the last branch check. }
             buildCommands: { type: array, items: { type: string } }
             migrationCommand: { type: [string, 'null'], description: The command that changes the database. }
+            buildMode: { type: string, enum: [commands, dockerfile] }
+            dockerfile: { type: string, description: The path of the Dockerfile in the repository. }
+            buildContext: { type: string, description: 'The directory of the repository that the build gets. "." is the top of the repository.' }
+            containerPort: { type: integer, description: The HTTP port of the image that the build makes. }
             deployKey: { type: [string, 'null'], description: The public SSH key of the website. Add it to a private repository as a read-only deploy key. Null for a source with a GitHub account. }
             webhookUrl: { type: [string, 'null'], description: 'A signed POST request to this address starts a deploy when the trigger is "webhook". Only a token with the scope to change websites gets it. Null for a source with a GitHub account.' }
             webhookSecret: { type: [string, 'null'], description: The secret of the webhook signatures. Only a token with the scope to change websites gets it. Null for a source with a GitHub account. }
@@ -14130,6 +14151,7 @@ components:
             secrets: { type: array, items: { type: string }, description: The names of the secrets with a value in the panel. No route gives a value. }
             secretReferences: { type: array, items: { $ref: '#/components/schemas/SecretReference' }, description: The secrets whose values are in a secret manager (docs/secret-managers.md). }
         releases: { type: array, items: { $ref: '#/components/schemas/Release' } }
+        canBuildImage: { type: boolean, description: True when the website can build its image from a Dockerfile. It runs a container image, and its plan includes own container images. }
     GitSourceGitHub:
       type: object
       description: The GitHub account and the repository of a Git source that deploys with the GitHub App.
@@ -14152,7 +14174,8 @@ components:
         migration: { type: boolean, description: True when the deploy ran the migration command. }
         healthError: { type: [string, 'null'], description: 'The error of the health check after the switch, for a deploy with a migration. The website kept the release.' }
         durationSeconds: { type: integer }
-        error: { type: [string, 'null'], description: 'The error of a deploy that failed, with the end of the output of Git, of a build command or of the migration command.' }
+        imageId: { type: [string, 'null'], description: The ID of the image that the deploy built from a Dockerfile. }
+        error: { type: [string, 'null'], description: 'The error of a deploy that failed, with the end of the output of Git, of a build command, of the image build or of the migration command.' }
         jobId: { type: [string, 'null'] }
         createdAt: { type: string, format: date-time }
     HookAnswer:

@@ -2030,8 +2030,9 @@ shows the public key.
 
 The job `Deploy` has these steps:
 
-1. **Get the code.** The agent clones the branch into `releases/<release ID>` in the
-   directory of the website.
+1. **Get the code.** The agent gets the last commit of the branch into
+   `releases/<release ID>` in the directory of the website. The Git directory is in the home
+   directory of the website user, not in the release (`GIT_DIR`), and Git runs no hook.
 2. **Build.** The agent runs the build commands in that directory.
 3. **Migrate the database.** The agent runs the migration command, if the source has one.
    This step is the last step before the switch. When a build command fails, no migration
@@ -2062,6 +2063,32 @@ The job `Deploy` has these steps:
   Runtime tab. Change the web directory of the Git source.
 - For a Node.js or Python website, the install command is the first build command. It runs in
   the web directory of the release. The default web directory is `.`.
+- A website that runs a container image can build its image from a Dockerfile in place of the
+  build commands (`App\Services\Deploys\ImageBuilds`, `agent/internal/actions/imagebuilds.go`).
+  The job has `imageBuild` with the Dockerfile and the build directory, and the website part
+  has the image `localhost/cf-build:<release ID>`. In step 1, Git runs in the builder image
+  (`images/builder`). The root helper puts the builder image in the shared image store
+  (`builder.prepare`). In step 2, Buildah builds the image in a build container from the
+  builder image, and the agent loads it into the storage of the website user, with no layer of
+  the shared image store. runsc keeps the root file system of the build container in a file in
+  the directory of the website (`--overlay2=root:dir=`), so the disk limit of the website
+  applies to the build. The migration command runs in the built image with no ENTRYPOINT. The
+  result has `imageId`. The panel keeps the image of each release (`releases.built_image`) and the image
+  that the website runs (`websites.built_image`). `JobDispatcher::websitePayload` gives the
+  built image to each later job of the website. **Go back** gives the image of the release.
+  Step 5 also removes each built image in the storage of the website user that is not the
+  image of a kept release (`pruneBuiltImages`). The panel finds a busy website from the open
+  `Deploy` or `ActivateRelease` job, not from the settings (`ImageBuilds::busy`): the website
+  runs a built image, or the job runs one. For a busy website, the panel refuses a change of
+  the runtime or of the environment variables. An update of the image and a rollout do not
+  change a busy website. The job of such a change waits behind the deploy, and it has the image
+  of before the deploy. A roll back of a rollout puts its job in the payload of the open job
+  (`thenRuntime`), and so does the new version after an update of a rollout. The panel sends
+  that job when the open job ends (`Deploys::jobFinished`).
+  When a release with a built image goes live, the website loses its update pin and its
+  rollout tag. When a deploy or a go back fails and the website still runs a built image, the
+  website loses them too. Refer to
+  [container-images.md](container-images.md#builds-from-a-dockerfile).
 
 #### The health check after the switch (FR-1008 and FR-1009)
 
@@ -2117,6 +2144,11 @@ The trigger of the Git source is `manual`, `webhook` or `schedule`.
   GitHub API, not through the agent (`BranchChecks::checkOnGitHub`). The panel sends the
   requests to the agents first. After the first temporary error of GitHub, it stops the GitHub
   checks of that run and records the error on the sources that it did not check.
+  For a website that runs a container image, Git runs in the builder image. The agent gets
+  the builder image in the background, with one pull at a time and a limit of 25 minutes. A
+  check waits 30 seconds at most for it. After a pull that failed, the checks give its error for
+  5 minutes, and then a check starts a new pull. An image that the shared image store has does
+  not wait for a pull of a different image.
 
 #### Deploys from GitHub with the GitHub App
 
@@ -3132,13 +3164,22 @@ server:
    TCP port 7445, only for the time of the move.
 3. The old server stops the website and turns off its SFTP access. A stopped website has a
    unit with no `[Install]` section, so the website does not start again at a restart of the
-   server. Then the root helper connects from its mesh address, and sends the token and two
-   parts: the files of `/app`, and the known SSH hosts of the deploys. `tar` runs as the
-   website user for each part (CF-05), and each part is in frames. A frame of length 0 ends
-   a part. `tar` writes that frame only after it read all files, so an incomplete stream is
-   never complete for the new server.
+   server. Then the root helper connects from its mesh address, and sends the token and three
+   parts: the files of `/app`, the known SSH hosts of the deploys, and the image that the
+   website built from a Dockerfile. The third part is empty for a website with no built image.
+   `podman save` writes the full archive before it sends a byte. Thus the old server sends all
+   the data of the first two parts before the save starts. The new server waits up to 30
+   minutes for data in the third part, and 2 minutes in the other parts.
+   `tar` and Podman run as the website user for each part (CF-05), and each part is in frames.
+   A frame of length 0 ends a part. `tar` writes that frame only after it read all files, so
+   an incomplete stream is never complete for the new server.
 4. The root helper of the new server compares the token, and writes the files with `tar` as
-   the website user, with no owner from the stream. It answers `ok`.
+   the website user, with no owner from the stream. It loads the built image into the storage
+   of the website user. It refuses an image part that is larger than 64 GiB and than the disk
+   limit of the website, and an archive without the image of the website. It does not load an
+   image part for a website that runs no built image. It answers `ok`. The panel then marks
+   each other release with a built image as removed, also the live release when the website
+   runs a different image. Their images are not on the new server.
 5. The new server pulls and checks the image, starts the website in gVisor, makes the route
    of the edge proxy, sets the SFTP keys and the cron jobs, and gets the TLS certificate.
 6. The panel records the new server. The DNS zones of the panel get the addresses of the new
@@ -3363,6 +3404,54 @@ A rollout sends a new image tag to a set of websites. The panel API does the rol
 batches. The first batch is the canary. If a job fails in a batch, the rollout stops. An
 operator can roll back a rollout. The API then stops the jobs in the queue and changes the
 updated websites back to the old tag.
+
+The panel changes a website only when its job succeeds. The website then gets the new tag, and
+the digest of the job in `image_pin`, because the image keeps the old digest until the end of
+the rollout. Thus its later jobs do not go back to the old version. An empty digest pulls the
+tag. A job that fails, or that the roll back stops, changes nothing in the panel.
+
+A job that the panel sends while the update runs has the version of before the update, because
+the update can fail. The agent runs that job after the update. Thus when the update succeeds,
+the panel sends the new version again after that job (`RolloutEngine::updated`). When a deploy
+or a go back is in progress, the panel sends the new version when that job is complete
+(`thenRuntime`).
+
+When a job fails, the agent keeps the container of before the job. For these jobs, the panel
+then finds the version that the container runs from the results of the jobs of the website
+(`RolloutEngine::failed`):
+
+- The job of the new version.
+- The job of a roll back.
+- A job that was open when an update succeeded or when a roll back started, and that puts back
+  the image when it fails.
+- The job that applies the changes from the time of a move on the new server.
+
+The agent runs the jobs of a website in order, so the container runs the version of the last
+job that succeeded. When jobs are open, the version of the last open job counts, because the
+next job of the website runs after them. Only the jobs of the server of the website count. An
+update of a rollout counts only when it succeeds, and a job of a built image does not count. A
+job that waits for a deploy or a go back gets the version that the website has when that job is
+complete, so the website keeps its version.
+
+A website whose deploy or go back is in progress gets the update in a later stage. When no
+later stage remains, the website keeps the old version until the next update of the image. A
+roll back gives the old tag and no `image_pin`, and it also waits for a deploy or a go back. A
+website that changes to a different image during the rollout does not get the update.
+
+Known limit: when two or more jobs of a website fail during one update, in some orders the
+panel shows a different version from the version that the container runs. The next rollout of
+the image sends its version to the website again.
+
+At the end of a rollout, the updated websites that run the new version lose their
+`image_pin`. A different website keeps the old tag. It also keeps the old digest in
+`image_pin`, or the older `image_pin` that it has. Thus its next job does not run the new
+version with no health check. Two types of website follow the image:
+
+- A website that the panel could not make.
+- A website that runs a built image, when no deploy or go back of its own image is in progress.
+
+The `image_pin` of an image of an administrator has the digest only. Thus a change of the HTTP
+port or of the start command of the image applies to all its websites.
 
 ## Updates of the host and the agent
 

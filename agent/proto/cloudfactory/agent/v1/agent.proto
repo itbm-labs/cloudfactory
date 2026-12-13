@@ -23,6 +23,7 @@ import "cloudfactory/agent/v1/bandwidth.proto";
 import "cloudfactory/agent/v1/container_images.proto";
 import "cloudfactory/agent/v1/database_dumps.proto";
 import "cloudfactory/agent/v1/edge.proto";
+import "cloudfactory/agent/v1/image_builds.proto";
 import "cloudfactory/agent/v1/logforwarding.proto";
 import "cloudfactory/agent/v1/storage.proto";
 import "cloudfactory/agent/v1/visitorstats.proto";
@@ -1497,6 +1498,10 @@ message DeployRequest {
   // most one hour. The agent gives it to Git in a configuration file, and not in the address,
   // the command line or the environment. The agent does not keep it.
   string git_token = 13;
+  // The build of the image of the website from a Dockerfile, or no value. With a value, the
+  // website has the image "localhost/cf-build:<release_id>", the step "Build" builds that image,
+  // and the deploy has no build commands. The result then has the ID of the image in "imageId".
+  ImageBuild image_build = 14;
 }
 
 // ActivateRelease starts the website from a release that is on the server.

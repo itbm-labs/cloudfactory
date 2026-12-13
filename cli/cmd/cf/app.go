@@ -196,12 +196,17 @@ Usage:
   cf deploys connect WEBSITE --repository URL --branch BRANCH [--web-directory DIR]
                              [--trigger manual|webhook|schedule] [--check-minutes N]
                              [--build COMMAND]... [--no-build] [--migration COMMAND | --no-migration]
+                             [--build-mode commands|dockerfile] [--dockerfile PATH] [--build-context DIR] [--container-port N]
                              [--github ACCOUNT | --no-github]
                                                        Also changes the settings. For a private repository, add the deploy key
                                                        that the command shows to the repository. The trigger schedule checks
                                                        the branch each N minutes (default 5). The migration command runs
                                                        before the switch. After a migration, the panel does not go back
-                                                       when the health check fails: it sends an email.
+                                                       when the health check fails: it sends an email. With the build mode
+                                                       dockerfile, a website that runs a container image builds its image
+                                                       from the Dockerfile of each release. The files of the website are
+                                                       at /app when the image runs: keep the files of the image in a
+                                                       different directory, for example /srv/app.
                                                        --github: deploy the repository OWNER/NAME of a GitHub account of the
                                                        customer with the GitHub App. The website then needs no deploy key and
                                                        no webhook. --no-github: deploy with a deploy key again. Give --repository.

@@ -11,6 +11,7 @@ use App\Models\DnsZone;
 use App\Models\Server;
 use App\Models\Website;
 use App\Plans\Features\PhpWorkers;
+use App\Services\Deploys\ImageBuilds;
 
 /** Spec section 6.3, step 4: put a job in the queue for the agent on the correct server. */
 class JobDispatcher
@@ -91,12 +92,17 @@ class JobDispatcher
         return $job;
     }
 
-    /** The website fields that the agent needs to apply the desired state. */
-    public static function websitePayload(Website $website): array
+    /**
+     * The website fields that the agent needs to apply the desired state. The image is the
+     * image that the website runs now: its own image, or the image that a deploy built from a
+     * Dockerfile (ImageBuilds). With $built false, it is always the own image of the website,
+     * for a deploy or a change of the release that selects the image itself.
+     */
+    public static function websitePayload(Website $website, bool $built = true): array
     {
         $website->loadMissing(['image', 'domains']);
 
-        return [
+        $payload = [
             'website' => [
                 'id' => $website->id,
                 'unixUser' => $website->unix_user,
@@ -132,6 +138,11 @@ class JobDispatcher
                 'databaseInstance' => $website->customer_id,
             ],
         ];
+        if ($built) {
+            $payload['website'] = ImageBuilds::current($website, $payload['website']);
+        }
+
+        return $payload;
     }
 
     /**

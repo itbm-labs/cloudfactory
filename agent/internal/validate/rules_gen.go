@@ -229,6 +229,18 @@ var ruleBackupTarget = rule{
 // The restic repository of the backups. It is S3 or compatible storage, Backblaze B2, Azure Blob Storage, Google Cloud Storage, an SFTP server or a restic REST server. The address has no user name or password of the REST server: they are credentials. The host of an SFTP server starts with a letter or a digit, so that ssh cannot read it as an option.
 func BackupTarget(s string) error { return ruleBackupTarget.check(s) }
 
+var ruleBuildContext = rule{
+	what:      "build directory",
+	pattern:   regexp.MustCompile(`^(\.|[A-Za-z0-9_-][A-Za-z0-9._-]{0,99}(/[A-Za-z0-9_-][A-Za-z0-9._-]{0,99}){0,7})$`),
+	maxLength: 200,
+	echo:      true,
+}
+
+// BuildContext checks a value with the rule "buildContext" of schema/input-rules.json.
+//
+// The directory of a Git repository that the build of a Dockerfile gets, for example "." or "web". "." is the top of the repository. It has at most 8 parts. A part does not start with a dot.
+func BuildContext(s string) error { return ruleBuildContext.check(s) }
+
 var ruleCommandArgument = rule{
 	what:      "argument of the start command",
 	pattern:   regexp.MustCompile(`^[^\x00-\x1f\x7f]+$`),
@@ -445,6 +457,18 @@ var ruleDNSSECKey = rule{
 //
 // The private DNSSEC key of a zone: an ECDSA P-256 key in the PKCS #8 PEM format. The panel makes it.
 func DNSSECKey(s string) error { return ruleDNSSECKey.check(s) }
+
+var ruleDockerfilePath = rule{
+	what:      "Dockerfile",
+	pattern:   regexp.MustCompile(`^[A-Za-z0-9_-][A-Za-z0-9._-]{0,99}(/[A-Za-z0-9_-][A-Za-z0-9._-]{0,99}){0,7}$`),
+	maxLength: 200,
+	echo:      true,
+}
+
+// DockerfilePath checks a value with the rule "dockerfilePath" of schema/input-rules.json.
+//
+// The path of a Dockerfile in a Git repository, for example "Dockerfile" or "docker/web.Dockerfile". It has at most 8 parts. A part does not start with a dot.
+func DockerfilePath(s string) error { return ruleDockerfilePath.check(s) }
 
 var ruleDocumentRoot = rule{
 	what:      "document root",
@@ -1293,6 +1317,7 @@ func init() {
 	rules["autoresponderSubject"] = &ruleAutoresponderSubject
 	rules["autoresponderText"] = &ruleAutoresponderText
 	rules["backupTarget"] = &ruleBackupTarget
+	rules["buildContext"] = &ruleBuildContext
 	rules["commandArgument"] = &ruleCommandArgument
 	rules["commandLine"] = &ruleCommandLine
 	rules["cronSchedule"] = &ruleCronSchedule
@@ -1312,6 +1337,7 @@ func init() {
 	rules["dnsTlsaName"] = &ruleDNSTlsaName
 	rules["dnsTxt"] = &ruleDNSTxt
 	rules["dnssecKey"] = &ruleDNSSECKey
+	rules["dockerfilePath"] = &ruleDockerfilePath
 	rules["documentRoot"] = &ruleDocumentRoot
 	rules["domain"] = &ruleDomain
 	rules["edgePageMessage"] = &ruleEdgePageMessage

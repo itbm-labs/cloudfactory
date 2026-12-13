@@ -101,6 +101,7 @@ jobs:
           - { image: edge, context: images/edge, file: images/edge/Containerfile, args: '' }
           - { image: sftp, context: ., file: images/sftp/Containerfile, args: '' }
           - { image: adminer, context: images/adminer, file: images/adminer/Containerfile, args: '' }
+          - { image: builder, context: images/builder, file: images/builder/Containerfile, args: '' }
           - { image: dns, context: images/dns, file: images/dns/Containerfile, args: '' }
           - { image: mariadb, context: images/mariadb, file: images/mariadb/Containerfile, args: '' }
           - { image: postgresql, context: images/postgresql, file: images/postgresql/Containerfile, args: '' }

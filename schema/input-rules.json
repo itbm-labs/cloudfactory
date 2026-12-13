@@ -160,6 +160,13 @@
       "maxLength": 1000,
       "message": "Enter a restic repository, for example s3:s3.amazonaws.com/bucket/path, sftp:user@host:/path or rest:https://host:8000/path."
     },
+    "buildContext": {
+      "what": "build directory",
+      "doc": "The directory of a Git repository that the build of a Dockerfile gets, for example \".\" or \"web\". \".\" is the top of the repository. It has at most 8 parts. A part does not start with a dot.",
+      "pattern": "^(\\.|{directory}(/{directory}){0,7})$",
+      "maxLength": 200,
+      "message": "Enter a directory of the repository, for example . or web. Use letters, digits, dots, underscores and hyphens, and at most 8 parts."
+    },
     "commandArgument": {
       "what": "argument of the start command",
       "doc": "One argument of the start command of a custom image. It has no control characters.",
@@ -305,6 +312,13 @@
       "maxLength": 600,
       "echo": false,
       "message": "Enter a private key in the PKCS #8 PEM format."
+    },
+    "dockerfilePath": {
+      "what": "Dockerfile",
+      "doc": "The path of a Dockerfile in a Git repository, for example \"Dockerfile\" or \"docker/web.Dockerfile\". It has at most 8 parts. A part does not start with a dot.",
+      "pattern": "^{directory}(/{directory}){0,7}$",
+      "maxLength": 200,
+      "message": "Enter the path of the Dockerfile in the repository, for example Dockerfile or docker/web.Dockerfile. Use letters, digits, dots, underscores and hyphens, and at most 8 parts."
     },
     "documentRoot": {
       "what": "document root",

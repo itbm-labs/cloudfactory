@@ -255,6 +255,8 @@ class RunDemoJob implements ShouldQueue
                 'documentRoot' => $p['website']['documentRoot'] ?? '',
                 'migrated' => ($p['migrationCommand'] ?? '') !== '',
                 'healthError' => str_contains((string) ($p['repository'] ?? ''), 'unhealthy') ? self::UNHEALTHY : '',
+                // The ID of the image that the deploy built from a Dockerfile.
+                'imageId' => isset($p['imageBuild']) ? 'sha256:'.hash('sha256', (string) ($p['releaseId'] ?? '')) : '',
             ],
             AgentAction::FetchImport => [
                 'sha256' => hash('sha256', (string) ($p['importId'] ?? '')),

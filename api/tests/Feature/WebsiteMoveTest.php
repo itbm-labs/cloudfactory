@@ -23,9 +23,11 @@ use App\Models\Snapshot;
 use App\Models\Website;
 use App\Services\Certificates\Certificates;
 use App\Services\Deploys\Deploys;
+use App\Services\JobDispatcher;
 use App\Services\JobOutcome;
 use App\Services\Mesh;
 use App\Services\Networks;
+use App\Services\RolloutEngine;
 use Tests\TestCase;
 
 /**
@@ -264,6 +266,40 @@ class WebsiteMoveTest extends TestCase
         app(JobOutcome::class)->finish(self::job(AgentAction::ReceiveWebsite), JobState::Failed, 'the old server did not send the files', []);
         $jobs = AgentJob::where('action', AgentAction::SetSftp->value)->get();
         $this->assertSame([[$new->id, true, true]], $jobs->map(fn (AgentJob $j) => [$j->server_id, $j->payload['enabled'], $j->payload['shell']])->all());
+    }
+
+    public function test_a_failed_change_from_the_time_of_the_move_keeps_the_version_of_the_move(): void
+    {
+        [, $new, $website] = $this->setUpMove();
+        $this->postJson("/api/v1/websites/{$website->id}/move", ['serverId' => $new->id])->assertAccepted();
+        $receive = self::job(AgentAction::ReceiveWebsite);
+        // A roll back of a rollout while the website moves gives an older version.
+        $website->refresh()->update(['image_tag' => '8.4.0-0', 'image_pin' => null]);
+        app(JobOutcome::class)->finish($receive, JobState::Succeeded, null, []);
+        $apply = self::job(AgentAction::SetRuntime);
+        $this->assertSame($new->id, $apply->server_id);
+        $this->assertTrue($apply->payload[RolloutEngine::FROM_CONTAINER]);
+
+        // The new server keeps the container of the move.
+        app(JobOutcome::class)->finish($apply, JobState::Failed, 'The website did not start.');
+        $site = JobDispatcher::websitePayload($website->fresh())['website'];
+        $this->assertSame([$receive->payload['website']['image'], $receive->payload['website']['imageDigest']], [$site['image'], $site['imageDigest']]);
+    }
+
+    public function test_a_failed_change_from_the_time_of_the_move_keeps_the_pin_of_an_image_of_a_customer(): void
+    {
+        [, $new, $website] = $this->setUpMove();
+        $website->image->update(['customer_id' => $website->customer_id]);
+        $this->postJson("/api/v1/websites/{$website->id}/move", ['serverId' => $new->id])->assertAccepted();
+        // A new version of the image while the website moves. The website keeps its version.
+        $pin = ['digest' => 'sha256:'.str_repeat('1', 64), 'containerPort' => 8080, 'command' => ['serve']];
+        $website->refresh()->update(['image_tag' => '8.4.0-0', 'image_pin' => $pin]);
+        app(JobOutcome::class)->finish(self::job(AgentAction::ReceiveWebsite), JobState::Succeeded, null, []);
+        $apply = self::job(AgentAction::SetRuntime);
+        $this->assertArrayNotHasKey(RolloutEngine::FROM_CONTAINER, $apply->payload);
+
+        app(JobOutcome::class)->finish($apply, JobState::Failed, 'The website did not start.');
+        $this->assertSame($pin, $website->fresh()->image_pin);
     }
 
     public function test_the_new_server_gets_the_uploaded_certificate_of_the_website(): void
