@@ -512,6 +512,35 @@ class ServerRecoveryTest extends TestCase
         $this->assertSame([StorageInstance::RUNNING, StorageBucket::READY, StorageBucket::READY], [$instance->fresh()->status, $media->fresh()->status, $logs->fresh()->status]);
     }
 
+    public function test_try_again_forgets_a_bucket_that_the_panel_removes(): void
+    {
+        $acme = $this->customer();
+        $lost = $this->storageServer('s3-1', ['state' => 'offline']);
+        $target = $this->storageServer('s3-2');
+        $instance = $this->storageInstance($acme, $lost, StorageInstance::FIRST_PORT);
+        $media = StorageBucket::create(['customer_id' => $acme->id, 'storage_instance_id' => $instance->id, 'name' => 'acme-media', 'status' => StorageBucket::READY]);
+        $logs = StorageBucket::create(['customer_id' => $acme->id, 'storage_instance_id' => $instance->id, 'name' => 'acme-logs', 'status' => StorageBucket::READY]);
+        $this->actingWith($this->user());
+        $this->postJson("/api/v1/servers/{$lost->id}/recovery", ['storageServerId' => $target->id])->assertAccepted();
+        $this->finishAll(AgentAction::SetStorageInstance);
+        $buckets = AgentJob::where(['action' => AgentAction::SetStorageBucket->value])->get()->keyBy(fn (AgentJob $j) => $j->payload['bucket']);
+        $this->finish($buckets['acme-logs']->id);
+        $this->finish($buckets['acme-media']->id, JobState::Failed);
+        $this->finishAll(AgentAction::SetStorageKeys);
+        $this->assertSame(["storageBucket:{$media->id}"], ServerRecovery::sole()->failed);
+
+        // Later the storage instance failed, and the panel removes the bucket that failed.
+        $instance->update(['status' => StorageInstance::FAILED]);
+        $media->update(['status' => StorageBucket::REMOVING]);
+        $this->postJson("/api/v1/servers/{$lost->id}/recovery/retry")->assertAccepted();
+        // The failed job of the removed bucket goes from the step.
+        $this->assertEqualsCanonicalizing(["storageBucket:{$logs->id}", "storageInstance:{$instance->id}", "storageKeys:{$instance->id}"], array_keys(ServerRecovery::sole()->jobs));
+        $this->finishAll(AgentAction::SetStorageInstance);
+        $this->finishAll(AgentAction::SetStorageBucket);
+        $this->finishAll(AgentAction::SetStorageKeys);
+        $this->assertSame(ServerRecovery::COMPLETE, ServerRecovery::sole()->state);
+    }
+
     public function test_a_removal_that_fails_before_the_step_storage_makes_the_storage_instance_failed(): void
     {
         $acme = $this->customer();

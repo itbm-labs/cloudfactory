@@ -173,7 +173,9 @@ final class StorageRecovery
             $instanceId = $kind === 'storageBucket' ? StorageBucket::whereKey($id)->value('storage_instance_id') : $id;
             if (is_string($instanceId) && StorageInstance::whereKey($instanceId)->where('status', StorageInstance::FAILED)->exists()) {
                 $notes = [];
-                $items = [...$items, ...self::items([$instanceId], $notes)];
+                // The part that failed stays in the list, also when it is not a part now (for
+                // example a bucket that the panel removes): its job that failed then goes.
+                $items = [...$items, ...self::items([$instanceId], $notes), $item];
             } else {
                 $items[] = $item;
             }

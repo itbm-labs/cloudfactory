@@ -113,8 +113,13 @@ final class ServerRecoveries
             // The server is not a name server or a member of the mesh after the recovery.
             $server->forceFill(['state' => 'lost', 'agent_token_hash' => null, 'dns' => false, 'mesh_public_key' => null])->save();
             MeshTunnel::where('server_a_id', $server->id)->orWhere('server_b_id', $server->id)->delete();
+            // The locks are in the order of JobOutcome: the open jobs, then the storage instances.
+            // The second query also gets a job that a change sent before the lock of its
+            // storage instance.
+            $open = fn () => AgentJob::where('server_id', $server->id)->whereIn('state', [JobState::Queued, JobState::Running]);
+            $open()->orderBy('id')->lockForUpdate()->get();
             StorageRecovery::fence($server, $storageServer);
-            foreach (AgentJob::where('server_id', $server->id)->whereIn('state', [JobState::Queued, JobState::Running])->orderBy('created_at')->get() as $job) {
+            foreach ($open()->orderBy('created_at')->get() as $job) {
                 app(JobOutcome::class)->finish($job, JobState::Failed, 'The server is lost. The panel recovers its parts on a different server.');
             }
 
