@@ -65,6 +65,17 @@ describe("the storage page", () => {
     ]);
   });
 
+  it("does not offer a storage server that does not answer", async () => {
+    await open("administrator");
+    await waitFor(() => expect(rows()).toHaveLength(2));
+    server("web-2").state = "offline";
+    fireEvent.click(within(main()).getByRole("button", { name: "New storage instance" }));
+    const dialog = screen.getByRole("dialog", { name: "New storage instance" });
+    fireEvent.change(within(dialog).getByLabelText("Customer"), { target: { value: customerId("Corner Bakery") } });
+    const values = within(within(dialog).getByLabelText("Storage server")).getAllByRole("option").map((o) => (o as HTMLOptionElement).value);
+    expect(values).not.toContain(server("web-2").id);
+  });
+
   it("shows the errors of the form, changes the limits and removes a storage instance", async () => {
     const api = await open("administrator");
     await waitFor(() => expect(rows()).toHaveLength(2));

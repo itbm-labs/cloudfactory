@@ -196,8 +196,10 @@ its keys runs. Wait until the job is complete.
 
 A storage instance operates only on its storage server. While a storage server is offline, its
 storage instances do not operate, and the panel does not put a new storage instance on it. The
-jobs of its storage instances wait until the server reports again. A job that waits for more
-than 3 hours fails.
+panel also does not make a failed storage instance again on it: **Try again** and a change of
+the limits of a failed storage instance wait until the server reports again. The other jobs of
+its storage instances wait until the server reports again. A job that waits for more than 3
+hours fails.
 
 When a storage server does not come back, recover it. Refer to
 [Recover a lost server](installation.md#recover-a-lost-server). For storage, the recovery does

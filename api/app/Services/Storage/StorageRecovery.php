@@ -9,6 +9,7 @@ use App\Models\StorageBucket;
 use App\Models\StorageInstance;
 use App\Services\JobDispatcher;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -42,6 +43,24 @@ final class StorageRecovery
         ])->values()->all();
     }
 
+    /**
+     * The storage servers that can get the storage instances of the server (check): healthy,
+     * ready, and with no storage instance of the same customers.
+     *
+     * @return list<array{id: string, name: string, hostname: string}>
+     */
+    public static function targets(Server $server): array
+    {
+        $customers = self::instances($server)->pluck('customer_id')->unique()->values();
+        if ($customers->isEmpty()) {
+            return [];
+        }
+
+        return Server::whereJsonContains('roles', 'storage')->where('id', '!=', $server->id)->where('state', 'healthy')->orderBy('name')->get()
+            ->filter(fn (Server $s) => StorageServers::ready($s) && ! StorageInstance::where('server_id', $s->id)->whereIn('customer_id', $customers)->exists())
+            ->map(fn (Server $s) => ['id' => $s->id, 'name' => $s->name, 'hostname' => (string) $s->storage_hostname])->values()->all();
+    }
+
     /** @throws ValidationException */
     public static function check(Server $server, ?Server $storageServer): void
     {
@@ -66,7 +85,8 @@ final class StorageRecovery
     {
         foreach (StorageInstance::where('server_id', $server->id)->orderBy('id')->get() as $instance) {
             if ($instance->status === StorageInstance::REMOVING) {
-                StorageWebsites::instanceRemoved($instance);
+                // The websites on the lost server get their variables in the step "websites".
+                StorageWebsites::instanceRemoved($instance, $server->id);
                 $instance->delete();
             } else {
                 $instance->buckets()->where('status', StorageBucket::REMOVING)->delete();
@@ -106,7 +126,8 @@ final class StorageRecovery
 
     /**
      * The parts of the step "storage": each storage instance, then its buckets, then its keys.
-     * Each storage instance with buckets gets a note.
+     * Each storage instance with buckets gets a note. A storage instance that an administrator
+     * removes after the fence is not a part.
      *
      * @param  list<string>  $ids
      * @param  list<string>  $notes
@@ -115,7 +136,8 @@ final class StorageRecovery
     public static function items(array $ids, array &$notes): array
     {
         $items = [];
-        foreach (StorageInstance::with(['customer', 'server'])->whereIn('id', $ids)->orderBy('created_at')->orderBy('id')->get() as $instance) {
+        $instances = StorageInstance::with(['customer', 'server'])->whereIn('id', $ids)->where('status', '!=', StorageInstance::REMOVING)->orderBy('created_at')->orderBy('id')->get();
+        foreach ($instances as $instance) {
             $buckets = $instance->buckets()->where('status', '!=', StorageBucket::REMOVING)->orderBy('name')->pluck('id')->all();
             $items = [...$items, "storageInstance:{$instance->id}", ...array_map(fn ($id) => "storageBucket:{$id}", $buckets), "storageKeys:{$instance->id}"];
             if ($buckets) {
@@ -129,31 +151,46 @@ final class StorageRecovery
 
     /**
      * Sends the job of one part. The same jobs make a storage instance again after a failure
-     * (StorageInstanceController::makeAgain), with the marks of the recovery.
+     * (StorageInstanceController::makeAgain), with the marks of the recovery. A part that an
+     * administrator removes after the fence gets no job: the agent would make it again.
      *
      * @param  array<string, string>  $mark
      */
     public static function send(string $kind, string $id, array $mark): ?AgentJob
     {
-        if ($kind === 'storageInstance' && ($instance = StorageInstance::with(['customer', 'server'])->find($id))) {
-            if ($instance->status === StorageInstance::FAILED) {
-                $instance->update(['status' => StorageInstance::STARTING]);
+        $instanceId = $kind === 'storageBucket' ? StorageBucket::whereKey($id)->value('storage_instance_id') : $id;
+        if (! is_string($instanceId) || ! in_array($kind, ['storageBucket', 'storageInstance', 'storageKeys'], true)) {
+            return null;
+        }
+
+        // The lock on the storage instance: a removal of the storage instance or of a bucket
+        // waits, then sees the open job (StorageInstanceController::refuseOpenChange).
+        return DB::transaction(function () use ($kind, $id, $instanceId, $mark) {
+            $instance = StorageInstance::with(['customer', 'server'])->lockForUpdate()->find($instanceId);
+            if (! $instance || $instance->status === StorageInstance::REMOVING) {
+                return null;
+            }
+            if ($kind === 'storageInstance') {
+                if ($instance->status === StorageInstance::FAILED) {
+                    $instance->update(['status' => StorageInstance::STARTING]);
+                }
+
+                return app(JobDispatcher::class)->dispatch($instance->server, AgentAction::SetStorageInstance, ['storageInstance' => $instance->forAgent(), 'create' => true] + $mark,
+                    "Recover storage instance of {$instance->customer->name}", ref: StorageOutcome::REF.$instance->id, customerId: $instance->customer_id);
+            }
+            if ($kind === 'storageBucket') {
+                $bucket = $instance->buckets()->with('customer')->lockForUpdate()->find($id);
+                if (! $bucket || $bucket->status === StorageBucket::REMOVING) {
+                    return null;
+                }
+                $bucket->update(['status' => StorageBucket::CREATING]);
+
+                return StorageBuckets::dispatch($bucket, $instance, "Recover bucket {$bucket->name}", $mark);
             }
 
-            return app(JobDispatcher::class)->dispatch($instance->server, AgentAction::SetStorageInstance, ['storageInstance' => $instance->forAgent(), 'create' => true] + $mark,
-                "Recover storage instance of {$instance->customer->name}", ref: StorageOutcome::REF.$instance->id, customerId: $instance->customer_id);
-        }
-        if ($kind === 'storageBucket' && ($bucket = StorageBucket::with(['customer', 'storageInstance.server'])->find($id)) && $bucket->status !== StorageBucket::REMOVING) {
-            $bucket->update(['status' => StorageBucket::CREATING]);
-
-            return StorageBuckets::dispatch($bucket, $bucket->storageInstance, "Recover bucket {$bucket->name}", $mark);
-        }
-        if ($kind === 'storageKeys' && ($instance = StorageInstance::with(['customer', 'server'])->find($id))) {
             // Also with no keys of the customer: the job writes the panel key.
             return StorageKeys::writeAgain($instance, null, "Recover the keys of the storage instance of {$instance->customer->name}", $mark);
-        }
-
-        return null;
+        });
     }
 
     /** @throws ValidationException */

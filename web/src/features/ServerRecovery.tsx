@@ -34,6 +34,9 @@ const parts = (plan: RecoveryPlan) =>
     count(plan.storageInstances.length, "storage instance", "storage instances"),
   ].filter((t) => !t.startsWith("0 ")).join(", ") || "no websites, database servers, mail domains or storage instances";
 
+/** True when the recovery restores parts from the backups of the server. The buckets have no backups. */
+const restores = (plan: RecoveryPlan) => plan.websites.length > 0 || plan.databaseServers.length > 0 || (plan.mailDomains.length > 0 && !plan.mailCluster);
+
 /**
  * G04: an administrator recovers a server that is offline and does not come back. The panel
  * makes its websites, database servers and mail domains again on different servers, from the
@@ -62,9 +65,9 @@ export function ServerRecoveryCard({ server }: { server: Server }) {
         {recovery ? <RecoveryState recovery={recovery} busy={retry.busy} onRetry={() => void retry.run()} /> : plan && (
           <>
             <p>
-              If this server does not come back, recover it onto different servers. The panel makes its parts again from their newest backups:{" "}
-              {parts(plan)}.
-              The changes after the newest backups are lost.
+              If this server does not come back, recover it onto different servers. The panel makes its parts again: {parts(plan)}.
+              {restores(plan) && " The parts come from their newest backups. The changes after the newest backups are lost."}
+              {plan.storageInstances.length > 0 && " The buckets have no backups: they come back with no objects."}
             </p>
             <p><button type="button" className="btn btn-danger" onClick={() => setOpen(plan)}>Recover the server…</button></p>
           </>
@@ -100,8 +103,11 @@ function RecoveryState({ recovery: r, busy, onRetry }: { recovery: ServerRecover
         <div role="status">
           <p><Status tone="success">Recovered</Status></p>
           <p style={{ marginTop: 8 }}>
-            The recovery is complete{r.finishedAt ? ` (${at(r.finishedAt)})` : ""}{where && `: ${where}`}. Make sure that the DNS records of each domain at other DNS providers have the
-            addresses of the new servers. When the new servers have backups of all parts, you can remove this server.
+            The recovery is complete{r.finishedAt ? ` (${at(r.finishedAt)})` : ""}{where && `: ${where}`}.
+            {(r.targetServerName || r.mailServerName) && " Make sure that the DNS records of each domain at other DNS providers have the addresses of the new servers."}
+            {r.targetServerName || r.mailServerName
+              ? " When the new servers have backups of the websites, the databases and the mailboxes, you can remove this server."
+              : " You can remove this server now."}
           </p>
         </div>
       )}
@@ -118,7 +124,7 @@ function RecoverDialog({ server, plan, onClose, onStarted }: { server: Server; p
   const servers = useStore().servers.filter((s) => s.id !== server.id && s.state === "healthy");
   const targets = servers.filter((s) => s.roles.includes("web"));
   const mailServers = servers.filter((s) => s.mail?.status === "running");
-  const storageServers = servers.filter((s) => s.roles.includes("storage") && s.storage?.status === "running");
+  const storageServers = plan.storageServers;
   const needsTarget = plan.websites.length > 0 || plan.databaseServers.length > 0;
   const needsMail = plan.mailDomains.length > 0 && !plan.mailCluster;
   const needsStorage = plan.storageInstances.length > 0;
@@ -163,8 +169,8 @@ function RecoverDialog({ server, plan, onClose, onStarted }: { server: Server; p
       ) : (
         <div className="stack-tight">
           <p>
-            The panel moves the parts of {server.name} to the servers that you select, and makes them again from the newest backups in the repository of {server.name}.
-            The changes after the newest backups are lost.
+            The panel moves the parts of {server.name} to the servers that you select
+            {restores(plan) ? `, and makes them again from the newest backups in the repository of ${server.name}. The changes after the newest backups are lost.` : "."}
           </p>
           {needsTarget && (
             <Field label="Server for the websites and the database servers" hint="A healthy server with the web role.">
@@ -195,7 +201,7 @@ function RecoverDialog({ server, plan, onClose, onStarted }: { server: Server; p
               {(p) => (
                 <select {...p} className="select" value={storageId} onChange={(e) => setStorageId(e.target.value)}>
                   {storageServers.length === 0 && <option value="">No server is available</option>}
-                  {storageServers.map((s) => <option key={s.id} value={s.id}>{s.name} ({s.storage?.hostname})</option>)}
+                  {storageServers.map((s) => <option key={s.id} value={s.id}>{s.name} ({s.hostname})</option>)}
                 </select>
               )}
             </Field>

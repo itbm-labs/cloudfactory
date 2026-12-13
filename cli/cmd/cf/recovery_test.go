@@ -33,7 +33,7 @@ func recoveryPanel(t *testing.T, fail bool) (*httptest.Server, *[]string) {
 				return
 			}
 			if !started {
-				w.Write([]byte(`{"plan":{"websites":[{"name":"acme.example","backupAt":"2026-11-29T03:00:00+00:00"}],"databaseServers":[{"name":"mariadb-1"}],"mailDomains":[{"name":"acme.example"}],"mailCluster":false,"storageInstances":[{"customerName":"Acme","buckets":3}]},"recovery":null}`))
+				w.Write([]byte(`{"plan":{"websites":[{"name":"acme.example","backupAt":"2026-11-29T03:00:00+00:00"}],"databaseServers":[{"name":"mariadb-1"}],"mailDomains":[{"name":"acme.example"}],"mailCluster":false,"storageInstances":[{"customerName":"Acme","buckets":3},{"customerName":"Globex","buckets":1}],"storageServers":[{"name":"s3-2"}]},"recovery":null}`))
 				return
 			}
 			reads++
@@ -65,17 +65,15 @@ func TestALostServerComesBackOnOtherServers(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, want := range []string{"website acme.example (newest backup: 2026-11-29T03:00:00+00:00)", "database server mariadb-1", "mail domain acme.example",
-		"storage instance of Acme (3 buckets, with no objects)", "Run cf servers recover web-1 --to SERVER --mail-to SERVER --storage-to SERVER --yes to start it."} {
+		"storage instance of Acme (3 buckets, with no objects)", "storage instance of Globex (1 bucket, with no objects)",
+		"Storage servers that can get the storage instances: s3-2.", "Run cf servers recover web-1 --to SERVER --mail-to SERVER --storage-to SERVER --yes to start it."} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("output does not have %q:\n%s", want, out)
 		}
 	}
 
-	// The recovery cannot be undone: the command needs --yes, and at least one server.
+	// The recovery cannot be undone: the command needs --yes.
 	if err := a.dispatch(ctx, []string{"servers", "recover", "web-1", "--to", "web-2"}); err == nil || !strings.Contains(err.Error(), "--yes") {
-		t.Errorf("err = %v", err)
-	}
-	if err := a.dispatch(ctx, []string{"servers", "recover", "web-1", "--yes"}); err == nil || !strings.Contains(err.Error(), "--storage-to") {
 		t.Errorf("err = %v", err)
 	}
 	out.Reset()
@@ -108,6 +106,18 @@ func TestARecoveryThatFailsTellsHowToTryAgain(t *testing.T) {
 		t.Error("the fake recovery fails again")
 	}
 	if (*calls)[len(*calls)-1] != "POST /api/v1/servers/S1/recovery/retry" {
+		t.Errorf("calls: %v", *calls)
+	}
+}
+
+// A server with no parts needs no server: the panel names a server that is missing.
+func TestARecoveryWithNoServersSendsNone(t *testing.T) {
+	srv, calls := recoveryPanel(t, false)
+	a, _ := testApp(srv)
+	if err := a.dispatch(context.Background(), []string{"servers", "recover", "web-1", "--yes"}); err != nil {
+		t.Fatal(err)
+	}
+	if len(*calls) != 1 || (*calls)[0] != "POST /api/v1/servers/S1/recovery {}" {
 		t.Errorf("calls: %v", *calls)
 	}
 }

@@ -16314,7 +16314,10 @@ components:
         finishedAt: { type: [string, 'null'], format: date-time }
     ServerRecoveryPlan:
       type: object
-      description: The parts of the server that a recovery makes again from the newest backups.
+      description: >-
+        The parts of the server that a recovery makes again. The websites, the database servers
+        and the mail domains come from the newest backups. The storage instances come back with
+        empty buckets.
       properties:
         serverId: { type: string }
         websites:
@@ -16356,6 +16359,15 @@ components:
               customerId: { type: string }
               customerName: { type: [string, 'null'] }
               buckets: { type: integer }
+        storageServers:
+          type: array
+          description: The storage servers that can get the storage instances. Each one is healthy and ready, and has no storage instance of the same customers. Empty when the server has no storage instances.
+          items:
+            type: object
+            properties:
+              id: { type: string }
+              name: { type: string }
+              hostname: { type: string, description: The host name of the S3 endpoint. }
     ImageScanSettings:
       type: object
       required: [enabled]

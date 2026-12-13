@@ -215,7 +215,8 @@ function CreateDialog({ instances, onClose }: { instances: StorageInstance[]; on
   const [limits, setLimits] = useState<LimitForm>(() => toForm(STORAGE_LIMITS.defaults));
   const create = useAction(createStorageInstance);
   const used = new Set(instances.filter((i) => i.customerId === customerId).map((i) => i.serverId));
-  const servers = state.servers.filter((s) => s.roles.includes("storage") && s.storage?.status === "running" && !used.has(s.id));
+  // A server that does not answer cannot get a storage instance (StorageServers::ready).
+  const servers = state.servers.filter((s) => s.roles.includes("storage") && s.storage?.status === "running" && s.state !== "offline" && s.state !== "lost" && !used.has(s.id));
 
   return (
     <Modal

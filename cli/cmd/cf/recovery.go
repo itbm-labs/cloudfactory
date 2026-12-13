@@ -5,6 +5,7 @@ import (
 	"flag"
 	"fmt"
 	"net/http"
+	"strings"
 	"time"
 )
 
@@ -60,7 +61,11 @@ func (a *app) serverRecovery(ctx context.Context, sub string, args []string) err
 					case "websites":
 						note = " (newest backup: " + cell(m["backupAt"]) + ")"
 					case "storageInstances":
-						name, note = m["customerName"], fmt.Sprintf(" (%s buckets, with no objects)", cell(m["buckets"]))
+						buckets := "buckets"
+						if cell(m["buckets"]) == "1" {
+							buckets = "bucket"
+						}
+						name, note = m["customerName"], fmt.Sprintf(" (%s %s, with no objects)", cell(m["buckets"]), buckets)
 					}
 					fmt.Fprintf(a.out, "  %s %v%s\n", kind, name, note)
 				}
@@ -75,6 +80,16 @@ func (a *app) serverRecovery(ctx context.Context, sub string, args []string) err
 			}
 			if count("storageInstances") > 0 {
 				flags += " --storage-to SERVER"
+				var names []string
+				servers, _ := out.Plan["storageServers"].([]any)
+				for _, i := range servers {
+					m, _ := i.(map[string]any)
+					names = append(names, cell(m["name"]))
+				}
+				if len(names) == 0 {
+					names = []string{"none. Set up storage on a different server first"}
+				}
+				fmt.Fprintf(a.out, "Storage servers that can get the storage instances: %s.\n", strings.Join(names, ", "))
 			}
 			fmt.Fprintf(a.out, "Run cf servers recover %v%s --yes to start it.\n", s["name"], flags)
 			return nil
@@ -101,13 +116,11 @@ func (a *app) serverRecovery(ctx context.Context, sub string, args []string) err
 	if err := fs.Parse(args[1:]); err != nil {
 		return err
 	}
-	if *to == "" && *mailTo == "" && *storageTo == "" {
-		return fmt.Errorf("give the servers for the parts of %v with --to, --mail-to or --storage-to. Run cf servers recovery %v to see the parts", s["name"], s["name"])
-	}
 	if !*yes {
 		return fmt.Errorf("the recovery cannot be undone: the agent of %v cannot report again. Run the command again with --yes", s["name"])
 	}
-	// The panel checks only the servers that the lost server needs.
+	// The panel checks only the servers that the lost server needs, and names a server that is
+	// missing. A server with no parts needs none.
 	body := map[string]any{}
 	for _, t := range []struct{ flag, key string }{{*to, "serverId"}, {*mailTo, "mailServerId"}, {*storageTo, "storageServerId"}} {
 		if t.flag == "" {

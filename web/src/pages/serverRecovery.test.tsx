@@ -35,6 +35,7 @@ const plan = (serverId: string): RecoveryPlan => ({
   mailDomains: [{ id: "M1", name: "acme.example.com", customerId: "C1", mailboxes: 2 }],
   mailCluster: false,
   storageInstances: [],
+  storageServers: [],
 });
 const recovery = (serverId: string, change: Partial<ServerRecovery> = {}): ServerRecovery => ({
   id: "R1", serverId, serverName: "web-3", targetServerId: server("web-2").id, targetServerName: "web-2", mailServerId: server("mail-1").id, mailServerName: "mail-1",
@@ -49,7 +50,7 @@ describe("the recovery of a lost server", () => {
     const lost = offline();
     api.on(`GET /servers/${lost.id}/recovery`, () => ({ plan: plan(lost.id), recovery: null }));
     page(lost.id);
-    await waitFor(() => expect(card().textContent).toContain("2 websites, 1 database server, 1 mail domain"));
+    await waitFor(() => expect(card().textContent).toContain("2 websites, 1 database server, 1 mail domain. The parts come from their newest backups."));
 
     fireEvent.click(within(card()).getByRole("button", { name: "Recover the server…" }));
     const dialog = screen.getByRole("dialog");
@@ -75,10 +76,16 @@ describe("the recovery of a lost server", () => {
 
   it("recovers a storage server onto a different storage server", async () => {
     const lost = offline();
-    const storage = { ...plan(lost.id), websites: [], databaseServers: [], mailDomains: [], storageInstances: [{ id: "S1", customerId: "C1", customerName: "Acme", buckets: 3 }] };
+    const storage = {
+      ...plan(lost.id), websites: [], databaseServers: [], mailDomains: [],
+      storageInstances: [{ id: "S1", customerId: "C1", customerName: "Acme", buckets: 3 }],
+      // The panel gives the storage servers that it accepts.
+      storageServers: [{ id: server("web-2").id, name: "web-2", hostname: "s3.panel.example" }],
+    };
     api.on(`GET /servers/${lost.id}/recovery`, () => ({ plan: storage, recovery: null }));
     page(lost.id);
-    await waitFor(() => expect(card().textContent).toContain("from their newest backups: 1 storage instance."));
+    await waitFor(() => expect(card().textContent).toContain("The panel makes its parts again: 1 storage instance. The buckets have no backups: they come back with no objects."));
+    expect(card().textContent).not.toContain("newest backups");
 
     fireEvent.click(within(card()).getByRole("button", { name: "Recover the server…" }));
     const dialog = screen.getByRole("dialog");
@@ -136,8 +143,23 @@ describe("the recovery of a lost server", () => {
     expect(screen.queryByRole("button", { name: "Reboot now" })).toBeNull();
     await waitFor(() => expect(card().textContent).toContain("Recovered"));
     expect(card().textContent).toContain("the websites and the database servers are on web-2, and the mail domains are on mail-1");
+    expect(card().textContent).toContain("When the new servers have backups of the websites, the databases and the mailboxes, you can remove this server.");
     expect(card().textContent).toContain(notes[0]);
     expect(within(card()).queryByRole("button")).toBeNull();
+  });
+
+  it("shows a complete recovery of a storage server", async () => {
+    const lost = offline();
+    lost.state = "lost";
+    const done = recovery(lost.id, {
+      state: "complete", step: "messages", targetServerId: null, targetServerName: null, mailServerId: null, mailServerName: null,
+      storageServerId: server("web-2").id, storageServerName: "web-2", websites: 0, databaseServers: 0, mailDomains: 0, mailboxes: 0, storageInstances: 1, finishedAt: "2026-11-29T10:20:00+00:00",
+    });
+    api.on(`GET /servers/${lost.id}/recovery`, () => ({ plan: null, recovery: done }));
+    page(lost.id);
+    await waitFor(() => expect(card().textContent).toContain("Recovered"));
+    expect(card().textContent).toContain(": the storage instances are on web-2. You can remove this server now.");
+    expect(card().textContent).not.toContain("DNS records");
   });
 
   it("has no card for a server that reports", async () => {

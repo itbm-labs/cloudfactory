@@ -355,7 +355,8 @@ class ServerRecoveryTest extends TestCase
         $this->getJson("/api/v1/servers/{$lost->id}/recovery")
             ->assertJsonPath('plan.storageInstances.0', ['id' => $instance->id, 'customerId' => $acme->id, 'customerName' => 'Acme Ltd', 'buckets' => 2])
             ->assertJsonPath('plan.storageInstances.1.buckets', 0)
-            ->assertJsonCount(2, 'plan.storageInstances');
+            ->assertJsonCount(2, 'plan.storageInstances')
+            ->assertJsonPath('plan.storageServers', [['id' => $target->id, 'name' => 's3-2', 'hostname' => 's3-2.host.example']]);
         // A server with no websites needs no server with the web role, and no backup target.
         Setting::put('backup_policy', ['daily' => 7, 'weekly' => 4, 'monthly' => 6, 'time' => '03:00']);
         $this->postJson("/api/v1/servers/{$lost->id}/recovery", ['storageServerId' => $target->id])->assertAccepted()
@@ -400,6 +401,11 @@ class ServerRecoveryTest extends TestCase
         $this->assertSame('https://s3-2.host.example', StorageWebsites::variablesFor($website)['AWS_ENDPOINT']);
         $this->assertTrue(AgentJob::where(['action' => AgentAction::SetRuntime->value, 'website_id' => $website->id, 'title' => 'Apply storage variables'])->exists());
 
+        // "Try again" needs the server of the step.
+        $target->update(['state' => 'offline']);
+        $this->postJson("/api/v1/servers/{$lost->id}/recovery/retry")->assertUnprocessable()
+            ->assertJsonPath('errors.server.0', 'The server s3-2 is not available now. Wait until it reports again.');
+        $target->update(['state' => 'healthy']);
         $this->postJson("/api/v1/servers/{$lost->id}/recovery/retry")->assertAccepted();
         $this->assertSame(StorageBucket::CREATING, $media->fresh()->status);
         $this->finish(AgentJob::where('action', AgentAction::SetStorageBucket->value)->where('state', 'queued')->sole()->id);
@@ -417,15 +423,21 @@ class ServerRecoveryTest extends TestCase
         $instance = $this->storageInstance($acme, $lost, StorageInstance::FIRST_PORT);
         $taken = $this->storageServer('s3-2');
         $this->storageInstance($acme, $taken, StorageInstance::FIRST_PORT);
+        $web = $this->server(['name' => 'web-2']);
+        $offline = $this->storageServer('s3-3', ['state' => 'offline']);
+        $failed = $this->storageServer('s3-4', ['storage_status' => 'failed']);
+        $ready = $this->storageServer('s3-5');
         $url = "/api/v1/servers/{$lost->id}/recovery";
         $this->actingWith($this->user());
+        // The plan has only the storage servers that the panel accepts.
+        $this->getJson($url)->assertJsonPath('plan.storageServers.*.name', ['s3-5']);
 
         $message = 'This server has storage instances. Select a different storage server that is healthy and ready.';
         $this->postJson($url, [])->assertUnprocessable()->assertJsonPath('errors.storageServerId.0', $message);
         $this->postJson($url, ['storageServerId' => $lost->id])->assertJsonPath('errors.storageServerId.0', $message);
-        $this->postJson($url, ['storageServerId' => $this->server(['name' => 'web-2'])->id])->assertJsonPath('errors.storageServerId.0', $message);
-        $this->postJson($url, ['storageServerId' => $this->storageServer('s3-3', ['state' => 'offline'])->id])->assertJsonPath('errors.storageServerId.0', $message);
-        $this->postJson($url, ['storageServerId' => $this->storageServer('s3-4', ['storage_status' => 'failed'])->id])->assertJsonPath('errors.storageServerId.0', $message);
+        $this->postJson($url, ['storageServerId' => $web->id])->assertJsonPath('errors.storageServerId.0', $message);
+        $this->postJson($url, ['storageServerId' => $offline->id])->assertJsonPath('errors.storageServerId.0', $message);
+        $this->postJson($url, ['storageServerId' => $failed->id])->assertJsonPath('errors.storageServerId.0', $message);
         $this->postJson($url, ['storageServerId' => $taken->id])->assertUnprocessable()
             ->assertJsonPath('errors.storageServerId.0', 'Acme Ltd has a storage instance on the server s3-2. A customer has one storage instance on each storage server. Select a different storage server.');
 
@@ -434,10 +446,59 @@ class ServerRecoveryTest extends TestCase
         $this->assertSame($lost->id, $instance->fresh()->server_id);
         $this->assertFalse(ServerRecovery::exists());
 
-        $this->postJson($url, ['storageServerId' => $this->storageServer('s3-5')->id])->assertAccepted();
+        $this->postJson($url, ['storageServerId' => $ready->id])->assertAccepted();
         // A lost storage server does not get a new storage instance.
         $this->postJson('/api/v1/storage-instances', ['customerId' => $this->customer(null, ['name' => 'Globex', 'email' => 'it@globex.example'])->id, 'serverId' => $lost->id])
             ->assertJsonValidationErrors(['serverId' => 'The server s3-1 is lost.']);
+    }
+
+    public function test_the_recovery_does_not_make_a_storage_instance_that_an_administrator_removes(): void
+    {
+        $acme = $this->customer();
+        $lost = $this->storageServer('s3-1', ['state' => 'offline']);
+        $target = $this->storageServer('s3-2');
+        $instance = $this->storageInstance($acme, $lost, StorageInstance::FIRST_PORT);
+        StorageBucket::create(['customer_id' => $acme->id, 'storage_instance_id' => $instance->id, 'name' => 'acme-media', 'status' => StorageBucket::READY]);
+        $this->actingWith($this->user());
+        $this->postJson("/api/v1/servers/{$lost->id}/recovery", ['storageServerId' => $target->id])->assertAccepted();
+        $this->finishAll(AgentAction::SetStorageInstance, JobState::Failed);
+        $this->finishAll(AgentAction::SetStorageBucket, JobState::Failed);
+        $this->finishAll(AgentAction::SetStorageKeys, JobState::Failed);
+        $this->assertSame(ServerRecovery::FAILED, ServerRecovery::sole()->state);
+
+        // The storage instance has no open job, so the administrator can remove it. "Try
+        // again" then sends no job for it: the agent would make it again.
+        $this->deleteJson("/api/v1/storage-instances/{$instance->id}")->assertAccepted();
+        $this->postJson("/api/v1/servers/{$lost->id}/recovery/retry")->assertAccepted();
+        $this->assertSame(['DeleteStorageInstance'], $this->open());
+        $this->assertSame(ServerRecovery::COMPLETE, ServerRecovery::sole()->state);
+    }
+
+    public function test_the_fence_removes_the_storage_that_the_panel_removes(): void
+    {
+        $acme = $this->customer();
+        $lost = $this->server(['name' => 'web-1', 'roles' => ['web', 'storage'], 'state' => 'offline', 'storage_hostname' => 's3.web-1.example', 'storage_status' => 'running', 'agent_features' => ['storage']]);
+        $target = $this->server(['name' => 'web-2']);
+        $image = $this->image();
+        $here = $this->website($acme, $lost, $image, 'shop.example');
+        $there = $this->website($acme, $this->server(['name' => 'web-9']), $image, 'blog.example');
+        $instance = $this->storageInstance($acme, $lost, StorageInstance::FIRST_PORT, StorageInstance::REMOVING);
+        foreach ([$here, $there] as $i => $website) {
+            StorageBucket::create(['customer_id' => $acme->id, 'storage_instance_id' => $instance->id, 'name' => "bucket-{$i}", 'status' => StorageBucket::READY, 'website_id' => $website->id]);
+            StorageKey::create(['customer_id' => $acme->id, 'storage_instance_id' => $instance->id, 'name' => "key-{$i}", 'access_key' => 'CF'.str_repeat((string) $i, 18),
+                'secret_key' => str_repeat('s', 40), 'status' => StorageKey::ACTIVE, 'version' => 1, 'website_id' => $website->id]);
+        }
+        app(JobDispatcher::class)->dispatch($lost, AgentAction::DeleteStorageInstance, ['storageInstance' => $instance->id, 'previousStatus' => StorageInstance::RUNNING], 'Remove storage instance', ref: StorageOutcome::REF.$instance->id);
+        $this->actingWith($this->user());
+
+        // The storage instance that the panel removes is not a part: no storage server is necessary.
+        $this->getJson("/api/v1/servers/{$lost->id}/recovery")->assertJsonPath('plan.storageInstances', [])->assertJsonPath('plan.storageServers', []);
+        $this->postJson("/api/v1/servers/{$lost->id}/recovery", ['serverId' => $target->id])->assertAccepted()->assertJsonPath('recovery.storageServerId', null);
+        $this->assertNull($instance->fresh());
+        // Only the website on a different server gets a job. The website on the lost server gets
+        // its variables when the recovery makes it.
+        $this->assertSame([$there->id], AgentJob::where('title', 'Remove storage variables')->pluck('website_id')->all());
+        $this->assertSame([], StorageWebsites::variablesFor($here));
     }
 
     public function test_the_panel_checks_the_servers_before_a_recovery(): void

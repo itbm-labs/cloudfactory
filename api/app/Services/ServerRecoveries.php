@@ -89,6 +89,7 @@ final class ServerRecoveries
             'mailDomains' => $mailDomains->map(fn (MailDomain $m) => ['id' => $m->id, 'name' => $m->name, 'customerId' => $m->customer_id, 'mailboxes' => $m->mailboxes_count])->values()->all(),
             'mailCluster' => $server->mail_cluster_id !== null,
             'storageInstances' => StorageRecovery::plan($server),
+            'storageServers' => StorageRecovery::targets($server),
         ];
     }
 
@@ -183,10 +184,14 @@ final class ServerRecoveries
         if ($recovery->state !== ServerRecovery::FAILED) {
             throw ValidationException::withMessages(['server' => 'Only a recovery that failed can start again.']);
         }
-        foreach (array_filter([$recovery->target, $recovery->mailServer, $recovery->storageServer]) as $s) {
-            if (! in_array($s->state, Server::WORKING, true)) {
-                throw ValidationException::withMessages(['server' => "The server {$s->name} is not available now. Wait until it reports again."]);
-            }
+        // The jobs of the step go to one server.
+        $s = match ($recovery->step) {
+            'storage' => $recovery->storageServer,
+            'mailDomains', 'mailboxes', 'messages' => $recovery->mailServer,
+            default => $recovery->target,
+        };
+        if ($s && ! in_array($s->state, Server::WORKING, true)) {
+            throw ValidationException::withMessages(['server' => "The server {$s->name} is not available now. Wait until it reports again."]);
         }
         $recovery->update(['state' => ServerRecovery::RUNNING]);
         $this->startStep($recovery, (string) $recovery->step, (array) $recovery->failed);

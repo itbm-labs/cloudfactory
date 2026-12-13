@@ -208,6 +208,10 @@ class StorageTest extends TestCase
         $this->assertSame('failed', StorageInstance::findOrFail($id)->status);
         // The job that writes the keys of the new storage instance fails too.
         $this->finish($this->keysJob($id)->id, JobState::Failed);
+        // A server that does not answer does not make it again.
+        $server->update(['state' => 'offline']);
+        $this->postJson("/api/v1/storage-instances/{$id}/retry")->assertJsonValidationErrors(['storageInstance' => 'does not answer']);
+        $server->update(['state' => 'healthy']);
 
         $retry = $this->postJson("/api/v1/storage-instances/{$id}/retry")->assertAccepted()->assertJsonPath('storageInstance.status', 'starting');
         $this->finish($retry->json('job.id'));

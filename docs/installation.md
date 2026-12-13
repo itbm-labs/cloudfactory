@@ -956,9 +956,11 @@ Some parts do not come back as they were:
   S3 endpoint of the new storage server. The websites get the new endpoint. Tell the customers
   to change the endpoint in their other S3 clients.
 
-Keep the lost server in the panel until the new servers have backups of all parts. The panel
-removes the password of the repository of the lost server with the server. You cannot remove
-the lost server while its recovery runs or failed.
+Keep the lost server in the panel until the new servers have backups of the websites, the
+databases and the mailboxes. The panel removes the password of the repository of the lost
+server with the server. A lost server that had only storage instances has no backups: remove it
+when the recovery is complete. You cannot remove the lost server while its recovery runs or
+failed.
 
 Only an administrator can recover a server. With an API token, a recovery needs the scope
 `servers:write`.

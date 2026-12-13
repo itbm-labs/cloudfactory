@@ -17,6 +17,8 @@ export interface RecoveryPlan {
   mailCluster: boolean;
   /** The buckets come back with no objects. */
   storageInstances: { id: string; customerId: string; customerName: string | null; buckets: number }[];
+  /** The storage servers that can get the storage instances: healthy, ready, and with no storage instance of the same customers. */
+  storageServers: { id: string; name: string; hostname: string }[];
 }
 
 export interface ServerRecovery {
