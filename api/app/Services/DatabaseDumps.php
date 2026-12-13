@@ -90,6 +90,8 @@ class DatabaseDumps
         $website = $database->website;
 
         return DB::transaction(function () use ($database, $website, $user) {
+            // The job has the customer of the website. A transfer can change it (WebsiteTransfer).
+            WebsiteTransfer::refuseNewCustomer($website, 'database');
             // One export of a database at a time.
             Database::whereKey($database->id)->lockForUpdate()->first();
             if (DatabaseDump::where(['database_id' => $database->id, 'direction' => DatabaseDump::EXPORT, 'status' => DatabaseDump::RUNNING])->exists()) {
@@ -177,6 +179,8 @@ class DatabaseDumps
         $website = $database->website;
 
         return DB::transaction(function () use ($database, $dump, $replace, $website) {
+            // As export().
+            WebsiteTransfer::refuseNewCustomer($website, 'database');
             $row = DatabaseDump::lockForUpdate()->findOrFail($dump->id);
             if ($row->status !== DatabaseDump::UPLOADED) {
                 throw new HttpException(409, match ($row->status) {

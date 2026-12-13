@@ -95,6 +95,8 @@ class DatabaseExtensions
         // different from the list of the panel. The lock stops a second request until the
         // first one has its job.
         return DB::transaction(function () use ($jobs, $website, $database, $extensions) {
+            // The job has the customer of the website. A transfer can change it (WebsiteTransfer).
+            WebsiteTransfer::refuseNewCustomer($website, 'extensions');
             $database = Database::whereKey($database->id)->lockForUpdate()->with('databaseServer.server')->firstOrFail();
             abort_if(self::changing($database), 409, 'A change of the extensions of this database is in progress. Wait until it is complete.');
 

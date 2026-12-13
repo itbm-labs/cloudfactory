@@ -15,6 +15,7 @@ use App\Services\DatabaseNames;
 use App\Services\DatabaseServers;
 use App\Services\DatabaseTools;
 use App\Services\JobDispatcher;
+use App\Services\WebsiteTransfer;
 use App\Services\WordPressObjectCache;
 use App\Validation\Input;
 use Illuminate\Http\JsonResponse;
@@ -74,12 +75,13 @@ class DatabaseUserController extends Controller
         if (DatabaseUser::where(['engine' => $data['engine'], 'name' => $name])->exists()) {
             throw ValidationException::withMessages(['name' => 'This user exists.']);
         }
-        [$grants, $grantServers] = $this->grants($website, $data['engine'], $data['grants'] ?? []);
-        $server = self::serverOfNewUser($website, $data['engine'], $grantServers, $data['databaseServerId'] ?? null);
-
-        // Adversarial review, finding A4-10: the refusal comes before the panel changes its records.
-        DatabaseServers::refuseMoving($server, 'user');
-        $user = DB::transaction(function () use ($website, $data, $name, $grants, $server) {
+        $user = DB::transaction(function () use ($website, $data, $name) {
+            // A transfer of the website can give it a different customer and database servers.
+            WebsiteTransfer::lockCustomerOf($website, 'name');
+            [$grants, $grantServers] = $this->grants($website, $data['engine'], $data['grants'] ?? []);
+            $server = self::serverOfNewUser($website, $data['engine'], $grantServers, $data['databaseServerId'] ?? null);
+            // Adversarial review, finding A4-10: the refusal comes before the panel changes its records.
+            DatabaseServers::refuseMoving($server, 'user');
             $user = $website->databaseUsers()->create(['engine' => $data['engine'], 'name' => $name, 'access' => $data['access'] ?? 'website', 'database_server_id' => $server->id]);
             $user->databases()->attach($grants);
 

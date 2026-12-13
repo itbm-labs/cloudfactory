@@ -18,8 +18,8 @@ use Illuminate\Validation\ValidationException;
 use Tests\TestCase;
 
 /**
- * The customer tree: a reseller, its customers, and the customers below them. The API cannot
- * make a reseller below a reseller yet, so the tests make the tree in the database.
+ * The customer tree: a reseller, its customers, and the customers below them. The tests make the
+ * tree in the database. SubResellerTest makes it with the API.
  */
 class CustomerTreeTest extends TestCase
 {
@@ -258,7 +258,7 @@ class CustomerTreeTest extends TestCase
 
         $this->postJson('/api/v1/websites', ['name' => 'one.example', 'imageId' => $image->id, 'planId' => $this->bottom->plan_id])->assertAccepted();
         $this->postJson('/api/v1/websites', ['name' => 'two.example', 'imageId' => $image->id, 'planId' => $this->bottom->plan_id])
-            ->assertJsonValidationErrors(['name' => 'Your provider has no space for more websites.']);
+            ->assertJsonValidationErrors(['name' => 'Middle has no space for more websites.']);
     }
 
     public function test_a_reseller_below_a_reseller_has_its_own_total(): void
@@ -270,12 +270,12 @@ class CustomerTreeTest extends TestCase
 
         $this->actingWith($this->user(Role::Owner, $this->bottom));
         $this->postJson('/api/v1/websites', ['name' => 'two.example', 'imageId' => $image->id, 'planId' => $this->bottom->plan_id])
-            ->assertJsonValidationErrors(['name' => 'The Middle plan of your provider allows 1 websites in total.']);
+            ->assertJsonValidationErrors(['name' => 'The plan of Middle allows 1 website in total.']);
 
         $this->app['auth']->forgetGuards();
         $this->actingWith($this->user(Role::Reseller, $this->middle));
         $this->postJson('/api/v1/websites', ['name' => 'middle.example', 'imageId' => $image->id, 'planId' => $this->middle->plan_id])
-            ->assertJsonValidationErrors(['name' => 'The Middle plan allows 1 websites in total, for you and your customers.']);
+            ->assertJsonValidationErrors(['name' => 'The Middle plan allows 1 website in total, for you and your customers.']);
     }
 
     public function test_the_other_totals_of_a_reseller_count_the_whole_tree(): void
@@ -292,9 +292,10 @@ class CustomerTreeTest extends TestCase
         $this->assertSame(1, Zones::countFor($this->top));
         $this->assertSame(1, Networks::countFor($this->top));
         foreach ([
-            'Your provider has no space for more database servers.' => fn () => DatabaseServers::checkLimit($bottom),
-            'Your provider has no space for more DNS zones.' => fn () => Zones::checkLimit($bottom),
-            'Your provider has no space for more named networks.' => fn () => Networks::checkLimit($bottom),
+            // No user is signed in, so Bottom reads the message: it knows only its provider.
+            'Middle has no space for more database servers.' => fn () => DatabaseServers::checkLimit($bottom),
+            'Middle has no space for more DNS zones.' => fn () => Zones::checkLimit($bottom),
+            'Middle has no space for more named networks.' => fn () => Networks::checkLimit($bottom),
         ] as $message => $check) {
             try {
                 $check();

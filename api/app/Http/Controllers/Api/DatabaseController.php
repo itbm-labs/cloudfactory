@@ -16,6 +16,7 @@ use App\Services\DatabaseNames;
 use App\Services\DatabaseServers;
 use App\Services\JobDispatcher;
 use App\Services\Plugins\Hooks;
+use App\Services\WebsiteTransfer;
 use App\Services\WordPressObjectCache;
 use App\Validation\Input;
 use Illuminate\Http\JsonResponse;
@@ -120,6 +121,8 @@ class DatabaseController extends Controller
         // Audit finding R6: the count and the new row are in one transaction, with a lock
         // that stops two requests from passing the limit at the same time.
         [$database, $server] = DB::transaction(function () use ($website, $data, $name, $withUser, $serverId, $extensions) {
+            // A transfer of the website can give it a different customer and database servers.
+            WebsiteTransfer::lockCustomerOf($website, 'name');
             // The plan of the database server gives the number of its databases.
             $server = DatabaseServers::checkSpace(DatabaseServers::forDatabase($website, $data['engine'], $serverId)[0]);
             // The panel removes the row when the job fails, so the list is the list of the agent.
