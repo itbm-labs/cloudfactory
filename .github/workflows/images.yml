@@ -72,8 +72,8 @@ jobs:
               { "image": "mail", "context": "images/mail", "file": "images/mail/Containerfile", "args": "", "paths": ["images/mail/"] },
               { "image": "mail-keep", "context": "images/mail-keep", "file": "images/mail-keep/Containerfile", "args": "", "paths": ["images/mail-keep/"] },
               { "image": "webmail", "context": "images/webmail", "file": "images/webmail/Containerfile", "args": "", "paths": ["images/webmail/"] },
-              { "image": "scan", "context": "images/scan", "file": "images/scan/Containerfile", "args": "", "paths": ["images/scan/"] },
-              { "image": "vulnscan", "context": "images/vulnscan", "file": "images/vulnscan/Containerfile", "args": "", "paths": ["images/vulnscan/"] }
+              { "image": "vulnscan", "context": "images/vulnscan", "file": "images/vulnscan/Containerfile", "args": "", "paths": ["images/vulnscan/"] },
+              { "image": "scan", "context": "images/scan", "file": "images/scan/Containerfile", "args": "", "paths": ["images/scan/"] }
             ]
         run: |
           set -eu

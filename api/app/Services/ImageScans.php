@@ -9,12 +9,16 @@ use App\Models\AgentJob;
 use App\Models\Image;
 use App\Models\ImageScan;
 use App\Models\Release;
+use App\Models\Server;
 use App\Models\Setting;
 use App\Models\Website;
 use App\Services\Deploys\ImageBuilds;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Str;
+use RuntimeException;
+use Throwable;
 
 /**
  * The vulnerability scans of the images (docs/image-scans.md). The agent scans an image with
@@ -124,10 +128,34 @@ final class ImageScans
         return self::query($subject)->first();
     }
 
-    /** The record of the scans of the current version of an image, or null. */
-    public static function ofImage(Image $image): ?ImageScan
+    /**
+     * The record of the scans of the current version of an image, or null. A list gives the
+     * records of all its images from ofImages, so that it does not read each record.
+     *
+     * @param  array<string, ImageScan>|null  $scans
+     */
+    public static function ofImage(Image $image, ?array $scans = null): ?ImageScan
     {
-        return $image->custom && $image->digest ? ImageScan::where('image_id', $image->id)->where('digest', $image->digest)->first() : null;
+        if (! $image->custom || ! $image->digest) {
+            return null;
+        }
+
+        return $scans === null
+            ? ImageScan::where('image_id', $image->id)->where('digest', $image->digest)->first()
+            : $scans[$image->id.'@'.$image->digest] ?? null;
+    }
+
+    /**
+     * The records of the scans of a list of images, in one query, for ofImage.
+     *
+     * @param  iterable<Image>  $images
+     * @return array<string, ImageScan>
+     */
+    public static function ofImages(iterable $images): array
+    {
+        $ids = collect($images)->filter(fn (Image $i) => $i->custom && $i->digest)->pluck('id')->all();
+
+        return $ids === [] ? [] : ImageScan::whereIn('image_id', $ids)->get()->keyBy(fn (ImageScan $s) => $s->image_id.'@'.$s->digest)->all();
     }
 
     /** @param  array{image_id: ?string, release_id: ?string, digest: string}  $subject */
@@ -140,19 +168,31 @@ final class ImageScans
 
     /**
      * A website that runs the current version of an image, for a scan now: the oldest website
-     * that is running or stopped, or null.
+     * that is running or stopped, on a server that answers, or null.
      */
     public static function websiteFor(Image $image): ?Website
     {
         return Website::with(['server', 'customer', 'image'])->where('image_id', $image->id)->whereNull('built_image')
             ->whereIn('status', array_map(fn (WebsiteStatus $s) => $s->value, self::SCANNABLE))
             ->orderBy('created_at')->orderBy('id')->get()
-            ->first(fn (Website $w) => $w->server !== null && self::scannable($w) && (self::subject($w)['digest'] ?? null) === $image->digest);
+            ->first(fn (Website $w) => self::serverUp($w) && self::scannable($w) && (self::subject($w)['digest'] ?? null) === $image->digest);
     }
 
     public static function scannable(Website $website): bool
     {
         return in_array($website->status, self::SCANNABLE, true) && ! ($website->customer?->isSuspended() ?? false);
+    }
+
+    /** True when the server of the website answers. A job for a server that is down waits. */
+    public static function serverUp(Website $website): bool
+    {
+        return $website->server !== null && ! in_array($website->server->state, Server::DOWN, true);
+    }
+
+    /** The number of scans that wait or run on a server. */
+    public static function openOn(string $serverId): int
+    {
+        return AgentJob::where('server_id', $serverId)->where('action', AgentAction::ScanImage->value)->whereNull('finished_at')->count();
     }
 
     /**
@@ -164,19 +204,24 @@ final class ImageScans
      */
     public function start(Website $website, array $subject, string $trigger): array
     {
-        $scan = self::find($subject) ?? new ImageScan([
-            'image_id' => $subject['image_id'],
-            'release_id' => $subject['release_id'],
-            'digest' => $subject['digest'],
-        ]);
-        $scan->fill([
+        $values = [
             'customer_id' => $subject['customer_id'],
             'website_id' => $website->id,
             'agent_job_id' => null,
             'trigger' => $trigger,
             'state' => ImageScan::RUNNING,
             'started_at' => now(),
-        ])->save();
+        ];
+        $scan = self::find($subject);
+        if ($scan === null) {
+            try {
+                $scan = ImageScan::create(['image_id' => $subject['image_id'], 'release_id' => $subject['release_id'], 'digest' => $subject['digest']] + $values);
+            } catch (UniqueConstraintViolationException) {
+                // A different request made the record at the same time.
+                $scan = self::find($subject) ?? throw new RuntimeException('The panel cannot find the record of the image scan.');
+            }
+        }
+        $scan->fill($values)->save();
         $job = $this->jobs->dispatch($website->server, AgentAction::ScanImage, [
             'websiteId' => $website->id,
             'unixUser' => $website->unix_user,
@@ -217,7 +262,8 @@ final class ImageScans
     /**
      * The scheduled scans (the command cloudfactory:image-scans): a scan of each version that a
      * website runs and that is due. A version that more websites run gets one scan. A server gets
-     * no more than PER_SERVER scans at a time.
+     * no more than PER_SERVER scans at a time. A server that is down gets no scan: a different
+     * website that runs the same version can get it.
      */
     public function scheduled(Carbon $now): int
     {
@@ -229,7 +275,7 @@ final class ImageScans
             ->where(fn ($q) => $q->whereNotNull('built_image')->orWhereHas('image', fn ($i) => $i->where('custom', true)))
             ->orderBy('created_at')->orderBy('id')
             ->each(function (Website $website) use ($now, &$count, &$seen, &$open) {
-                $subject = self::scannable($website) && $website->server ? self::subject($website) : null;
+                $subject = self::scannable($website) && self::serverUp($website) ? self::subject($website) : null;
                 if ($subject === null) {
                     return;
                 }
@@ -241,7 +287,14 @@ final class ImageScans
                 if (! self::due(self::find($subject), $now)) {
                     return;
                 }
-                $this->start($website, $subject, ImageScan::SCHEDULED);
+                try {
+                    $this->start($website, $subject, ImageScan::SCHEDULED);
+                } catch (Throwable $e) {
+                    // One scan that cannot start does not stop the other scans.
+                    report($e);
+
+                    return;
+                }
                 $open[$website->server_id] = ($open[$website->server_id] ?? 0) + 1;
                 $count++;
             });

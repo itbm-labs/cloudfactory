@@ -2336,7 +2336,10 @@ These items stay open in release 0.1:
   images. The last step of each deploy removes the other built images. A build on a server
   with disk limits makes an image that is smaller than the disk limit of the website. But a
   moved image can be larger, up to 64 GiB. An image from before a change of the plan can be as
-  large as the disk limit of the old plan. A user quota counts these files.
+  large as the disk limit of the old plan. During a vulnerability scan, the archive of the
+  image and the temporary files of the scan are there too. A scan starts only when the disk
+  has free space of 3 times the size of the image. Refer to
+  [image-scans.md](image-scans.md#how-a-scan-works). A user quota counts these files.
 - **Sum of the disk limits.** A user quota and a disk image use only the disk space that
   the website or the database server uses, and the sum of the disk limits can be more than
   the disk of the server. Monitor the free disk space of the server.

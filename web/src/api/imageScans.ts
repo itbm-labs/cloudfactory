@@ -5,7 +5,6 @@
 
 import * as live from "./live";
 import { ApiError } from "./store";
-import type { Job } from "./types";
 
 export type ImageScanSeverity = "critical" | "high" | "medium" | "low" | "negligible" | "unknown";
 
@@ -72,7 +71,8 @@ export const readImageScan = (scanId: string) => call(() => live.request<ImageSc
 
 export const readReleaseScan = (websiteId: string, releaseId: string) => call(() => live.request<ImageScan>("GET", releasePath(websiteId, releaseId)));
 
-type Started = { scan: ImageScan; job: Job };
+/** A scan that started, and its job: store.track follows the job. */
+type Started = { scan: ImageScan; job: live.ApiJob };
 
 /** Scans the current version of a custom image of the administrators now. */
 export const scanImage = (imageId: string) => call(() => live.request<Started>("POST", `/images/${id(imageId)}/scan`));

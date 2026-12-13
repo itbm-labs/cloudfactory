@@ -51,6 +51,7 @@ func imageScanDeps(t *testing.T) (*Deps, *execx.Fake, *recordImages) {
 		t.Fatal(err)
 	}
 	f.Calls = nil
+	f.Rules = append(f.Rules, imageScanSpaceRules("104857600", "1073741824")...)
 	return d, f, store
 }
 
@@ -71,6 +72,21 @@ func writeVulnDatabase(d *Deps) error {
 
 // grypeCommand is the start of the scan command of the website of the tests.
 const grypeCommand = "runuser -u acme_x7k2 -- env XDG_RUNTIME_DIR=/run/user/20001 systemd-run --user "
+
+// savePodman is the start of the command that writes the image to the archive. Podman copies
+// the image to the directory of the scan first.
+func savePodman(d *Deps) string {
+	return "runuser -u acme_x7k2 -- env XDG_RUNTIME_DIR=/run/user/20001 TMPDIR=" + filepath.Join(d.Host.Home("acme_x7k2"), ".cf-vulnscan", "tmp") + " podman "
+}
+
+// imageScanSpaceRules gives the rules of the fake runner for the size of the image and the free
+// disk space.
+func imageScanSpaceRules(size, free string) []execx.Rule {
+	return []execx.Rule{
+		{Prefix: userPodman + "image inspect --format {{.Size}} ", Output: size + "\n"},
+		{Prefix: "runuser -u acme_x7k2 -- df --output=avail -B1 -- ", Output: "    Avail\n" + free + "\n"},
+	}
+}
 
 func imageScanRequest() *agentv1.ScanImageRequest {
 	return &agentv1.ScanImageRequest{JobId: jobID2, WebsiteId: websiteID, UnixUser: "acme_x7k2", Image: "ghcr.io/acme/shop:1.4", ImageDigest: sharedDigest}
@@ -134,7 +150,7 @@ func TestScanImageRunsGrypeWithTheRightsOfTheWebsite(t *testing.T) {
 	}
 	// The website user writes the image from its own storage to the archive.
 	files := filepath.Join(d.Host.Home("acme_x7k2"), ".cf-vulnscan")
-	save := userPodman + "save --quiet --format oci-archive --output " + filepath.Join(files, "image.tar") + " ghcr.io/acme/shop:1.4@" + sharedDigest
+	save := savePodman(d) + "save --quiet --format oci-archive --output " + filepath.Join(files, "image.tar") + " ghcr.io/acme/shop:1.4@" + sharedDigest
 	if !f.Called(userPodman+"image exists ghcr.io/acme/shop:1.4@"+sharedDigest) || !f.Called(save) {
 		t.Errorf("calls = %v", f.Calls)
 	}
@@ -183,7 +199,7 @@ func TestScanImageOfABuiltImageReadsTheStorageOfTheUser(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The rule of the scan comes before the rule of the build, which has the same start.
-	f.Rules = append([]execx.Rule{{Prefix: grypeCommand, Output: grypeOutput(t)}}, f.Rules...)
+	f.Rules = append(append([]execx.Rule{{Prefix: grypeCommand, Output: grypeOutput(t)}}, imageScanSpaceRules("104857600", "1073741824")...), f.Rules...)
 	req := imageScanRequest()
 	req.Image, req.ImageDigest = builtImageRef(releaseID), ""
 	job, err := d.ScanImageForVulnerabilities(req)
@@ -191,7 +207,7 @@ func TestScanImageOfABuiltImageReadsTheStorageOfTheUser(t *testing.T) {
 		t.Fatal(err)
 	}
 	files := filepath.Join(d.Host.Home("acme_x7k2"), ".cf-vulnscan")
-	if !f.Called(userPodman + ownStorageOpt + "save --quiet --format oci-archive --output " + filepath.Join(files, "image.tar") + " " + builtImageRef(releaseID)) {
+	if !f.Called(savePodman(d) + ownStorageOpt + "save --quiet --format oci-archive --output " + filepath.Join(files, "image.tar") + " " + builtImageRef(releaseID)) {
 		t.Errorf("calls = %v", f.Calls)
 	}
 	if got := job.Result()["image"]; got != builtImageRef(releaseID) {
@@ -215,11 +231,34 @@ func TestScanImageNeedsADatabase(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.Rules = append(f.Rules, execx.Rule{Prefix: grypeCommand, Output: grypeOutput(t)})
+	f.Calls = nil
 	if err := run(t)(d.ScanImageForVulnerabilities(imageScanRequest())); err != nil {
 		t.Fatal(err)
 	}
 	if !f.Called(grypeCommand) {
 		t.Errorf("calls = %v", f.Calls)
+	}
+	// The update failed a short time ago: the scan uses the database of the server, and does
+	// not try the update again.
+	if f.Called("systemctl --user --machine=cf-vulnscan@ start cf-vulnscan-update.service") {
+		t.Errorf("the scan tried the update again soon after a failed update: %v", f.Calls)
+	}
+}
+
+// A scan must not fill the disk of the website: it needs three times the size of the image free.
+func TestScanImageNeedsFreeDiskSpace(t *testing.T) {
+	d, f, _ := imageScanDeps(t)
+	f.Rules = append(append([]execx.Rule{grypeDatabase(d)}, imageScanSpaceRules("1073741824", "2147483648")...), f.Rules...)
+	err := run(t)(d.ScanImageForVulnerabilities(imageScanRequest()))
+	if err == nil || !strings.Contains(err.Error(), "needs 3072 MiB of free disk space") || !strings.Contains(err.Error(), "only 2048 MiB are free") {
+		t.Fatalf("err = %v", err)
+	}
+	if f.Called(savePodman(d)) || f.Called(grypeCommand) {
+		t.Errorf("the scan ran with no free disk space: %v", f.Calls)
+	}
+	files := filepath.Join(d.Host.Home("acme_x7k2"), ".cf-vulnscan")
+	if last := f.Calls[len(f.Calls)-1]; last != "runuser -u acme_x7k2 -- rm -rf -- "+files {
+		t.Errorf("last call = %q", last)
 	}
 }
 
@@ -231,7 +270,7 @@ func TestScanImageFailsWhenTheUserDoesNotHaveTheImage(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "does not have the image") {
 		t.Fatalf("err = %v", err)
 	}
-	if f.Called(userPodman+"save") || f.Called(userPodman+"pull") || f.Called(grypeCommand) {
+	if f.Called(savePodman(d)) || f.Called(userPodman+"pull") || f.Called(grypeCommand) {
 		t.Errorf("calls = %v", f.Calls)
 	}
 }

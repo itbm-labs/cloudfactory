@@ -76,10 +76,14 @@ describe("the vulnerability scans of the images", () => {
 
   it("shows the scans of the container images of a customer", async () => {
     const shop = containerImage("Shop API");
+    let reads = 0;
     const api = await open("owner", "/container-images", (a) => {
       // A website runs the image: the page can scan it.
-      a.change<{ data: ContainerImage[] }>("/container-images", (body) => { body.data.find((i) => i.id === shop.id)!.websites = 1; });
-      a.on(`POST /container-images/${shop.id}/scan`, () => [202, { scan: { ...scanOf("owner", shop.imageScan!.id), state: "running" }, job: apiJob({ action: "ScanImage", state: "queued" }) }]);
+      const list = structuredClone(fixture<{ data: ContainerImage[] }>("owner", "GET /container-images").body);
+      list.data.find((i) => i.id === shop.id)!.websites = 1;
+      a.on("GET /container-images", () => { reads++; return list; });
+      // The job is complete at once: the page reads the list again for the result.
+      a.on(`POST /container-images/${shop.id}/scan`, () => [202, { scan: { ...scanOf("owner", shop.imageScan!.id), state: "running" }, job: apiJob({ action: "ScanImage" }) }]);
     });
     const cells = await row("Shop API");
     expect(cells.textContent).toContain("7 vulnerabilities");
@@ -88,8 +92,11 @@ describe("the vulnerability scans of the images", () => {
     // No website runs "Product docs", so there is no "Scan now".
     expect(within(await row("Product docs")).queryByRole("button", { name: /^Scan now/ })).toBeNull();
 
+    const before = reads;
     fireEvent.click(within(cells).getByRole("button", { name: /^Scan now/ }));
     await waitFor(() => expect(api.changes).toContainEqual({ method: "POST", path: `/container-images/${shop.id}/scan`, body: undefined }));
+    // One read when the scan starts, and one when its job is complete.
+    await waitFor(() => expect(reads).toBeGreaterThanOrEqual(before + 2));
 
     fireEvent.click(within(await row("Product docs")).getByRole("button", { name: /^Details/ }));
     const dialog = await screen.findByRole("dialog", { name: "Vulnerabilities of Product docs" });
@@ -107,7 +114,7 @@ describe("the vulnerability scans of the images", () => {
       id: "01release", branch: "main", commit: "0123456789abcdef", message: "Add the basket", state: "ready", live: true, trigger: "manual", migration: false,
       healthError: null, durationSeconds: 42, imageId: scan.digest, imageScan: scan, error: null, jobId: null, createdAt: "2026-11-29T10:00:00Z",
     };
-    const deploy: Deploy = { source: null, releases: [release], canBuildImage: true };
+    const deploy: Deploy = { source: null, releases: [release], canBuildImage: true, imageScansEnabled: true };
     const api = await open("owner", `/websites/${id}/deploys`, (a) => {
       a.on(`GET /websites/${id}/deploy`, () => deploy);
       a.on(`GET /websites/${id}/deploy/releases/01release/scan`, () => scan);
@@ -126,5 +133,19 @@ describe("the vulnerability scans of the images", () => {
 
     fireEvent.click(within(cells).getByRole("button", { name: /^Scan now/ }));
     await waitFor(() => expect(api.changes).toContainEqual({ method: "POST", path: `/websites/${id}/deploy/releases/01release/scan`, body: undefined }));
+  });
+
+  it("shows no \"Scan now\" for a container image when the scans are off", async () => {
+    const shop = containerImage("Shop API");
+    await open("owner", "/container-images", (a) => {
+      a.change<{ data: ContainerImage[]; imageScansEnabled: boolean }>("/container-images", (body) => {
+        body.data.find((i) => i.id === shop.id)!.websites = 1;
+        body.imageScansEnabled = false;
+      });
+    });
+    const cells = await row("Shop API");
+    expect(cells.textContent).toContain("7 vulnerabilities");
+    expect(within(cells).getByRole("button", { name: /^Details/ })).toBeTruthy();
+    expect(within(cells).queryByRole("button", { name: /^Scan now/ })).toBeNull();
   });
 });

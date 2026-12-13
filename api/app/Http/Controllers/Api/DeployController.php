@@ -521,6 +521,8 @@ class DeployController extends Controller
             'releases' => $website->releases()->with('imageScan')->limit(20)->get()->map(fn (Release $r) => self::release($request, $r))->all(),
             // True when the website can build its image from a Dockerfile.
             'canBuildImage' => ImageBuilds::allowed($website),
+            // True when the panel scans the images: the tab shows "Scan now" (ImageScans).
+            'imageScansEnabled' => ImageScans::enabled(),
         ];
     }
 

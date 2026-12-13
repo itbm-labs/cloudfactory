@@ -166,8 +166,9 @@ export function ImageScanDialog({ title, load, onClose }: { title: string; load:
                 <table>
                   <thead><tr><th scope="col">Vulnerability</th><th scope="col">Severity</th><th scope="col">Package</th><th scope="col">Fixed in</th></tr></thead>
                   <tbody>
-                    {shown.map((f) => (
-                      <tr key={`${f.id} ${f.package} ${f.path ?? ""}`}>
+                    {/* The panel can cut two findings to the same texts: the index keeps each key unique. */}
+                    {shown.map((f, i) => (
+                      <tr key={`${i} ${f.id} ${f.package} ${f.version} ${f.path ?? ""}`}>
                         <td>
                           {f.url ? <a href={f.url} target="_blank" rel="noreferrer noopener"><code>{f.id}</code></a> : <code>{f.id}</code>}
                           {f.exploited && <span className="cell-sub text-danger">Known exploited</span>}

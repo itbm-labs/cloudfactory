@@ -10,6 +10,7 @@ use App\Http\Resources\JobResource;
 use App\Models\AgentJob;
 use App\Models\Customer;
 use App\Models\Image;
+use App\Models\ImageScan;
 use App\Models\User;
 use App\Models\Website;
 use App\Plans\PlanFeatures;
@@ -50,11 +51,14 @@ class ContainerImageController extends Controller
         $images = $this->visible($request)->with('customer')->withCount('websites')
             ->when($request->query('customerId'), fn ($q, $id) => $q->where('customer_id', $id))
             ->orderBy('name')->orderBy('id')->get();
+        $scans = ImageScans::ofImages($images);
 
         return response()->json([
-            'data' => $images->map(fn (Image $i) => self::present($i)),
+            'data' => $images->map(fn (Image $i) => self::present($i, $scans)),
             // The page shows the form only when the plan permits new images.
             'canAdd' => self::canAdd($request->user()),
+            // The page shows "Scan now" only when the panel scans the images.
+            'imageScansEnabled' => ImageScans::enabled(),
         ]);
     }
 
@@ -261,7 +265,8 @@ class ContainerImageController extends Controller
         }
     }
 
-    public static function present(Image $i): array
+    /** @param  array<string, ImageScan>|null  $scans  the scans of a list (ImageScans::ofImages) */
+    public static function present(Image $i, ?array $scans = null): array
     {
         return [
             'id' => $i->id,
@@ -278,7 +283,7 @@ class ContainerImageController extends Controller
             'checkedAt' => $i->checked_at?->toIso8601String(),
             'websites' => $i->websites_count ?? $i->websites()->count(),
             // The last vulnerability scan of the current version (ImageScans).
-            'imageScan' => ImageScans::summary(ImageScans::ofImage($i)),
+            'imageScan' => ImageScans::summary(ImageScans::ofImage($i, $scans)),
         ];
     }
 }

@@ -1932,6 +1932,8 @@ export interface Deploy {
   releases: Release[];
   /** True when the website can build its image from a Dockerfile: it runs a container image, and its plan permits it. */
   canBuildImage?: boolean;
+  /** True when the panel scans the images for vulnerabilities (docs/image-scans.md). */
+  imageScansEnabled?: boolean;
 }
 
 /** The pull request of a preview website. The panel removes the preview when the pull request closes. */

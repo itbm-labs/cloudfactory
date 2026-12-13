@@ -9,6 +9,7 @@ use App\Models\AgentJob;
 use App\Models\Customer;
 use App\Models\Image;
 use App\Models\ImageScan;
+use App\Models\NotificationDelivery;
 use App\Models\Release;
 use App\Models\Server;
 use App\Models\Setting;
@@ -115,6 +116,12 @@ class ImageScanTest extends TestCase
         $this->getJson('/api/v1/images')->assertOk()->assertJsonPath('data.0.imageScan.id', $scan['id'])
             ->assertJsonPath('data.0.imageScan.total', 4)->assertJsonPath('data.0.imageScan.state', 'done');
 
+        // A token for the images only reads the scans of the images of the administrators.
+        $this->app['auth']->forgetGuards();
+        $token = $this->user()->createToken('Images', ['images:read'], now()->addDay())->plainTextToken;
+        $this->withToken($token)->getJson("/api/v1/image-scans/{$scan['id']}")->assertOk();
+        $this->app['auth']->forgetGuards();
+
         // The customer of the website does not see the scans of the images of the administrators.
         $this->actingWith($this->user(Role::Owner, $this->customer));
         $this->getJson("/api/v1/image-scans/{$scan['id']}")->assertNotFound();
@@ -159,7 +166,7 @@ class ImageScanTest extends TestCase
         app(JobOutcome::class)->finish($job, JobState::Succeeded, null, self::RESULT);
         $this->getJson("/api/v1/container-images/{$image->id}")->assertOk()->assertJsonPath('imageScan.id', $id)
             ->assertJsonPath('imageScan.counts.critical', 2);
-        $this->getJson('/api/v1/container-images')->assertOk()->assertJsonPath('data.0.imageScan.exploited', 1);
+        $this->getJson('/api/v1/container-images')->assertOk()->assertJsonPath('data.0.imageScan.exploited', 1)->assertJsonPath('imageScansEnabled', true);
 
         // A failed scan keeps the result of the scan before it.
         $this->postJson("/api/v1/container-images/{$image->id}/scan")->assertAccepted()->assertJsonPath('scan.id', $id);
@@ -169,6 +176,8 @@ class ImageScanTest extends TestCase
         $this->assertSame(['failed', 4], [$scan['state'], $scan['total']]);
         $this->assertStringStartsWith('the website does not have the image', $scan['error']);
         $this->assertCount(3, $scan['findings']);
+        // The page of the image shows the failed scan, and the schedule starts it again: no email.
+        $this->assertSame(0, NotificationDelivery::where('event', 'job.failed')->count());
 
         // A different customer does not see the scan or the image.
         $this->actingWith($this->user(Role::Owner, $this->customer(null, ['name' => 'Other', 'email' => 'it@other.example'])));
@@ -216,6 +225,8 @@ class ImageScanTest extends TestCase
         $releases = collect($this->getJson("/api/v1/websites/{$website->id}/deploy")->assertOk()->json('releases'))->keyBy('id');
         $this->assertSame(4, $releases[$release->id]['imageScan']['total']);
         $this->assertNull($releases[$plain->id]['imageScan']);
+        Setting::put(ImageScans::SETTING, ['enabled' => false]);
+        $this->getJson("/api/v1/websites/{$website->id}/deploy")->assertOk()->assertJsonPath('imageScansEnabled', false);
     }
 
     public function test_the_schedule_scans_each_version_that_a_website_runs(): void
@@ -267,8 +278,31 @@ class ImageScanTest extends TestCase
         }
         $this->artisan('cloudfactory:image-scans')->expectsOutput('Started '.ImageScans::PER_SERVER.' image scans. Removed 0 old scans.')->assertSuccessful();
         $this->artisan('cloudfactory:image-scans')->expectsOutput('Started 0 image scans. Removed 0 old scans.')->assertSuccessful();
+        // "Scan now" has the same limit.
+        $waiting = Image::where('name', 'Image '.(ImageScans::PER_SERVER + 1))->sole();
+        $this->actingWith($this->user());
+        $this->postJson("/api/v1/images/{$waiting->id}/scan")->assertConflict()
+            ->assertJsonPath('message', 'The server has '.ImageScans::PER_SERVER.' image scans that wait or run. Wait until a scan is complete.');
         AgentJob::where('action', 'ScanImage')->get()->each(fn (AgentJob $j) => app(JobOutcome::class)->finish($j, JobState::Succeeded, null, self::RESULT));
         $this->artisan('cloudfactory:image-scans')->expectsOutput('Started 2 image scans. Removed 0 old scans.')->assertSuccessful();
+    }
+
+    public function test_a_server_that_is_down_gets_no_scan(): void
+    {
+        $image = $this->customImage();
+        $this->site($image);
+        $this->server->update(['state' => 'offline']);
+
+        $this->artisan('cloudfactory:image-scans')->expectsOutput('Started 0 image scans. Removed 0 old scans.')->assertSuccessful();
+        $this->assertNull(ImageScans::websiteFor($image));
+        $this->actingWith($this->user());
+        $this->postJson("/api/v1/images/{$image->id}/scan")->assertConflict();
+
+        // A website on a different server runs the same version.
+        $other = $this->server(['certificate_pem' => 'test', 'certificate_fingerprint' => str_repeat('cd', 32)]);
+        $website = $this->website($this->customer, $other, $image, 'two.example');
+        $this->artisan('cloudfactory:image-scans')->expectsOutput('Started 1 image scans. Removed 0 old scans.')->assertSuccessful();
+        $this->assertSame($website->id, ImageScan::sole()->website_id);
     }
 
     public function test_the_panel_removes_the_old_scans_of_versions_that_no_website_runs(): void

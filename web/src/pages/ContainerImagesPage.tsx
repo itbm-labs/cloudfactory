@@ -4,7 +4,7 @@ import { addContainerImage, changeContainerImage, listContainerImages, removeCon
 import { useAction, useLoad, useStore } from "../api/hooks";
 import { readImageScan, scanContainerImage } from "../api/imageScans";
 import { contextCustomers, inContext } from "../api/selectors";
-import { joinCommand, splitCommand } from "../api/store";
+import { joinCommand, splitCommand, track } from "../api/store";
 import { Topbar } from "../components/Layout";
 import { Card, Field, FormError, Modal, PageHeader, RowMenu, Status, TableWrap } from "../components/ui";
 import { ImageScanCell } from "../features/ImageScans";
@@ -28,6 +28,7 @@ export function ContainerImagesPage() {
   const pull = useAction(changeContainerImage);
   const remove = useAction(removeContainerImage);
   const canAdd = list.data?.canAdd ?? false;
+  const scansOn = list.data?.imageScansEnabled ?? false;
   // The card shows one error. An old error of a different action does not hide a new one.
   const clearErrors = () => {
     pull.clear();
@@ -101,7 +102,12 @@ export function ContainerImagesPage() {
                       <td>{i.websites}</td>
                       <td>
                         {/* A scan needs a website that runs the current version of the image. */}
-                        <ImageScanCell name={i.name} summary={i.imageScan} load={readImageScan} scan={i.websites > 0 ? async () => { await scanContainerImage(i.id); list.reload(); } : null} />
+                        <ImageScanCell
+                          name={i.name}
+                          summary={i.imageScan}
+                          load={readImageScan}
+                          scan={scansOn && i.websites > 0 ? async () => { const r = await scanContainerImage(i.id); list.reload(); void track(r.job).then(list.reload); } : null}
+                        />
                       </td>
                       <td className="cell-actions">
                         {/* Without the plan switch, the user can change only the name of an image, or remove it. The API refuses the other changes. */}

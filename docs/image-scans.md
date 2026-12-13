@@ -31,9 +31,17 @@ vulnerability is known to be exploited when it is in the
 of CISA. The list has the 500 most severe vulnerabilities: the most severe first, then the
 known exploited, and then the vulnerabilities with a fixed version.
 
-To fix a vulnerability, update the base image or the package in the image. Then use the new
-version: for a container image, push the new version and select **Get the latest digest**. For
-a built image, deploy again.
+To fix a vulnerability in a container image:
+
+1. Update the base image or the package in the image.
+2. Push the new version of the image to the registry.
+3. On the page **Container images**, select **Get the latest digest**.
+
+To fix a vulnerability in a built image:
+
+1. Update the base image or the package in the Dockerfile.
+2. Push the change to the branch.
+3. Deploy the website again.
 
 ## When the panel scans an image
 
@@ -45,26 +53,33 @@ image, or the image of one release.
   vulnerabilities each day. A failed scan starts again after 1 day.
 - When more websites run the same version, the panel scans it one time.
 - A server does at most one scan at a time. The panel sends at most 3 scans to a server at a
-  time.
-- The panel does not scan the version of a website that is not running or stopped, or of a
-  website of a suspended customer.
-- **Scan now** scans the current version at once. The API has these routes:
+  time. **Scan now** has the same limit.
+- The panel does not scan the version of a website that is not running or stopped, of a
+  website of a suspended customer, or of a website on a server that is offline or lost.
+- **Scan now** on the page of an image scans the current version of the image at once. On the
+  **Deploys** tab, **Scan now** scans the image of that release. Each release that has a built
+  image keeps its image on the server, so you can also scan the image of a release that is not
+  live. The API has these routes:
   - `POST /v1/images/{id}/scan` for a custom image (administrators only).
   - `POST /v1/container-images/{id}/scan` for a container image.
   - `POST /v1/websites/{websiteId}/deploy/releases/{releaseId}/scan` for a built image.
 - The CLI has `cf images scan`, `cf images vulnerabilities`, `cf container-images scan` and
   `cf container-images vulnerabilities`.
 
-A scan needs a website that runs the version, because the server scans the copy of the image
-that the website pulled. Thus a scan needs no sign-in to a registry. An image that no website
-runs has no **Scan now**.
+A scan of a custom image or of a container image needs a website that runs the current
+version, because the server scans the copy of the image that the website pulled. Thus a scan
+needs no sign-in to a registry. An image that no website runs has no **Scan now**. A scan of a
+built image uses the copy of the image of the release, in the storage of the website user.
 
 ## Turn the scans off
 
-An administrator can turn the scans off. Open **Images and updates**, and clear **Scan the
-images for vulnerabilities**. You can also use `PUT /v1/image-scans/settings` with
-`{"enabled": false}`. The panel then starts no scans, and the results of the earlier scans
-stay.
+An administrator can turn the scans off:
+
+1. Open **Images and updates**.
+2. Clear **Scan the images for vulnerabilities**.
+
+You can also use `PUT /v1/image-scans/settings` with `{"enabled": false}`. The panel then
+starts no scans, and the pages show no **Scan now**. The results of the earlier scans stay.
 
 ## How a scan works
 
@@ -79,9 +94,13 @@ stay.
 1. The service user `cf-vulnscan` keeps the vulnerability database of the server in
    `/var/lib/cf-vulnscan/db`. Before a scan, the unit `cf-vulnscan-update.service` updates
    the database, at most one time in 12 hours. Anchore makes a new database each day. When
-   the update fails and the server has a database, the scan uses that database.
+   the update fails and the server has a database, the scan uses that database. The next
+   update is then after 1 hour.
 2. The website user writes the image to an OCI archive in the directory `.cf-vulnscan` of its
-   home directory. The archive uses the disk of the website.
+   home directory. Podman and Grype also keep their temporary files in that directory. Before
+   the archive, the agent makes sure that the disk of the home directory has free space of 3
+   times the size of the image. If not, the scan fails. A user quota counts these files. A
+   disk image does not limit the home directory.
 3. The website user starts the image `vulnscan` in gVisor, with no network. Grype reads the
    archive and the database. The database is read-only.
 4. The agent removes the archive when the scan ends.
@@ -105,7 +124,7 @@ scans of the images of the customer.
   the distribution or the GitHub advisory database. Some sources give no severity: the scan
   shows "unknown".
 - The panel does not stop a deploy or an update because of a vulnerability. The panel sends no
-  email about a scan.
+  email about a scan, also when a scan fails.
 - An image that no website runs has no scan.
 - The scan of a custom image of an administrator runs on the website of a customer. The job of
   the scan is a job of that website, so its owner sees the job in the list of jobs. The job has
@@ -113,6 +132,6 @@ scans of the images of the customer.
 
 Not tested on a real server: the update of the database by the unit `cf-vulnscan-update` as
 the user `cf-vulnscan`, the scanner image in the shared image store, the archive of a real
-image of a customer and of a built image with `podman save`, and the scan with `systemd-run`
-and its limits. A test scan in gVisor with the same arguments, as a different user and with a
+image of a customer and of a built image with `podman save`, the check of the free disk space,
+and the scan with `systemd-run` and its limits. A test scan in gVisor with the same arguments, as a different user and with a
 read-only database, gave a correct result.

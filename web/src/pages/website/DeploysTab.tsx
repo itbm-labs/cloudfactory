@@ -4,7 +4,7 @@ import { readGitHubInstallations } from "../../api/github";
 import { useAction, useLoad, useStore } from "../../api/hooks";
 import { readReleaseScan, scanRelease } from "../../api/imageScans";
 import { setDeploySecretRefs, type SecretRefInput } from "../../api/secrets";
-import { activateRelease, newWebhook, readDeploy, removeDeploySecret, removeGitSource, setDeploySecret, setGitSource, startDeploy } from "../../api/store";
+import { activateRelease, newWebhook, readDeploy, removeDeploySecret, removeGitSource, setDeploySecret, setGitSource, startDeploy, track } from "../../api/store";
 import type { GitSourceInput } from "../../api/store";
 import type { BuildMode, DeployTrigger, GitSource, Release, Website } from "../../api/types";
 import { Card, ConfirmButton, Field, FormError, JobRow, Status, TableWrap } from "../../components/ui";
@@ -534,7 +534,11 @@ export function DeploysTab({ website }: { website: Website }) {
                               name={r.commit ? r.commit.slice(0, 7) : "this release"}
                               summary={r.imageScan}
                               load={() => readReleaseScan(id, r.id)}
-                              scan={website.status === "failed" ? null : async () => { await scanRelease(id, r.id); deploy.reload(); }}
+                              scan={website.status === "failed" || !deploy.data?.imageScansEnabled ? null : async () => {
+                                const started = await scanRelease(id, r.id);
+                                deploy.reload();
+                                void track(started.job).then(deploy.reload);
+                              }}
                             />
                           </div>
                         )}

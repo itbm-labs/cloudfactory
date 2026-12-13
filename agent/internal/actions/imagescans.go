@@ -22,6 +22,7 @@ import (
 	"github.com/itbm/cloudfactory/agent/internal/host"
 	"github.com/itbm/cloudfactory/agent/internal/jobs"
 	"github.com/itbm/cloudfactory/agent/internal/quadlet"
+	"github.com/itbm/cloudfactory/agent/internal/safefs"
 	"github.com/itbm/cloudfactory/agent/internal/sitelogs"
 	"github.com/itbm/cloudfactory/agent/internal/validate"
 )
@@ -54,20 +55,27 @@ const (
 	// vulnDatabaseUpdateGap is the shortest time between two updates of the database. Anchore
 	// builds a new database each day.
 	vulnDatabaseUpdateGap = 12 * time.Hour
+	// vulnDatabaseRetryGap is the shortest time between a failed update and the next update,
+	// when the server has a database.
+	vulnDatabaseRetryGap = time.Hour
 	// imageScanMount is the directory of the archive in the scan container.
 	imageScanMount = "/scan"
 	// imageScanArchive is the OCI archive of the image, in imageScanFiles.
 	imageScanArchive = "image.tar"
+	// imageScanSpace is the free disk space that a scan needs, for each byte of the image.
+	// Podman copies the image to its temporary directory, then writes the archive. Grype
+	// unpacks the archive to its temporary directory. All are in imageScanFiles.
+	imageScanSpace = 3
 	// vulnScanTemplate is the output template of Grype in the scanner image: one JSON object
 	// on each line (images/vulnscan/result.tmpl).
 	vulnScanTemplate = "/etc/cf-vulnscan/result.tmpl"
 )
 
-// vulnDatabaseUpdates has the time of the last update of each database directory.
+// vulnDatabaseUpdates has the earliest time of the next update of each database directory.
 var vulnDatabaseUpdates = struct {
 	sync.Mutex
-	at map[string]time.Time
-}{at: map[string]time.Time{}}
+	next map[string]time.Time
+}{next: map[string]time.Time{}}
 
 func (d *Deps) vulnScanHome() string {
 	if d.VulnScanHome != "" {
@@ -114,20 +122,21 @@ func (d *Deps) prepareVulnScan(ctx context.Context) (changed bool, err error) {
 	if err != nil {
 		return false, err
 	}
+	// cf-vulnscan owns the home directory. Root does not follow a link that cf-vulnscan made:
+	// safefs opens each part of the path with no link, and changes the open directory.
+	base, err := safefs.Open(home)
+	if err != nil {
+		return false, err
+	}
+	defer base.Close()
+	name := filepath.Base(d.vulnDatabaseDir())
+	if err := base.MkdirAll(name, 0o755, uid, gid); err != nil {
+		return false, err
+	}
+	if err := base.SetDir(name, 0o755, uid, gid); err != nil {
+		return false, err
+	}
 	dir := d.vulnDatabaseDir()
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return false, err
-	}
-	// cf-vulnscan owns the home directory. Root does not follow a link that cf-vulnscan made.
-	if info, err := os.Lstat(dir); err != nil || !info.IsDir() {
-		return false, fmt.Errorf("%s is not a directory", dir)
-	}
-	if err := os.Chmod(dir, 0o755); err != nil {
-		return false, err
-	}
-	if err := os.Lchown(dir, uid, gid); err != nil {
-		return false, err
-	}
 	if err := d.Images.EnsureService(ctx, d.VulnScanImage); err != nil {
 		return false, err
 	}
@@ -148,7 +157,8 @@ func (d *Deps) haveVulnDatabase() bool {
 }
 
 // updateVulnDatabase prepares the scanner and updates the database, at most one time in
-// vulnDatabaseUpdateGap. When the update fails and the server has a database, the scan uses it.
+// vulnDatabaseUpdateGap. When the update fails and the server has a database, the scan uses it,
+// and the next update is after vulnDatabaseRetryGap.
 func (d *Deps) updateVulnDatabase(ctx context.Context) error {
 	changed, err := d.prepareVulnScan(ctx)
 	if err != nil {
@@ -166,19 +176,21 @@ func (d *Deps) updateVulnDatabase(ctx context.Context) error {
 	}
 	dir := d.vulnDatabaseDir()
 	vulnDatabaseUpdates.Lock()
-	last := vulnDatabaseUpdates.at[dir]
+	next := vulnDatabaseUpdates.next[dir]
 	vulnDatabaseUpdates.Unlock()
-	if !last.IsZero() && time.Since(last) < vulnDatabaseUpdateGap && d.haveVulnDatabase() {
+	if time.Now().Before(next) && d.haveVulnDatabase() {
 		return nil
 	}
 	// The unit is of the type oneshot: "start" ends when the update ends. Grype downloads the
 	// database only when Anchore has a newer one.
 	_, err = d.Host.Systemctl(ctx, host.VulnScanUser, "start", vulnScanService)
-	if err == nil {
-		vulnDatabaseUpdates.Lock()
-		vulnDatabaseUpdates.at[dir] = time.Now()
-		vulnDatabaseUpdates.Unlock()
+	gap := vulnDatabaseUpdateGap
+	if err != nil {
+		gap = vulnDatabaseRetryGap
 	}
+	vulnDatabaseUpdates.Lock()
+	vulnDatabaseUpdates.next[dir] = time.Now().Add(gap)
+	vulnDatabaseUpdates.Unlock()
 	if err != nil && d.haveVulnDatabase() {
 		slog.Warn("the update of the vulnerability database failed; the scan uses the database of the server", "err", err)
 		return nil
@@ -409,8 +421,15 @@ func (d *Deps) scanImage(ctx context.Context, w *agentv1.Website, ref string) (I
 			slog.Warn("remove the files of an image scan", "website", w.GetId(), "err", err)
 		}
 	}()
-	// The image is in the storage of the user only (ownStorage), as each custom image.
-	if _, err := d.Host.Podman(ctx, user, ownStorage(d.Images != nil, "save", "--quiet", "--format", "oci-archive", "--output", filepath.Join(dir, imageScanArchive), ref)...); err != nil {
+	if err := d.checkImageScanSpace(ctx, user, ref, dir); err != nil {
+		return ImageScanResult{}, err
+	}
+	// The image is in the storage of the user only (ownStorage), as each custom image. Podman
+	// copies the image to TMPDIR before it writes the archive. The default is /var/tmp, which
+	// is not on the disk image of a website.
+	save := []string{"env", "XDG_RUNTIME_DIR=/run/user/" + strconv.Itoa(uid), "TMPDIR=" + filepath.Join(dir, "tmp"), "podman"}
+	save = append(save, ownStorage(d.Images != nil, "save", "--quiet", "--format", "oci-archive", "--output", filepath.Join(dir, imageScanArchive), ref)...)
+	if _, err := d.asUser(ctx, user, "", save...); err != nil {
 		return ImageScanResult{}, fmt.Errorf("write the image to an archive: %w", err)
 	}
 	ctx, cancel := context.WithTimeout(ctx, imageScanTimeLimit+time.Minute)
@@ -421,6 +440,35 @@ func (d *Deps) scanImage(ctx context.Context, w *agentv1.Website, ref string) (I
 		return ImageScanResult{}, commandError("the scan failed", err)
 	}
 	return parseGrype(out, cut)
+}
+
+// checkImageScanSpace checks that the disk of the directory of the scan has imageScanSpace times
+// the size of the image free. A scan must not fill the disk of a website.
+func (d *Deps) checkImageScanSpace(ctx context.Context, user, ref, dir string) error {
+	out, err := d.Host.Podman(ctx, user, "image", "inspect", "--format", "{{.Size}}", ref)
+	if err != nil {
+		return fmt.Errorf("read the size of the image: %w", err)
+	}
+	size, err := strconv.ParseInt(strings.TrimSpace(out), 10, 64)
+	if err != nil || size <= 0 {
+		return errors.New("the server cannot read the size of the image")
+	}
+	out, err = d.asUser(ctx, user, "", "df", "--output=avail", "-B1", "--", dir)
+	if err != nil {
+		return fmt.Errorf("read the free disk space: %w", err)
+	}
+	fields := strings.Fields(out)
+	if len(fields) == 0 {
+		return errors.New("the server cannot read the free disk space")
+	}
+	free, err := strconv.ParseInt(fields[len(fields)-1], 10, 64)
+	if err != nil {
+		return errors.New("the server cannot read the free disk space")
+	}
+	if need := size * imageScanSpace; free < need {
+		return fmt.Errorf("the scan needs %d MiB of free disk space in the home directory of the website, and only %d MiB are free", need>>20, free>>20)
+	}
+	return nil
 }
 
 // checkScanImage checks the image of a scan: an image with its tag and a digest, or a built

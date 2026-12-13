@@ -11,8 +11,12 @@ Route::middleware(['signed-in', 'admin', 'scope:images'])->group(function () {
     Route::post('images/{id}/scan', [ImageScanController::class, 'scanImage'])->middleware('throttle:10,1,post-images-x-scan');
 });
 
-Route::middleware(['signed-in', 'scope:websites'])->group(function () {
+// The result of a scan of an image of an administrator, of a customer or of a release.
+Route::middleware(['signed-in', 'scope:websites,images'])->group(function () {
     Route::get('image-scans/{id}', [ImageScanController::class, 'show']);
+});
+
+Route::middleware(['signed-in', 'scope:websites'])->group(function () {
     Route::post('container-images/{id}/scan', [ImageScanController::class, 'scanContainerImage'])->middleware('throttle:10,1,post-container-images-x-scan');
     Route::get('websites/{websiteId}/deploy/releases/{releaseId}/scan', [ImageScanController::class, 'release']);
     Route::post('websites/{websiteId}/deploy/releases/{releaseId}/scan', [ImageScanController::class, 'scanRelease'])->middleware('throttle:10,1,post-websites-x-deploy-releases-x-scan');

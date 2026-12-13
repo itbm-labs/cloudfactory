@@ -45,6 +45,8 @@ export interface ContainerImageInput {
 export interface ContainerImageList {
   images: ContainerImage[];
   canAdd: boolean;
+  /** True when the panel scans the images for vulnerabilities (docs/image-scans.md). */
+  imageScansEnabled: boolean;
 }
 
 async function call<T>(fn: () => Promise<T>): Promise<T> {
@@ -59,7 +61,8 @@ async function call<T>(fn: () => Promise<T>): Promise<T> {
 const path = (id: string) => `/container-images/${encodeURIComponent(id)}`;
 
 export const listContainerImages = () =>
-  call(() => live.request<{ data: ContainerImage[]; canAdd: boolean }>("GET", "/container-images")).then((r) => ({ images: r.data, canAdd: r.canAdd }));
+  call(() => live.request<{ data: ContainerImage[]; canAdd: boolean; imageScansEnabled: boolean }>("GET", "/container-images"))
+    .then((r): ContainerImageList => ({ images: r.data, canAdd: r.canAdd, imageScansEnabled: r.imageScansEnabled }));
 
 export const addContainerImage = (input: ContainerImageInput) =>
   call(() => live.request<ContainerImage>("POST", "/container-images", input));

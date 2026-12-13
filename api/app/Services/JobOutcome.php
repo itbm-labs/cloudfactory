@@ -202,8 +202,9 @@ class JobOutcome
         if (! $applied) {
             return;
         }
-        // The users who want it get an email about the failure.
-        if ($state === JobState::Failed) {
+        // The users who want it get an email about the failure. A failed image scan shows on
+        // the page of the image, and the schedule starts it again: it sends no email.
+        if ($state === JobState::Failed && $job->action !== AgentAction::ScanImage) {
             app(Notifier::class)->jobFailed($job, $website);
         }
         // FR-1009: the website kept a release that failed its health check after a migration.

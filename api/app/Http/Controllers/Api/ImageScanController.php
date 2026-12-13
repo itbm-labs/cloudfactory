@@ -114,6 +114,7 @@ class ImageScanController extends Controller
         abort_if($subject === null, 409, 'The panel cannot scan the image of this website.');
         $last = ImageScans::find($subject);
         abort_if($last?->state === ImageScan::RUNNING && ImageScans::jobOpen($last), 409, 'A scan of this image runs. Wait until it is complete.');
+        abort_if(ImageScans::openOn($website->server_id) >= ImageScans::PER_SERVER, 409, 'The server has '.ImageScans::PER_SERVER.' image scans that wait or run. Wait until a scan is complete.');
         [$scan, $job] = $this->scans->start($website, $subject, ImageScan::MANUAL);
         Audit::record($request, 'Started image scan', $target, $subject['customer_id']);
 
