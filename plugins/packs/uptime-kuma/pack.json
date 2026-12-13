@@ -1,0 +1,64 @@
+{
+  "contract": "cf-pack/3",
+  "kind": "app",
+  "slug": "uptime-kuma",
+  "name": "Uptime Kuma",
+  "version": "1.0.0",
+  "publisher": "Cloudfactory",
+  "description": "Uptime Kuma, a monitoring tool for websites and services, with SQLite or a MariaDB database. The panel installs Uptime Kuma and makes the first administrator.",
+  "app": {
+    "contract": "cf-app/1",
+    "version": "2.5.13",
+    "runtimes": [{ "runtime": "node", "versions": ["24", "22", "26"] }],
+    "databases": [
+      {
+        "engine": "none",
+        "environment": { "UPTIME_KUMA_DB_TYPE": "sqlite" }
+      },
+      {
+        "engine": "mariadb",
+        "environment": {
+          "UPTIME_KUMA_DB_TYPE": "mariadb",
+          "UPTIME_KUMA_DB_HOSTNAME": "{database.host}",
+          "UPTIME_KUMA_DB_PORT": "{database.port}",
+          "UPTIME_KUMA_DB_NAME": "{database.name}",
+          "UPTIME_KUMA_DB_USERNAME": "{database.user}",
+          "UPTIME_KUMA_DB_PASSWORD": "{database.password}"
+        }
+      }
+    ],
+    "fields": ["adminUser", "timezone"],
+    "minMemory": "1024",
+    "minDisk": "2048",
+    "archives": [
+      {
+        "url": "https://github.com/louislam/uptime-kuma/archive/refs/tags/2.5.13.tar.gz",
+        "sha256": "9968240ba82b8d2de27debf1f8031d3f75106db53df4f283997a6425c4140d1e",
+        "strip": "1"
+      },
+      {
+        "url": "https://github.com/louislam/uptime-kuma/releases/download/2.5.13/dist.tar.gz",
+        "sha256": "1b31b32c0973ddab317f1cad577bc4a24f5de836b325c1679cfdedb84ef1bc55"
+      }
+    ],
+    "build": [
+      "npm ci --omit=dev --no-audit --no-fund --ignore-scripts",
+      "if [ -f /usr/local/include/node/common.gypi ]; then export npm_config_nodedir=/usr/local; fi; npm_config_build_from_source=true npm rebuild @louislam/sqlite3"
+    ],
+    "start": "exec node server/server.js",
+    "environment": { "DATA_DIR": "/app/data/" },
+    "setup": [
+      "node -e 'const{io}=require(\"socket.io-client\");const e=process.env,u=e.CF_ADMIN_USER,p=e.CF_ADMIN_PASSWORD,z=e.CF_APP_TIMEZONE;const f=m=>{console.error(\"setup: \"+m);process.exit(1)};setTimeout(()=>f(\"no answer from Uptime Kuma\"),120000);const s=io(\"http://127.0.0.1:\"+(e.PORT||8080),{transports:[\"websocket\"],reconnection:false});const c=(...a)=>new Promise(r=>s.emit(...a,r));s.on(\"connect_error\",x=>f(x.message));s.once(\"info\",async()=>{let r=await c(\"setup\",u,p);if(!r.ok)f(r.msg);r=await c(\"login\",{username:u,password:p,token:\"\"});if(!r.ok)f(r.msg);r=await c(\"getSettings\");if(!r.ok)f(r.msg);const d=r.data;d.primaryBaseURL=e.CF_APP_URL;d.trustProxy=true;try{if(z){new Intl.DateTimeFormat(\"en\",{timeZone:z});d.serverTimezone=z;d.initServerTimezone=true}}catch{console.error(\"setup: Uptime Kuma does not know the time zone \"+z)}r=await c(\"setSettings\",d,p);if(!r.ok)f(r.msg);console.log(\"The administrator \"+u+\" can log in.\");process.exit(0)})'"
+    ],
+    "backup": [
+      "d=\"${DATA_DIR:-/app/data/}\"; d=\"${d%/}/\"; test ! -f \"${d}kuma.db\" || { rm -f \"${d}kuma-backup.db\" && node -e 'const[a,b]=process.argv.slice(1);const d=new (require(\"@louislam/sqlite3\").Database)(a);d.configure(\"busyTimeout\",60000);d.run(\"VACUUM INTO ?\",b,e=>{if(e){console.error(e.message);process.exit(1)}d.close()})' \"${d}kuma.db\" \"${d}kuma-backup.db\"; }"
+    ],
+    "restore": [
+      "d=\"${DATA_DIR:-/app/data/}\"; d=\"${d%/}/\"; test ! -f \"${d}kuma-backup.db\" || { rm -f \"${d}kuma.db-wal\" \"${d}kuma.db-shm\" && mv \"${d}kuma-backup.db\" \"${d}kuma.db\"; }"
+    ],
+    "adminPath": "/dashboard",
+    "health": "/api/entry-page",
+    "healthContains": "\"type\":\"entryPage\"",
+    "startTimeout": "300"
+  }
+}

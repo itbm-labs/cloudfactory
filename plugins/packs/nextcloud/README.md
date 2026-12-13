@@ -106,11 +106,21 @@ Nextcloud does not support it. Do not turn on the worker mode.
 The website has no memory cache (APCu or Redis), and Nextcloud keeps the file locks in the
 database. This is correct for a small installation. The overview shows a note about it.
 
-The overview also shows a warning about the header `Strict-Transport-Security`. The edge proxy
-does not send this header for websites.
+The overview also shows these items. You cannot change them in the panel. Ignore them:
+
+- A warning about the header `Strict-Transport-Security`. The edge proxy does not send this
+  header for websites.
+- A warning about `opcache.interned_strings_buffer`. PHP keeps 8 MB of the OPcache for
+  strings, and Nextcloud fills these 8 MB. The card **php.ini** does not have this setting.
+- A note about the PHP modules `apcu`, `gmp` and `sysvsem`. The images do not have them.
+- With MariaDB, the warning **Database configuration: 1 database check is failing**. The check
+  wants an `innodb_log_file_size` of 128 MB or more. The MariaDB server has 96 MB.
+
+Until the first cron job, the overview shows an error about the last background job. The cron
+job runs each 5 minutes.
 
 Each `occ` command shows a note about PCNTL. The images do not have this extension. Ignore the
-note.
+note. Until `memory_limit` is 512M, each `occ` command also shows a note about the memory limit.
 
 After the first cron job, the log of Nextcloud can show the warning
 `Preview migration skipped` 16 times. This is not an error: a new installation has no
