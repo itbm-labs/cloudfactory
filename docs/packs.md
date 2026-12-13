@@ -877,6 +877,7 @@ the panel installs in a new website. Refer to [apps.md](apps.md).
 | --- | --- | --- | --- |
 | [`joomla`](../plugins/packs/joomla/README.md) | Joomla 6.2.2, a content management system | FrankenPHP and Apache + PHP-FPM, with PHP 8.4 and 8.5 | MariaDB and PostgreSQL |
 | [`nextcloud`](../plugins/packs/nextcloud/README.md) | Nextcloud 35.0.3, a server to keep, synchronise and share files | Apache + PHP-FPM, with PHP 8.4 and 8.5 | MariaDB and PostgreSQL |
+| [`uptime-kuma`](../plugins/packs/uptime-kuma/README.md) | Uptime Kuma 2.5.13, a tool that monitors websites and services | Node.js 24, 22 and 26 | No database (SQLite) and MariaDB |
 
 The release does not publish the app packs yet. To install an app pack:
 

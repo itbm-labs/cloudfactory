@@ -1,0 +1,48 @@
+{
+    "request": "GET /server-provider-accounts",
+    "status": 200,
+    "body": {
+        "data": [
+            {
+                "id": "01m7cqzs80xfg1fy0000000001",
+                "name": "Hetzner production",
+                "pluginId": "01m7cqzs80p8bxkh0000000005",
+                "provider": "hetzner",
+                "providerName": "Hetzner",
+                "available": true,
+                "account": null,
+                "credentials": {
+                    "apiToken": null,
+                    "projectId": "1234567"
+                },
+                "servers": 2,
+                "checkedAt": "2026-11-02T10:00:00+00:00",
+                "createdAt": "2026-11-02T10:00:00+00:00"
+            }
+        ],
+        "providers": [
+            {
+                "pluginId": "01m7cqzs80p8bxkh0000000005",
+                "pluginName": "Hetzner Cloud servers",
+                "id": "hetzner",
+                "name": "Hetzner",
+                "credentials": [
+                    {
+                        "id": "apiToken",
+                        "label": "API token",
+                        "secret": true,
+                        "optional": false,
+                        "hint": "An API token of the Hetzner Cloud project for the new servers, with the permission Read & Write. Make it in Hetzner Console, in Security > API tokens."
+                    },
+                    {
+                        "id": "projectId",
+                        "label": "Project ID",
+                        "secret": false,
+                        "optional": true,
+                        "hint": "The number in the address of the project in Hetzner Console. The panel then links to each server in the console."
+                    }
+                ]
+            }
+        ]
+    }
+}

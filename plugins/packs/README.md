@@ -13,6 +13,7 @@ is in [docs/packs.md](../../docs/packs.md).
 | [nextcloud](nextcloud/README.md) | The app Nextcloud, with MariaDB or PostgreSQL (`cf-pack/3`, `cf-app/1`). |
 | `php-legacy-frankenphp` | PHP 8.3 and 8.2 for FrankenPHP (`cf-php/1`). |
 | `php-legacy-apache` | PHP 8.3 and 8.2 for Apache + PHP-FPM (`cf-php/1`). |
+| [uptime-kuma](uptime-kuma/README.md) | The app Uptime Kuma, with SQLite or MariaDB (`cf-pack/3`, `cf-app/1`). |
 
 ## The packs of older PHP versions
 

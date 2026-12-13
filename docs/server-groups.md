@@ -120,6 +120,11 @@ To give a group to a new server before it joins, do these steps:
 The panel makes a new join command when you change the group or the location. The new server
 gets the group and the location of its token.
 
+A server that the panel creates at a cloud provider can also get a group. Select the group in
+the dialog **Create a server at a provider**. The new server gets the name of the location at
+the provider as its location, for example `Nuremberg`. Refer to
+[installation.md](installation.md#create-a-server-at-a-provider).
+
 ## Give a plan a group
 
 1. Go to **Plans**.
@@ -179,6 +184,9 @@ The panel also stops each join command of the group that no server used. A serve
 with such a command would get no group. To add a server after you remove the group, make a new
 join command.
 
+The panel does not remove a group while a server that the panel creates at a provider waits to
+join the group. Wait until the server joins, or remove it on the page **Servers**, first.
+
 ## Change the default policy
 
 The default policy applies to the plans with no group. Do these steps:
@@ -203,6 +211,7 @@ cf servers set web-1 --group Europe
 cf servers set web-1 --no-group
 cf servers set web-1 --accept-websites=false
 cf servers join-token --group Europe --location Frankfurt
+cf servers create web-4 --account "Hetzner production" --location nbg1 --type cx32 --image debian-13 --group Europe
 ```
 
 A command accepts the name or the ID of a group. `cf server-groups placement` with no policy
@@ -215,6 +224,7 @@ The API has these routes. Refer to `openapi/openapi.yaml`.
 - `GET /v1/server-groups/placement` and `PUT /v1/server-groups/placement`
 - `PATCH /v1/servers/{id}` with `serverGroupId` and `acceptsWebsites`
 - `POST /v1/servers/join-tokens` with `serverGroupId` and `location`
+- `POST /v1/provider-servers` with `serverGroupId`
 - `PATCH /v1/plans/{id}` with `serverGroupId`
 
 An API token needs the scope `servers` for the server group routes.

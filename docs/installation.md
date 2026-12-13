@@ -138,6 +138,9 @@ check for it.
 
 ## Add a server
 
+The panel can also create a new server at a cloud provider. Refer to
+[Create a server at a provider](#create-a-server-at-a-provider).
+
 1. In the panel, go to **Servers > Add server**. Type a name, select the roles, and copy the
    join command. The command downloads the installation script of the release of the panel, so
    the new server gets the same release.
@@ -188,6 +191,237 @@ address. You cannot remove the server of the panel.
 
 The backups of the websites that the server had stay in the object storage, in the directory
 `servers/<server-id>/` of the repository.
+
+### Create a server at a provider
+
+The panel can create a new server at a cloud provider, for example Hetzner Cloud. The new
+server installs Cloudfactory with cloud-init and joins the panel. You do not run a command on
+the server. A plugin gives each provider. Refer to [plugins.md](plugins.md#server-providers).
+
+| Provider | Plugin |
+| -------- | ------ |
+| Hetzner Cloud | [plugins/server-hetzner](../plugins/server-hetzner/README.md) |
+
+Only an administrator can create a server at a provider. A team member needs the scope
+`servers:write`, which the team roles Manager and Operator have. The team roles Support and
+Viewer can see the accounts and the new servers.
+
+Before you start, make sure of these items:
+
+- Other servers can connect to the panel domain on port 443. A panel on `localhost`, or on a
+  name that ends in `.localhost`, cannot add a server. Refer to
+  [A panel on localhost](#a-panel-on-localhost).
+- The plugin of the provider is installed and on. Refer to the README of the plugin.
+- If the provider has its own firewall, open these ports there: port 443 to the panel, ports
+  80, 443 and 2200 for the websites and SFTP, port 7443 from the panel, and UDP port 51820
+  between the servers. Refer to [Ports](#ports).
+
+The provider charges for each new server from the moment that the panel creates it. This
+applies also to a server that does not join.
+
+#### Add an account at the provider
+
+1. Make an API token at the provider. For Hetzner Cloud, make a project for the servers of the
+   panel, and make a token with the permission **Read & Write** in it. The README of the plugin
+   gives the steps.
+2. In the panel, go to **Server providers**.
+3. Select **Add account**.
+4. Select the provider.
+5. Type a name for the account, for example `Hetzner production`.
+6. Type the API token. For Hetzner Cloud, you can also type the project ID. The panel then
+   links to each server in the console of Hetzner.
+7. Select **Add account**. The plugin checks the credentials before the panel keeps them.
+
+The panel keeps the credentials encrypted. It never shows a secret again. The panel can have
+20 server provider accounts.
+
+To change the name or the token, select **Change** in the menu of the account. Leave a secret
+field empty to keep its value. The plugin checks new credentials before the panel keeps them.
+When the plugin is off, the account shows **Plugin off**. You cannot then change its
+credentials or create a server with it.
+
+With the CLI, give each secret field in its environment variable or on stdin. The variable of
+`apiToken` is `CF_API_TOKEN`:
+
+```sh
+CF_API_TOKEN=... cf server-providers add hetzner "Hetzner production" --set projectId=1234567
+cf server-providers list
+CF_API_TOKEN=... cf server-providers set "Hetzner production" --credentials
+```
+
+`set --credentials` sends the secrets from their environment variables again. Each field that is
+not secret keeps its value, unless you give it with `--set`.
+
+#### Create the server
+
+1. Go to **Servers**.
+2. Select **Create at a provider**.
+3. Select the account. The panel asks the provider for its locations, server types, images and
+   SSH keys.
+4. Select the location.
+5. Select the server type. The list shows only the server types of the location with 1 GB of
+   memory and 20 GB of disk or more. It shows the CPUs, the memory, the disk and the price when
+   the provider gives them.
+6. Select the image: Debian 13 or Ubuntu 26.04 LTS. The list shows only the images for the
+   architecture of the server type.
+7. Type the name of the server. The server has this name in the panel and at the provider. Start
+   the name with a lower-case letter. Use lower-case letters, digits and `-`, 2 to 31
+   characters.
+8. Select the roles. The default is **Web**.
+9. Optional: select a server group. Refer to [server-groups.md](server-groups.md).
+10. Optional: select the SSH keys that can sign in as root. With no key, use the console of the
+    provider to sign in.
+11. Select **Create server**.
+
+The panel then does these steps:
+
+1. It makes a join token for this server. The token works one time, for 60 minutes. The token
+   gives the server group, and the name of the location as the location of the server, for
+   example `Nuremberg`.
+2. It makes the cloud-init user data. This is a shell script that does these steps on the new
+   server:
+   1. It waits up to 10 minutes while a different program uses APT.
+   2. It installs `curl`, `ca-certificates` and `openssl` when one of `curl` and `openssl` is
+      not there.
+   3. It downloads the installation script of the release of the panel, as the join command of
+      **Add server** does.
+   4. It runs the installation script with the token, the panel address, the name and the
+      roles. When the panel has a CA, it also gives the fingerprint of the panel CA. The token
+      is in the variable `CF_JOIN_TOKEN`, not in the arguments (`--join -`).
+   5. It deletes the installation script.
+3. It asks the plugin to create the server with the user data.
+
+The card **New servers at providers** on the page **Servers** shows the server with the status
+**Creating at Hetzner**. Under the status, the card shows the step, for example
+"The server installs Cloudfactory.", the time when the join token expires and the first address
+of the server. The panel asks the provider for the state of the server each minute. While a
+server waits, the card loads again each 10 seconds.
+
+The installation usually takes less than 15 minutes. When the agent joins with the token, the
+server goes into **All servers**. The page of the server then has the card **Provider**, with
+the provider, the account, the server type, the image, the location, the ID at the provider and
+the link **Open in the console of Hetzner**.
+
+The panel accepts up to 10 new servers that did not join at the same time. A server counts
+until it joins, until the provider deletes it at the request of the panel, or until 60 minutes
+after its creation. A server that you remove only from the panel continues to run at the
+provider, so it continues to count for this time. The name of a new server that did not join
+stays in use until you remove the server from the panel.
+
+With the CLI, read the catalogue first. Then create the server:
+
+```sh
+cf server-providers catalogue "Hetzner production" --location nbg1
+cf servers create web-4 --account "Hetzner production" --location nbg1 --type cx32 --image debian-13 --group Europe --ssh-key "Admin laptop" --wait
+cf servers creating
+```
+
+`cf servers create` checks the location, the server type, the image and the SSH keys against
+the catalogue before it sends the request. `--ssh-key` takes the ID or the name of a key. Give
+it one time for each key. `--roles` takes a list, for example `--roles web,database`. The
+default is `web`. With `--wait`, the command shows each change of the state, and stops when the
+server joins or fails. `cf servers creating` shows the new servers that did not join.
+
+#### A server that does not join
+
+When a server does not join the panel in 60 minutes, the card shows **Did not join**, the error
+and the link **Open the console of Hetzner**. The join token of the server does not work now.
+The server continues to run at the provider, and the provider continues to charge for it.
+
+| Error | Cause |
+| ----- | ----- |
+| The server did not join the panel in 60 minutes. Open the console of Hetzner, and read /var/log/cloud-init-output.log on the server. Then delete the server. | The provider made the server, but its agent did not join in 60 minutes. |
+| The panel could not get the state of the server from the plugin of Hetzner for 60 minutes. The server can exist at Hetzner: look for the server web-4 in the console of Hetzner, and delete it there. | The panel did not get a correct answer to the request to create the server. After that, the panel could not get the state of the server from the plugin. |
+| Hetzner did not make the server. Delete it here, and try again. | The panel did not get a correct answer to the request to create the server. 5 minutes later, the provider has no server with the reference of the panel. |
+| The server is not at Hetzner now. Somebody deleted it there. | A person deleted the server at the provider before it joined. |
+| The join token of the server is gone. Delete the server, and create a new one. | The panel does not have the join token of the server now. |
+| The server tried to join, but the panel has a different server with the name web-4 now. Remove the server, and create it again with a different name. | A different server took the name in the panel before the new server joined. The server fails at once, because its agent does not try again. |
+| The panel stopped the join token, because you asked to delete the server. Hetzner did not delete the server. Remove the server again. | You removed the server with **Also delete the server at Hetzner**, but the plugin did not delete it. The dialog showed the error of the plugin. |
+
+While a server waits, the card can show one of these warnings under the status:
+
+| Warning | What to do |
+| ------- | ---------- |
+| The plugin of Hetzner did not answer. The panel asks Hetzner for the server again in one minute. | Wait. The panel looks for the server with its reference. |
+| The panel could not get the state of the server from Hetzner: ... | Read the error of the plugin. For example, correct the API token of the account. |
+
+To find the cause, do these steps:
+
+1. Select **Open the console of Hetzner** in the row of the server.
+2. Sign in to the server with the console of the provider, or with SSH and one of the keys that
+   you selected.
+3. Read `/var/log/cloud-init-output.log`. It has the output of the user data and of the
+   installation script.
+4. Correct the cause. These are frequent causes:
+   - The server cannot connect to the panel domain on port 443. Make sure that the DNS record
+     of the panel domain points to the panel. Make sure that a firewall of the provider lets
+     the server connect. Refer to [Ports](#ports).
+   - The installation script stopped at a check. The log shows each problem.
+   - The server cannot download the installation script from GitHub.
+   - The installation took more than 60 minutes, so the join token expired.
+
+To remove the server, do these steps:
+
+1. Select **Remove** in the row of the server.
+2. Keep **Also delete the server at Hetzner** selected. The provider then deletes the server and
+   its disks. You cannot undo this. When the plugin of the account is off, delete the server in
+   the console of the provider.
+3. Select **Remove server**.
+
+Then create the server again. When you clear **Also delete the server at Hetzner**, the server
+continues to run at the provider. Its join token stops working, so it cannot join the panel. To
+add it to the panel, run a new join command on it. Refer to [Add a server](#add-a-server).
+
+The join token stops before the panel asks the provider to delete the server. When the provider
+does not delete the server, the dialog shows the error. The server stays in the card with the
+status **Did not join**, because its token does not work now. Remove it again.
+
+For 5 minutes after you create a server, the button **Remove** is off until the provider gives
+the ID of the server. The provider can still make the server in this time.
+
+With the CLI:
+
+```sh
+cf servers cancel web-4
+cf servers cancel web-4 --keep-at-provider
+```
+
+`cf servers cancel` deletes the server at the provider by default. With `--keep-at-provider`,
+it only removes the server from the panel. When the plugin of the account is off, give
+`--keep-at-provider`, and delete the server in the console of the provider.
+
+#### Remove a server that joined
+
+Do the steps of [Remove a server](#remove-a-server). For a server that the panel created at a
+provider, the dialog also has **Also delete the server at Hetzner**. It is off by default. When
+you select it, the provider deletes the server and its disks first. You cannot undo this. When
+the provider does not delete the server, the panel shows the error and keeps the server. When
+the plugin of the account is off, you cannot select it.
+
+With the CLI: `cf servers remove web-4 --at-provider`.
+
+#### Remove a server provider account
+
+1. Go to **Server providers**.
+2. Select **Remove** in the menu of the account.
+3. Select **Remove account**.
+
+The panel removes an account only when no server that the panel made with it is in the panel.
+This includes the servers that joined. Remove these servers from the panel first. The servers
+at the provider do not change. With the CLI: `cf server-providers remove "Hetzner production"`.
+
+#### The API for servers at providers
+
+The API has these routes. Refer to `openapi/openapi.yaml`.
+
+- `GET /v1/server-provider-accounts` and `POST /v1/server-provider-accounts`
+- `PATCH /v1/server-provider-accounts/{id}` and `DELETE /v1/server-provider-accounts/{id}`
+- `GET /v1/server-provider-accounts/{id}/catalogue`, with `fresh=1` to ask the plugin again
+- `GET /v1/provider-servers` and `POST /v1/provider-servers`
+- `DELETE /v1/provider-servers/{id}`, with `atProvider=1` to delete the server at the provider
+- `DELETE /v1/servers/{id}` with `atProvider=1`
+
+The answers never have the join token or the user data.
 
 ## Options
 

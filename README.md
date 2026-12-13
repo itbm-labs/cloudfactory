@@ -50,7 +50,7 @@ Refer to [docs/screenshots](docs/screenshots/README.md) for screenshots of all p
 | [`schema/`](schema)    | The input rules that the panel API and the agent share, their examples, and the test cases of the pack contract. |
 | [`cli/`](cli)          | The command line tool `cf`. Go. It uses only the public API.              |
 | [`install/`](install)  | The installation script and its tests.                                    |
-| [`plugins/`](plugins)  | An example plugin, the DNS provider plugins (Cloudflare, Route 53, PowerDNS, Hetzner and DigitalOcean) and an example pack. Refer to [docs/plugins.md](docs/plugins.md) and [docs/packs.md](docs/packs.md). |
+| [`plugins/`](plugins)  | An example plugin, the DNS provider plugins (Cloudflare, Route 53, PowerDNS, Hetzner and DigitalOcean), the [Hetzner Cloud servers](plugins/server-hetzner/README.md) plugin and an example pack. Refer to [docs/plugins.md](docs/plugins.md) and [docs/packs.md](docs/packs.md). |
 | [`images/`](images)    | The Containerfiles of the runtime, edge, panel, database, DNS and Adminer images. |
 | [`.github/workflows/`](.github/workflows) | CI, image scans, releases and the daily image rebuild. |
 | [`docs/`](docs)        | The documentation.                                                        |
