@@ -200,7 +200,9 @@ the server. A plugin gives each provider. Refer to [plugins.md](plugins.md#serve
 
 | Provider | Plugin |
 | -------- | ------ |
+| DigitalOcean | [plugins/server-digitalocean](../plugins/server-digitalocean/README.md) |
 | Hetzner Cloud | [plugins/server-hetzner](../plugins/server-hetzner/README.md) |
+| Vultr | [plugins/server-vultr](../plugins/server-vultr/README.md) |
 
 Only an administrator can create a server at a provider. A team member needs the scope
 `servers:write`, which the team roles Manager and Operator have. The team roles Support and
