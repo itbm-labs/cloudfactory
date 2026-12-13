@@ -33,7 +33,7 @@ export function CloneWebsiteDialog({ website, onClose, onCloned }: { website: We
           <p><strong>Differences from the source</strong></p>
           <ul className="notice-list">
             <li>The cron jobs of the clone are off. Turn on each cron job that the clone needs.</li>
-            <li>The clone does not get the other domains, the SFTP settings or the networks of {website.name}.</li>
+            <li>The clone does not get the other domains, the SFTP settings or the named networks of {website.name}. It is a member of the network <code>default</code>.</li>
             <li>The data of a Valkey database is not copied. The clone gets a new, empty Valkey database.</li>
             <li>The clone has new database users. The panel shows their passwords once.</li>
           </ul>

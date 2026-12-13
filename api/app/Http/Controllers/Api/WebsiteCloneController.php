@@ -9,12 +9,14 @@ use App\Http\Controllers\Controller;
 use App\Http\Resources\JobResource;
 use App\Http\Resources\WebsiteResource;
 use App\Models\Website;
+use App\Models\WordPressSite;
 use App\Services\Audit;
 use App\Services\Dns\Zones;
 use App\Services\DomainPolicy;
 use App\Services\JobDispatcher;
 use App\Services\Plugins\Hooks;
 use App\Services\WebsiteCopy;
+use App\Services\WordPress;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
@@ -24,7 +26,8 @@ use Illuminate\Validation\ValidationException;
  * website of the same customer on the same server: it gets the files, a copy of each database,
  * the variables, and the cron jobs (turned off) of the source. A WordPress site of the clone
  * gets the address of the clone. Unlike a staging copy, search engines can index the clone,
- * and it keeps the plan, the project environment and the automatic updates of the source.
+ * and it keeps the project environment and the automatic updates of the source. It keeps the
+ * plan and the limits of the source only when the user can give them (WebsiteCopy::planOf).
  */
 class WebsiteCloneController extends Controller
 {
@@ -72,6 +75,11 @@ class WebsiteCloneController extends Controller
             throw ValidationException::withMessages(['website' => "The server {$source->server->name} does not accept new websites now. Ask an administrator to clone the website."]);
         }
         WebsiteController::refuseImage($source->image, $source->customer, $user, 'website');
+        // An agent with no function "wordpress-clone" hides each copy of a WordPress site from
+        // the search engines, as for a staging copy.
+        if ($source->wordpress()->where('status', WordPressSite::READY)->exists() && ! $source->server->hasAgentFeature(WordPress::CLONE_FEATURE)) {
+            throw ValidationException::withMessages(['website' => "The agent on the server {$source->server->name} cannot clone a WordPress site yet. Update the agent of the server, then try again."]);
+        }
         if (Website::where('name', $name)->exists()) {
             throw ValidationException::withMessages(['name' => 'The name has already been taken.']);
         }
@@ -80,10 +88,10 @@ class WebsiteCloneController extends Controller
         // The plugins with the before hook can refuse the new website.
         app(Hooks::class)->check('website.creating', [
             'name' => $name, 'kind' => $source->kind, 'customerId' => $source->customer_id, 'customerName' => $source->customer->name,
-            'planId' => $source->plan_id, 'imageId' => $source->image_id, 'serverId' => $source->server_id,
+            'planId' => WebsiteCopy::plan($source, $user)->id, 'imageId' => $source->image_id, 'serverId' => $source->server_id,
         ], $user);
 
-        ['website' => $clone, 'payload' => $payload, 'credentials' => $credentials, 'wordpress' => $wordpress] = WebsiteCopy::make($source, [
+        ['website' => $clone, 'payload' => $payload, 'credentials' => $credentials, 'wordpress' => $wordpress] = WebsiteCopy::make($source, $user, [
             'name' => $name,
             'cloned_from' => $source->id,
         ], $domain);
@@ -91,7 +99,8 @@ class WebsiteCloneController extends Controller
         // A DNS zone of the customer with the name in it gets the address records of the clone.
         app(Zones::class)->websiteDomainAdded($clone, $name);
         // The passwords are in the payload for the agent only. The panel removes them when the job ends.
-        Audit::record($request, 'Cloned website', "{$source->name} → {$name}", $source->customer_id);
+        // The plugin event "website.created" gives the name of the new website, as for a new website.
+        Audit::record($request, 'Cloned website', $name, $source->customer_id);
 
         return response()->json([
             'website' => new WebsiteResource($clone->fresh(['image', 'domains', 'server'])),

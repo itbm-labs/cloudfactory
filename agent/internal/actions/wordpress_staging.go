@@ -183,6 +183,43 @@ func wpHost(address string) (string, error) {
 // changes the tables of the plugins.
 var wpReplaceOptions = []string{"--all-tables-with-prefix", "--skip-columns=guid", "--report-changed-only"}
 
+// wpConstantAddress splits an address in wp-config.php into the scheme, the host and the rest.
+var wpConstantAddress = regexp.MustCompile(`^(https?://)([^/?#]+)(.*)$`)
+
+// wpReplaceHosts replaces the hosts in the addresses of the database with to. "//" keeps
+// http and https. "\/\/" is the same address in JSON, for example in the blocks of the editor.
+// hosts has the longest host first, so that the replace of acme.example does not change
+// acme.example.org before the replace of acme.example.org.
+//
+// A plain replace is fast, because WP-CLI does it in SQL. But when the address of the copy
+// starts with a host, for example acme.example.org and acme.example, the plain replace of
+// the host also changes the addresses that an earlier replace wrote. Then the agent
+// replaces all the hosts in one pass with a regular expression, and the host must end where
+// the name ends. WP-CLI does a replace with a regular expression in PHP, row by row, which
+// is much slower.
+func (d *Deps) wpReplaceHosts(ctx context.Context, site *Site, hosts []string, to string) error {
+	prefix := slices.ContainsFunc(hosts, func(h string) bool { return strings.HasPrefix(to, h) })
+	if !prefix {
+		for _, h := range hosts {
+			for _, slash := range []string{"//", `\/\/`} {
+				args := append([]string{"search-replace", slash + h, slash + to}, wpReplaceOptions...)
+				if _, err := d.wp(ctx, site, "", append(args, wpMaintenance...)...); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	}
+	quoted := make([]string, len(hosts))
+	for i, h := range hosts {
+		quoted[i] = regexp.QuoteMeta(h)
+	}
+	pattern := `(//|\\/\\/)(?:` + strings.Join(quoted, "|") + `)(?![A-Za-z0-9-]|\.[A-Za-z0-9])`
+	args := append([]string{"search-replace", pattern, "${1}" + to, "--regex", "--regex-delimiter=~", "--regex-flags=i"}, wpReplaceOptions...)
+	_, err := d.wp(ctx, site, "", append(args, wpMaintenance...)...)
+	return err
+}
+
 // StageWordPress makes the WordPress site of a new staging copy or clone use the address of
 // the copy.
 func (d *Deps) StageWordPress(req *agentv1.StageWordPressRequest) (jobs.Job, error) {
@@ -225,15 +262,8 @@ func (d *Deps) StageWordPress(req *agentv1.StageWordPressRequest) (jobs.Job, err
 			// The longest host first: acme.example.org before acme.example.
 			slices.SortFunc(hosts, func(a, b string) int { return cmp.Or(len(b)-len(a), strings.Compare(a, b)) })
 			hosts = slices.Compact(hosts)
-			for _, h := range hosts {
-				// "//" keeps http and https. "\/\/" is the same address in JSON, for example in
-				// the blocks of the editor.
-				for _, slash := range []string{"//", `\/\/`} {
-					args := append([]string{"search-replace", slash + h, slash + to}, wpReplaceOptions...)
-					if _, err := d.wp(ctx, site, "", append(args, wpMaintenance...)...); err != nil {
-						return err
-					}
-				}
+			if err := d.wpReplaceHosts(ctx, site, hosts, to); err != nil {
+				return err
 			}
 			// wp-config.php can set the address in WP_HOME and WP_SITEURL.
 			for _, name := range []string{"WP_HOME", "WP_SITEURL"} {
@@ -241,15 +271,11 @@ func (d *Deps) StageWordPress(req *agentv1.StageWordPressRequest) (jobs.Job, err
 				if err != nil {
 					continue
 				}
-				value := strings.TrimSpace(out)
-				next := value
-				for _, h := range hosts {
-					next = strings.ReplaceAll(next, "//"+h, "//"+to)
-				}
-				if next == value || !strings.HasPrefix(next, "http") {
+				m := wpConstantAddress.FindStringSubmatch(strings.TrimSpace(out))
+				if m == nil || !slices.Contains(hosts, strings.ToLower(m[2])) {
 					continue
 				}
-				if _, err := d.wp(ctx, site, "", "config", "set", name, next, "--type=constant"); err != nil {
+				if _, err := d.wp(ctx, site, "", "config", "set", name, m[1]+to+m[3], "--type=constant"); err != nil {
 					return err
 				}
 			}

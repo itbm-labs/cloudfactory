@@ -276,6 +276,8 @@ export interface Website {
   stagingOf?: string;
   /** A clone points to its source website. The source can be removed. */
   clonedFrom?: string;
+  /** The panel could not make this staging copy or clone. It cannot try again. */
+  copyFailed?: boolean;
   /** A preview website points to its pull request and to the website of the Git source. */
   previewOf?: PreviewOf;
   managedByTerraform: boolean;

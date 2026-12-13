@@ -63,11 +63,22 @@ describe("the clone of a website", () => {
   it("tells the owner to delete a clone that the panel could not make", async () => {
     const api = await signedIn("owner");
     api.change<ApiWebsites>(WEBSITES, (body) => {
-      Object.assign(body.data.find((w) => w.name === "acme.example.com")!, { status: "failed", clonedFrom: "other" });
+      Object.assign(body.data.find((w) => w.name === "acme.example.com")!, { status: "failed", clonedFrom: "other", copyFailed: true });
     });
     await refresh();
     render(<MemoryRouter initialEntries={[`/websites/${website("acme.example.com").id}`]}><App /></MemoryRouter>);
     expect(await screen.findByText("Delete this clone, and clone the website again.")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  });
+
+  it("lets the owner try again for a clone that the panel made once", async () => {
+    const api = await signedIn("owner");
+    api.change<ApiWebsites>(WEBSITES, (body) => {
+      Object.assign(body.data.find((w) => w.name === "acme.example.com")!, { status: "failed", clonedFrom: "other", copyFailed: false });
+    });
+    await refresh();
+    render(<MemoryRouter initialEntries={[`/websites/${website("acme.example.com").id}`]}><App /></MemoryRouter>);
+    expect(await screen.findByRole("button", { name: "Try again" })).toBeTruthy();
+    expect(screen.queryByText("Delete this clone, and clone the website again.")).toBeNull();
   });
 });

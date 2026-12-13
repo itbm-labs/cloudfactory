@@ -24,15 +24,16 @@ its source:
   Valkey database.
 - The environment variables, also the references to secret managers.
 - The cron jobs. The cron jobs of the clone are off.
-- The plan, the runtime, the limits, the PHP settings, the project environment and the settings
-  of the edge proxy.
+- The runtime, the PHP settings, the project environment and the settings of the edge proxy.
+- The plan and the limits, when you can give them. Refer to
+  [The plan of the clone](#the-plan-of-the-clone).
 
 The clone does not get these items:
 
 - The other domains of the source.
 - The SFTP access and the SFTP keys.
-- The membership in the networks of the customer. The clone gets its own member address when
-  it joins a network.
+- The membership in the named networks of the customer. As each new website, the clone is a
+  member of the network `default`. Refer to [private-networks.md](private-networks.md).
 - The backups of the source.
 - The static copy of a WordPress site. The files of the static copy have the links of the
   source, so the visitors of the clone get WordPress. Publish a static copy of the clone when
@@ -51,7 +52,7 @@ The clone does not get these items:
 6. Copy the passwords of the new database users. The panel shows them one time.
 7. Put the new database users in the configuration of the clone, so that the clone does not
    change the data of its source. The panel does this for a WordPress site.
-8. Turn on each cron job that the clone needs, on the **Cron jobs** tab of the clone.
+8. Turn on each cron job that the clone needs, on the **Cron** tab of the clone.
 
 The command line tool does the same:
 
@@ -64,6 +65,19 @@ The API is `POST /v1/websites/{id}/clone` with the body `{"name": "shop.example.
 As for a new website, the edge proxy serves a new domain only after you prove control of it.
 A subdomain of a verified domain of the customer does not need the proof. For a different
 domain, add the DNS TXT record that the **Domains** tab of the clone shows.
+
+## The plan of the clone
+
+Only an administrator, or the reseller of the customer, can give a website a plan that is not
+the plan of the customer. Only an administrator can give a website its own limits. Thus:
+
+- The clone of an administrator gets the plan, the limits and the PHP extensions of its source.
+- The clone of a reseller gets the plan of its source when the reseller can give that plan.
+  Else it gets the plan of the customer.
+- The clone of a different user gets the plan of its source only when it is the plan of the
+  customer. Else it gets the plan of the customer.
+- When the user is not an administrator, the clone gets the limits of its plan. It keeps only
+  the PHP extensions of its source that its plan allows.
 
 ## A clone of a WordPress site
 
@@ -83,6 +97,10 @@ database in `wp-config.php` of the clone.
 When the object cache of the source is on, the clone gets its own Valkey database for the
 object cache. Refer to [wordpress.md](wordpress.md#object-cache).
 
+The agent on the server must have the function `wordpress-clone`. An older agent hides each
+copy of a WordPress site from search engines, so the panel refuses the clone. Update the agent
+of the server first.
+
 ## Rules and limits
 
 The panel refuses a clone in these conditions:
@@ -98,10 +116,15 @@ The panel refuses a clone in these conditions:
 - The API token does not have the scope `databases:write`, and the source has databases. The
   answer has the passwords of the new database users.
 - The user is a team member with a list of websites. Such a member cannot add websites.
+- The source has a ready WordPress site, and the agent on the server does not have the
+  function `wordpress-clone`.
 
 When the panel cannot make the clone, the website of the clone shows the cause. You cannot
 make the clone again with **Try again**, because the panel does not keep the passwords of the
-database copies. Delete the clone, and clone the website again.
+database copies. Delete the clone, and clone the website again. After the panel makes the
+clone, the clone is a usual website. When a later job fails, **Try again** operates as for
+each website.
 
-The panel does not start a move of the source while the job that makes a clone of it runs.
-That job reads the files of the source on its server.
+The job that makes a clone reads the files and the databases of the source on its server.
+While this job runs, the panel does not move or delete the source. After the job, you can
+delete the source. The clone stays.

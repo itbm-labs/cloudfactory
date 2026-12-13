@@ -2,11 +2,17 @@
 
 namespace App\Services;
 
+use App\Enums\AgentAction;
+use App\Enums\JobState;
 use App\Enums\WebsiteStatus;
 use App\Http\Controllers\Api\WebsiteController;
+use App\Models\AgentJob;
 use App\Models\Database;
 use App\Models\DatabaseServer;
+use App\Models\Plan;
+use App\Models\User;
 use App\Models\Website;
+use App\Plans\PlanAccess;
 use App\Services\Secrets\Secrets;
 use App\Validation\Input;
 use Illuminate\Support\Facades\DB;
@@ -45,8 +51,9 @@ final class WebsiteCopy
      * @param  array<string, mixed>  $domain  The primary domain of the copy (DomainController::newDomain).
      * @return array{website: Website, payload: array<string, mixed>, credentials: list<array<string, mixed>>, wordpress: ?array<string, string>}
      */
-    public static function make(Website $source, array $attributes, array $domain): array
+    public static function make(Website $source, User $user, array $attributes, array $domain): array
     {
+        $attributes = self::planOf($source, $user) + $attributes;
         [$copy, $copies, $users, $credentials, $servers, $wordpress] = DB::transaction(function () use ($source, $attributes, $domain) {
             // CF-09: a copy is a website, so the plan limit applies.
             WebsiteController::checkWebsiteLimit($source->customer);
@@ -90,6 +97,66 @@ final class WebsiteCopy
             'credentials' => $credentials,
             'wordpress' => $wordpress,
         ];
+    }
+
+    /**
+     * The plan of the copy, for the hooks and the checks before the copy.
+     */
+    public static function plan(Website $source, User $user): Plan
+    {
+        return Plan::findOrFail(self::planOf($source, $user)['plan_id']);
+    }
+
+    /**
+     * CF-07, FR-202: the plan, the limits and the PHP extensions of the copy. Only an
+     * administrator, or the reseller of the customer, gives a website a plan that is not the plan
+     * of the customer. Only an administrator gives a website its own limits. Thus the copy keeps
+     * the plan of its source only when the user can select that plan, and keeps the limits of
+     * the source only for an administrator. Else the copy gets the plan of the customer, with
+     * its limits, as a new website does.
+     *
+     * @return array{plan_id: string, limits: array<string, mixed>, extensions: list<string>}
+     */
+    private static function planOf(Website $source, User $user): array
+    {
+        $customer = $source->customer;
+        $plan = $source->plan;
+        if ($source->plan_id !== $customer->plan_id && ! WebsiteController::canChoosePlan($user, $customer, $source->plan_id)) {
+            $plan = $customer->plan;
+        }
+        PlanAccess::refuseOutside($plan->id, $customer->reseller_id, 'website');
+        if ($user->isAdministrator()) {
+            return ['plan_id' => $plan->id, 'limits' => $source->limits, 'extensions' => array_values($source->extensions ?? [])];
+        }
+
+        return [
+            'plan_id' => $plan->id,
+            'limits' => $plan->limits,
+            'extensions' => $source->image?->isPhp() ? array_values(array_intersect($source->extensions ?? [], $plan->php_extensions ?? [])) : array_values($source->extensions ?? []),
+        ];
+    }
+
+    /**
+     * True while the panel has not made the copy: its first job copies the files and the
+     * databases, with passwords that the panel does not keep. Such a copy cannot be made again.
+     * A copy that the panel made is a usual website, also when a later job fails.
+     */
+    public static function pending(Website $website): bool
+    {
+        return ($website->staging_of || $website->cloned_from)
+            && ! AgentJob::where(['website_id' => $website->id, 'action' => AgentAction::CreateWebsite->value, 'state' => JobState::Succeeded->value])->exists();
+    }
+
+    /**
+     * True while the job that makes a staging copy or a clone of the website is not complete.
+     * That job reads the files and the databases of the website on its server.
+     */
+    public static function copyingFrom(Website $website): bool
+    {
+        $copies = Website::where(fn ($q) => $q->where('staging_of', $website->id)->orWhere('cloned_from', $website->id))->select('id');
+
+        return AgentJob::whereIn('website_id', $copies)->where('action', AgentAction::CreateWebsite->value)
+            ->whereIn('state', [JobState::Queued->value, JobState::Running->value])->exists();
     }
 
     /**

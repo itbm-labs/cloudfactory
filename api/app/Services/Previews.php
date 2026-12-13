@@ -356,7 +356,7 @@ class Previews
             // the website, but not its relations, counters, flags (for example the bandwidth
             // block), the reported limits that its server does not apply, and SFTP access.
             $site = $website->replicate(['usage', 'managed_by_terraform', 'sftp_enabled', 'sftp_keys', 'sftp_shell', 'bandwidth_month', 'bandwidth_bytes', 'bandwidth_blocked', 'limits_not_applied',
-                'stopped_by_suspension', 'sftp_closed_by_suspension', 'previous_image_id', 'previous_image_tag', 'staging_of', 'environment'])->withoutRelations();
+                'stopped_by_suspension', 'sftp_closed_by_suspension', 'previous_image_id', 'previous_image_tag', 'staging_of', 'cloned_from', 'environment'])->withoutRelations();
             $site->fill([
                 'name' => $name,
                 'application' => Str::limit("Preview of {$website->name}, pull request #{$preview->number}", 100, ''),

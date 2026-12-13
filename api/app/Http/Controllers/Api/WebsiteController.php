@@ -298,6 +298,9 @@ class WebsiteController extends Controller
     public function destroy(Request $request, string $id): JsonResponse
     {
         $website = $this->findWebsite($request, $id);
+        if (WebsiteCopy::copyingFrom($website)) {
+            throw ValidationException::withMessages(['website' => 'The panel makes a staging copy or a clone of this website now. Wait until it is complete.']);
+        }
         app(Hooks::class)->check('website.removing', ['id' => $website->id, 'name' => $website->name, 'customerId' => $website->customer_id], $request->user());
         // The previews of the pull requests go with the website.
         app(Previews::class)->removeAll($website, $request);
@@ -334,13 +337,12 @@ class WebsiteController extends Controller
         if ($website->status !== WebsiteStatus::Failed) {
             throw ValidationException::withMessages(['website' => 'The panel made this website. Only a website that the panel could not make can be made again.']);
         }
-        if ($website->staging_of) {
-            // The job of a staging copy also copies the databases, with passwords that the panel
-            // does not keep.
-            throw ValidationException::withMessages(['website' => 'The panel could not make this staging copy. Delete it, and make the staging copy again.']);
-        }
-        if ($website->cloned_from) {
-            throw ValidationException::withMessages(['website' => 'The panel could not make this clone. Delete it, and clone the website again.']);
+        // The job of a staging copy or a clone also copies the databases, with passwords that
+        // the panel does not keep.
+        if (WebsiteCopy::pending($website)) {
+            throw ValidationException::withMessages(['website' => $website->staging_of
+                ? 'The panel could not make this staging copy. Delete it, and make the staging copy again.'
+                : 'The panel could not make this clone. Delete it, and clone the website again.']);
         }
         // The website gets the current version of its own container image (docs/container-images.md).
         $website->update(['status' => WebsiteStatus::Starting, 'image_pin' => null]);
@@ -430,9 +432,7 @@ class WebsiteController extends Controller
         // A job of the website that is not complete goes to the old server. The job that makes
         // a staging copy or a clone reads the files of the website on the old server.
         $copies = Website::where('staging_of', $website->id)->select('id');
-        $clones = Website::where('cloned_from', $website->id)->select('id');
-        if (AgentJob::where(fn ($q) => $q->where('website_id', $website->id)->orWhereIn('website_id', $copies)
-            ->orWhere(fn ($q) => $q->whereIn('website_id', $clones)->where('action', AgentAction::CreateWebsite->value)))
+        if (WebsiteCopy::copyingFrom($website) || AgentJob::where(fn ($q) => $q->where('website_id', $website->id)->orWhereIn('website_id', $copies))
             ->whereIn('state', [JobState::Queued->value, JobState::Running->value])->exists()) {
             throw ValidationException::withMessages(['website' => 'A change of this website is in progress. Wait until it is complete.']);
         }
@@ -511,7 +511,7 @@ class WebsiteController extends Controller
         }
         $proved = DomainController::checkName($this->domains, $name, $source->customer_id, $request);
         $domain = DomainController::newDomain($this->domains, $request, $source->customer_id, $name, DomainKind::Primary, $proved);
-        ['website' => $copy, 'payload' => $payload, 'credentials' => $credentials, 'wordpress' => $wordpress] = WebsiteCopy::make($source, [
+        ['website' => $copy, 'payload' => $payload, 'credentials' => $credentials, 'wordpress' => $wordpress] = WebsiteCopy::make($source, $request->user(), [
             'name' => $name,
             'application' => "Staging copy of {$source->name}",
             'staging_of' => $source->id,

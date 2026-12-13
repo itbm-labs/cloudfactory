@@ -205,6 +205,38 @@ func TestStageWordPressOfACloneDoesNotHideTheSite(t *testing.T) {
 	}
 }
 
+// When the address of the copy starts with a host of the live site, a plain replace of the
+// host also changes the addresses that an earlier replace wrote: acme.example.org.org.
+func TestStageWordPressReplacesAHostThatStartsTheNewAddressOnce(t *testing.T) {
+	d, f := withWordPress(t)
+	f.Rules = append([]execx.Rule{
+		{Prefix: wpCmd + "option get home", Output: "https://www.acme.example\n"},
+		{Prefix: wpCmd + "config get WP_HOME", Output: "https://acme.example/blog\n"},
+		{Prefix: wpCmd + "config get WP_SITEURL", Output: "https://acme.example.net\n"},
+	}, f.Rules...)
+	if err := run(t)(d.StageWordPress(&agentv1.StageWordPressRequest{JobId: jobID2, WebsiteId: websiteID, Url: "https://acme.example.org",
+		FromUrls: []string{"https://acme.example"}, Clone: true})); err != nil {
+		t.Fatal(err)
+	}
+	var replaced []string
+	for _, c := range f.Calls {
+		if rest, ok := strings.CutPrefix(c, wpCmd+"search-replace "); ok {
+			replaced = append(replaced, rest)
+		}
+	}
+	want := `(//|\\/\\/)(?:www\.acme\.example|acme\.example)(?![A-Za-z0-9-]|\.[A-Za-z0-9]) ${1}acme.example.org --regex --regex-delimiter=~ --regex-flags=i` +
+		" --all-tables-with-prefix --skip-columns=guid --report-changed-only" + wpFlags
+	if len(replaced) != 1 || replaced[0] != want {
+		t.Errorf("search-replace:\n%s\nwant:\n%s", strings.Join(replaced, "\n"), want)
+	}
+	if !f.Called(wpCmd + "config set WP_HOME https://acme.example.org/blog --type=constant") {
+		t.Error("the agent did not change WP_HOME")
+	}
+	if f.Called(wpCmd + "config set WP_SITEURL") {
+		t.Error("the agent changed WP_SITEURL, which has an other host")
+	}
+}
+
 func TestStageWordPressChecksTheAddresses(t *testing.T) {
 	d, _ := withWordPress(t)
 	for _, req := range []*agentv1.StageWordPressRequest{

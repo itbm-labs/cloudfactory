@@ -34,6 +34,9 @@ final class WordPress
     /** The agent feature of an agent that runs WP-CLI. */
     public const FEATURE = 'wordpress';
 
+    /** The agent feature of an agent that does not hide the clone of a WordPress site (stage). */
+    public const CLONE_FEATURE = 'wordpress-clone';
+
     /** The WordPress actions of the agent. */
     public const ACTIONS = [AgentAction::InstallWordPress, AgentAction::CheckWordPress, AgentAction::ConfigureWordPress, AgentAction::UpdateWordPress, AgentAction::RestoreWordPress, AgentAction::RunWpCli, AgentAction::SetWordPressObjectCache, AgentAction::StageWordPress];
 

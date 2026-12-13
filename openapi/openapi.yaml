@@ -1111,10 +1111,12 @@ paths:
         server, the panel first sends a job for each such database and each such database user
         to the agent of that server, and the response has the first of these jobs. The panel
         removes the website when these jobs are complete. When one fails, the website stays:
-        remove it again.
+        remove it again. The response is 422 while the job that makes a staging copy or a clone
+        of the website runs, because that job reads the files and the databases of the website.
       responses:
         '202': { $ref: '#/components/responses/JobOnly' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/Invalid' }
 
   /v1/websites/{id}/power:
     parameters:
@@ -1167,20 +1169,26 @@ paths:
       description: >-
         Makes a new live website with the domain `name`, for the same customer, on the server of
         the website. The clone gets the files, a copy of each database, the variables and the
-        cron jobs of the website. The cron jobs of the clone are off. The clone keeps the plan,
-        the runtime, the limits, the project environment and the settings of the website. It
-        does not get the other domains, the SFTP settings or the network membership of the
-        website. Each copy of a MariaDB or PostgreSQL database is in the database server of its
-        source database, and each database server gets one new database user with read-write
-        access to the copies in it. The data of a Valkey database is not copied: the clone gets
-        a new, empty Valkey database. The response shows the passwords of the new users once.
+        cron jobs of the website. The cron jobs of the clone are off. The clone keeps the
+        runtime, the project environment and the settings of the website. It keeps the plan of
+        the website only when the user can select that plan (an administrator, or the reseller
+        of the customer), and the limits of the website only for an administrator. Else it gets
+        the plan of the customer and its limits, as a new website does. It does not get the
+        other domains, the SFTP settings, the named networks, the static copy or the key of the
+        panel-only mode of the website. As each new website, it is a member of the network
+        `default` of the customer. Each copy of a MariaDB or PostgreSQL database is in the
+        database server of its source database, and each database server gets one new database
+        user with read-write access to the copies in it. The data of a Valkey database is not
+        copied: the clone gets a new, empty Valkey database. The response shows the passwords
+        of the new users once.
 
 
         A WordPress site of the clone uses its database copy, gets the address of the clone,
         and keeps the automatic updates of the website. Unlike a staging copy, search engines
         can index the clone. The panel does not clone a staging copy, a preview, an app website
         or a website that failed. When the server does not accept new websites, only an
-        administrator can clone a website of the server.
+        administrator can clone a website of the server. A clone of a WordPress site needs an
+        agent with the function `wordpress-clone`.
       requestBody:
         required: true
         content:
@@ -1234,9 +1242,11 @@ paths:
         database, and each database server gets one new database user with read-write access to
         the copies in it. The data of a Valkey database is not copied: the copy gets a new, empty
         Valkey database, with its own user, for each Valkey database of the website. The copy
-        gets the cron jobs of the website, turned off. The response shows the passwords of the
-        new users once. The response is 422 when a database server has no space for the copies,
-        and when the website has a database in a database server on a different server.
+        gets the cron jobs of the website, turned off. As for a clone, the copy keeps the plan
+        and the limits of the website only when the user can give them. The response shows the
+        passwords of the new users once. The response is 422 when a database server has no
+        space for the copies, and when the website has a database in a database server on a
+        different server.
       responses:
         '202':
           description: The job makes the copy.
@@ -13840,6 +13850,7 @@ components:
         sftp: { $ref: '#/components/schemas/Sftp' }
         stagingOf: { type: [string, 'null'] }
         clonedFrom: { type: [string, 'null'], description: The website that this website is a clone of. The panel keeps the value after it removes that website. }
+        copyFailed: { type: boolean, description: True for a staging copy or a clone that the panel could not make. The panel cannot make it again (POST /v1/websites/{id}/retry answers 422). Delete it, and make the copy again. }
         previewOf:
           type: [object, 'null']
           description: The pull request of a preview website. The panel removes the preview when the pull request closes.

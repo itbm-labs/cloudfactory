@@ -32,7 +32,7 @@ class WebsiteCloneTest extends TestCase
     /** A website with a MariaDB database, a variable and two cron jobs, and its owner. */
     private function source(): Website
     {
-        $server = $this->server(['agent_features' => [WordPress::FEATURE]]);
+        $server = $this->server(['agent_features' => [WordPress::FEATURE, WordPress::CLONE_FEATURE]]);
         $website = $this->website($this->customer(), $server, $this->image(), 'acme.example', [
             'unix_user' => 'acme_x7k2', 'application' => 'Shop', 'environment' => ['APP_KEY' => 'acme-key'],
             'sftp_enabled' => true, 'sftp_keys' => ['ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGtQx2bS8ZJ4Wm1bZ7zO0Zr3wq8yXc2v1q9w8mL3h4kP owner@laptop'],
@@ -44,6 +44,15 @@ class WebsiteCloneTest extends TestCase
         $this->actingWith($this->user(Role::Owner, $website->customer));
 
         return $website;
+    }
+
+    /** A WordPress site in the website, with automatic updates on. */
+    private function withWordPress(Website $website): WordPressSite
+    {
+        $database = $website->databases()->create(['engine' => 'mariadb', 'name' => $website->unix_user.'_wp', 'database_server_id' => $website->databases()->value('database_server_id')]);
+
+        return $website->wordpress()->create(['status' => WordPressSite::READY, 'database_id' => $database->id, 'version' => '6.8.1', 'site_url' => 'https://www.acme.example',
+            'auto_update_core' => 'all', 'auto_update_plugins' => true, 'auto_update_themes' => true]);
     }
 
     public function test_a_clone_is_a_new_live_website_with_a_copy_of_the_source(): void
@@ -77,7 +86,8 @@ class WebsiteCloneTest extends TestCase
         $this->assertSame([], $job->payload['website']['domains']);
         $this->assertFalse($clone->domains()->first()->verified());
         $response->assertJsonPath('databaseCredentials.0.user', $prefix.'app')->assertJsonPath('databaseCredentials.0.databases', [$prefix.'shop']);
-        $this->assertDatabaseHas('audit_entries', ['action' => 'Cloned website', 'target' => 'acme.example → shop.example']);
+        // The plugin event "website.created" of the audit entry gives the name of the new website.
+        $this->assertDatabaseHas('audit_entries', ['action' => 'Cloned website', 'target' => 'shop.example']);
 
         // A clone with no WordPress site needs no more jobs.
         $this->finish($job, JobState::Succeeded);
@@ -88,9 +98,7 @@ class WebsiteCloneTest extends TestCase
     public function test_a_clone_of_wordpress_gets_its_own_address_and_keeps_its_automatic_updates(): void
     {
         $source = $this->source();
-        $database = $source->databases()->create(['engine' => 'mariadb', 'name' => 'acme_x7k2_wp', 'database_server_id' => $source->databases()->value('database_server_id')]);
-        $source->wordpress()->create(['status' => WordPressSite::READY, 'database_id' => $database->id, 'version' => '6.8.1', 'site_url' => 'https://www.acme.example',
-            'auto_update_core' => 'all', 'auto_update_plugins' => true, 'auto_update_themes' => true]);
+        $this->withWordPress($source);
 
         $response = $this->postJson("/api/v1/websites/{$source->id}/clone", ['name' => 'shop.example'])->assertAccepted();
         $clone = Website::findOrFail($response->json('website.id'));
@@ -128,8 +136,9 @@ class WebsiteCloneTest extends TestCase
         $this->postJson($url, ['name' => 'acme.example'])->assertJsonValidationErrors('name');
         $this->postJson($url, ['name' => 'www.acme.example'])->assertJsonValidationErrors(['name' => 'This domain is in use.']);
         // The answer has the passwords of the database copies.
-        $this->actingWith($this->user(Role::Owner, $source->customer), ['websites']);
-        $this->postJson($url, ['name' => 'shop.example'])->assertForbidden();
+        $this->actingWith($this->user(Role::Owner, $source->customer), ['websites:write']);
+        $this->postJson($url, ['name' => 'shop.example'])->assertForbidden()
+            ->assertJsonPath('message', 'This website has databases. A clone needs a token with the scope databases:write.');
         $owner = $this->actingWith($this->user(Role::Owner, $source->customer));
         // A team member with a list of websites cannot add websites.
         $member = $this->user(Role::Owner, $source->customer);
@@ -172,13 +181,84 @@ class WebsiteCloneTest extends TestCase
         $this->postJson($url, ['name' => 'shop.example'])->assertAccepted();
     }
 
+    public function test_the_agent_must_know_the_clone_of_a_wordpress_site(): void
+    {
+        $source = $this->source();
+        $this->withWordPress($source);
+        // An agent with no function "wordpress-clone" hides each copy from search engines.
+        $source->server->update(['agent_features' => [WordPress::FEATURE]]);
+
+        $this->postJson("/api/v1/websites/{$source->id}/clone", ['name' => 'shop.example'])
+            ->assertJsonValidationErrors(['website' => 'cannot clone a WordPress site yet. Update the agent of the server, then try again.']);
+        $this->assertSame(1, Website::count());
+    }
+
+    public function test_a_clone_gets_the_plan_and_the_limits_that_the_user_can_give(): void
+    {
+        $source = $this->source();
+        $customerPlan = $source->customer->plan;
+        $big = $this->plan(['name' => 'Enterprise', 'php_extensions' => ['opcache', 'intl', 'gd', 'zip', 'redis', 'imagick']]);
+        $own = ['vcpus' => 16, 'memoryBytes' => 32 * 1024 ** 3, 'diskBytes' => 200 * 1024 ** 3, 'diskIoBytesPerSecond' => 500 * 1024 ** 2, 'processes' => 1000];
+        $source->update(['plan_id' => $big->id, 'limits' => $own, 'extensions' => ['opcache', 'imagick']]);
+
+        // Only an administrator or the reseller gives a different plan, and only an
+        // administrator gives limits. The clone of the owner gets the plan of the customer.
+        $clone = Website::findOrFail($this->postJson("/api/v1/websites/{$source->id}/clone", ['name' => 'shop.example'])->assertAccepted()->json('website.id'));
+        $this->assertSame([$customerPlan->id, $customerPlan->limits, ['opcache']], [$clone->plan_id, $clone->limits, $clone->extensions]);
+
+        $this->actingWith($this->user());
+        $clone = Website::findOrFail($this->postJson("/api/v1/websites/{$source->id}/clone", ['name' => 'shop2.example'])->assertAccepted()->json('website.id'));
+        $this->assertSame([$big->id, $own, ['opcache', 'imagick']], [$clone->plan_id, $clone->limits, $clone->extensions]);
+    }
+
+    public function test_the_source_stays_while_the_panel_copies_it(): void
+    {
+        $source = $this->source();
+        $job = AgentJob::findOrFail($this->postJson("/api/v1/websites/{$source->id}/clone", ['name' => 'shop.example'])->assertAccepted()->json('job.id'));
+
+        // The job reads the files and the databases of the source.
+        $this->deleteJson("/api/v1/websites/{$source->id}")
+            ->assertJsonValidationErrors(['website' => 'The panel makes a staging copy or a clone of this website now. Wait until it is complete.']);
+        $this->finish($job, JobState::Succeeded);
+        $this->deleteJson("/api/v1/websites/{$source->id}")->assertAccepted();
+        // The clone stays when its source goes.
+        $this->assertSame($source->id, Website::findOrFail($job->website_id)->cloned_from);
+    }
+
     public function test_a_clone_that_the_panel_could_not_make_cannot_be_made_again(): void
     {
         $source = $this->source();
 
         $response = $this->postJson("/api/v1/websites/{$source->id}/clone", ['name' => 'shop.example'])->assertAccepted();
         $this->finish(AgentJob::findOrFail($response->json('job.id')), JobState::Failed, [], 'Create Unix user: tar: no space');
+        $this->getJson("/api/v1/websites/{$response->json('website.id')}")->assertJsonPath('data.copyFailed', true);
         $this->postJson("/api/v1/websites/{$response->json('website.id')}/retry")
             ->assertJsonValidationErrors(['website' => 'The panel could not make this clone. Delete it, and clone the website again.']);
+    }
+
+    public function test_a_clone_that_the_panel_made_is_a_usual_website(): void
+    {
+        $source = $this->source();
+        $response = $this->postJson("/api/v1/websites/{$source->id}/clone", ['name' => 'shop.example'])->assertAccepted();
+        $this->finish(AgentJob::findOrFail($response->json('job.id')), JobState::Succeeded);
+        $clone = Website::findOrFail($response->json('website.id'));
+
+        // A later failure does not make the clone a copy that the panel could not make.
+        $clone->update(['status' => 'failed']);
+        $this->getJson("/api/v1/websites/{$clone->id}")->assertJsonPath('data.copyFailed', false);
+        $this->postJson("/api/v1/websites/{$clone->id}/retry")->assertAccepted();
+    }
+
+    public function test_a_preview_of_a_clone_is_not_a_clone(): void
+    {
+        config(['cloudfactory.agent.certificates' => sys_get_temp_dir().'/cloudfactory-test-pki']);
+        $source = $this->website($this->customer(), $this->server(['certificate_pem' => 'test', 'certificate_fingerprint' => str_repeat('ab', 32)]), $this->image());
+        $clone = $this->website($source->customer, $source->server, $source->image, 'shop.example', ['cloned_from' => $source->id]);
+        $this->actingWith($this->user(Role::Owner, $clone->customer));
+        $this->putJson("/api/v1/websites/{$clone->id}/deploy", ['repository' => 'git@github.com:acme/shop.git', 'branch' => 'main'])->assertOk();
+        $this->putJson("/api/v1/websites/{$clone->id}/previews", ['enabled' => true, 'domain' => 'preview.shop.example'])->assertOk();
+
+        $answer = $this->postJson("/api/v1/websites/{$clone->id}/previews", ['number' => 12, 'branch' => 'feature/x'])->assertAccepted()->json();
+        $this->assertNull(Website::findOrFail($answer['preview']['websiteId'])->cloned_from);
     }
 }
