@@ -91,7 +91,7 @@ export function WebsiteMenu({ website, bordered = false }: { website: Website; b
             // The API shows the passwords of the new database users once.
             if (credentials?.length) showCopyStarted({ websiteId, name, source: website.name, credentials, wordpress });
             else navigate(`/websites/${websiteId}`);
-          }), !!website.stagingOf || notReady)}
+          }), !!website.stagingOf || !!website.previewOf || notReady)}
           {!limited && website.kind === "public" && item("Clone website", () => setConfirm("clone"), !!website.stagingOf || !!website.previewOf || notReady)}
           {admin && item("Move to a different server", () => setConfirm("move"), website.status !== "running" && website.status !== "stopped")}
           {item("Remove website", () => setConfirm("delete"), moving, true)}

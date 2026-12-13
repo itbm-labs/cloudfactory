@@ -56,7 +56,12 @@ trait WordPressAccess
     private function refuseBusy(Website $website): void
     {
         abort_if($this->busyJob($website) !== null, 409, 'WordPress has a job on this website now. Wait until it is complete.');
-        // The job that makes a staging copy or a clone reads the files and the database of the site.
+        $this->refuseCopying($website);
+    }
+
+    /** The job that makes a staging copy or a clone reads the files and the database of the site. */
+    private function refuseCopying(Website $website): void
+    {
         abort_if(WebsiteCopy::copyingFrom($website), 409, 'The panel makes a staging copy or a clone of this website now. Wait until it is complete.');
     }
 }

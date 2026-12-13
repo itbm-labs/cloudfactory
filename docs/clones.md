@@ -135,8 +135,8 @@ The panel refuses a clone in these conditions:
 - A database server has no space for the database copies.
 - The plan of the customer allows no more websites.
 - The clone does not fit its plan: the files of the source use more disk than the plan
-  gives, or the plan cannot have websites on the server of the source. This applies only
-  when the user is not an administrator.
+  gives, or the clone gets a different plan and that plan cannot have websites on the server
+  of the source. This applies only when the user is not an administrator.
 - The server of the source does not accept new websites. An administrator can still clone
   the website. Refer to [server-groups.md](server-groups.md#stop-new-websites-on-a-server).
 - The API token does not have the scope `databases:write`, and the source has databases. The
@@ -152,5 +152,7 @@ clone, the clone is a usual website. When a later job fails, **Try again** opera
 each website.
 
 The job that makes a clone reads the files and the databases of the source on its server.
-While this job runs, the panel does not move, transfer or delete the source. A stack apply with prune
-does not delete it either. After the job, you can delete the source. The clone stays.
+While this job runs, the panel does not move, transfer or delete the source. A stack apply
+with prune does not delete it either. The WordPress tools and WP-CLI of the source refuse a
+change, and the automatic updates of the source wait. After the job, you can delete the
+source. The clone stays.

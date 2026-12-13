@@ -99,6 +99,19 @@ describe("the clone of a website", () => {
     expect(await screen.findByRole("heading", { name: "My websites" })).toBeTruthy();
   });
 
+  it("turns the copy actions off for a preview of a pull request", async () => {
+    const api = await signedIn("owner");
+    api.change<ApiWebsites>(WEBSITES, (body) => {
+      body.data.find((w) => w.name === "acme.example.com")!.previewOf = { websiteId: "other", number: 12, branch: "feature", title: "Add a feature", url: null };
+    });
+    await refresh();
+    render(<MemoryRouter initialEntries={[`/websites/${website("acme.example.com").id}`]}><App /></MemoryRouter>);
+    fireEvent.click(await screen.findByRole("button", { name: "More actions for acme.example.com" }));
+    for (const name of ["Clone website", "Make staging copy"]) {
+      expect(screen.getByRole("menuitem", { name }).hasAttribute("disabled")).toBe(true);
+    }
+  });
+
   it("turns the copy actions off while the website starts", async () => {
     const api = await signedIn("owner");
     api.change<ApiWebsites>(WEBSITES, (body) => {

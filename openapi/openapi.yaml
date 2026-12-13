@@ -1251,8 +1251,8 @@ paths:
         and the limits of the website only when the user can give them. The response shows the
         passwords of the new users once. The response is 422 when a database server has no
         space for the copies, when the website has a database in a database server on a
-        different server, and when the website is not ready or the copy does not fit its plan,
-        as for a clone.
+        different server, when the website is a preview of a pull request, and when the website
+        is not ready or the copy does not fit its plan, as for a clone.
       responses:
         '202':
           description: The job makes the copy.
@@ -3267,7 +3267,7 @@ paths:
                   job: { $ref: '#/components/schemas/Job' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
-        '409': { description: 'The website does not run, WordPress has an open job, or the customer is suspended.' }
+        '409': { description: 'The website does not run, WordPress has an open job, the panel makes a staging copy or a clone of the website, or the customer is suspended.' }
         '422': { $ref: '#/components/responses/Invalid' }
     patch:
       tags: [WordPress]
@@ -3319,7 +3319,7 @@ paths:
                   job: { $ref: '#/components/schemas/Job' }
         '403': { description: 'For objectCache: the token does not have the scope databases:write.' }
         '404': { $ref: '#/components/responses/NotFound' }
-        '409': { description: 'For debug and objectCache: WordPress is not ready, the website does not run, WordPress has an open job, or the customer is suspended.' }
+        '409': { description: 'For debug and objectCache: WordPress is not ready, the website does not run, WordPress has an open job, the panel makes a staging copy or a clone of the website, or the customer is suspended.' }
         '422': { $ref: '#/components/responses/Invalid' }
 
   /v1/websites/{websiteId}/wordpress/check:
@@ -3343,7 +3343,7 @@ paths:
                   wordpress: { $ref: '#/components/schemas/WordPress' }
                   job: { $ref: '#/components/schemas/Job' }
         '404': { $ref: '#/components/responses/NotFound' }
-        '409': { description: 'The website does not run, WordPress has an open job, or the customer is suspended.' }
+        '409': { description: 'The website does not run, WordPress has an open job, the panel makes a staging copy or a clone of the website, or the customer is suspended.' }
         '422': { $ref: '#/components/responses/Invalid' }
 
   /v1/websites/{websiteId}/wordpress/updates:
@@ -3371,7 +3371,7 @@ paths:
       responses:
         '202': { $ref: '#/components/responses/JobOnly' }
         '404': { $ref: '#/components/responses/NotFound' }
-        '409': { description: 'WordPress is not ready, the website does not run, WordPress has an open job, or the customer is suspended.' }
+        '409': { description: 'WordPress is not ready, the website does not run, WordPress has an open job, the panel makes a staging copy or a clone of the website, or the customer is suspended.' }
         '422': { $ref: '#/components/responses/Invalid' }
 
   /v1/websites/{websiteId}/wordpress/restore:
@@ -3387,7 +3387,7 @@ paths:
       responses:
         '202': { $ref: '#/components/responses/JobOnly' }
         '404': { $ref: '#/components/responses/NotFound' }
-        '409': { description: 'WordPress is not ready, the website does not run, WordPress has an open job, or the customer is suspended.' }
+        '409': { description: 'WordPress is not ready, the website does not run, WordPress has an open job, the panel makes a staging copy or a clone of the website, or the customer is suspended.' }
         '422': { $ref: '#/components/responses/Invalid' }
 
   /v1/websites/{websiteId}/wordpress/cli:
@@ -3422,7 +3422,7 @@ paths:
                   command: { $ref: '#/components/schemas/WpCliCommand' }
                   job: { $ref: '#/components/schemas/Job' }
         '404': { $ref: '#/components/responses/NotFound' }
-        '409': { description: 'The website does not run, or the customer is suspended.' }
+        '409': { description: 'The website does not run, the panel makes a staging copy or a clone of the website, or the customer is suspended.' }
         '422': { $ref: '#/components/responses/Invalid' }
 
   /v1/websites/{websiteId}/wordpress/commands:
@@ -3462,7 +3462,7 @@ paths:
       responses:
         '202': { $ref: '#/components/responses/JobOnly' }
         '404': { $ref: '#/components/responses/NotFound' }
-        '409': { description: 'WordPress is not ready, the website does not run, WordPress has an open job, or the customer is suspended.' }
+        '409': { description: 'WordPress is not ready, the website does not run, WordPress has an open job, the panel makes a staging copy or a clone of the website, or the customer is suspended.' }
         '422': { $ref: '#/components/responses/Invalid' }
 
   /v1/websites/{websiteId}/wordpress/plugins/{name}:
@@ -3489,7 +3489,7 @@ paths:
       responses:
         '202': { $ref: '#/components/responses/JobOnly' }
         '404': { $ref: '#/components/responses/NotFound' }
-        '409': { description: 'WordPress is not ready, the website does not run, WordPress has an open job, or the customer is suspended.' }
+        '409': { description: 'WordPress is not ready, the website does not run, WordPress has an open job, the panel makes a staging copy or a clone of the website, or the customer is suspended.' }
         '422': { $ref: '#/components/responses/Invalid' }
     delete:
       tags: [WordPress]
@@ -3501,7 +3501,7 @@ paths:
       responses:
         '202': { $ref: '#/components/responses/JobOnly' }
         '404': { $ref: '#/components/responses/NotFound' }
-        '409': { description: 'WordPress is not ready, the website does not run, WordPress has an open job, or the customer is suspended.' }
+        '409': { description: 'WordPress is not ready, the website does not run, WordPress has an open job, the panel makes a staging copy or a clone of the website, or the customer is suspended.' }
         '422': { $ref: '#/components/responses/Invalid' }
 
   /v1/websites/{websiteId}/wordpress/sign-in:
@@ -3563,7 +3563,7 @@ paths:
       responses:
         '202': { $ref: '#/components/responses/JobOnly' }
         '404': { $ref: '#/components/responses/NotFound' }
-        '409': { description: 'WordPress is not ready, the website does not run, WordPress has an open job, or the customer is suspended.' }
+        '409': { description: 'WordPress is not ready, the website does not run, WordPress has an open job, the panel makes a staging copy or a clone of the website, or the customer is suspended.' }
         '422': { $ref: '#/components/responses/Invalid' }
 
   /v1/websites/{websiteId}/wordpress/themes/{name}:
@@ -3590,7 +3590,7 @@ paths:
       responses:
         '202': { $ref: '#/components/responses/JobOnly' }
         '404': { $ref: '#/components/responses/NotFound' }
-        '409': { description: 'WordPress is not ready, the website does not run, WordPress has an open job, or the customer is suspended.' }
+        '409': { description: 'WordPress is not ready, the website does not run, WordPress has an open job, the panel makes a staging copy or a clone of the website, or the customer is suspended.' }
         '422': { $ref: '#/components/responses/Invalid' }
     delete:
       tags: [WordPress]
@@ -3599,7 +3599,7 @@ paths:
       responses:
         '202': { $ref: '#/components/responses/JobOnly' }
         '404': { $ref: '#/components/responses/NotFound' }
-        '409': { description: 'WordPress is not ready, the website does not run, WordPress has an open job, or the customer is suspended.' }
+        '409': { description: 'WordPress is not ready, the website does not run, WordPress has an open job, the panel makes a staging copy or a clone of the website, or the customer is suspended.' }
         '422': { $ref: '#/components/responses/Invalid' }
 
   /v1/websites/{websiteId}/wordpress/users:
@@ -3643,7 +3643,7 @@ paths:
                   password: { type: string }
                   job: { $ref: '#/components/schemas/Job' }
         '404': { $ref: '#/components/responses/NotFound' }
-        '409': { description: 'WordPress is not ready, the website does not run, WordPress has an open job, or the customer is suspended.' }
+        '409': { description: 'WordPress is not ready, the website does not run, WordPress has an open job, the panel makes a staging copy or a clone of the website, or the customer is suspended.' }
         '422': { $ref: '#/components/responses/Invalid' }
 
   /v1/websites/{websiteId}/terminal-sessions:

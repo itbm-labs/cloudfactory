@@ -21,6 +21,7 @@ use App\Services\WebsiteAccess;
 use App\Services\WebsiteRemoval;
 use App\Services\WebsiteStatic;
 use App\Services\WordPress;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Crypt;
 use Tests\TestCase;
 
@@ -271,6 +272,35 @@ class WebsiteCloneTest extends TestCase
         // While the job of the clone reads the source, the WordPress tools of the source wait.
         $this->postJson("/api/v1/websites/{$source->id}/wordpress/check")->assertStatus(409)
             ->assertJsonPath('message', 'The panel makes a staging copy or a clone of this website now. Wait until it is complete.');
+    }
+
+    public function test_wp_cli_and_the_automatic_updates_of_the_source_wait_for_the_copy(): void
+    {
+        $source = $this->source();
+        $site = $this->withWordPress($source);
+        $source->server->update(['maintenance_window' => '02:00-05:00']);
+        Carbon::setTestNow('2026-11-22 03:00:00');
+        $job = AgentJob::findOrFail($this->postJson("/api/v1/websites/{$source->id}/clone", ['name' => 'shop.example'])->assertAccepted()->json('job.id'));
+        $checks = fn () => AgentJob::where('website_id', $source->id)->where('action', AgentAction::CheckWordPress->value);
+
+        // A WP-CLI command and an update can change the files and the database.
+        $this->postJson("/api/v1/websites/{$source->id}/wordpress/cli", ['args' => ['plugin', 'list']])->assertStatus(409)
+            ->assertJsonPath('message', 'The panel makes a staging copy or a clone of this website now. Wait until it is complete.');
+        $this->artisan('cloudfactory:wordpress-updates')->assertSuccessful();
+        $this->assertFalse($checks()->exists());
+        $this->finish($job, JobState::Succeeded);
+        $this->artisan('cloudfactory:wordpress-updates')->assertSuccessful();
+        $check = $checks()->sole();
+
+        // A copy that starts while the check runs: the update waits for a later check.
+        $copy = $this->website($source->customer, $source->server, $source->image, 'shop2.example', ['cloned_from' => $source->id, 'copy_pending' => true]);
+        AgentJob::create(['server_id' => $source->server_id, 'website_id' => $copy->id, 'customer_id' => $source->customer_id, 'action' => AgentAction::CreateWebsite, 'title' => 'Create website shop2.example',
+            'payload' => [], 'steps' => AgentAction::CreateWebsite->steps(), 'step' => 0, 'state' => JobState::Running]);
+        $this->finish($check, JobState::Succeeded, ['wordpress' => ['version' => '6.8.1', 'coreMinor' => '6.8.3', 'siteUrl' => 'https://www.acme.example', 'databaseName' => $source->unix_user.'_wp',
+            'plugins' => [['name' => 'akismet', 'title' => 'Akismet Anti-spam', 'status' => 'active', 'version' => '5.3', 'update' => '5.4']], 'themes' => [], 'checkedAt' => '2026-11-22T03:05:00Z']]);
+        $this->assertFalse(AgentJob::where('website_id', $source->id)->where('action', AgentAction::UpdateWordPress->value)->exists());
+        $this->assertNull($site->fresh()->auto_checked_at);
+        Carbon::setTestNow();
     }
 
     public function test_a_clone_on_a_different_plan_must_fit_its_plan(): void
