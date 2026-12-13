@@ -3,6 +3,7 @@
     "status": 200,
     "body": {
         "source": null,
-        "releases": []
+        "releases": [],
+        "canBuildImage": true
     }
 }

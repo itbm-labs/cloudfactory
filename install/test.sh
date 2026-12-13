@@ -115,12 +115,12 @@ for case in "|reject ['ghcr.io/itbm']" "docker.io|reject ['docker.io', 'ghcr.io/
 	if [ "$got" = "${case#*|}" ]; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); printf 'FAIL: policy %s: %s\n' "${case%%|*}" "$got"; fi
 done
 
-# The policy of the images of the customers accepts only images from a registry, and the agent
-# uses the same file.
+# The policy of the images of the customers accepts only images from a registry and the OCI
+# archives of the image builds, and the agent uses the same file.
 # shellcheck disable=SC2016 # The pattern is text of the script, not a variable of this test.
 sed -n '/^cat >"$CF_ETC\/container-images-policy.json"/,/^POLICY$/p' "$HERE/install.sh" | sed '1d;$d' >"$WORK/container-policy.json"
-got=$(python3 -c 'import json,sys; p=json.load(open(sys.argv[1])); print(p["default"][0]["type"], list(p["transports"]), p["transports"]["docker"][""][0]["type"])' "$WORK/container-policy.json" 2>&1)
-if [ "$got" = "reject ['docker'] insecureAcceptAnything" ]; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); printf 'FAIL: the policy of the images of the customers: %s\n' "$got"; fi
+got=$(python3 -c 'import json,sys; p=json.load(open(sys.argv[1])); print(p["default"][0]["type"], list(p["transports"]), p["transports"]["docker"][""][0]["type"], p["transports"]["oci-archive"][""][0]["type"])' "$WORK/container-policy.json" 2>&1)
+if [ "$got" = "reject ['docker', 'oci-archive'] insecureAcceptAnything insecureAcceptAnything" ]; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); printf 'FAIL: the policy of the images of the customers: %s\n' "$got"; fi
 if grep -q 'DefaultContainerImagePolicy = "/etc/cloudfactory/container-images-policy.json"' "$HERE/../agent/internal/actions/containerimages.go"; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); echo 'FAIL: the agent uses a different policy for the images of the customers'; fi
 
 # The shared image store: only root writes it, and only the website users can read it.

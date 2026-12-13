@@ -60,6 +60,9 @@ class WebsiteResource extends JsonResource
                 'digest' => ContainerImages::pinned($this->resource, 'digest', $image->digest),
                 // A container image of the customer (docs/container-images.md).
                 'ownImage' => $image->ofCustomer(),
+                // The release whose image the website runs: a deploy built the image from a
+                // Dockerfile (App\Services\Deploys\ImageBuilds). Null for the own image.
+                'builtRelease' => $this->built_image['release'] ?? null,
                 // The website runs an older version of its own image: its last update failed, or
                 // the website moved to a different server during the update.
                 'behind' => ContainerImages::behind($this->resource),

@@ -1,0 +1,19 @@
+syntax = "proto3";
+
+// The builds of an image from a Dockerfile in the Git repository of a website
+// (docs/container-images.md#builds-from-a-dockerfile).
+package cloudfactory.agent.v1;
+
+option go_package = "github.com/itbm/cloudfactory/agent/gen/cloudfactory/agent/v1;agentv1";
+
+// A deploy that builds the image of the website from a Dockerfile in the new release. Buildah
+// builds the image in the builder image, in the gVisor sandbox of the website, as the Unix user
+// of the website. The agent loads the image into the storage of the website user with the
+// name "localhost/cf-build:<release_id>", and the website runs it. The image of each release
+// stays on the server while the release stays, so that the website can go back to it.
+message ImageBuild {
+  // The Dockerfile, as a path in the release, for example "Dockerfile" or "docker/web".
+  string dockerfile = 1;
+  // The directory in the release that the build gets (the build context), for example ".".
+  string context = 2;
+}

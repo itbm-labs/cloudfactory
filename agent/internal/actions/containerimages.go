@@ -55,6 +55,10 @@ func (d *Deps) registryFiles(unixUser string) string {
 // checkContainerImage checks the image of a customer: the runtime "custom", a digest, and a
 // valid sign-in when the registry is private.
 func checkContainerImage(w *agentv1.Website) error {
+	// A built image of the website (imagebuilds.go).
+	if isBuiltImage(w.GetImage()) {
+		return checkBuiltImage(w)
+	}
 	ci := w.GetContainerImage()
 	if ci == nil {
 		return nil

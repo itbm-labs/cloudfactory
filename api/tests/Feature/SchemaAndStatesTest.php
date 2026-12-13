@@ -371,6 +371,6 @@ class SchemaAndStatesTest extends TestCase
 
         $this->assertSame(JobState::Failed, $canary->fresh()->state);
         $this->assertSame('Stopped by the roll back.', $canary->fresh()->error);
-        $this->assertSame('8.4.0-1', Website::findOrFail($canary->website_id)->image_tag);
+        $this->assertSame('8.4.0-1', Website::findOrFail($canary->website_id)->currentTag());
     }
 }

@@ -9,7 +9,7 @@ use Illuminate\Validation\ValidationException;
 
 /**
  * The mailboxes and the mail storage of the customers below a reseller count against the plan of
- * the reseller, with the mailboxes of the reseller itself, at all levels (docs/plans.md). Mail::
+ * the reseller, with the mailboxes of the reseller itself, at all levels (TreeTotals). Mail::
  * checkPlan() checks the plan of the customer itself, and then these totals.
  */
 final class MailTotals
@@ -31,27 +31,13 @@ final class MailTotals
             $plan = $reseller->plan;
             $others = Mailbox::whereIn('customer_id', $reseller->treeIds())->when($except, fn ($q) => $q->where('id', '!=', $except->id));
             if (! $except && $others->count() >= $plan->mailboxes) {
-                throw ValidationException::withMessages(['localPart' => self::refusal($customer, $reseller, "allows {$plan->mailboxes} ".($plan->mailboxes === 1 ? 'mailbox' : 'mailboxes'), 'mailboxes')]);
+                throw ValidationException::withMessages(['localPart' => TreeTotals::refusal($customer, $reseller, "allows {$plan->mailboxes} ".($plan->mailboxes === 1 ? 'mailbox' : 'mailboxes'), 'mailboxes')]);
             }
             $free = $plan->mail_storage_bytes - (int) $others->sum('quota_bytes');
             if ($quotaBytes > $free) {
-                throw ValidationException::withMessages(['quotaBytes' => self::refusal($customer, $reseller, 'allows '.Mail::size($plan->mail_storage_bytes).' of mail storage', 'mail storage', ' '.Mail::size(max(0, $free)).' is free.')]);
+                throw ValidationException::withMessages(['quotaBytes' => TreeTotals::refusal($customer, $reseller, 'allows '.Mail::size($plan->mail_storage_bytes).' of mail storage', 'mail storage', ' '.Mail::size(max(0, $free)).' is free.')]);
             }
         }
-    }
-
-    /**
-     * The message of a refusal of check(). Only the direct reseller is the provider of the
-     * customer: the message does not show the plan or the free space of a reseller above it
-     * (white label).
-     */
-    private static function refusal(Customer $customer, Customer $reseller, string $allows, string $more, string $free = ''): string
-    {
-        return match ($reseller->id) {
-            $customer->id => "The {$reseller->plan->name} plan {$allows} in total, for you and your customers.{$free}",
-            $customer->reseller_id => "The {$reseller->plan->name} plan of your provider {$allows} in total.{$free}",
-            default => "Your provider has no space for more {$more}.",
-        };
     }
 
     /**
@@ -76,19 +62,13 @@ final class MailTotals
     /** The number of mailboxes that count against the plan of a customer: for a reseller, also those of the customers below it. */
     public static function countFor(Customer $customer): int
     {
-        return Mailbox::whereIn('customer_id', self::idsFor($customer))->count();
+        return Mailbox::whereIn('customer_id', TreeTotals::ids($customer))->count();
     }
 
     /** The total size of the mailboxes that count against the plan of a customer, as countFor(). */
     public static function storageFor(Customer $customer): int
     {
-        return (int) Mailbox::whereIn('customer_id', self::idsFor($customer))->sum('quota_bytes');
-    }
-
-    /** @return list<string> */
-    private static function idsFor(Customer $customer): array
-    {
-        return $customer->role === 'reseller' ? $customer->treeIds() : [$customer->id];
+        return (int) Mailbox::whereIn('customer_id', TreeTotals::ids($customer))->sum('quota_bytes');
     }
 
     /**

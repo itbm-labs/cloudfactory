@@ -194,6 +194,25 @@ describe("the database servers panel", () => {
   });
 });
 
+describe("the plan of a database server for a reseller", () => {
+  // The reseller of the sample data is Northwind Agency. Corner Bakery is directly below it, and
+  // Birch Florist is below the reseller Fjord Web Studio (docs/resellers.md#rights).
+  const customer = (name: string) => getState().customers.find((c) => c.name === name)!;
+
+  it("offers the plans that the reseller can give for a direct customer, and names the provider of a deeper customer", async () => {
+    await open("reseller");
+    fireEvent.click(screen.getByRole("button", { name: "New database server" }));
+    const dialog = screen.getByRole("dialog");
+    fireEvent.change(within(dialog).getByLabelText("Customer"), { target: { value: customer("Corner Bakery").id } });
+    // Not Fjord Mini: Fjord Web Studio made it.
+    expect([...(within(dialog).getByLabelText("Plan") as HTMLSelectElement).options].map((o) => o.textContent!.split(":")[0])).toEqual(["Agency", "Business", "Northwind Small", "Starter"]);
+    fireEvent.change(within(dialog).getByLabelText("Customer"), { target: { value: customer("Birch Florist").id } });
+    expect(within(dialog).queryByLabelText("Plan")).toBeNull();
+    expect(dialog.textContent).toContain("Plan: Fjord Mini.");
+    expect(dialog.textContent).toContain("Only an administrator or Fjord Web Studio can select a different plan.");
+  });
+});
+
 describe("the database server of a new database", () => {
   const shop = () => website("shop.acme.example.com");
   const databases = async () => {

@@ -26,6 +26,13 @@ func (d *Deps) SetDatabaseServer(req *agentv1.DatabaseServerRequest) (jobs.Job, 
 			if err := d.State.HoldDatabaseServer(key, false); err != nil {
 				return err
 			}
+			// A transfer gives the database server to a different customer, with a port
+			// that the new customer does not use.
+			if req.GetTransfer() {
+				if err := d.transferServer(s); err != nil {
+					return err
+				}
+			}
 			_, err := d.ensureServer(ctx, s, true)
 			return err
 		}},

@@ -228,7 +228,7 @@ interface ApiJob { id: string; title: string; ref: string | null; action?: strin
 interface ApiWebsite {
   id: string; name: string; application: string; app?: Website["app"] | null; customerId: string; serverId: string; movingToServerId?: string | null; planId: string; unixUser: string; networkHost?: string | null; networkPort?: number | null; kind?: Website["kind"]; command?: string | null; installCommand?: string | null; environment?: string[]; status: Website["status"];
   project?: Website["project"];
-  runtime: { imageId: string; family: string; image: string; phpVersion: string | null; version?: string | null; workerMode: boolean; extensions: string[]; phpIni: Record<string, string>; phpWorkers?: number | null; phpWorkersLimit?: number | null; previousImageId: string | null; documentRoot?: string; digest?: string | null; ownImage?: boolean; behind?: boolean; signatureVerified?: boolean };
+  runtime: { imageId: string; family: string; image: string; phpVersion: string | null; version?: string | null; workerMode: boolean; extensions: string[]; phpIni: Record<string, string>; phpWorkers?: number | null; phpWorkersLimit?: number | null; previousImageId: string | null; documentRoot?: string; digest?: string | null; ownImage?: boolean; behind?: boolean; builtRelease?: string | null; signatureVerified?: boolean };
   sftp?: { enabled: boolean; shell: boolean; host: string | null; port: number; username: string; authorizedKeys: string[] };
   maintenance?: boolean;
   limits: Limits; limitsNotApplied?: string[] | null; usage: Partial<Website["use"]> | null; bandwidthBytes?: number; bandwidthBlocked?: boolean;
@@ -255,7 +255,7 @@ interface ApiRollout {
   id: string; imageId: string; title: string; fromTag: string; toTag: string; severity: Rollout["severity"]; state: Rollout["state"]; stages: Rollout["stages"];
   websites: number; healthy: number; rolledBack: number; running: number; rollbacks: Rollout["rollbacks"]; startedAt: string; finishedAt?: string | null;
 }
-interface ApiCustomer { id: string; name: string; email: string; role: Customer["role"]; planId: string; resellerId: string | null; suspended: boolean; createdAt: string; branding?: ResellerBranding | [] | null; brandStatus?: BrandStatus | null }
+interface ApiCustomer { id: string; name: string; email: string; role: Customer["role"]; planId: string; resellerId: string | null; allowedPlanIds?: string[] | null; suspended: boolean; createdAt: string; branding?: ResellerBranding | [] | null; brandStatus?: BrandStatus | null }
 interface ApiToken_ { id: number; name: string; scopes: string[]; createdAt: string; expiresAt: string | null; lastUsedAt: string | null }
 interface ApiAudit { id: number; at: string; actor: string; ip: string | null; action: string; target: string }
 interface ApiPanelCertificate {
@@ -312,16 +312,19 @@ interface ApiAccount {
   customer: Account["customer"] | null;
   provider: { name: string; email: string } | null;
   plan: Plan | null;
-  usage: { websites: number; databases: number; diskBytes: number; customers: number | null; dnsZones?: number; networks?: number; bandwidthBytes?: number } | null;
+  usage: { websites: number; databaseServers: number; databases: number; diskBytes: number; customers: number | null; dnsZones?: number; networks?: number; mailboxes: number; mailStorageBytes: number; bandwidthBytes?: number } | null;
   backups?: { available: boolean };
   users: ApiUser[];
 }
 
 export function toAccount(a: ApiAccount): Account {
-  const usage = a.usage ?? { websites: 0, databases: 0, diskBytes: 0, customers: null };
+  const usage = a.usage ?? { websites: 0, databaseServers: 0, databases: 0, diskBytes: 0, customers: null, mailboxes: 0, mailStorageBytes: 0 };
   return {
     customer: a.customer!, provider: a.provider ?? undefined, plan: a.plan ?? undefined,
-    usage: { websites: usage.websites, databases: usage.databases, diskBytes: usage.diskBytes, customers: usage.customers ?? undefined, dnsZones: usage.dnsZones ?? 0, networks: usage.networks ?? 0, bandwidthBytes: usage.bandwidthBytes ?? 0 },
+    usage: {
+      websites: usage.websites, databaseServers: usage.databaseServers, databases: usage.databases, diskBytes: usage.diskBytes, customers: usage.customers ?? undefined,
+      dnsZones: usage.dnsZones ?? 0, networks: usage.networks ?? 0, mailboxes: usage.mailboxes, mailStorageBytes: usage.mailStorageBytes, bandwidthBytes: usage.bandwidthBytes ?? 0,
+    },
     backupsAvailable: a.backups?.available ?? true,
     users: a.users.map(toUser),
   };
@@ -357,7 +360,7 @@ export function toWebsite(w: ApiWebsite): Website {
       previous: w.runtime.previousImageId ? { imageId: w.runtime.previousImageId, tag: "" } : undefined,
       documentRoot: w.runtime.documentRoot ?? (w.runtime.family === "node" || w.runtime.family === "python" || runtimeKind(w.runtime.family) === "app" ? "." : "public"),
       digest: w.runtime.digest ?? undefined, signatureVerified: w.runtime.signatureVerified ?? undefined,
-      ownImage: w.runtime.ownImage ?? false, behind: w.runtime.behind ?? false,
+      ownImage: w.runtime.ownImage ?? false, behind: w.runtime.behind ?? false, builtRelease: w.runtime.builtRelease ?? undefined,
     },
     use: { cpuPercent: 0, memoryBytes: 0, diskBytes: 0, processes: 0, diskIoBytesPerSecond: 0, ...(w.usage ?? {}) },
     bandwidthBytes: w.bandwidthBytes ?? 0,
@@ -516,7 +519,7 @@ export async function dnsZone(id: string): Promise<DnsZone> {
 }
 
 const toCustomer = (c: ApiCustomer): Customer => ({
-  id: c.id, name: c.name, email: c.email, planId: c.planId, role: c.role, resellerId: c.resellerId ?? undefined, createdAt: c.createdAt, suspended: c.suspended,
+  id: c.id, name: c.name, email: c.email, planId: c.planId, role: c.role, resellerId: c.resellerId ?? undefined, allowedPlanIds: c.allowedPlanIds ?? undefined, createdAt: c.createdAt, suspended: c.suspended,
   // PHP gives an empty brand as an empty list.
   branding: c.branding && !Array.isArray(c.branding) ? c.branding : undefined,
   brandStatus: c.brandStatus ?? undefined,

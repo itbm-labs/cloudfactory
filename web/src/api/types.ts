@@ -92,8 +92,10 @@ export interface Runtime {
   digest?: string;
   /** The website runs a container image of its customer (docs/container-images.md). */
   ownImage?: boolean;
-  /** The website runs an older version of its own container image: its last update failed, or it moved during the update. */
+  /** The website runs an older version of its own container image: its last update failed, or it moved or deployed during the update. */
   behind?: boolean;
+  /** The release whose image the website runs: a deploy built that image from a Dockerfile. */
+  builtRelease?: string;
   signatureVerified?: boolean;
 }
 
@@ -1159,6 +1161,8 @@ export interface Customer {
   planId: string;
   role: "reseller" | "owner";
   resellerId?: string;
+  /** Only for a reseller: its own plan and the plans that its provider lets it give. */
+  allowedPlanIds?: string[];
   createdAt: string;
   suspended: boolean;
   /** White label: the brand that a reseller set. Only a reseller has one. */
@@ -1342,7 +1346,12 @@ export interface Account {
   /** The reseller that gives the service. Undefined: the operator of the panel gives it. */
   provider?: { name: string; email: string };
   plan?: Plan;
-  usage: { websites: number; databases: number; diskBytes: number; customers?: number; dnsZones: number; networks: number; bandwidthBytes: number };
+  /**
+   * For a reseller, websites, databaseServers, mailboxes, mailStorageBytes, dnsZones and networks
+   * count the resources of all customers below it too. databases, diskBytes and bandwidthBytes
+   * are of the websites of the customer itself.
+   */
+  usage: { websites: number; databaseServers: number; databases: number; diskBytes: number; customers?: number; dnsZones: number; networks: number; mailboxes: number; mailStorageBytes: number; bandwidthBytes: number };
   /** False when the panel has no object storage for backups. A backup then fails. */
   backupsAvailable: boolean;
   users: ManagedUser[];
@@ -1861,6 +1870,9 @@ export interface CommandLogPage {
 /** How a deploy starts: by hand, with a signed webhook, or with a check of the branch on a schedule. */
 export type DeployTrigger = "manual" | "webhook" | "schedule";
 
+/** "commands": a deploy runs the build commands. "dockerfile": a deploy builds the image of the website from a Dockerfile. */
+export type BuildMode = "commands" | "dockerfile";
+
 export interface GitSource {
   repository: string;
   /** The GitHub account and the repository of a source that deploys with the GitHub App, or null. */
@@ -1877,6 +1889,13 @@ export interface GitSource {
   buildCommands: string[];
   /** A command that changes the database. It runs before the switch. */
   migrationCommand: string | null;
+  buildMode: BuildMode;
+  /** The path of the Dockerfile in the repository, for the build mode "dockerfile". */
+  dockerfile: string;
+  /** The directory of the repository that the build gets. "." is the top. */
+  buildContext: string;
+  /** The HTTP port of the image that the build makes. */
+  containerPort: number;
   /** The public key that gives read access to the repository. Null for a source with a GitHub account. */
   deployKey: string | null;
   /** Only a token that can change websites gets the address and the secret. Null for a source with a GitHub account. */
@@ -1903,6 +1922,8 @@ export interface Release {
   /** The failed health check after a migration. The website kept this release. */
   healthError: string | null;
   durationSeconds: number | null;
+  /** The ID of the image that the deploy built from a Dockerfile. */
+  imageId?: string | null;
   error: string | null;
   jobId: string | null;
   createdAt: string;
@@ -1911,6 +1932,8 @@ export interface Release {
 export interface Deploy {
   source: GitSource | null;
   releases: Release[];
+  /** True when the website can build its image from a Dockerfile: it runs a container image, and its plan permits it. */
+  canBuildImage?: boolean;
 }
 
 /** The pull request of a preview website. The panel removes the preview when the pull request closes. */
@@ -1970,13 +1993,20 @@ export interface Previews {
 export type PluginEvent =
   | "audit.recorded" | "job.finished"
   | "website.created" | "website.changed" | "website.removed"
+  | "website.transferred"
   | "domain.added" | "domain.verified" | "domain.removed"
   | "database.created" | "database.removed"
   | "backup.started" | "restore.started" | "deploy.started"
   | "customer.created" | "customer.changed" | "user.created";
 
 /** A before hook: the panel asks the plugin before the change, and the plugin can refuse it. */
-export type PluginHookEvent = "website.creating" | "website.removing" | "domain.adding" | "database.creating" | "customer.creating";
+export type PluginHookEvent =
+  | "website.creating"
+  | "website.removing"
+  | "website.transferring"
+  | "domain.adding"
+  | "database.creating"
+  | "customer.creating";
 
 export interface PluginHook {
   event: PluginHookEvent;

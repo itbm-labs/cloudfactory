@@ -9,6 +9,8 @@ use App\Models\User;
 use App\Models\Website;
 use App\Plans\MailTotals;
 use App\Plans\PlanAccess;
+use App\Plans\TreeTotals;
+use App\Services\DatabaseServers;
 use App\Services\Dns\Zones;
 use App\Services\Networks;
 use Illuminate\Http\JsonResponse;
@@ -48,15 +50,22 @@ class AccountController extends Controller
             'provider' => $reseller ? ['name' => $reseller->name, 'email' => $reseller->email] : null,
             'plan' => $customer->plan ? PlanAccess::hideServerGroup(PlanAccess::hideMaker(PlanController::present($customer->plan), PlanAccess::knownMakers($user)), $user) : null,
             'usage' => [
-                'websites' => $websites->count(),
+                // The websites that count against the plan: for a reseller, also those of all customers below it.
+                'websites' => TreeTotals::websites($customer),
+                // The database servers that count against the plan: for a reseller, also those of all customers below it.
+                'databaseServers' => DatabaseServers::countFor($customer),
+                // Of the websites of the customer itself.
                 'databases' => Database::whereIn('website_id', $websites->pluck('id'))->count(),
-                // The DNS zones that count against the plan: for a reseller, also those of its customers.
+                // The DNS zones that count against the plan: for a reseller, also those of all
+                // customers below it, at all depths.
                 'dnsZones' => Zones::countFor($customer),
-                // The named networks that count against the plan: for a reseller, also those of its customers.
+                // The named networks that count against the plan: for a reseller, also those of all
+                // customers below it, at all depths.
                 'networks' => Networks::countFor($customer),
+                // Of the websites of the customer itself.
                 'diskBytes' => (int) $websites->sum(fn (Website $w) => $w->usage['diskBytes'] ?? 0),
                 // The mailboxes that count against the plan, and the total of their sizes: for a
-                // reseller, also those of its customers.
+                // reseller, also those of all customers below it, at all depths.
                 'mailboxes' => MailTotals::countFor($customer),
                 'mailStorageBytes' => MailTotals::storageFor($customer),
                 // The traffic of the websites in the current calendar month.

@@ -65,7 +65,7 @@ final class WebsiteRebuild
     private const REMOVING = 'removing';
 
     /** The columns of a website that a restore does not keep: they are about the old copy. */
-    private const RESET = ['status', 'usage', 'bandwidth_bytes', 'bandwidth_month', 'moving_to_server_id', 'stopped_by_suspension', 'sftp_closed_by_suspension', 'created_at', 'updated_at'];
+    private const RESET = ['status', 'usage', 'bandwidth_bytes', 'bandwidth_month', 'moving_to_server_id', 'built_image', 'stopped_by_suspension', 'sftp_closed_by_suspension', 'created_at', 'updated_at'];
 
     /** @var array<string, list<string>> */
     private static array $columns = [];
@@ -215,6 +215,12 @@ final class WebsiteRebuild
             $db = DatabaseServer::with('server')->find($item['database_server_id'] ?? '');
             if (! $db || ! in_array($db->server?->state, Server::WORKING, true)) {
                 throw ValidationException::withMessages(['website' => "The database server of {$item['name']} is gone or not available. The panel cannot restore this website."]);
+            }
+            // The data of the customer never goes into a database server of a different customer.
+            // A transfer refuses a database server with the databases of a deleted website
+            // (WebsiteTransfer), so this is a second check.
+            if ($db->customer_id !== $deleted->customer_id) {
+                throw ValidationException::withMessages(['website' => "The database server of {$item['name']} is a database server of a different customer now. The panel cannot restore this website."]);
             }
             $servers[$db->id] = $db;
         }

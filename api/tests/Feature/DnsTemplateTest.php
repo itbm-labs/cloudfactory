@@ -165,13 +165,14 @@ class DnsTemplateTest extends TestCase
         $this->assertSame(['@ TXT default'], self::own($this->zone('one.example', $client)));
 
         // The template of the reseller above the reseller of the client. {mailHost} is the mail
-        // host name of the nearest brand that has one.
+        // host name of the brand of the customer. The brand of the client is Agency, which has
+        // none, so the client gets the mail server of the panel and does not learn Top Hosting.
         $this->actingWith($topUser);
         $this->getJson('/api/v1/brand/dns-template')->assertOk()->assertJsonPath('records', [])->assertJsonPath('fallbackRecords', 1)->assertJsonPath('variables.mailHost', 'mail.top.example');
         $this->putJson('/api/v1/brand/dns-template', ['records' => [['name' => '@', 'type' => 'MX', 'value' => '{mailHost}', 'priority' => 10]]])->assertOk()->assertJsonPath('records.0.value', '{mailHost}');
         $this->assertTrue(AuditEntry::where(['action' => 'Changed the DNS template', 'target' => 'Top Hosting: 1 record', 'customer_id' => $top->id])->exists());
         $this->actingWith($this->user());
-        $this->assertSame(['@ MX 10 mail.top.example'], self::own($this->zone('two.example', $client)));
+        $this->assertSame(['@ MX 10 mail.hosting.example'], self::own($this->zone('two.example', $client)));
 
         // The reseller of the client has its own template now. Its own zones get it too, as it
         // sees its own brand.
@@ -180,8 +181,8 @@ class DnsTemplateTest extends TestCase
         $this->putJson('/api/v1/brand/dns-template', ['records' => [['name' => '@', 'type' => 'TXT', 'value' => 'agency {mailHost}'], ['name' => '_dmarc', 'type' => 'TXT', 'value' => 'v=DMARC1; p=none']]])->assertOk();
         $this->assertEquals([$agency->id => 2, $client->id => 2], $this->getJson('/api/v1/dns-zones')->assertOk()->json('templateRecords'));
         $this->actingWith($this->user());
-        $this->assertSame(['@ TXT agency mail.top.example', '_dmarc TXT v=DMARC1; p=none'], self::own($this->zone('three.example', $client)));
-        $this->assertSame(['@ TXT agency mail.top.example', '_dmarc TXT v=DMARC1; p=none'], self::own($this->zone('agency.example', $agency)));
+        $this->assertSame(['@ TXT agency mail.hosting.example', '_dmarc TXT v=DMARC1; p=none'], self::own($this->zone('three.example', $client)));
+        $this->assertSame(['@ TXT agency mail.hosting.example', '_dmarc TXT v=DMARC1; p=none'], self::own($this->zone('agency.example', $agency)));
         $this->assertSame(['@ MX 10 mail.top.example'], self::own($this->zone('top.example', $top)));
         $this->assertSame(['@ TXT default'], self::own($this->zone('panel.example')));
 
@@ -202,7 +203,7 @@ class DnsTemplateTest extends TestCase
         $this->actingWith($agencyUser);
         $this->putJson('/api/v1/brand/dns-template', ['records' => []])->assertOk()->assertJsonPath('records', []);
         $this->actingWith($this->user());
-        $this->assertSame(['@ MX 10 mail.top.example'], self::own($this->zone('four.example', $client)));
+        $this->assertSame(['@ MX 10 mail.hosting.example'], self::own($this->zone('four.example', $client)));
         $this->assertSame(1, DnsTemplate::where('reseller_id', $top->id)->count());
         // The template goes with its reseller.
         DnsZone::query()->delete();

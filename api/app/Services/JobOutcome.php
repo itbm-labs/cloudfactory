@@ -28,6 +28,7 @@ use App\Services\Apps\Apps;
 use App\Services\Backups\PanelBackups;
 use App\Services\Certificates\Certificates;
 use App\Services\Deploys\Deploys;
+use App\Services\Deploys\ImageBuilds;
 use App\Services\Dns\Zones;
 use App\Services\Exports\AccountExports;
 use App\Services\Git\GitHubFeedback;
@@ -433,6 +434,35 @@ class JobOutcome
         }
     }
 
+    /**
+     * FR-1105: the agent went back to the container of before the job. A job that was part of a
+     * rollout, or open during one, then gets the version that the container runs
+     * (RolloutEngine::failed).
+     */
+    private function runtimeFailed(AgentJob $job, ?Website $website): void
+    {
+        $p = $job->payload;
+        if ($website === null) {
+            return;
+        }
+        $before = ['image_id' => $website->image_id, 'image_tag' => $website->image_tag, 'image_pin' => $website->image_pin];
+        if ($job->action === AgentAction::InstallDependencies) {
+            if (isset($p['revert'])) {
+                $website->update($p['revert']);
+            }
+        } elseif (ContainerImages::changedSince($job, $website)) {
+            return;
+        } else {
+            $website->update($p['revert'] ?? [
+                'image_id' => $p['previousImageId'] ?? $website->image_id,
+                'image_tag' => $p['previousTag'] ?? $website->image_tag,
+            ]);
+        }
+        if (isset($p[RolloutEngine::FROM_CONTAINER])) {
+            RolloutEngine::failed($job, $website, $before);
+        }
+    }
+
     private function applyFailure(AgentJob $job, ?Website $website): void
     {
         $p = $job->payload;
@@ -441,11 +471,7 @@ class JobOutcome
             // FR-1105: the agent went back to the previous image. The panel records the same.
             // Batch 1, finding 3: a change of the PHP settings has the old settings in "revert".
             // An install with a change of the runtime version goes back in the same way.
-            AgentAction::InstallDependencies => isset($p['revert']) ? $website?->update($p['revert']) : null,
-            AgentAction::SetRuntime => ContainerImages::changedSince($job, $website) ? null : $website?->update(isset($p['revert']) ? $p['revert'] : [
-                'image_id' => $p['previousImageId'] ?? $website->image_id,
-                'image_tag' => $p['previousTag'] ?? $website->image_tag,
-            ]),
+            AgentAction::InstallDependencies, AgentAction::SetRuntime => $this->runtimeFailed($job, $website),
             // Batch 1, finding 4: an item that the agent did not make is not in the panel. G04:
             // a recovery keeps the item, and "Try again" makes it.
             AgentAction::CreateDatabase => isset($p[ServerRecoveries::THEN]) ? null : $this->removeNewDatabase($website, $p),
@@ -496,6 +522,12 @@ class JobOutcome
             AgentAction::DeleteMailAlias => self::mailRemovalFailed(MailAlias::class, $p['mailAliasId'] ?? '', $p),
             default => null,
         };
+        // A website that still runs a built image after a deploy or a go back gets the current
+        // version of its own image when it runs that image again, as after releaseLive. An update
+        // of the image during the job possibly kept the version of the job (ImageBuilds).
+        if (in_array($job->action, [AgentAction::Deploy, AgentAction::ActivateRelease], true) && $website?->built_image !== null) {
+            $website->update(['image_pin' => null, 'image_tag' => null]);
+        }
     }
 
     /** The agent removed a database server. Its record goes, and the networks do not have it. */
@@ -599,6 +631,13 @@ class JobOutcome
             'moving_to_server_id' => null,
         ]);
         $website->load('server');
+        // The move sends only the built image that the website runs (docs/container-images.md).
+        // The other releases with a built image cannot go live on the new server, also the live
+        // release when the website runs a different image now.
+        $sent = (string) ($p['website']['image'] ?? '');
+        $website->releases()->where('state', Release::READY)->whereNotNull('built_image')
+            ->whereKeyNot(str_starts_with($sent, ImageBuilds::REPOSITORY.':') ? substr($sent, strlen(ImageBuilds::REPOSITORY) + 1) : '')
+            ->update(['state' => Release::REMOVED]);
         if (array_key_exists('dnsPointsHere', $result)) {
             $website->domains()->where('name', $website->name)->update(['dns_points_here' => (bool) $result['dnsPointsHere']]);
         }
@@ -694,10 +733,12 @@ class JobOutcome
             $changed = $changed || ($sent[$field] ?? null) != $now[$field];
         }
         if ($changed) {
+            // When it fails, the new server keeps the container of the move. The pin of an image
+            // of a customer holds the version of the move already (ContainerImages::roll).
             $jobs->dispatch($website->server, AgentAction::SetRuntime, JobDispatcher::websitePayload($website) + [
                 'previousImageId' => $website->image_id,
                 'previousTag' => $website->currentTag(),
-            ], 'Apply the changes from the time of the move', $website);
+            ] + ($website->image->ofCustomer() ? [] : [RolloutEngine::FROM_CONTAINER => true]), 'Apply the changes from the time of the move', $website);
         }
     }
 
@@ -818,6 +859,10 @@ class JobOutcome
             'migration' => (bool) ($result['migrated'] ?? false),
             // FR-1009: the health check failed after the migration. The website kept the release.
             'health_error' => $health,
+            // The image that the deploy built from a Dockerfile, and its HTTP port (ImageBuilds).
+            'built_image' => is_string($result['imageId'] ?? null) && preg_match('/^sha256:[0-9a-f]{64}$/', $result['imageId']) && isset($job->payload['imageBuild'])
+                ? ['id' => $result['imageId'], 'containerPort' => (int) ($job->payload['website']['containerPort'] ?? ImageBuilds::DEFAULT_PORT)]
+                : null,
         ]);
         $removed = array_filter((array) ($result['removed'] ?? []), 'is_string');
         if ($removed) {
@@ -827,7 +872,11 @@ class JobOutcome
         return self::releaseLive($website, $id);
     }
 
-    /** Records the release that the website serves, and the document root of that release. */
+    /**
+     * Records the release that the website serves, the document root of that release, and the
+     * image that the website runs with it: the built image of the release, or the own image of
+     * the website (ImageBuilds).
+     */
     private static function releaseLive(Website $website, string $releaseId): bool
     {
         $release = $website->releases()->whereKey($releaseId)->first();
@@ -836,7 +885,10 @@ class JobOutcome
         }
         $website->releases()->where('live', true)->update(['live' => false]);
         $release->update(['live' => true]);
-        $website->update(['document_root' => $release->document_root]);
+        $built = ImageBuilds::ofRelease($release);
+        // A website that runs a built image gets the current version of its own image when it
+        // runs that image again: no pin of an update, and no tag of a rollout.
+        $website->update(['document_root' => $release->document_root, 'built_image' => $built] + ($built !== null ? ['image_pin' => null, 'image_tag' => null] : []));
 
         return true;
     }

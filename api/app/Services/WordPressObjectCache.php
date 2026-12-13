@@ -55,7 +55,12 @@ class WordPressObjectCache
         if (! $website->server->hasDatabaseEngine(Database::VALKEY)) {
             throw ValidationException::withMessages(['objectCache' => "The agent of the server {$website->server->name} does not have Valkey. Update the agent, and try again."]);
         }
-        [$database, $server] = DB::transaction(function () use ($site, $website, $user) {
+
+        return DB::transaction(function () use ($site, $website, $user) {
+            // A transfer of the website can give it a different customer at the same time
+            // (WebsiteTransfer). The Valkey database server must be of the customer of the
+            // website, and so must the job.
+            WebsiteTransfer::lockCustomerOf($website, 'objectCache');
             $locked = WordPressSite::lockForUpdate()->findOrFail($site->id);
             if ($locked->object_cache || $locked->object_cache_database_id !== null) {
                 throw ValidationException::withMessages(['objectCache' => 'The object cache is on.']);
@@ -67,18 +72,16 @@ class WordPressObjectCache
             $valkeyUser->databases()->attach($database->id, ['privileges' => 'readwrite']);
             $locked->update(['object_cache_database_id' => $database->id]);
 
-            return [$database, $server];
+            return app(JobDispatcher::class)->dispatch($website->server, AgentAction::SetWordPressObjectCache, [
+                'websiteId' => $website->id,
+                'unixUser' => $website->unix_user,
+                'on' => true,
+                'database' => $database->name,
+                'password' => Input::databasePassword(),
+                // The agent makes the database server when it does not have it.
+                'databaseServer' => $server->forAgent(),
+            ], "Turn on the object cache of WordPress on {$website->name}", $website, databaseServer: $server);
         });
-
-        return app(JobDispatcher::class)->dispatch($website->server, AgentAction::SetWordPressObjectCache, [
-            'websiteId' => $website->id,
-            'unixUser' => $website->unix_user,
-            'on' => true,
-            'database' => $database->name,
-            'password' => Input::databasePassword(),
-            // The agent makes the database server when it does not have it.
-            'databaseServer' => $server->forAgent(),
-        ], "Turn on the object cache of WordPress on {$website->name}", $website, databaseServer: $server);
     }
 
     /**

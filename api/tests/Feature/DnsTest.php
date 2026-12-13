@@ -400,7 +400,7 @@ class DnsTest extends TestCase
         $this->zone('e.example', $reseller);
         $this->zone('f.example', $reseller);
         $this->postJson('/api/v1/dns-zones', ['name' => 'g.example', 'customerId' => $resold->id])
-            ->assertUnprocessable()->assertJsonPath('errors.name.0', 'The Reseller plan plan of your provider allows 3 DNS zones in total.');
+            ->assertUnprocessable()->assertJsonPath('errors.name.0', 'The plan of Reseller allows 3 DNS zones in total.');
 
         $this->actingWith($this->user(Role::Reseller, $reseller));
         $this->getJson('/api/v1/account')->assertOk()->assertJsonPath('usage.dnsZones', 3)->assertJsonPath('plan.dnsZones', 3);

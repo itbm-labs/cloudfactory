@@ -14,6 +14,7 @@ use App\Services\JobDispatcher;
 use App\Services\Previews;
 use App\Services\Projects\Variables;
 use App\Services\WebsiteRemoval;
+use App\Services\WebsiteTransfer;
 use App\Validation\Input;
 use App\Validation\InputRules;
 use Illuminate\Support\Facades\DB;
@@ -161,8 +162,9 @@ class StorageWebsites
 
         return DB::transaction(function () use ($website, $bucketId, $name) {
             // The lock on the customer stops a second request for the same website: each change
-            // of a bucket or a key locks the customer first.
-            $customer = Customer::lockForLimits($website->customer_id);
+            // of a bucket or a key locks the customer first. A website that went to a different
+            // customer while the request waited gets no bucket of the old customer.
+            $customer = WebsiteTransfer::lockCustomerOf($website);
             if (self::on($website)) {
                 throw ValidationException::withMessages(['website' => 'The storage of this website is on.']);
             }

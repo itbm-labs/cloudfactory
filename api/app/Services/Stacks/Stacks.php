@@ -30,6 +30,7 @@ use App\Models\Website;
 use App\Plans\Features\PhpWorkers;
 use App\Plans\PlanAccess;
 use App\Plans\PlanFeatures;
+use App\Plans\ProviderNames;
 use App\Services\Audit;
 use App\Services\DatabaseEngines;
 use App\Services\DatabaseServers;
@@ -899,15 +900,15 @@ final class Stacks
 
     /**
      * The plan with the name in the file, or null when the file gives none. An administrator
-     * selects each plan, a reseller its plans, and an owner only the plan of its customer, as in
-     * POST /v1/websites.
+     * selects each plan, a reseller the plans that it can give, and an owner only the plan of
+     * its customer, as in POST /v1/websites.
      */
     private function planNamed(User $user, Customer $customer, mixed $name, string $path, Errors $errors, ?string $currentId): ?PlanModel
     {
         if (! is_string($name)) {
             return null;
         }
-        $ids = array_filter([$customer->plan_id, $currentId, ...($user->role === Role::Reseller ? $user->customer?->allowedPlanIds() ?? [] : [])]);
+        $ids = array_filter([$customer->plan_id, $currentId, ...($user->role === Role::Reseller ? $user->customer?->givablePlanIds() ?? [] : [])]);
         $plans = PlanModel::where('name', $name)->when(! $user->isAdministrator(), fn ($q) => $q->whereIn('id', array_values(array_unique($ids))))->get();
         if ($plans->isEmpty()) {
             $errors->add($path, "The panel has no plan with the name {$name} that you can select.");
@@ -921,7 +922,7 @@ final class Stacks
         }
         $plan = $plans->first();
         if (! in_array($plan->id, [$customer->plan_id, $currentId], true) && ! WebsiteController::canChoosePlan($user, $customer, $plan->id)) {
-            $errors->add($path, 'Only an administrator or your reseller can select the plan.');
+            $errors->add($path, ProviderNames::planChoiceRefusal($customer, 'select', 'website'));
 
             return null;
         }

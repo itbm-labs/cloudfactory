@@ -15,6 +15,7 @@ use App\Services\Previews;
 use App\Services\Projects\Projects;
 use App\Services\Projects\Variables;
 use App\Services\Secrets\Secrets;
+use App\Services\WebsiteTransfer;
 use App\Validation\Input;
 use App\Validation\InputRules;
 use Illuminate\Database\Eloquent\Builder;
@@ -285,6 +286,9 @@ class ProjectController extends Controller
         Variables::checkCount($website, $after, 'environmentId');
         WebsiteController::refuseFailed($website);
         $job = DB::transaction(function () use ($website, $environment, $before, $after) {
+            // The environment must be of the customer of the website. A transfer of the website
+            // can give it a different customer at the same time (WebsiteTransfer).
+            WebsiteTransfer::refuseNewCustomer($website, 'environmentId');
             $website->update(['project_environment_id' => $environment?->id]);
             $jobs = $this->projects->applyWithPreviews($website->customer, self::refreshed([[$website, $before, $after]]), 'environmentId');
 
@@ -302,8 +306,15 @@ class ProjectController extends Controller
         $ids = $request->user()->visibleCustomerIds();
         $server = DatabaseServer::query()->when($ids !== null, fn (Builder $q) => $q->whereIn('customer_id', $ids))->findOrFail($id);
         $environment = $this->targetEnvironment($request, $server->customer_id);
-        // The column is not fillable: only this route changes it.
-        $server->forceFill(['project_environment_id' => $environment?->id])->save();
+        DB::transaction(function () use ($server, $environment) {
+            // A transfer of a website can give the database server to a different customer at
+            // the same time (WebsiteTransfer). The lock waits for it.
+            if (DatabaseServer::whereKey($server->id)->lockForUpdate()->value('customer_id') !== $server->customer_id) {
+                throw ValidationException::withMessages(['environmentId' => 'The database server went to a different customer. Reload the page and try again.']);
+            }
+            // The column is not fillable: only this route and a transfer change it.
+            $server->forceFill(['project_environment_id' => $environment?->id])->save();
+        });
         Audit::record($request, $environment ? 'Added database server to project' : 'Removed database server from project',
             $server->name.($environment ? ": {$environment->project->name} ({$environment->name})" : ''), $server->customer_id);
 

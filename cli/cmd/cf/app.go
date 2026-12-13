@@ -52,6 +52,10 @@ Usage:
                                                        Move a website to a different server. Only an administrator. It keeps
                                                        its domains, its databases and its network name. It does not operate
                                                        while its files move through the tunnel between the two servers.
+  cf websites transfer WEBSITE --customer ID [--plan ID]
+                                                       Give a website to a different customer. Only an administrator, or a
+                                                       reseller with the two customers below it. Its database servers, its
+                                                       mail domains and its DNS zones go with it.
   cf apps list [--customer ID]                         The apps that you can install in a new website, and the number of
                                                        websites with an app that the plan of the customer allows.
   cf domains add WEBSITE DOMAIN --kind redirect|alias  A new domain needs a DNS TXT record. The command shows it.
@@ -193,12 +197,17 @@ Usage:
   cf deploys connect WEBSITE --repository URL --branch BRANCH [--web-directory DIR]
                              [--trigger manual|webhook|schedule] [--check-minutes N]
                              [--build COMMAND]... [--no-build] [--migration COMMAND | --no-migration]
+                             [--build-mode commands|dockerfile] [--dockerfile PATH] [--build-context DIR] [--container-port N]
                              [--github ACCOUNT | --no-github]
                                                        Also changes the settings. For a private repository, add the deploy key
                                                        that the command shows to the repository. The trigger schedule checks
                                                        the branch each N minutes (default 5). The migration command runs
                                                        before the switch. After a migration, the panel does not go back
-                                                       when the health check fails: it sends an email.
+                                                       when the health check fails: it sends an email. With the build mode
+                                                       dockerfile, a website that runs a container image builds its image
+                                                       from the Dockerfile of each release. The files of the website are
+                                                       at /app when the image runs: keep the files of the image in a
+                                                       different directory, for example /srv/app.
                                                        --github: deploy the repository OWNER/NAME of a GitHub account of the
                                                        customer with the GitHub App. The website then needs no deploy key and
                                                        no webhook. --no-github: deploy with a deploy key again. Give --repository.
@@ -657,7 +666,8 @@ Usage:
   cf customers list
   cf customers create --name NAME --email EMAIL --plan ID [--role owner|reseller] [--with-user]
                        --with-user also makes a user with the email of the customer, and shows a temporary password.
-  cf customers set ID [--plan ID] [--suspend | --unsuspend]
+  cf customers set ID [--plan ID] [--allowed-plans ID[,ID]] [--suspend | --unsuspend]
+                       --allowed-plans sets the plans that a reseller can give. Give "" to remove all.
   cf imports list
   cf imports create --customer CUSTOMER --server SERVER (--file FILE | --url URL)
                        Reads a cPanel, DirectAdmin, Plesk or HestiaCP backup, or a Cloudfactory account export.
@@ -1418,7 +1428,14 @@ func (a *app) websites(ctx context.Context, sub string, args []string) error {
 		return a.websiteSet(ctx, args)
 	case "deleted", "undelete":
 		return a.deletedWebsites(ctx, sub, args)
-	case "delete", "start", "stop", "restart", "staging", "retry", "move":
+	case "delete",
+		"move",
+		"restart",
+		"retry",
+		"staging",
+		"start",
+		"stop",
+		"transfer":
 		if err := need(args, 1, "a website"); err != nil {
 			return err
 		}
@@ -1435,6 +1452,8 @@ func (a *app) websites(ctx context.Context, sub string, args []string) error {
 			return a.change(ctx, http.MethodPost, "/websites/"+w.ID+"/retry", nil)
 		case "move":
 			return a.moveWebsite(ctx, w, args[1:])
+		case "transfer":
+			return a.transferWebsite(ctx, w, args[1:])
 		}
 		return a.change(ctx, http.MethodPost, "/websites/"+w.ID+"/power", map[string]string{"action": sub})
 	}

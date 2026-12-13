@@ -144,6 +144,9 @@ func (d *Deps) shared(w *agentv1.Website) bool {
 // image goes in the shared store once for all websites. A new website with an image that the
 // server has already starts with no pull (NFR-03).
 func (d *Deps) pullImage(ctx context.Context, w *agentv1.Website) error {
+	if isBuiltImage(w.GetImage()) {
+		return d.ensureBuiltImage(ctx, w)
+	}
 	if w.GetContainerImage() != nil {
 		return d.pullContainerImage(ctx, w)
 	}
@@ -156,20 +159,25 @@ func (d *Deps) pullImage(ctx context.Context, w *agentv1.Website) error {
 
 // userPull gives the Podman arguments for a pull by a website user: a custom image, or an
 // image with no digest.
+func userPull(sharedStore bool, ref string) []string {
+	return ownStorage(sharedStore, "pull", "--quiet", ref)
+}
+
+// ownStorage gives the Podman arguments of a website user that puts a full copy of an image in
+// the storage of the user: a pull, or a load of an OCI archive (imagebuilds.go).
 //
 // With a shared image store, the storage settings of a website user have the shared stores.
 // Podman finds a layer of the new image there, for example the empty layer that most images
 // have, and copies it. The copy fails, because the user cannot read all files of a layer that
 // root pulled ("tar-split.gz: permission denied"). A storage option on the command line
-// replaces all storage options of the settings file. Thus this pull does not use the shared
+// replaces all storage options of the settings file. Thus the command does not use the shared
 // stores, and the user gets a full copy of the image. The option is the mount program of the
 // settings file (images.Store).
-func userPull(sharedStore bool, ref string) []string {
-	args := []string{"pull", "--quiet", ref}
-	if sharedStore {
-		args = append([]string{"--storage-opt", "overlay.mount_program=" + images.FuseOverlayfs}, args...)
+func ownStorage(sharedStore bool, args ...string) []string {
+	if !sharedStore {
+		return args
 	}
-	return args
+	return append([]string{"--storage-opt", "overlay.mount_program=" + images.FuseOverlayfs}, args...)
 }
 
 // removeOldImage removes the previous image of a website from the storage of the website user,
@@ -177,7 +185,8 @@ func userPull(sharedStore bool, ref string) []string {
 // shared store keeps its images, and the user cannot remove them. An error does not stop the
 // job: the old image only uses disk space.
 func (d *Deps) removeOldImage(ctx context.Context, unixUser, oldRef, newRef string) {
-	if oldRef == "" || oldRef == newRef {
+	// The image of a release stays while the release stays (imagebuilds.go).
+	if oldRef == "" || oldRef == newRef || isBuiltImage(oldRef) {
 		return
 	}
 	id, err := d.Host.Podman(ctx, unixUser, "image", "inspect", "--format", "{{.Id}}", oldRef)
@@ -566,10 +575,14 @@ func (d *Deps) CreateWebsite(req *agentv1.WebsiteRequest) (jobs.Job, error) {
 			// tenant made.
 			from := d.Host.AppDir(req.GetCopyFromUnixUser())
 			to := d.Host.AppDir(user)
-			return d.Run.Pipe(ctx,
+			if err := d.Run.Pipe(ctx,
 				[]string{"runuser", "-u", req.GetCopyFromUnixUser(), "--", "tar", "--create", "--file=-", "--directory=" + from, "--", "."},
 				[]string{"runuser", "-u", user, "--", "tar", "--extract", "--file=-", "--directory=" + to, "--no-same-owner", "--preserve-permissions"},
-			)
+			); err != nil {
+				return err
+			}
+			// The copy also gets the image that the source built from its Dockerfile.
+			return d.copyBuiltImage(ctx, req.GetCopyFrom(), req.GetCopyFromUnixUser(), w)
 		}},
 		{Name: "Copy databases", Do: func(ctx context.Context) error {
 			if err := d.copyDatabases(ctx, req, valkeyNumbers); err != nil {
@@ -859,6 +872,16 @@ func (d *Deps) runtimeChange(req *agentv1.WebsiteRequest, keep func(error), read
 				return err
 			} else if known == "" {
 				if _, err := d.useDatabases(instance, w.GetId()); err != nil {
+					return err
+				}
+				if err := d.syncDatabaseAccess(ctx); err != nil {
+					return err
+				}
+			} else if known != instance && req.GetTransfer() {
+				// A transfer: the website goes to a different customer. The firewall and the
+				// hosts file give it the database servers of the new customer, and the new
+				// container gets the address of that customer.
+				if _, err := d.moveDatabases(instance, w.GetId()); err != nil {
 					return err
 				}
 				if err := d.syncDatabaseAccess(ctx); err != nil {
