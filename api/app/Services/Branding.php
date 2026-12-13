@@ -92,7 +92,9 @@ class Branding
     }
 
     /**
-     * The brand that a customer sees. Null gives the default brand.
+     * The brand that a customer sees. Null gives the default brand. A sub-reseller has its own
+     * host names: its customers never get the host names of the reseller above it
+     * (docs/resellers.md#brand-and-host-names).
      *
      * @return array<string, mixed>
      */
@@ -157,6 +159,19 @@ class Branding
 
         return $host === '' ? null : Customer::where('role', 'reseller')->whereNotNull('branding')->get()
             ->first(fn (Customer $c) => ($c->branding['panelDomain'] ?? null) === $host);
+    }
+
+    /**
+     * The customers that see the brand of the reseller: the reseller and its direct customers
+     * that are not resellers. These are the customers for which resellerOf() gives the reseller.
+     *
+     * @return list<string>
+     */
+    public static function brandCustomerIds(Customer $reseller): array
+    {
+        return Customer::where('id', $reseller->id)
+            ->orWhere(fn ($q) => $q->where('reseller_id', $reseller->id)->where('role', '!=', 'reseller'))
+            ->pluck('id')->map(fn ($id) => (string) $id)->all();
     }
 
     /** The URL of the panel that the customer uses: the panel domain of its reseller, if any. */

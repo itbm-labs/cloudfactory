@@ -6,7 +6,7 @@ use App\Models\Plan;
 
 /**
  * A plan that the sample reseller Northwind Agency made for its customers. It fits in the Agency
- * plan of the reseller. No customer has it yet, so the other sample data does not change.
+ * plan of the reseller. The sample reseller Fjord Web Studio has it (SubResellerSeeder).
  */
 class ResellerPlanSeeder extends AreaSeeder
 {

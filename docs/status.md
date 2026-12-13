@@ -109,6 +109,22 @@ one feature. In the list **Where**, put one path on each line.
   - `cli/cmd/cf/sitetransfer.go`
   - `docs/installation.md`
 
+- Sub-resellers: a reseller adds resellers directly below itself, with no limit on the number of levels (**Customers > Add customer**, `cf customers create --role reseller` and `POST /v1/customers`). Only an administrator or the direct reseller changes the plan and the suspension of a customer, sets the allowed plans of a reseller (**Allowed plans…**, `cf customers set --allowed-plans` and `allowedPlanIds`) and selects the plans of the websites and database servers of the customer. A reseller allows only the plans that it can give, and an allowed plan of a sub-reseller counts only while each reseller above can still give it. A reseller further up sees the whole tree, operates the websites, starts support sessions and transfers websites at all depths. The totals of a reseller count the websites, database servers, mailboxes, mail storage, DNS zones and named networks of its whole tree, also on **My account** and in a plan change. CPU, memory and disk stay limits of each website, which each plan below must fit. Each reseller has its own brand and host names, with nothing from the reseller above. A refusal names only the resellers that the user knows. The sample data has a second level: Fjord Web Studio below Northwind Agency. Refer to [resellers.md](resellers.md). Not done yet: an administrator cannot add a customer below a reseller, and nobody can move a customer to a different reseller or delete a customer
+
+  Where:
+
+  - `api/app/Models/Customer.php`
+  - `api/app/Plans/TreeTotals.php`
+  - `api/app/Plans/ProviderNames.php`
+  - `api/app/Http/Controllers/Api/CustomerController.php`
+  - `api/database/seeders/Demo/SubResellerSeeder.php`
+  - `web/src/api/customerTree.ts`
+  - `web/src/api/selectors.ts`
+  - `web/src/pages/AllowedPlansDialog.tsx`
+  - `web/src/pages/CustomersPage.tsx`
+  - `cli/cmd/cf/admin.go`
+  - `docs/resellers.md`
+
 - Password reset by email: a link that works one time for 60 minutes, to the panel domain of the brand of the user
 
   Where: `api/app/Http/Controllers/Api/PasswordResetController.php`, `web/src/pages/PasswordResetPages.tsx`

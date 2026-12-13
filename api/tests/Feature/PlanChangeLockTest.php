@@ -142,11 +142,11 @@ class PlanChangeLockTest extends TestCase
 
         $fewZones = $this->plan(['name' => 'Few zones', 'dns_zones' => 1, 'networks' => 5]);
         $this->patchJson("/api/v1/customers/{$customer->id}", ['planId' => $fewZones->id])
-            ->assertJsonValidationErrors(['planId' => 'The Few zones plan allows 1 DNS zones. Acme Ltd has 2.']);
+            ->assertJsonValidationErrors(['planId' => 'The Few zones plan allows 1 DNS zone. Acme Ltd has 2.']);
         // The network "default" does not count.
         $fewNetworks = $this->plan(['name' => 'Few networks', 'dns_zones' => 5, 'networks' => 1]);
         $this->patchJson("/api/v1/customers/{$customer->id}", ['planId' => $fewNetworks->id])
-            ->assertJsonValidationErrors(['planId' => 'The Few networks plan allows 1 named networks. Acme Ltd has 2.']);
+            ->assertJsonValidationErrors(['planId' => 'The Few networks plan allows 1 named network. Acme Ltd has 2.']);
         $this->assertSame($big->id, $customer->fresh()->plan_id);
 
         $this->patchJson("/api/v1/customers/{$customer->id}", ['planId' => $this->plan(['name' => 'Enough', 'dns_zones' => 2, 'networks' => 2])->id])->assertOk();
@@ -161,7 +161,7 @@ class PlanChangeLockTest extends TestCase
         $this->actingWith($this->user());
 
         $this->patchJson("/api/v1/customers/{$reseller->id}", ['planId' => $this->plan(['name' => 'One zone', 'dns_zones' => 1])->id])
-            ->assertJsonValidationErrors(['planId' => 'The One zone plan allows 1 DNS zones. Northwind Agency has 2.']);
+            ->assertJsonValidationErrors(['planId' => 'The One zone plan allows 1 DNS zone. Northwind Agency has 2.']);
     }
 
     public function test_a_plan_of_a_reseller_is_checked_and_saved_with_the_locks_of_the_reseller_and_its_plan(): void

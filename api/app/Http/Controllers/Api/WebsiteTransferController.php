@@ -51,11 +51,11 @@ class WebsiteTransferController extends Controller
         app(Hooks::class)->check('website.transferring', $data, $user);
 
         // The transfer checks the old customer again with the locks.
-        [$website, $jobs, $moved, $from] = $this->transfer->run($website, $to, $plan);
-        // Each customer sees the transfer in its audit log.
-        foreach ([$from, $to] as $customer) {
-            Audit::record($request, 'Transferred website', "{$website->name} from {$from->name} to {$to->name}", $customer->id);
-        }
+        [$website, $jobs, $moved, $from] = $this->transfer->run($user, $website, $to, $plan);
+        // Each customer sees the transfer in its audit log. An entry names the other customer
+        // only when the readers of that log know it (auditTarget).
+        Audit::record($request, 'Transferred website', self::auditTarget($website->name, $from, $to, $from), $from->id);
+        Audit::record($request, 'Transferred website', self::auditTarget($website->name, $from, $to, $to), $to->id);
         Events::emit(Events::WEBSITE_TRANSFERRED, [...$data, 'fromCustomerId' => $from->id, 'planId' => $website->plan_id, 'pluginId' => $user->plugin_id]);
 
         return response()->json([
@@ -63,5 +63,22 @@ class WebsiteTransferController extends Controller
             'moved' => $moved,
             'jobs' => array_map(fn ($job) => new JobResource($job), $jobs),
         ], 202);
+    }
+
+    /**
+     * The target of the audit entry in the log of $reader, the old or the new customer. The
+     * users of that customer and the resellers above it read the log. They all know the other
+     * customer only when it is below $reader or is its direct reseller (ProviderNames::knows).
+     * Else the entry says "a different account": a transfer between two branches does not tell
+     * the name of a customer in the other branch.
+     */
+    private static function auditTarget(string $website, Customer $from, Customer $to, Customer $reader): string
+    {
+        $other = $reader->is($from) ? $to : $from;
+        if ($other->id === $reader->reseller_id || in_array($other->id, $reader->treeIds(), true)) {
+            return "{$website} from {$from->name} to {$to->name}";
+        }
+
+        return $reader->is($from) ? "{$website} from {$from->name} to a different account" : "{$website} from a different account to {$to->name}";
     }
 }

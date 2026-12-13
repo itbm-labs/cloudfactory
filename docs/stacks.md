@@ -163,7 +163,7 @@ then add the user name and the password to the variables. Refer to
 | `domain` | For `public` only | The domain of the website, in lower-case letters. Only a public website has a domain. No website of the panel can have this domain already. | Cannot change. |
 | `runtime` | One of `runtime` and `image` | An object with `family` and `version`, for example `{ "family": "node", "version": "24" }`. The panel must have one runtime image with this family and version. `GET /v1/runtime-images` gives the list. | Cannot change. To change the version, change it on the website first, then change the file. |
 | `image` | One of `runtime` and `image` | The name of a container image of the customer, 1 to 100 characters. Refer to [container-images.md](container-images.md). | Cannot change. |
-| `plan` | No | The name of a plan. The default is the plan of the customer. Only an administrator or the reseller of the customer can select a different plan. | Changes the plan of the website. |
+| `plan` | No | The name of a plan. The default is the plan of the customer. Only an administrator or the direct reseller of the customer can select a different plan. A reseller selects only a plan that it can give. | Changes the plan of the website. |
 | `application` | No | A text of a maximum of 100 characters, for example `Laravel`. | Changes. |
 | `command` | For `worker` only | The start command. Only a worker or an app runtime, for example Node.js or Python, has a start command. One line of a maximum of 1000 characters. | Changes. The website gets a new container. |
 | `installCommand` | No | The install command of an app runtime. An empty text means no install step. | Changes. The website gets a new container. |

@@ -1775,7 +1775,7 @@ class DemoSeeder extends Seeder
     }
 
     /** The Unix user of a website: letters from the name, and four characters that do not change. */
-    private static function unixUser(string $name): string
+    public static function unixUser(string $name): string
     {
         return substr(preg_replace('/[^a-z0-9]/', '', explode('.', $name)[0].(explode('.', $name)[1] ?? '')), 0, 8).'_'.substr(hash('sha256', $name), 0, 4);
     }

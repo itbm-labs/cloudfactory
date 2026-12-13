@@ -215,7 +215,7 @@ function SmtpServer({ admin }: { admin: boolean }) {
             ? "The panel sends all email notifications through this server: to administrators, to resellers and to all customers. A reseller can set its own server for its customers."
             : s?.panelFallback
               ? "Your customers get emails with your name. With no server of your own, the emails go through the server of the panel. Set your own server to send them from your domain."
-              : "Your customers get emails with your name through this server. Your provider has no SMTP server, so the panel sends no email to your customers until you set one."}
+              : "Your customers get emails with your name through this server. The panel has no SMTP server, so it sends no email to your customers until you set one."}
         </p>
         <FormError error={server.error ?? save.error} shown={["host", "port", "encryption", "username", "password", "fromAddress", "fromName", "replyTo"]} />
         {saved && <p role="status" style={{ marginBottom: 12 }}><Status tone="success">Saved</Status> Send a test email to make sure that the server accepts the emails of the panel.</p>}
@@ -291,7 +291,7 @@ function Templates({ admin }: { admin: boolean }) {
         <p className="muted" style={{ maxWidth: 760 }}>
           {admin
             ? "Change the subject and the text of each email. A reseller can change them again for its customers."
-            : "Change the subject and the text of the emails to your customers. A template that you do not change is the template of your provider."}
+            : "Change the subject and the text of the emails to your customers. A template that you do not change is the template of the panel."}
         </p>
         <FormError error={list.error} />
       </div>
@@ -303,7 +303,7 @@ function Templates({ admin }: { admin: boolean }) {
               <tr key={t.event}>
                 <td><strong>{t.label}</strong><span className="cell-sub">{t.description}</span></td>
                 <td className="mono small">{t.subject}</td>
-                <td>{t.changed ? <Status tone="info">Changed</Status> : <Status tone="neutral">{admin ? "Default" : "From your provider"}</Status>}</td>
+                <td>{t.changed ? <Status tone="info">Changed</Status> : <Status tone="neutral">{admin ? "Default" : "From the panel"}</Status>}</td>
                 <td className="cell-actions" style={{ width: 90 }}><button type="button" className="btn btn-sm" onClick={() => setEditing(t)}>Edit</button></td>
               </tr>
             ))}
@@ -343,7 +343,7 @@ function TemplateEditor({ template, admin, onClose, onSaved }: { template: Notif
   return (
     <Modal wide title={`Template: ${template.label}`} onClose={onClose} footer={<>
       {template.changed && (
-        <ConfirmButton className="btn btn-danger" title="Reset this template?" confirm="Reset template" message={<p>{admin ? "The email goes back to the default subject and text." : "The email goes back to the template of your provider."}</p>} onConfirm={async () => { const r = await reset.run(template.event); if (r.ok) onSaved(r.value); }}>
+        <ConfirmButton className="btn btn-danger" title="Reset this template?" confirm="Reset template" message={<p>{admin ? "The email goes back to the default subject and text." : "The email goes back to the template of the panel."}</p>} onConfirm={async () => { const r = await reset.run(template.event); if (r.ok) onSaved(r.value); }}>
           Reset
         </ConfirmButton>
       )}
@@ -361,7 +361,7 @@ function TemplateEditor({ template, admin, onClose, onSaved }: { template: Notif
             <ul className="tag-list" style={{ marginTop: 6 }}>
               {template.variables.map((v) => <li key={v}><button type="button" className="tag tag-button" onClick={() => insert(v)}>{`{{${v}}}`}</button></li>)}
             </ul>
-            {changedFromOriginal && <p className="small" style={{ marginTop: 10 }}><button type="button" className="btn-link" style={{ padding: 0, minHeight: 0 }} onClick={() => { setSubject(template.originalSubject); setBody(template.originalBody); }}>Use the {admin ? "default" : "template of your provider"} again</button></p>}
+            {changedFromOriginal && <p className="small" style={{ marginTop: 10 }}><button type="button" className="btn-link" style={{ padding: 0, minHeight: 0 }} onClick={() => { setSubject(template.originalSubject); setBody(template.originalBody); }}>Use the {admin ? "default" : "template of the panel"} again</button></p>}
           </div>
           <div>
             <p className="label" style={{ marginBottom: 6 }}>Preview, with example values</p>

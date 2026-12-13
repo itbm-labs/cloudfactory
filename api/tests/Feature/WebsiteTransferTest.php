@@ -167,9 +167,9 @@ class WebsiteTransferTest extends TestCase
         $this->assertSame([Network::where(['customer_id' => $this->stranger->id, 'is_default' => true])->value('id')],
             NetworkMember::where('database_server_id', $this->databaseServer->id)->pluck('network_id')->all());
         $this->assertNotNull(UsageAlert::sole()->resolved_at);
-        // Each customer sees the transfer in its audit log.
-        $this->assertEqualsCanonicalizing([$this->bottom->id, $this->stranger->id],
-            AuditEntry::where(['action' => 'Transferred website', 'target' => 'shop.example from Bottom to Stranger'])->pluck('customer_id')->all());
+        // Each customer sees the transfer in its audit log. Bottom and Stranger do not know each other.
+        $targets = AuditEntry::where('action', 'Transferred website')->pluck('target', 'customer_id')->all();
+        $this->assertEqualsCanonicalizing([$this->bottom->id => 'shop.example from Bottom to a different account', $this->stranger->id => 'shop.example from a different account to Stranger'], $targets);
 
         // The old customer does not see the website or its backups. The new customer does.
         $this->actingWith($this->user(Role::Owner, $this->bottom));
@@ -368,9 +368,9 @@ class WebsiteTransferTest extends TestCase
         // The switches of a website use the plan of the website, and the plans of the resellers.
         $noWordPress = $this->plan(['name' => 'Basic', 'features' => ['wordpress' => false]]);
         $this->transfer($this->stranger, ['planId' => $noWordPress->id])
-            ->assertJsonValidationErrors(['planId' => 'The website shop.example uses WordPress. The Basic plan does not include WordPress. Ask your provider for a different plan.']);
+            ->assertJsonValidationErrors(['planId' => 'The website shop.example uses WordPress. The Basic plan does not include WordPress. Select a different plan.']);
         $this->top->plan->update(['features' => ['wordpress' => false]]);
-        $this->transfer($this->sibling)->assertJsonValidationErrors(['planId' => 'The website shop.example uses WordPress. The plan of the reseller does not include WordPress. Ask your provider.']);
+        $this->transfer($this->sibling)->assertJsonValidationErrors(['planId' => 'The website shop.example uses WordPress. The plan of Top does not include WordPress.']);
 
         // The mail of a customer uses the plan of the customer.
         $this->stranger->plan->update(['features' => ['email' => false]]);
@@ -516,7 +516,7 @@ class WebsiteTransferTest extends TestCase
         AgentJob::query()->update(['state' => JobState::Succeeded->value]);
 
         // The website keeps its plan.
-        $this->transfer($this->stranger)->assertJsonValidationErrors(['planId' => 'The website shop.example builds its image from a Dockerfile. The Bottom plan does not include own container images. Ask your provider for a different plan.']);
+        $this->transfer($this->stranger)->assertJsonValidationErrors(['planId' => 'The website shop.example builds its image from a Dockerfile. The Bottom plan does not include own container images. Select a different plan.']);
         $this->website->plan->update(['features' => ['container_images' => true]]);
         $this->transfer($this->stranger)->assertAccepted();
     }
@@ -723,10 +723,11 @@ class WebsiteTransferTest extends TestCase
         AgentJob::query()->update(['state' => JobState::Succeeded->value]);
         $this->actingWith($this->user(Role::Owner, $this->bottom));
         $transferred = false;
-        Website::retrieved(function (Website $read) use (&$transferred) {
+        $admin = $this->user();
+        Website::retrieved(function (Website $read) use (&$transferred, $admin) {
             if (! $transferred && $read->id === $this->website->id) {
                 $transferred = true;
-                app(WebsiteTransfer::class)->run(Website::findOrFail($read->id), $this->stranger, null);
+                app(WebsiteTransfer::class)->run($admin, Website::findOrFail($read->id), $this->stranger, null);
             }
         });
 
@@ -998,7 +999,7 @@ class WebsiteTransferTest extends TestCase
         AgentJob::query()->update(['state' => JobState::Succeeded->value]);
 
         foreach ([
-            fn () => app(WebsiteTransfer::class)->run($stale, $this->sibling, null),
+            fn () => app(WebsiteTransfer::class)->run($this->user(), $stale, $this->sibling, null),
             fn () => WebsiteTransfer::lockCustomerOf($stale),
         ] as $request) {
             try {
@@ -1070,10 +1071,11 @@ class WebsiteTransferTest extends TestCase
         $transferred = false;
         $source = fn () => GitSource::where('website_id', $this->website->id)->first()?->only(['webhook_token_hash', 'webhook_secret', 'preview_environment']);
         $renewed = null;
-        Website::retrieved(function (Website $read) use (&$transferred, &$renewed, $source) {
+        $admin = $this->user();
+        Website::retrieved(function (Website $read) use (&$transferred, &$renewed, $source, $admin) {
             if (! $transferred && $read->id === $this->website->id) {
                 $transferred = true;
-                app(WebsiteTransfer::class)->run(Website::findOrFail($read->id), $this->stranger, null);
+                app(WebsiteTransfer::class)->run($admin, Website::findOrFail($read->id), $this->stranger, null);
                 $renewed = $source();
             }
         });
@@ -1098,10 +1100,11 @@ class WebsiteTransferTest extends TestCase
         $environment = Project::create(['customer_id' => $this->bottom->id, 'name' => 'Shop'])->environments()->create(['name' => 'production']);
         $this->actingWith($this->user(Role::Owner, $this->bottom));
         $transferred = false;
-        DatabaseServer::retrieved(function (DatabaseServer $read) use (&$transferred) {
+        $admin = $this->user();
+        DatabaseServer::retrieved(function (DatabaseServer $read) use (&$transferred, $admin) {
             if (! $transferred && $read->id === $this->databaseServer->id) {
                 $transferred = true;
-                app(WebsiteTransfer::class)->run(Website::findOrFail($this->website->id), $this->stranger, null);
+                app(WebsiteTransfer::class)->run($admin, Website::findOrFail($this->website->id), $this->stranger, null);
             }
         });
 
@@ -1152,10 +1155,11 @@ class WebsiteTransferTest extends TestCase
         $body = json_decode(strtr(json_encode($body), $values), true);
         $this->actingWith($this->user(Role::Owner, $this->bottom));
         $transferred = false;
-        MailDomain::retrieved(function (MailDomain $read) use (&$transferred, $domain, $failed) {
+        $admin = $this->user();
+        MailDomain::retrieved(function (MailDomain $read) use (&$transferred, $domain, $failed, $admin) {
             if (! $transferred && in_array($read->id, [$domain->id, $failed->id], true)) {
                 $transferred = true;
-                app(WebsiteTransfer::class)->run(Website::findOrFail($this->website->id), $this->stranger, null);
+                app(WebsiteTransfer::class)->run($admin, Website::findOrFail($this->website->id), $this->stranger, null);
             }
         });
 

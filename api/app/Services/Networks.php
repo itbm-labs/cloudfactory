@@ -11,6 +11,8 @@ use App\Models\Network;
 use App\Models\NetworkMember;
 use App\Models\Server;
 use App\Models\Website;
+use App\Plans\ProviderNames;
+use App\Plans\TreeTotals;
 use Illuminate\Contracts\Database\Query\Expression;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -85,22 +87,18 @@ class Networks
     {
         $allowed = (int) $customer->plan->networks;
         if ($allowed === 0) {
-            throw ValidationException::withMessages([$field => "The {$customer->plan->name} plan has only the network \"default\". Ask your provider for a plan with named networks."]);
+            throw ValidationException::withMessages([$field => "The {$customer->plan->name} plan does not include named networks. ".ProviderNames::askForPlan($customer)]);
         }
         if (Network::where('customer_id', $customer->id)->where('is_default', false)->count() + $new > $allowed) {
             throw ValidationException::withMessages([$field => "The {$customer->plan->name} plan allows {$allowed} named ".self::plural($allowed).'.']);
         }
-        if ($customer->role === 'reseller' && self::countFor($customer) + $new > $allowed) {
-            throw ValidationException::withMessages([$field => "The {$customer->plan->name} plan allows {$allowed} named ".self::plural($allowed).' in total, for you and your customers.']);
-        }
-        // Only the direct reseller is the provider of the customer. The message does not show the
-        // plan of a reseller above it.
-        foreach ($customer->ancestors()->load('plan') as $reseller) {
+        // The named networks of the customers below a reseller count against the plan of the
+        // reseller. The message names only the resellers that the reader knows (TreeTotals::refusal).
+        $holders = $customer->role === 'reseller' ? [$customer, ...$customer->ancestors()->load('plan')->all()] : $customer->ancestors()->load('plan')->all();
+        foreach ($holders as $reseller) {
             $total = (int) $reseller->plan->networks;
-            if (Network::whereIn('customer_id', $reseller->treeIds())->where('is_default', false)->count() + $new > $total) {
-                throw ValidationException::withMessages([$field => $reseller->id === $customer->reseller_id
-                    ? "The {$reseller->plan->name} plan of your provider allows {$total} named ".self::plural($total).' in total.'
-                    : 'Your provider has no space for more named networks.']);
+            if (self::countFor($reseller) + $new > $total) {
+                throw ValidationException::withMessages([$field => TreeTotals::refusal($customer, $reseller, "allows {$total} named ".self::plural($total), 'named networks')]);
             }
         }
     }
@@ -178,7 +176,7 @@ class Networks
     /** The named networks that count against the plan of a customer: for a reseller, also those of the customers below it. */
     public static function countFor(Customer $customer): int
     {
-        return Network::whereIn('customer_id', $customer->role === 'reseller' ? $customer->treeIds() : [$customer->id])->where('is_default', false)->count();
+        return Network::whereIn('customer_id', TreeTotals::ids($customer))->where('is_default', false)->count();
     }
 
     private static function plural(int $count): string

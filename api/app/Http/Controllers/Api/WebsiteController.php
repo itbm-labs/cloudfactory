@@ -26,6 +26,8 @@ use App\Models\Website;
 use App\Plans\Features\PhpWorkers;
 use App\Plans\PlanAccess;
 use App\Plans\PlanFeatures;
+use App\Plans\ProviderNames;
+use App\Plans\TreeTotals;
 use App\Plans\WebsiteLimits;
 use App\Services\Apps\Apps;
 use App\Services\Audit;
@@ -140,7 +142,7 @@ class WebsiteController extends Controller
         // CF-07: only an administrator, or the reseller of the customer, selects a different plan.
         $planId = $data['planId'] ?? $customer->plan_id;
         if ($planId !== $customer->plan_id && ! self::canChoosePlan($user, $customer, $planId)) {
-            throw ValidationException::withMessages(['planId' => 'Only an administrator or your reseller can select the plan.']);
+            throw ValidationException::withMessages(['planId' => ProviderNames::planChoiceRefusal($customer, 'select', 'website')]);
         }
         PlanAccess::refuseOutside($planId, $customer->reseller_id, 'planId');
 
@@ -260,7 +262,7 @@ class WebsiteController extends Controller
         }
         // CF-07: a website owner cannot move their website to a different plan.
         if (isset($data['planId']) && $data['planId'] !== $website->plan_id && ! self::canChoosePlan($request->user(), $website->customer, $data['planId'])) {
-            return response()->json(['message' => 'Only an administrator or your reseller can change the plan.'], 403);
+            return response()->json(['message' => ProviderNames::planChoiceRefusal($website->customer, 'change', 'website')], 403);
         }
 
         $changes = array_filter([
@@ -662,17 +664,13 @@ class WebsiteController extends Controller
             throw ValidationException::withMessages([$field => "The {$customer->plan->name} plan allows {$customer->plan->websites} websites."]);
         }
         // Audit finding R6: the total of a reseller applies when the reseller makes a website for itself.
-        if ($customer->role === 'reseller' && Website::whereIn('customer_id', $customer->treeIds())->count() + $new > $customer->plan->websites) {
-            throw ValidationException::withMessages([$field => "The {$customer->plan->name} plan allows {$customer->plan->websites} websites in total, for you and your customers."]);
-        }
         // R-07: the websites of the customers below a reseller count against the plan of the reseller.
-        // Only the direct reseller is the provider of the customer. The message does not show the
-        // plan of a reseller above it.
-        foreach ($customer->ancestors()->load('plan') as $reseller) {
-            if (Website::whereIn('customer_id', $reseller->treeIds())->count() + $new > $reseller->plan->websites) {
-                throw ValidationException::withMessages([$field => $reseller->id === $customer->reseller_id
-                    ? "The {$reseller->plan->name} plan of your provider allows {$reseller->plan->websites} websites in total."
-                    : 'Your provider has no space for more websites.']);
+        // The message names only the resellers that the reader knows (TreeTotals::refusal).
+        $holders = $customer->role === 'reseller' ? [$customer, ...$customer->ancestors()->load('plan')->all()] : $customer->ancestors()->load('plan')->all();
+        foreach ($holders as $reseller) {
+            $n = $reseller->plan->websites;
+            if (TreeTotals::websites($reseller) + $new > $n) {
+                throw ValidationException::withMessages([$field => TreeTotals::refusal($customer, $reseller, "allows {$n} ".($n === 1 ? 'website' : 'websites'), 'websites')]);
             }
         }
     }
