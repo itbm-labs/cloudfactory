@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { useAction, useStore } from "../api/hooks";
+import { suspendedBy, treeIds } from "../api/customerTree";
 import { contextCustomers, inContext } from "../api/selectors";
 import type { ApiError } from "../api/store";
 import {
@@ -36,10 +37,12 @@ export function storagePlan(state: State, c: Customer): { plan: Plan; buckets: n
 
 /**
  * The buckets that count for the plan of a customer. The plan of a reseller limits the total
- * of the reseller and its customers.
+ * of the reseller and all customers below it, at all depths.
  */
-const planBuckets = (state: State, buckets: StorageBucket[], c: Customer) =>
-  buckets.filter((b) => b.customerId === c.id || (c.role === "reseller" && state.customers.find((x) => x.id === b.customerId)?.resellerId === c.id)).length;
+function planBuckets(state: State, buckets: StorageBucket[], c: Customer): number {
+  const ids = new Set(c.role === "reseller" ? treeIds(state, c.id) : [c.id]);
+  return buckets.filter((b) => ids.has(b.customerId)).length;
+}
 
 /** "Acme Ltd has 2 of 5 buckets." The text is empty when the panel does not have the plan. */
 function bucketUse(state: State, buckets: StorageBucket[], c: Customer): { text: string; full: boolean } | undefined {
@@ -235,7 +238,7 @@ function CorsDialog({ bucket, onClose }: { bucket: StorageBucket; onClose: (chan
  */
 export function NewBucketDialog({ buckets, instances, onClose }: { buckets: StorageBucket[]; instances: StorageInstance[]; onClose: (made: boolean) => void }) {
   const state = useStore();
-  const customers = contextCustomers(state).filter((c) => !c.suspended);
+  const customers = contextCustomers(state).filter((c) => !suspendedBy(state, c));
   const [customerId, setCustomerId] = useState(() => customers.find((c) => c.id === state.session.contextId)?.id ?? customers[0]?.id ?? "");
   const [instanceId, setInstanceId] = useState("");
   const [name, setName] = useState("");

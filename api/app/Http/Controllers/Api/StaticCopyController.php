@@ -12,8 +12,10 @@ use App\Services\JobDispatcher;
 use App\Services\WebsiteAccess;
 use App\Services\WebsiteEdge;
 use App\Services\WebsiteStatic;
+use App\Services\WebsiteTransfer;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 
 /**
  * The static copy of a WordPress site (App\Services\WebsiteStatic). A publication makes the copy
@@ -46,17 +48,24 @@ class StaticCopyController extends Controller
             abort_if(WebsiteStatic::of($website)['publishedAt'] === null, 409, 'Publish the static copy first.');
             abort_if(WebsiteAccess::of($website)['panelOnly'], 409, 'Only panel users can open this website. Allow all visitors first.');
         }
-        $edge = WebsiteEdge::of($website);
-        $edge['static'] = WebsiteStatic::change($website, $serving);
-        // The users of the panel open WordPress with the access cookie.
-        $edge['access'] = $serving ? WebsiteAccess::withKey($website) : $edge['access'];
-        $website->update(['edge' => $edge]);
+        $job = DB::transaction(function () use ($website, $serving) {
+            // A transfer of the website gives it a different customer and a new access key at
+            // the same time (WebsiteTransfer). The change uses the edge after the lock.
+            WebsiteTransfer::refuseNewCustomer($website);
+            $website->refresh();
+            $edge = WebsiteEdge::of($website);
+            $edge['static'] = WebsiteStatic::change($website, $serving);
+            // The users of the panel open WordPress with the access cookie.
+            $edge['access'] = $serving ? WebsiteAccess::withKey($website) : $edge['access'];
+            $website->update(['edge' => $edge]);
+
+            // The panel adds the current value each time that it sends the job (AgentClient).
+            return $this->jobs->dispatch($website->server, AgentAction::SetWebsiteEdge, [
+                'websiteId' => $website->id,
+                'unixUser' => $website->unix_user,
+            ], $serving ? 'Serve static copy' : 'Serve WordPress', $website);
+        });
         Audit::record($request, 'Changed static copy', $website->name.': '.($serving ? 'visitors get the static copy' : 'visitors get WordPress'), $website->customer_id);
-        // The panel adds the current value each time that it sends the job (AgentClient).
-        $job = $this->jobs->dispatch($website->server, AgentAction::SetWebsiteEdge, [
-            'websiteId' => $website->id,
-            'unixUser' => $website->unix_user,
-        ], $serving ? 'Serve static copy' : 'Serve WordPress', $website);
 
         return response()->json([...self::present($website->refresh()), 'job' => new JobResource($job)], 202);
     }

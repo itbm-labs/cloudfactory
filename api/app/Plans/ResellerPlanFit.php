@@ -101,7 +101,9 @@ final class ResellerPlanFit
         foreach (Plan::with('reseller')->whereIn('reseller_id', $resellerIds)->orderBy('name')->get() as $made) {
             $errors = self::errors($made, $plan, '');
             if ($errors !== []) {
-                $message = "The {$made->name} plan of {$made->reseller?->name} does not fit in the {$plan->name} plan. Change the {$made->name} plan first.";
+                // The actor is an administrator or a reseller above the maker, so it knows the maker.
+                $maker = $made->reseller?->name;
+                $message = "The {$made->name} plan of {$maker} does not fit in the {$plan->name} plan. {$maker} or an administrator must change the {$made->name} plan first.";
                 throw ValidationException::withMessages($field === null ? array_map(fn () => $message, $errors) : [$field => $message]);
             }
         }

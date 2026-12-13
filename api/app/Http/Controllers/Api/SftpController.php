@@ -6,14 +6,17 @@ use App\Enums\AgentAction;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\JobResource;
 use App\Http\Resources\WebsiteResource;
+use App\Models\AgentJob;
 use App\Models\Website;
 use App\Plans\PlanFeatures;
 use App\Services\Audit;
 use App\Services\JobDispatcher;
 use App\Services\SessionAccess;
+use App\Services\WebsiteTransfer;
 use App\Validation\InputRules;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -47,6 +50,28 @@ class SftpController extends Controller
             'newPassword.prohibited' => 'SFTP accepts SSH keys only. Add a public key.',
             'removePassword.prohibited' => 'SFTP accepts SSH keys only. Add a public key.',
         ]);
+        // The key of a user of the old customer must not go to the website of a new customer
+        // (WebsiteTransfer). The row of the website stays locked until the job is made.
+        [$job, $events] = DB::transaction(function () use ($website, $data) {
+            WebsiteTransfer::refuseNewCustomer($website, 'enabled');
+
+            return $this->change($website, $data);
+        });
+        foreach ($events as $each) {
+            Audit::record($request, $each, $website->name, $website->customer_id);
+        }
+
+        return response()->json(['sftp' => (new WebsiteResource($website))->toArray($request)['sftp'], 'job' => new JobResource($job)], 202);
+    }
+
+    /**
+     * Makes the SetSftp job of a change, and gives the job and the titles of the audit events.
+     *
+     * @param  array<string, mixed>  $data
+     * @return array{0: AgentJob, 1: list<string>}
+     */
+    private function change(Website $website, array $data): array
+    {
         // The newest state that the panel asked for: a SetSftp job that is not complete has it.
         $current = JobDispatcher::sftpPayload($website);
         $keys = array_values(array_unique(array_map('trim', $data['authorizedKeys'] ?? $current['authorizedKeys'])));
@@ -84,11 +109,8 @@ class SftpController extends Controller
             'shell' => $shell,
             'authorizedKeys' => $keys,
         ]), $title, $website);
-        foreach (array_filter([$event, $shellEvent]) as $each) {
-            Audit::record($request, $each, $website->name, $website->customer_id);
-        }
 
-        return response()->json(['sftp' => (new WebsiteResource($website))->toArray($request)['sftp'], 'job' => new JobResource($job)], 202);
+        return [$job, array_values(array_filter([$event, $shellEvent]))];
     }
 
     /** Refuses a request for the SSH shell that the plans or the image do not allow. */

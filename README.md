@@ -110,6 +110,7 @@ the script before you run it.
 - [Email notifications](docs/email-notifications.md)
 - [Account export](docs/account-export.md)
 - [Plans: counts, limits and features](docs/plans.md)
+- [Resellers and sub-resellers](docs/resellers.md)
 - [Certificates: uploads and wildcard certificates](docs/certificates.md)
 - [DNS zones and their records](docs/dns.md)
 - [Development](docs/development.md)

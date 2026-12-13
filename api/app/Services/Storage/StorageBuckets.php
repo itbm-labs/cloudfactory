@@ -177,15 +177,21 @@ class StorageBuckets
     }
 
     /**
-     * The origins of the web panel that the customer uses: the panel domain, and the panel
-     * domain of its reseller. The bucket browser of the panel uploads from these origins, so
-     * each bucket permits them (CORS). The panel does not keep them in the bucket.
+     * The origins of the web panel that the users of the bucket use: the panel domain, the panel
+     * domain of the brand of the customer, and the panel domain of each reseller above it. A
+     * reseller further up sees the buckets of all customers below it in its own brand
+     * (docs/resellers.md). The bucket browser of the panel uploads from these origins, so each
+     * bucket permits them (CORS). The panel does not keep them in the bucket.
      *
      * @return list<string>
      */
     public static function panelOrigins(?Customer $customer): array
     {
-        $origins = array_unique(['https://'.strtolower(PanelCertificate::domain()), strtolower(Branding::panelUrl($customer))]);
+        $origins = ['https://'.strtolower(PanelCertificate::domain()), strtolower(Branding::panelUrl($customer))];
+        foreach ($customer?->ancestors() ?? [] as $reseller) {
+            $origins[] = strtolower(Branding::panelUrl($reseller));
+        }
+        $origins = array_unique($origins);
 
         return array_values(array_filter($origins, fn (string $o) => Input::valid('storageCorsOrigin', $o)));
     }

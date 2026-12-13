@@ -102,7 +102,7 @@ class SetupAndAccountTest extends TestCase
             ->assertJsonPath('backups.available', false)
             ->assertJsonPath('provider.name', 'Northwind Agency')
             ->assertJsonPath('plan.name', 'Business')
-            ->assertJsonPath('usage', ['websites' => 2, 'databases' => 1, 'dnsZones' => 0, 'networks' => 0, 'diskBytes' => 1500, 'mailboxes' => 0, 'mailStorageBytes' => 0, 'bandwidthBytes' => 0, 'customers' => null])
+            ->assertJsonPath('usage', ['websites' => 2, 'databaseServers' => 1, 'databases' => 1, 'dnsZones' => 0, 'networks' => 0, 'diskBytes' => 1500, 'mailboxes' => 0, 'mailStorageBytes' => 0, 'bandwidthBytes' => 0, 'customers' => null])
             ->assertJsonCount(1, 'users')
             ->assertJsonPath('users.0.email', $user->email);
 
@@ -111,13 +111,16 @@ class SetupAndAccountTest extends TestCase
         Setting::put('backup_credentials', Crypt::encryptString(json_encode(['AWS_ACCESS_KEY_ID' => 'a', 'AWS_SECRET_ACCESS_KEY' => 'b'])));
         $this->getJson('/api/v1/account')->assertOk()->assertJsonPath('backups', ['available' => true]);
 
-        // A reseller sees its own account, with the number of its customers.
+        // A reseller sees its own account, with the number of its customers. Its totals count the
+        // websites and the database servers of its customers.
         $this->app['auth']->forgetGuards();
         $this->actingWith($this->user(Role::Reseller, $reseller));
         $this->getJson('/api/v1/account')->assertOk()
             ->assertJsonPath('customer.name', 'Northwind Agency')
             ->assertJsonPath('provider', null)
-            ->assertJsonPath('usage.websites', 0)
+            ->assertJsonPath('usage.websites', 3)
+            ->assertJsonPath('usage.databaseServers', 1)
+            ->assertJsonPath('usage.diskBytes', 0)
             ->assertJsonPath('usage.customers', 2);
     }
 

@@ -311,10 +311,12 @@ An origin has these rules:
   origins.
 - It is in lower case, and it has no path. It has 253 characters or fewer.
 
-A bucket can have 20 origins, with the origins of the panel. The panel uses one or two
-origins: the address of the panel (`CF_PANEL_DOMAIN`), and the panel domain of the reseller of
-the customer. Thus the customer can add 18 or 19 origins. The panel does not keep its own
-origins in the bucket, and the list of the bucket does not show them.
+A bucket can have 20 origins, with the origins of the panel. The panel uses these origins:
+the address of the panel (`CF_PANEL_DOMAIN`), the panel domain of the reseller of the
+customer, and the panel domain of each reseller above that reseller. A reseller further up
+sees the buckets of the customers below it in its own brand. Thus the customer can add 20
+origins, less the origins of the panel. The panel does not keep its own origins in the bucket,
+and the list of the bucket does not show them.
 
 These rules apply to a change:
 

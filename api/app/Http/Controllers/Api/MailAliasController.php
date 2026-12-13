@@ -78,6 +78,7 @@ class MailAliasController extends Controller
         }
 
         $alias = Mail::locked($customer, function (Customer $customer) use ($domain, $data, $address) {
+            Mail::refuseNewCustomer($domain, 'domainId');
             if (! Mail::addressFree($domain, $data['localPart'])) {
                 throw ValidationException::withMessages(['localPart' => 'This address is in use.']);
             }
@@ -104,6 +105,7 @@ class MailAliasController extends Controller
         // A change of the catch-all address also locks the customer. Thus the alias that the
         // check sees cannot become the catch-all address before it has the status "removing".
         Mail::locked($alias->customer, function () use ($alias) {
+            Mail::refuseNewCustomer($alias, 'mailAliasId');
             MailPolicy::refuseCatchAll($alias->domain->refresh(), [$alias->local_part], 'mailAliasId');
             $alias->update(['status' => MailDomain::REMOVING]);
         });

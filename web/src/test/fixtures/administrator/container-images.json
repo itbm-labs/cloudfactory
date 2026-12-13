@@ -81,6 +81,7 @@
                 "imageScan": null
             }
         ],
-        "canAdd": true
+        "canAdd": true,
+        "imageScansEnabled": true
     }
 }

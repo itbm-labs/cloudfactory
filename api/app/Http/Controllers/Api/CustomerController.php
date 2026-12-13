@@ -14,6 +14,7 @@ use App\Models\Website;
 use App\Plans\MailTotals;
 use App\Plans\PlanAccess;
 use App\Plans\ResellerPlanFit;
+use App\Plans\TreeTotals;
 use App\Services\Audit;
 use App\Services\Branding;
 use App\Services\DatabaseServers;
@@ -42,7 +43,8 @@ class CustomerController extends Controller
     {
         $ids = $request->user()->visibleCustomerIds();
 
-        return response()->json(['data' => Customer::withCount(['websites', 'databaseServers'])
+        // The reseller is only for resellerName.
+        return response()->json(['data' => Customer::with('reseller:id,name')->withCount(['websites', 'databaseServers'])
             ->when($ids !== null, fn ($q) => $q->whereIn('id', $ids))
             ->orderBy('name')->get()->map(fn (Customer $c) => self::present($c))]);
     }
@@ -57,8 +59,9 @@ class CustomerController extends Controller
         $data = $request->validate([
             'name' => ['required', 'string', 'max:200'],
             'email' => ['required', 'string', 'email', 'max:255'],
-            // A reseller can add website owners only.
-            'role' => ['required', Rule::in($user->isAdministrator() ? ['reseller', 'owner'] : ['owner'])],
+            // An administrator adds customers of the panel. A reseller adds a customer directly
+            // below itself, also a reseller (docs/resellers.md).
+            'role' => ['required', Rule::in(['reseller', 'owner'])],
             'planId' => ['required', 'string', 'exists:plans,id'],
             // Audit finding B5: also make the first user of the customer, with the email of
             // the customer. The answer then has the temporary password of that user.
@@ -129,7 +132,7 @@ class CustomerController extends Controller
             return response()->json(['message' => 'Website owners cannot change customers.'], 403);
         }
         if ($customer->id === $user->customer_id && array_diff(array_keys($data), ['branding'])) {
-            return response()->json(['message' => 'You cannot change your own name, plan or status.'], 403);
+            return response()->json(['message' => 'You cannot change your own name, plan, allowed plans or status.'], 403);
         }
         // Only the direct reseller is the provider of the customer: it gives the plan and sets the
         // suspension. A reseller further up suspends the reseller between them. Thus each plan
@@ -140,12 +143,30 @@ class CustomerController extends Controller
         if ($user->role === Role::Reseller && $customer->reseller_id !== $user->customer_id && ($changesPlan || $changesSuspension)) {
             return response()->json(['message' => 'Only the direct reseller of this customer can change its plan or its suspension.'], 403);
         }
-        // R-07: only an administrator sets the plans of a reseller.
-        if (isset($data['allowedPlanIds']) && (! $user->isAdministrator() || $customer->role !== 'reseller')) {
-            return response()->json(['message' => 'Only an administrator can set the plans of a reseller.'], 403);
-        }
-        foreach ($data['allowedPlanIds'] ?? [] as $i => $planId) {
-            PlanAccess::refuseOutside($planId, $customer->id, "allowedPlanIds.{$i}");
+        // R-07: an administrator, or the direct reseller, sets the plans that a reseller can give.
+        // A reseller can allow only the plans that it can give itself. An administrator can allow
+        // a plan for a sub-reseller only when the reseller above can give it: allowedPlanIds()
+        // ignores each other plan (docs/resellers.md#plans).
+        if (isset($data['allowedPlanIds'])) {
+            if ($customer->role !== 'reseller') {
+                return response()->json(['message' => 'Only a reseller has allowed plans.'], 403);
+            }
+            if (! $user->isAdministrator() && $customer->reseller_id !== $user->customer_id) {
+                return response()->json(['message' => 'Only an administrator or the direct reseller of this customer can set the plans that it can give.'], 403);
+            }
+            $givable = $user->isAdministrator() ? null : $user->customer->givablePlanIds();
+            $above = $user->isAdministrator() && $customer->reseller !== null ? $customer->reseller : null;
+            $aboveGivable = $above?->givablePlanIds();
+            foreach ($data['allowedPlanIds'] as $i => $planId) {
+                if ($givable !== null && ! in_array($planId, $givable, true)) {
+                    throw ValidationException::withMessages(["allowedPlanIds.{$i}" => 'Select a plan that you can give to your customers.']);
+                }
+                PlanAccess::refuseOutside($planId, $customer->id, "allowedPlanIds.{$i}");
+                if ($above !== null && ! in_array($planId, $aboveGivable, true)) {
+                    $name = Plan::whereKey($planId)->value('name');
+                    throw ValidationException::withMessages(["allowedPlanIds.{$i}" => "{$above->name} cannot give the {$name} plan. Add the plan to the allowed plans of {$above->name} first."]);
+                }
+            }
         }
         if ($changesPlan) {
             self::checkPlan($user, $data['planId'], $customer->reseller_id);
@@ -156,8 +177,11 @@ class CustomerController extends Controller
         }
         // CF-20: the brand is for resellers. An administrator or the reseller itself sets it.
         if (isset($data['branding'])) {
-            if ($customer->role !== 'reseller' || ! ($user->isAdministrator() || $customer->id === $user->customer_id)) {
+            if ($customer->role !== 'reseller') {
                 return response()->json(['message' => 'Only a reseller has a brand.'], 403);
+            }
+            if (! $user->isAdministrator() && $customer->id !== $user->customer_id) {
+                return response()->json(['message' => 'Only the reseller itself or an administrator can change its brand.'], 403);
             }
             $data['branding'] = $this->checkBrand($data['branding'], $customer, $user);
         }
@@ -367,16 +391,17 @@ class CustomerController extends Controller
     }
 
     /**
-     * R-07: a reseller gives its customers only the plans that the administrator set for it, and
-     * the plans that it made. A plan of a reseller is only for the customers below that reseller,
-     * also when an administrator selects it. $resellerId is the reseller of the customer.
+     * R-07: a reseller gives its customers only the plans that it can give (Customer::
+     * givablePlanIds): its own plan, its allowed plans and the plans that it made. A plan of a
+     * reseller is only for the customers below that reseller, also when an administrator selects
+     * it. $resellerId is the reseller of the customer.
      *
      * @throws ValidationException
      */
     private static function checkPlan(User $user, string $planId, ?string $resellerId): void
     {
         if ($user->role === Role::Reseller && ! in_array($planId, $user->customer->givablePlanIds(), true)) {
-            throw ValidationException::withMessages(['planId' => 'Select a plan that your provider gives you, or a plan that you made.']);
+            throw ValidationException::withMessages(['planId' => 'Select a plan that you can give to your customers.']);
         }
         PlanAccess::refuseOutside($planId, $resellerId, 'planId');
     }
@@ -396,14 +421,14 @@ class CustomerController extends Controller
     /**
      * Audit finding R6: a customer cannot move to a plan that allows fewer websites, database
      * servers, mailboxes, DNS zones or named networks, or less mail storage, than the customer
-     * has. For a reseller, those of the customers below it count too. The caller holds the locks
-     * of Customer::lockForLimits().
+     * has. For a reseller, those of all customers below it count too, at all depths. The caller
+     * holds the locks of Customer::lockForLimits().
      *
      * @throws ValidationException
      */
     private static function checkPlanHasSpace(Customer $customer, Plan $plan): void
     {
-        $websites = Website::whereIn('customer_id', $customer->role === 'reseller' ? $customer->treeIds() : [$customer->id])->count();
+        $websites = TreeTotals::websites($customer);
         if ($websites > $plan->websites) {
             throw ValidationException::withMessages(['planId' => "The {$plan->name} plan allows {$plan->websites} websites. {$customer->name} has {$websites}."]);
         }
@@ -422,11 +447,11 @@ class CustomerController extends Controller
         StorageLimits::checkPlanHasSpace($customer, $plan);
         $zones = Zones::countFor($customer);
         if ($zones > $plan->dns_zones) {
-            throw ValidationException::withMessages(['planId' => "The {$plan->name} plan allows {$plan->dns_zones} DNS zones. {$customer->name} has {$zones}."]);
+            throw ValidationException::withMessages(['planId' => "The {$plan->name} plan allows {$plan->dns_zones} DNS ".($plan->dns_zones === 1 ? 'zone' : 'zones').". {$customer->name} has {$zones}."]);
         }
         $networks = Networks::countFor($customer);
         if ($networks > (int) $plan->networks) {
-            throw ValidationException::withMessages(['planId' => "The {$plan->name} plan allows {$plan->networks} named networks. {$customer->name} has {$networks}."]);
+            throw ValidationException::withMessages(['planId' => "The {$plan->name} plan allows {$plan->networks} named ".($plan->networks === 1 ? 'network' : 'networks').". {$customer->name} has {$networks}."]);
         }
         // The plans that a reseller made must fit in its new plan.
         ResellerPlanFit::checkNewPlanOf($customer, $plan, 'planId');
@@ -449,6 +474,7 @@ class CustomerController extends Controller
             'role' => $c->role,
             'planId' => $c->plan_id,
             'resellerId' => $c->reseller_id,
+            'resellerName' => $c->reseller?->name,
             'branding' => $c->branding,
             // White label: the state of the certificate of the panel domain of a reseller, and
             // the brand that the reseller and its customers see.

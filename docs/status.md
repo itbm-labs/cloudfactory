@@ -98,6 +98,33 @@ one feature. In the list **Where**, put one path on each line.
   - `web/src/pages/PlansPage.tsx`
   - `docs/plans.md`
 
+- Transfer of a website to a different customer, by an administrator or by a reseller with the two customers below it (**Settings > Customer**, `cf websites transfer` and `/v1/websites/{id}/transfer`). The staging copies, the previews, the database servers that only the website uses, and the mail domains and the DNS zones with the name of a domain of the website go with it. A database server gets a free name and a free port of the new customer when it needs them. The plans of the new customer and of the resellers above it must have the room and the features. The plugins get the hook `website.transferring` and the event `website.transferred`. Refer to [installation.md](installation.md#transfer-a-website-to-a-different-customer). A mail domain or a DNS zone that a different website needs, an alias with its mailbox on the other side, a zone with zone transfers, and a container image of the old customer stop the transfer. The records of the website in a zone that stays become records of the old customer. When a job of the transfer fails, the next job of the website or of the database server sends the failed step again. Not tested on a real server: the agent writes the address of the new customer into the units, the hosts files and the firewall. Not done yet: the application must get the new database host by hand
+
+  Where:
+
+  - `api/app/Services/WebsiteTransfer.php`
+  - `api/app/Http/Controllers/Api/WebsiteTransferController.php`
+  - `agent/internal/actions/transfer.go`
+  - `web/src/pages/website/TransferDialog.tsx`
+  - `cli/cmd/cf/sitetransfer.go`
+  - `docs/installation.md`
+
+- Sub-resellers: a reseller adds resellers directly below itself, with no limit on the number of levels (**Customers > Add customer**, `cf customers create --role reseller` and `POST /v1/customers`). Only an administrator or the direct reseller changes the plan and the suspension of a customer, sets the allowed plans of a reseller (**Allowed plans…**, `cf customers set --allowed-plans` and `allowedPlanIds`) and selects the plans of the websites and database servers of the customer. A reseller allows only the plans that it can give, and an allowed plan of a sub-reseller counts only while each reseller above can still give it. A reseller further up sees the whole tree, operates the websites, starts support sessions and transfers websites at all depths. The totals of a reseller count the websites, database servers, mailboxes, mail storage, DNS zones and named networks of its whole tree, also on **My account** and in a plan change. CPU, memory and disk stay limits of each website, which each plan below must fit. Each reseller has its own brand and host names, with nothing from the reseller above. A refusal names only the resellers that the user knows. The sample data has a second level: Fjord Web Studio below Northwind Agency. Refer to [resellers.md](resellers.md). Not done yet: an administrator cannot add a customer below a reseller, and nobody can move a customer to a different reseller or delete a customer
+
+  Where:
+
+  - `api/app/Models/Customer.php`
+  - `api/app/Plans/TreeTotals.php`
+  - `api/app/Plans/ProviderNames.php`
+  - `api/app/Http/Controllers/Api/CustomerController.php`
+  - `api/database/seeders/Demo/SubResellerSeeder.php`
+  - `web/src/api/customerTree.ts`
+  - `web/src/api/selectors.ts`
+  - `web/src/pages/AllowedPlansDialog.tsx`
+  - `web/src/pages/CustomersPage.tsx`
+  - `cli/cmd/cf/admin.go`
+  - `docs/resellers.md`
+
 - Password reset by email: a link that works one time for 60 minutes, to the panel domain of the brand of the user
 
   Where: `api/app/Http/Controllers/Api/PasswordResetController.php`, `web/src/pages/PasswordResetPages.tsx`
@@ -665,11 +692,12 @@ one feature. In the list **Where**, put one path on each line.
   - `cli/cmd/cf/apps.go`
   - [apps.md](apps.md)
 
-- App packs of Cloudfactory: app packs in `plugins/packs` that an administrator installs with no change. Joomla 6.2.2 with FrankenPHP or Apache + PHP-FPM, PHP 8.4 or 8.5, and MariaDB or PostgreSQL: the command-line installer of Joomla makes the tables, the first administrator and a public directory with only the entry files, and a cron job runs the scheduled tasks of Joomla. The tests of the agent and of the panel read each app pack of Cloudfactory. The install of Joomla with PHP 8.4 and PostgreSQL 16 was tested outside a container. Not done yet: the release does not sign the app packs, so an administrator signs them with an own key. Not tested on a real server: the install with MariaDB, and the install in a gVisor container (refer to [packs.md](packs.md#the-app-packs-of-cloudfactory))
+- App packs of Cloudfactory: app packs in `plugins/packs` that an administrator installs with no change. Joomla 6.2.2 with FrankenPHP or Apache + PHP-FPM, PHP 8.4 or 8.5, and MariaDB or PostgreSQL: the command-line installer of Joomla makes the tables, the first administrator and a public directory with only the entry files, and a cron job runs the scheduled tasks of Joomla. Nextcloud 35.0.3 with Apache + PHP-FPM, PHP 8.4 or 8.5, and MariaDB or PostgreSQL: `occ maintenance:install` reads the passwords from stdin and keeps the data in `/app/data`, outside the document root. The setup sets the trusted domains, the address of the website, the edge proxy and the background jobs, and a cron job runs `cron.php` each 5 minutes. The tests of the agent and of the panel read each app pack of Cloudfactory. Tested outside a container with PHP 8.4 and PostgreSQL 16: the install of Joomla, and the install of Nextcloud with the built-in server of PHP. Not done yet: the release does not sign the app packs, so an administrator signs them with an own key. Not tested on a real server: the installs with MariaDB, Nextcloud with Apache + PHP-FPM, and the installs in a gVisor container (refer to [packs.md](packs.md#the-app-packs-of-cloudfactory))
 
   Where:
 
   - `plugins/packs/joomla`
+  - `plugins/packs/nextcloud`
   - `agent/internal/packs/cloudfactory_apps_test.go`
   - `api/tests/Feature/AppPacksOfCloudfactoryTest.php`
 

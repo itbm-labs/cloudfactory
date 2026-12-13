@@ -63,6 +63,7 @@
                 "createdAt": "2026-11-14T05:00:00+00:00"
             }
         ],
-        "canBuildImage": false
+        "canBuildImage": false,
+        "imageScansEnabled": true
     }
 }

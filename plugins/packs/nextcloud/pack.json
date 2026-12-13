@@ -1,0 +1,48 @@
+{
+  "contract": "cf-pack/3",
+  "kind": "app",
+  "slug": "nextcloud",
+  "name": "Nextcloud",
+  "version": "1.0.0",
+  "publisher": "Cloudfactory",
+  "description": "Nextcloud Server, file sync and share, with a MariaDB or PostgreSQL database. The panel installs Nextcloud and makes the first administrator.",
+  "app": {
+    "contract": "cf-app/1",
+    "version": "35.0.3",
+    "runtimes": [
+      { "runtime": "apache-php-fpm", "versions": ["8.4", "8.5"] }
+    ],
+    "databases": [
+      { "engine": "mariadb" },
+      { "engine": "postgresql" }
+    ],
+    "fields": ["title", "adminUser", "adminEmail"],
+    "minMemory": "1024",
+    "minDisk": "4096",
+    "documentRoot": "public",
+    "phpExtensions": ["gd", "intl", "pdo_mysql", "pdo_pgsql", "zip"],
+    "archives": [
+      {
+        "url": "https://download.nextcloud.com/server/releases/nextcloud-35.0.3.tar.bz2",
+        "sha256": "58401440ce81b7f8d445a8c2a8027572b616ef83592f96b121fd15ec8a1aed35",
+        "path": "public",
+        "strip": "1"
+      }
+    ],
+    "setup": [
+      "case \"$CF_DB_ENGINE\" in postgresql) t=pgsql ;; *) t=mysql ;; esac; printf '%s\\n%s\\n' \"$CF_DB_PASSWORD\" \"$CF_ADMIN_PASSWORD\" | php public/occ maintenance:install --database=\"$t\" --database-host=\"$CF_DB_HOST\" --database-port=\"$CF_DB_PORT\" --database-name=\"$CF_DB_NAME\" --database-user=\"$CF_DB_USER\" --admin-user=\"$CF_ADMIN_USER\" --admin-email=\"$CF_ADMIN_EMAIL\" --data-dir=\"$CF_APP_DIR/data\" && rm -rf public/data",
+      "printf '%s\\n' \"$CF_APP_DOMAINS\" | tr ' ' '\\n' | { i=0; while read -r d; do php public/occ config:system:set trusted_domains \"$i\" --value=\"$d\" </dev/null || exit 1; i=$((i+1)); done; }",
+      "php public/occ config:system:set overwrite.cli.url --value=\"$CF_APP_URL\" && php public/occ config:system:set overwriteprotocol --value=https && php public/occ config:system:set trusted_proxies 0 --value=169.254.77.1 && php public/occ config:system:set maintenance_window_start --type=integer --value=1 && php public/occ config:system:set htaccess.RewriteBase --value=/ && php public/occ maintenance:update:htaccess && php public/occ background:cron",
+      "php public/occ db:add-missing-indices && php public/occ maintenance:repair --include-expensive",
+      "php public/occ theming:config -- name \"$CF_APP_TITLE\""
+    ],
+    "cron": [
+      { "schedule": "*/5 * * * *", "command": "php -f public/cron.php" }
+    ],
+    "restore": ["php public/occ maintenance:data-fingerprint"],
+    "adminPath": "/",
+    "health": "/status.php",
+    "healthContains": "\"installed\":true,\"maintenance\":false,\"needsDbUpgrade\":false",
+    "startTimeout": "120"
+  }
+}

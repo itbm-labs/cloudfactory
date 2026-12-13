@@ -35,13 +35,14 @@ final class BackupDownloads
 
     /**
      * Starts the download of a snapshot. A second request for the same snapshot gets the
-     * download that is in progress or ready.
+     * download that is in progress or ready. A download of a different customer, from before
+     * a transfer of the website, does not count: only its customer can get it.
      *
      * @throws ValidationException
      */
     public function start(Website $website, Snapshot $snapshot, ?User $user): AccountExport
     {
-        $existing = AccountExport::where('snapshot_id', $snapshot->id)->whereIn('state', [AccountExport::RUNNING, AccountExport::READY])->latest()->first();
+        $existing = AccountExport::where(['snapshot_id' => $snapshot->id, 'customer_id' => $website->customer_id])->whereIn('state', [AccountExport::RUNNING, AccountExport::READY])->latest()->first();
         if ($existing) {
             return $existing;
         }
@@ -155,10 +156,10 @@ final class BackupDownloads
         ];
     }
 
-    /** The panel keeps the newest downloads of each website (exports.keep). */
+    /** The panel keeps the newest downloads of each website and customer (exports.keep). */
     private static function prune(Website $website, AccountExport $new): void
     {
-        AccountExport::where('website_id', $website->id)->whereNotNull('snapshot_id')->where('state', '!=', AccountExport::RUNNING)->whereKeyNot($new->id)
+        AccountExport::where(['website_id' => $website->id, 'customer_id' => $website->customer_id])->whereNotNull('snapshot_id')->where('state', '!=', AccountExport::RUNNING)->whereKeyNot($new->id)
             ->orderByDesc('created_at')->orderByDesc('id')->get()->slice(max(0, AccountExports::keep() - 1))
             ->each(fn (AccountExport $e) => AccountExports::remove($e));
     }

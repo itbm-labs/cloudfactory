@@ -19,6 +19,7 @@ use App\Models\Server;
 use App\Models\User;
 use App\Models\Website;
 use App\Models\WebsiteApp;
+use App\Plans\TreeTotals;
 use App\Services\DatabaseEngines;
 use App\Services\DatabaseNames;
 use App\Services\DatabaseServers;
@@ -354,17 +355,12 @@ final class Apps
         if ($count([$customer->id]) >= $allowed) {
             throw ValidationException::withMessages(['app' => "The {$customer->plan->name} plan allows {$allowed} ".self::websites($allowed).' with an app.']);
         }
-        if ($customer->role === 'reseller' && $count($customer->treeIds()) >= $allowed) {
-            throw ValidationException::withMessages(['app' => "The {$customer->plan->name} plan allows {$allowed} ".self::websites($allowed).' with an app in total, for you and your customers.']);
-        }
-        // Only the direct reseller is the provider of the customer. The message does not show the
-        // plan of a reseller above it.
-        foreach ($customer->ancestors()->load('plan') as $reseller) {
+        // The message names only the resellers that the reader knows (TreeTotals::refusal).
+        $holders = $customer->role === 'reseller' ? [$customer, ...$customer->ancestors()->load('plan')->all()] : $customer->ancestors()->load('plan')->all();
+        foreach ($holders as $reseller) {
             $total = $reseller->plan->limit(self::LIMIT);
             if ($count($reseller->treeIds()) >= $total) {
-                throw ValidationException::withMessages(['app' => $reseller->id === $customer->reseller_id
-                    ? "The {$reseller->plan->name} plan of your provider allows {$total} ".self::websites($total).' with an app in total.'
-                    : 'Your provider has no space for more websites with an app.']);
+                throw ValidationException::withMessages(['app' => TreeTotals::refusal($customer, $reseller, "allows {$total} ".self::websites($total).' with an app', 'websites with an app')]);
             }
         }
     }

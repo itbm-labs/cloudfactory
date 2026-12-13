@@ -154,7 +154,7 @@
                 "checkError": null,
                 "containerPort": 8080,
                 "command": [],
-                "websites": 6,
+                "websites": 7,
                 "imageScan": null
             },
             {

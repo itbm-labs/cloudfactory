@@ -196,8 +196,8 @@ export function DefaultBrandSettings() {
 /** The page of a reseller: its brand, its panel domain, its name servers and its mail host. */
 export function BrandPage() {
   const state = useStore();
-  // A reseller sees its own record in the list of customers.
-  const me = state.customers.find((c) => c.role === "reseller");
+  // A reseller sees its own record in the list of customers. The list also has the resellers below it.
+  const me = state.customers.find((c) => c.id === state.session.contextId && c.role === "reseller");
   return (
     <>
       <Topbar />

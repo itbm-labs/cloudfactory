@@ -1164,6 +1164,8 @@ export interface Customer {
   planId: string;
   role: "reseller" | "owner";
   resellerId?: string;
+  /** Only for a reseller: its own plan and the plans that its provider lets it give. */
+  allowedPlanIds?: string[];
   createdAt: string;
   suspended: boolean;
   /** White label: the brand that a reseller set. Only a reseller has one. */
@@ -1347,7 +1349,12 @@ export interface Account {
   /** The reseller that gives the service. Undefined: the operator of the panel gives it. */
   provider?: { name: string; email: string };
   plan?: Plan;
-  usage: { websites: number; databases: number; diskBytes: number; customers?: number; dnsZones: number; networks: number; bandwidthBytes: number };
+  /**
+   * For a reseller, websites, databaseServers, mailboxes, mailStorageBytes, dnsZones and networks
+   * count the resources of all customers below it too. databases, diskBytes and bandwidthBytes
+   * are of the websites of the customer itself.
+   */
+  usage: { websites: number; databaseServers: number; databases: number; diskBytes: number; customers?: number; dnsZones: number; networks: number; mailboxes: number; mailStorageBytes: number; bandwidthBytes: number };
   /** False when the panel has no object storage for backups. A backup then fails. */
   backupsAvailable: boolean;
   users: ManagedUser[];
@@ -1993,13 +2000,20 @@ export interface Previews {
 export type PluginEvent =
   | "audit.recorded" | "job.finished"
   | "website.created" | "website.changed" | "website.removed"
+  | "website.transferred"
   | "domain.added" | "domain.verified" | "domain.removed"
   | "database.created" | "database.removed"
   | "backup.started" | "restore.started" | "deploy.started"
   | "customer.created" | "customer.changed" | "user.created";
 
 /** A before hook: the panel asks the plugin before the change, and the plugin can refuse it. */
-export type PluginHookEvent = "website.creating" | "website.removing" | "domain.adding" | "database.creating" | "customer.creating";
+export type PluginHookEvent =
+  | "website.creating"
+  | "website.removing"
+  | "website.transferring"
+  | "domain.adding"
+  | "database.creating"
+  | "customer.creating";
 
 export interface PluginHook {
   event: PluginHookEvent;

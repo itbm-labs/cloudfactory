@@ -16,25 +16,26 @@ describe("the state from the panel API", () => {
     await signedIn("administrator");
     const s = getState();
     expect(s.session).toMatchObject({ signedIn: true, user: { name: "Alex Admin", role: "administrator" }, contextId: "platform" });
-    // 14 websites and the preview of a pull request.
-    expect(s.websites).toHaveLength(15);
+    // 15 websites and the preview of a pull request.
+    expect(s.websites).toHaveLength(16);
     expect(s.servers.map((x) => x.name)).toEqual(["mail-1", "web-1", "web-2", "web-3"]);
     expect(s.servers.find((x) => x.name === "web-3")).toMatchObject({ state: "degraded", agentUpdateAvailable: true, stateDetail: "Degraded: cf-sftp failed" });
     expect(s.images.find((i) => i.name === "FrankenPHP · PHP 8.4")).toMatchObject({ running: "0.1.9", available: "0.1.10" });
     expect(s.rollout).toMatchObject({ state: "done", rolledBack: 1 });
-    expect(s.customers.map((c) => c.name).sort()).toEqual(["Acme Ltd", "Corner Bakery", "Harbour Books", "Lawson & Co", "Northwind Agency"]);
+    expect(s.customers.map((c) => c.name).sort()).toEqual(["Acme Ltd", "Birch Florist", "Corner Bakery", "Fjord Web Studio", "Harbour Books", "Lawson & Co", "Northwind Agency"]);
     // The databases and the snapshots of each website.
     const shop = website("shop.acme.example.com");
     expect(s.databases.filter((d) => d.websiteId === shop.id).map((d) => d.engine).sort()).toEqual(["mariadb", "valkey"]);
     expect(s.snapshots.some((x) => x.websiteId === shop.id && x.kind === "manual")).toBe(true);
   });
 
-  it("gives a reseller its own websites and the websites of its customers, and no servers", async () => {
+  it("gives a reseller its own websites and the websites of the customers below it, at all depths, and no servers", async () => {
     await signedIn("reseller");
     const s = getState();
     expect(s.session.user.role).toBe("reseller");
-    expect(visibleWebsites(s).map((w) => w.name).sort()).toEqual(["cornerbakery.example.org", "events.harbourbooks.example.net", "harbourbooks.example.net", "northwind.example.com", "reports.northwind.example.com"]);
-    expect(contextCustomers(s).map((c) => c.name).sort()).toEqual(["Corner Bakery", "Harbour Books", "Northwind Agency"]);
+    // Birch Florist is below Fjord Web Studio, which is below Northwind Agency.
+    expect(visibleWebsites(s).map((w) => w.name).sort()).toEqual(["birchflorist.example.org", "cornerbakery.example.org", "events.harbourbooks.example.net", "harbourbooks.example.net", "northwind.example.com", "reports.northwind.example.com"]);
+    expect(contextCustomers(s).map((c) => c.name).sort()).toEqual(["Birch Florist", "Corner Bakery", "Fjord Web Studio", "Harbour Books", "Northwind Agency"]);
     expect(s.servers).toEqual([]);
     // A reseller cannot list all images. It gets the images for a new website.
     expect(s.images.length).toBeGreaterThan(0);
@@ -55,7 +56,8 @@ describe("the state from the panel API", () => {
     await signedIn("administrator");
     const northwind = getState().customers.find((c) => c.name === "Northwind Agency")!;
     setContext(northwind.id);
-    expect(visibleWebsites(getState())).toHaveLength(5);
+    // Also the website of Birch Florist, two levels below Northwind Agency.
+    expect(visibleWebsites(getState())).toHaveLength(6);
   });
 
   it("lists the website that the panel could not make first", async () => {

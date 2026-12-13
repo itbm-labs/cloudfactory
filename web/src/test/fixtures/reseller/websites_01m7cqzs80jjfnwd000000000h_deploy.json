@@ -1,0 +1,10 @@
+{
+    "request": "GET /websites/01m7cqzs80jjfnwd000000000h/deploy",
+    "status": 200,
+    "body": {
+        "source": null,
+        "releases": [],
+        "canBuildImage": false,
+        "imageScansEnabled": true
+    }
+}

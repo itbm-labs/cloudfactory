@@ -68,7 +68,8 @@ export function PlansPage() {
   const newPlan = (): Plan => ownPlan ? { ...ownPlan, id: "", name: "", resellerId: me, resellerName: null } : { ...EMPTY_PLAN, resellerId: reseller ? me : null };
   // For a reseller: a plan of a reseller below it has the name of that reseller. Each other plan is from its provider.
   const below = (id: string | null | undefined) => !!id && id !== me && state.customers.some((c) => c.id === id);
-  const madeBy = (p: Plan) => (admin || below(p.resellerId)) ? p.resellerId && `Made by ${p.resellerName ?? "a reseller"}` : reseller && (p.resellerId === me ? "Your plan" : "From your provider");
+  const fromProvider = state.account?.provider ? `From ${state.account.provider.name}` : "From your provider";
+  const madeBy = (p: Plan) => (admin || below(p.resellerId)) ? p.resellerId && `Made by ${p.resellerName ?? "a reseller"}` : reseller && (p.resellerId === me ? "Your plan" : fromProvider);
   const customers = (id: string) => state.customers.filter((c) => c.planId === id).length;
   // A plan of a reseller must fit in the plan of the reseller.
   const fitHint = (p: Plan) => {
@@ -86,7 +87,7 @@ export function PlansPage() {
           title="Plans"
           description={admin
             ? "A plan sets how many websites, database servers, mailboxes, DNS zones and named networks a customer can have, and the limits of each website and each database server."
-            : `The plans that you can give to your customers. A plan sets how many websites, database servers, mailboxes, DNS zones and named networks a customer can have, and the limits of each website and each database server.${canWrite ? ` You can make plans for your customers. Each plan that you make must fit in your own plan${ownPlan ? `, ${ownPlan.name}` : ""}.` : ""}`}
+            : `The plans that you can give to your customers, and the plans that the customers below you have or that the resellers below you made. A plan sets how many websites, database servers, mailboxes, DNS zones and named networks a customer can have, and the limits of each website and each database server.${canWrite ? ` You can make plans for your customers. Each plan that you make must fit in your own plan${ownPlan ? `, ${ownPlan.name}` : ""}.` : ""}`}
         />
     <Card title="Plans" actions={canWrite && <button type="button" className="btn btn-primary" onClick={() => setEditing(newPlan())}>New plan</button>}>
       <TableWrap>
@@ -118,7 +119,7 @@ export function PlansPage() {
           footer={<><button type="button" className="btn" onClick={() => setDeleting(null)}>Cancel</button><button type="button" className="btn btn-danger-solid" disabled={remove.busy} onClick={async () => { if ((await remove.run(deleting.id)).ok) setDeleting(null); }}>Delete plan</button></>}
         >
           <FormError error={remove.error} />
-          <p>The panel deletes a plan only when no customer, website or database server has it, and an administrator does not let a reseller give it.</p>
+          <p>The panel deletes a plan only when no customer, website or database server has it, and no reseller has it in its allowed plans.</p>
         </Modal>
       )}
     </Card>
