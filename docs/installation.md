@@ -249,6 +249,9 @@ cf server-providers list
 CF_API_TOKEN=... cf server-providers set "Hetzner production" --credentials
 ```
 
+`set --credentials` sends the secrets from their environment variables again. Each field that is
+not secret keeps its value, unless you give it with `--set`.
+
 #### Create the server
 
 1. Go to **Servers**.

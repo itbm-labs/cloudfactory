@@ -424,8 +424,16 @@ class ProviderServerTest extends TestCase
         $this->assertNull(ProviderServer::sole()->error);
         $this->postJson('/api/agent/v1/join', $this->joinBody($token, 'web-05'))->assertCreated();
 
-        // The server at the provider cannot join when a server took its name meanwhile. The agent
-        // does not try again, so the server fails at once, and its token stops.
+        // A different server cannot take the name either.
+        $other = Server::where('name', 'web-05')->sole();
+        $this->patchJson("/api/v1/servers/{$other->id}", ['name' => 'web-04'])
+            ->assertJsonValidationErrors(['name' => 'A new server at a provider has this name. Remove it on the page Servers, or use a different name.']);
+        $this->assertSame('web-05', $other->fresh()->name);
+        $this->patchJson("/api/v1/servers/{$other->id}", ['name' => 'web-05', 'location' => 'Nuremberg'])->assertOk();
+
+        // The server at the provider cannot join when a server has its name, for example after a
+        // rename at the same moment. The agent does not try again, so the server fails at once,
+        // and its token stops.
         Server::where('name', 'web-05')->update(['name' => 'web-04']);
         $token = $this->lastToken();
         $this->postJson('/api/agent/v1/join', $this->joinBody($token))->assertUnprocessable();

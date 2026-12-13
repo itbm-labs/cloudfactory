@@ -243,6 +243,17 @@ func (a *app) serverProviders(ctx context.Context, sub string, args []string) er
 			if err != nil {
 				return err
 			}
+			// The panel replaces all the credentials. A field that is not secret and not in --set
+			// keeps its current value, for example the project ID when the token changes.
+			current, _ := acc["credentials"].(map[string]any)
+			for _, f := range provider.Credentials {
+				if _, given := credentials[f.ID]; given || f.Secret {
+					continue
+				}
+				if v, ok := current[f.ID].(string); ok && v != "" {
+					credentials[f.ID] = v
+				}
+			}
 			body["credentials"] = credentials
 		}
 		if len(body) == 0 {
