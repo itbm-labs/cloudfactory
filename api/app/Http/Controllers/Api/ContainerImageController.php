@@ -15,6 +15,7 @@ use App\Models\Website;
 use App\Plans\PlanFeatures;
 use App\Services\Audit;
 use App\Services\ContainerImages;
+use App\Services\ImageScans;
 use App\Services\JobDispatcher;
 use App\Services\Registry\ContainerRegistry;
 use App\Validation\Input;
@@ -276,6 +277,8 @@ class ContainerImageController extends Controller
             'registryUsername' => $i->registry_username,
             'checkedAt' => $i->checked_at?->toIso8601String(),
             'websites' => $i->websites_count ?? $i->websites()->count(),
+            // The last vulnerability scan of the current version (ImageScans).
+            'imageScan' => ImageScans::summary(ImageScans::ofImage($i)),
         ];
     }
 }

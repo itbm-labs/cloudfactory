@@ -39,6 +39,9 @@ Schedule::command('cloudfactory:prune-plugin-deliveries')->daily()->withoutOverl
 // The weekly malware scan of each website, in the hour of the week of the website.
 Schedule::command('cloudfactory:malware-scans')->hourly()->withoutOverlapping();
 
+// The vulnerability scans of the images that the websites run (docs/image-scans.md).
+Schedule::command('cloudfactory:image-scans')->everyTenMinutes()->withoutOverlapping();
+
 // Email notifications: the TLS certificates that expire soon. One email for each certificate.
 Schedule::command('cloudfactory:check-certificates')->dailyAt('08:00')->withoutOverlapping();
 

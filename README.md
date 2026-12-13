@@ -104,6 +104,7 @@ the script before you run it.
 - [Secret managers: variables from Vault, Infisical and Doppler](docs/secret-managers.md)
 - [Stacks: multi-service apps in one step](docs/stacks.md)
 - [Container images of the customers](docs/container-images.md)
+- [Vulnerability scans of images](docs/image-scans.md)
 - [The GitHub App: deploys from GitHub and feedback on pull requests](docs/github-app.md)
 - [Import an account from a different panel](docs/imports.md)
 - [Email notifications](docs/email-notifications.md)

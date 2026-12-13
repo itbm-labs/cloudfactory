@@ -3,6 +3,7 @@
 // then run the image. The pages load this data when they open, so it is not in the state of
 // the store.
 
+import type { ImageScanSummary } from "./imageScans";
 import * as live from "./live";
 import { ApiError, refresh } from "./store";
 
@@ -24,6 +25,8 @@ export interface ContainerImage {
   /** The time that the panel got the digest. */
   checkedAt: string | null;
   websites: number;
+  /** The last vulnerability scan of the current version (docs/image-scans.md). */
+  imageScan?: ImageScanSummary | null;
 }
 
 export interface ContainerImageInput {

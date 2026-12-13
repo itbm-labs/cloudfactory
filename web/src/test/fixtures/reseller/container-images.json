@@ -15,7 +15,8 @@
                 "command": [],
                 "registryUsername": null,
                 "checkedAt": "2026-10-25T10:00:00+00:00",
-                "websites": 0
+                "websites": 0,
+                "imageScan": null
             }
         ],
         "canAdd": true

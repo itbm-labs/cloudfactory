@@ -271,6 +271,7 @@ class RunDemoJob implements ShouldQueue
             AgentAction::UpdateAgent => ['version' => $p['version'] ?? config('cloudfactory.agent.latest_version')],
             // The demonstration agent changes no panel. The panel of the demonstration keeps its version.
             AgentAction::UpdatePanel => ['version' => $p['version'] ?? ''],
+            AgentAction::ScanImage => DemoImageScan::result(trim(($p['image'] ?? '').'@'.($p['imageDigest'] ?? ''), '@')),
             AgentAction::ScanWebsite => ($website = Website::find($job->website_id)) ? DemoSite::scan($website) : [],
             // Each peer answers through its tunnel.
             AgentAction::SetMesh => ['mesh' => [

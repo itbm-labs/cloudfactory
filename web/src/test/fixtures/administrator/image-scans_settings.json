@@ -1,0 +1,7 @@
+{
+    "request": "GET /image-scans/settings",
+    "status": 200,
+    "body": {
+        "enabled": true
+    }
+}

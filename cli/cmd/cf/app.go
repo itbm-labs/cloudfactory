@@ -507,6 +507,8 @@ Usage:
   cf container-images update IMAGE [--tag TAG]         Get the latest digest of the tag. Each website of the image gets it.
   cf container-images set IMAGE [--name NAME] [--port N] [--arg ARG]... [--no-command]
                          [--user USER | --password | --no-sign-in]
+  cf container-images scan IMAGE                       Scan the current version for vulnerabilities, on a website that runs it.
+  cf container-images vulnerabilities IMAGE            The result of the last scan of the current version.
   cf container-images remove IMAGE                     Only an image that no website uses.
   cf networks list [--customer ID]                     The private networks. Each customer has the network "default".
   cf networks create NAME [--customer ID] [--website WEBSITE]... [--database-server DATABASE_SERVER]...
@@ -649,6 +651,8 @@ Usage:
   cf images add --name NAME --reference IMAGE --tag TAG [--policy POLICY] [--port N] [--arg ARG]...
   cf images set IMAGE_ID [--policy POLICY] [--port N] [--arg ARG]... [--no-command]
   cf images check IMAGE_ID
+  cf images scan IMAGE_ID          Scan the current version of a custom image for vulnerabilities.
+  cf images vulnerabilities IMAGE_ID   The result of the last scan of the current version.
   cf rollouts list
   cf rollouts start IMAGE_ID
   cf rollouts pause|resume|roll-back ROLLOUT_ID

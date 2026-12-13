@@ -6,6 +6,7 @@ use App\Enums\UpdatePolicy;
 use App\Http\Controllers\Controller;
 use App\Models\Image;
 use App\Services\Audit;
+use App\Services\ImageScans;
 use App\Services\ImageUpdateChecker;
 use App\Services\Registry\CosignVerifier;
 use App\Services\Registry\RegistryClient;
@@ -140,6 +141,8 @@ class ImageController extends Controller
             'containerPort' => $i->custom ? ($i->container_port ?? 8080) : 8080,
             'command' => $i->command ?? [],
             'websites' => $i->websites_count ?? null,
+            // The last vulnerability scan of the current version of a custom image (ImageScans).
+            'imageScan' => ImageScans::summary(ImageScans::ofImage($i)),
         ];
     }
 }

@@ -232,8 +232,8 @@ job fails, the website goes back to that image.
 
 - The agent resolves the name of the registry again when it pulls the image. The pull is by
   digest, so a different address can give only an image with the pinned digest.
-- An image of a customer has no signature check and no vulnerability scan. A built image has
-  no signature and no vulnerability scan too.
+- An image of a customer has no signature check. A built image has no signature too. The
+  servers scan both kinds for known vulnerabilities. Refer to [image-scans.md](image-scans.md).
 - The panel accepts a tag only. To pin a specific digest, push a tag for it.
 - A build gets no sign-in to a registry. The base images of a Dockerfile must be public.
 - A build gets no build secrets. Do not put a secret in a Dockerfile.

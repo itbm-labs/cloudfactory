@@ -246,6 +246,7 @@ interface ApiImage {
   id: string; name: string; family: RuntimeImage["family"]; reference: string; tag: string; digest: string | null; availableTag: string | null; phpVersion: RuntimeImage["phpVersion"] | null; version?: string | null;
   supportEndsAt: string | null; policy: RuntimeImage["policy"]; custom: boolean; signatureVerified: boolean; websites: number | null; checkedAt?: string | null; checkError?: string | null;
   containerPort?: number; command?: string[] | null; pack?: RuntimeImage["pack"] | null; defaults?: RuntimeImage["defaults"] | null;
+  imageScan?: RuntimeImage["imageScan"] | null;
 }
 interface ApiRuntimeImage {
   id: string; name: string; family: RuntimeImage["family"]; tag: string; phpVersion?: RuntimeImage["phpVersion"] | null; version?: string | null; custom: boolean; supportEndsAt: string | null;
@@ -402,7 +403,7 @@ export function toImage(i: ApiImage, rollouts: ApiRollout[]): RuntimeImage {
     availableNote: i.availableTag && rolling ? "rolling_out" : undefined, phpVersion: i.phpVersion ?? undefined, version: i.version ?? undefined, supportEndsAt: i.supportEndsAt ?? undefined,
     websites: String(i.websites ?? 0), policy: i.policy, checkError: i.checkError ?? undefined,
     custom: i.custom, signatureVerified: i.signatureVerified, digest: i.digest ?? "", containerPort: i.containerPort, command: i.command ?? undefined,
-    defaults: i.defaults ?? undefined, pack: i.pack ?? undefined,
+    defaults: i.defaults ?? undefined, pack: i.pack ?? undefined, imageScan: i.imageScan ?? undefined,
   };
 }
 

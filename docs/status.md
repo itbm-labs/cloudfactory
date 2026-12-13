@@ -840,6 +840,17 @@ one feature. In the list **Where**, put one path on each line.
   - `cli/cmd/cf/sitetools.go`
   - [container-images.md](container-images.md#builds-from-a-dockerfile)
 
+- Vulnerability scans of images: the servers scan the custom images, the container images of the customers and the built images with Grype, as the website user, in gVisor with no network. The panel scans each version that a website runs each week, and the user can scan at once. The Updates page, the Container images page and the Deploys tab show the result. Not tested on a real server: the update of the database as the user `cf-vulnscan`, the scanner image in the shared image store, the archive of a real image with `podman save`, and the scan with `systemd-run` and its limits
+
+  Where:
+
+  - `images/vulnscan`
+  - `agent/internal/actions/imagescans.go`
+  - `api/app/Services/ImageScans.php`
+  - `web/src/features/ImageScans.tsx`
+  - `cli/cmd/cf/imagescans.go`
+  - [image-scans.md](image-scans.md)
+
 - Node.js (22, 24 and 26) and Python (3.13 and 3.14) websites: a start command, an install command that runs in a build container, a change of version with no stop, Git deploys, private websites and workers. Environment variables for each website, encrypted in the panel and written to a file that only the website user can read
 
   Where: `images/node`, `images/python`, `agent/internal/actions/deploy.go`, `api/app/Http/Controllers/Api/RuntimeController.php`, `web/src/pages/website/RuntimeTab.tsx`

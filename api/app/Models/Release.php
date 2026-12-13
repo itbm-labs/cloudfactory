@@ -5,6 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Concerns\HasUlids;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 /**
  * The result of one deploy of a website: the directory "releases/<id>" in the files of the
@@ -57,5 +58,11 @@ class Release extends Model
             'live' => 'boolean',
             'migration' => 'boolean',
         ];
+    }
+
+    /** The vulnerability scan of the image that the deploy built (ImageScans), or null. */
+    public function imageScan(): HasOne
+    {
+        return $this->hasOne(ImageScan::class);
     }
 }

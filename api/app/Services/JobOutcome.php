@@ -151,6 +151,8 @@ class JobOutcome
             if (in_array($job->action, [AgentAction::SetDnsZones, AgentAction::DeleteDnsZones], true)) {
                 Zones::jobFinished($job, $state === JobState::Succeeded);
             }
+            // The vulnerability scan of an image.
+            ImageScans::jobFinished($job, $state === JobState::Succeeded, $result);
             if ($job->action === AgentAction::ScanWebsite) {
                 MalwareScans::jobFinished($job, $state === JobState::Succeeded, $result);
             }

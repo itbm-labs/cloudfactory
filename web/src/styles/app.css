@@ -421,6 +421,7 @@ kbd {
 .badge-success { background: var(--success-soft); color: var(--success); }
 .badge-info { background: var(--primary-soft); color: var(--primary-text); }
 .badge-neutral { background: var(--surface-muted); color: var(--text-muted); }
+.badge-danger { background: var(--danger-soft); color: var(--danger); }
 
 .note-warning { color: var(--warning); font-size: 13.5px; }
 .check-error { max-width: 420px; margin-top: 4px; }

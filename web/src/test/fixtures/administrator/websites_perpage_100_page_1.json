@@ -1487,7 +1487,7 @@
                     "imageId": "01m7cqzs80g1zfka000000000a",
                     "family": "custom",
                     "image": "registry.example/acme/storefront:stable",
-                    "digest": null,
+                    "digest": "sha256:7d2c016f785402668bcc2ddf5b5154653c7fcba40a589d378e7bc9216f0d12a1",
                     "ownImage": false,
                     "builtRelease": null,
                     "behind": false,
