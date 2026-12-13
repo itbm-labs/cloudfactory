@@ -20,6 +20,7 @@ use App\Services\Backups\SftpCredentials;
 use App\Services\DatabaseServers;
 use App\Services\JobDispatcher;
 use App\Services\WebsiteCopy;
+use App\Services\WordPressPublish;
 use App\Validation\Input;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
@@ -315,6 +316,10 @@ class BackupController extends Controller
         // The job of a staging copy or a clone reads the files and the databases of the website.
         if (WebsiteCopy::copyingFrom($website)) {
             throw ValidationException::withMessages(['website' => 'The panel makes a staging copy or a clone of this website now. Wait until it is complete.']);
+        }
+        // The publish of a staging copy reads the copy and changes its live site.
+        if (WordPressPublish::running($website)) {
+            throw ValidationException::withMessages(['website' => 'The panel publishes a staging copy now. Wait until it is complete.']);
         }
         $job = $this->jobs->dispatch($server, AgentAction::Restore, [
             'websiteId' => $website->id,

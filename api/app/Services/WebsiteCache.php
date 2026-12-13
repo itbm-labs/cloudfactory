@@ -37,6 +37,7 @@ final class WebsiteCache
         AgentAction::ImportDatabase,
         AgentAction::ImportFiles,
         AgentAction::InstallWordPress,
+        AgentAction::PublishStagingCopy,
         AgentAction::Restore,
         AgentAction::RestoreWordPress,
         AgentAction::RunWpCli,

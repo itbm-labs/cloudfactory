@@ -2449,6 +2449,39 @@ disk than the plan of the copy gives. While the copy job runs, the WordPress too
 and the restore from a backup refuse a new job of the source, and the automatic updates of
 the source wait.
 
+### Publish a staging copy
+
+The job `PublishStagingCopy` publishes the WordPress site of a staging copy to its live site
+(`WordPressPublish`, refer to [wordpress.md](wordpress.md#publish-a-staging-copy)). The job
+is a job of the live site, with a restore point of the live site, as for an update. The
+agent:
+
+- Reads the copy as the website user of the copy, and writes the files as the website user
+  of the live site. The files and the dump of the copy go to `~/.cf-wordpress-publish` of the
+  live website user. The website and SFTP cannot read this directory.
+- Excludes `wp-config.php`, `.maintenance` and the directories of the uploads and the caches
+  from the files of the copy. `wp-config.php` of the live site stays.
+- Loads the dump of the copy as a temporary user with access to the live database only.
+- Replaces the hosts of the copy (the addresses from the panel, and the options `home` and
+  `siteurl` of the copy) with the host of the option `home` of the live site. The replace is
+  plain, as for the staging copy, so the publish gives back the addresses that
+  `StageWordPress` changed.
+- Keeps the object cache of the live site (`keepObjectCacheConfig`), and writes the must-use
+  plugin of the page cache of the live site again, because it has the purge token of the live
+  site.
+
+When the agent stops during the job, the job runs again from its first step. Before step 4
+changes the live site, the agent writes the ID of the job in the directory of the publish.
+When the job runs again and finds its ID, the agent first puts back the restore point of the
+first try. Thus the new restore point is never a restore point of a half-published site.
+
+The panel refuses a publish while a WordPress job, a copy, a restore from a backup or a
+removal of the copy or of the live site runs. While the job runs, `WordPressPublish::running`
+makes the WordPress tools, WP-CLI, the restore from a backup, the move, the transfer, the
+removal and a stack prune refuse the two websites. The panel takes the restore point from the
+result: the restore point has `publishedFrom`. The panel publishes only when the agent
+reports the function `wordpress-publish`.
+
 ### WordPress tools
 
 The **WordPress** tab also changes the plugins, the themes, the users and the debug mode of a

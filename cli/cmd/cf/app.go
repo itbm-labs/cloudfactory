@@ -156,6 +156,9 @@ Usage:
                                                        fails, it puts back the restore point.
   cf wordpress restore WEBSITE                         Put back the restore point of the last update: the files with no uploads,
                                                        and the database. The changes to the database since the update go.
+  cf wordpress publish STAGING-COPY [--files=false] [--uploads] [--database]
+                                                       Publish a staging copy to its live site: the files (default), the uploads and
+                                                       the database. The agent saves a restore point of the live site first.
   cf wordpress settings WEBSITE [--core off|minor|all] [--plugins on|off] [--themes on|off]
                                                        The automatic updates, in the maintenance window of the server.
   cf wordpress cli WEBSITE -- ARGUMENTS...             Run one WP-CLI command, for example: cf wordpress cli acme.example -- plugin list.

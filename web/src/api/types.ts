@@ -1747,7 +1747,8 @@ export interface WordPressSite {
   autoUpdates: WordPressAutoUpdates;
   lastUpdate: WordPressUpdate | null;
   /** The files with no uploads, and the database, from before the last update. */
-  restorePoint: { at: string; version: string | null; database: boolean } | null;
+  /** publishedFrom: the staging copy whose publish saved the restore point. */
+  restorePoint: { at: string; version: string | null; database: boolean; publishedFrom?: string } | null;
   error: string | null;
 }
 

@@ -39,7 +39,7 @@ func wordpressPanel(t *testing.T, exitCode int) (*httptest.Server, *[]siteCall) 
 		case "POST /websites/W1/wordpress":
 			w.WriteHeader(http.StatusAccepted)
 			w.Write([]byte(`{"wordpress":{"status":"installing"},"admin":{"user":"olu","password":"Secret-once-1234","loginUrl":"https://acme.example/wp-login.php"},` + job + `}`))
-		case "POST /websites/W1/wordpress/check", "POST /websites/W1/wordpress/updates", "POST /websites/W1/wordpress/restore":
+		case "POST /websites/W1/wordpress/check", "POST /websites/W1/wordpress/updates", "POST /websites/W1/wordpress/restore", "POST /websites/W1/wordpress/publish":
 			w.WriteHeader(http.StatusAccepted)
 			w.Write([]byte(`{` + job + `}`))
 		case "POST /websites/W1/staging":
@@ -129,6 +129,24 @@ func TestWordPressUpdates(t *testing.T) {
 	}
 	if c := lastSite(calls); c.Method != "POST" || c.Path != "/websites/W1/wordpress/restore" {
 		t.Errorf("restore = %+v", c)
+	}
+	// A staging copy goes to its live site: the files by default.
+	for args, want := range map[string]map[string]any{
+		"":                         {"files": true, "uploads": false, "database": false},
+		"--uploads --database":     {"files": true, "uploads": true, "database": true},
+		"--files=false --database": {"files": false, "uploads": false, "database": true},
+	} {
+		if err := a.dispatch(ctx, append([]string{"wordpress", "publish", "acme.example"}, strings.Fields(args)...)); err != nil {
+			t.Fatal(err)
+		}
+		if c := lastSite(calls); c.Method != "POST" || c.Path != "/websites/W1/wordpress/publish" || !reflect.DeepEqual(c.Body, want) {
+			t.Errorf("publish %s = %+v", args, c)
+		}
+	}
+	for _, args := range []string{"--files=false", "--files=false --uploads --database"} {
+		if err := a.dispatch(ctx, append([]string{"wordpress", "publish", "acme.example"}, strings.Fields(args)...)); err == nil {
+			t.Errorf("publish %s gave no error", args)
+		}
 	}
 	if err := a.dispatch(ctx, []string{"wordpress", "settings", "acme.example", "--core", "off", "--themes", "on"}); err != nil {
 		t.Fatal(err)

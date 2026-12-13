@@ -47,8 +47,23 @@ final class DemoWordPress
             AgentAction::RunWpCli => ['exitCode' => 0, 'output' => self::output($current, $job), 'ranAt' => now()->toIso8601String(), 'wordpress' => $current],
             // The copy has the versions of the live site, at the address of the copy.
             AgentAction::StageWordPress => ['wordpress' => ['siteUrl' => (string) ($p['url'] ?? ''), 'checkedAt' => now()->toIso8601String()] + $current],
+            // The live site gets the versions of the copy, at the address of the live site.
+            AgentAction::PublishStagingCopy => ['before' => $current, 'wordpress' => self::published($current, (string) ($p['copyId'] ?? ''))],
             default => [],
         };
+    }
+
+    /**
+     * The live site after the publish of a staging copy: the versions of the copy.
+     *
+     * @param  array<string, mixed>  $live
+     * @return array<string, mixed>
+     */
+    private static function published(array $live, string $copyId): array
+    {
+        $copy = WordPressSite::where('website_id', $copyId)->first();
+
+        return $copy && $copy->version ? ['siteUrl' => $live['siteUrl'] ?? null] + self::inventoryOf($copy) : $live;
     }
 
     /** @return array<string, mixed> */

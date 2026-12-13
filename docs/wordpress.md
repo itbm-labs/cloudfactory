@@ -2,7 +2,7 @@
 
 This document describes the tools on the **WordPress** tab of a site that is ready: the
 plugins and the themes, the users, the one-time sign-in links, the debug mode, the access
-to wp-admin and the object cache. It also describes the plugins and the theme that a plan gives to each new
+to wp-admin, the object cache and the publish of a staging copy. It also describes the plugins and the theme that a plan gives to each new
 WordPress site. For the install, the updates, the restore point, WP-CLI and the staging copy,
 refer to [architecture.md](architecture.md#wordpress-sites). For the maintenance mode, refer
 to [edge.md](edge.md#maintenance-mode).
@@ -13,6 +13,7 @@ container. The test
 `TestRealCaddyWordPressAdmin` checks the access rule with the Caddy build of the edge image.
 Not tested on a real server: the job `SetWordPressObjectCache` and the plugin Redis Object
 Cache with a Valkey database.
+Not tested on a real server: the job `PublishStagingCopy`.
 
 ## How a change runs
 
@@ -344,6 +345,83 @@ job shows the error of PHP.
   again. The panel then removes the Valkey database on the old server, and makes a new one on
   the server of the website.
 
+## Publish a staging copy
+
+A staging copy is for tests. When the changes in the copy are good, publish the copy to its
+live site. The **WordPress** tab of a staging copy has the card **Publish to the live site**.
+
+![The card Publish to the live site of a staging copy](screenshots/wordpress/19-publish-card.png)
+
+You select what goes to the live site:
+
+- **Files**: WordPress, the plugins and the themes of the copy. This is the default.
+  `wp-config.php` of the live site stays, so the live site keeps its database, its object
+  cache and its constants. The uploads and the caches of the live site stay.
+- **Uploads**: only with the files. The agent adds the uploads of the copy to the uploads of
+  the live site. A file of the copy replaces the file of the live site with the same name.
+  The other uploads of the live site stay.
+- **Database**: the database of the copy replaces the database of the live site. The posts,
+  comments, orders and users that the live site got after you made the copy go.
+
+To publish a staging copy:
+
+1. Open the staging copy.
+2. Open the **WordPress** tab.
+3. In **Publish to the live site**, select **Files**, **Uploads** and **Database**.
+4. Click **Publish to live**.
+5. Read the message, then click **Publish**.
+
+![The dialog before the publish](screenshots/wordpress/20-publish-dialog.png)
+
+The job `PublishStagingCopy` is a job of the live site. It has these steps:
+
+1. **Check the sites.** The agent checks WP-CLI in the two sites. For the database, it reads
+   the address and the value of `blog_public` of the live site, and the addresses of the copy.
+2. **Save a restore point.** The agent saves a restore point of the live site, as before an
+   update: the files with no uploads, and the database.
+3. **Prepare the copy.** The website user of the copy reads the files of the copy. The agent
+   writes them, and a dump of the database of the copy, in the home directory of the live
+   website user. The copy does not change.
+4. **Publish the copy.** The files and the database of the copy replace the files and the
+   database of the live site. The agent replaces the addresses of the copy with the address
+   of the live site, and the live site keeps its value of `blog_public`. The agent removes a
+   sign-in link of the copy, and keeps the object cache and the page cache plugin of the live
+   site.
+5. **Health check.** The agent checks that WordPress loads, and that the live site answers.
+
+When step 4 or 5 fails, the agent puts back the restore point. The live site then has the
+files and the database from before the publish, and the **WordPress** tab of the live site
+shows the error.
+
+The live site keeps the restore point. Its **Restore point** card shows the name of the staging
+copy. To undo the publish, click **Roll back** on the **WordPress** tab of the live site.
+
+![The restore point of the live site after a publish](screenshots/wordpress/21-publish-restore-point.png)
+
+The rules:
+
+- Only a staging copy of a WordPress site can go to its live site. The copy and the live site
+  must be on the same server, and WordPress must be ready in the two sites.
+- The user must be able to change the live site. A team member with access only to the copy
+  cannot publish it.
+- The database needs a MariaDB database of each site on its server. A token needs the scope
+  `databases:write` for the database.
+- While the job runs, the panel refuses a WordPress job, a WP-CLI command, a restore from a
+  backup, a move, a transfer and a removal of the copy and of the live site.
+- The restore point does not have the uploads. A roll back does not remove the uploads of the
+  copy.
+- The agent replaces the addresses with a plain replace, as for the staging copy. Thus the
+  publish gives back the addresses that the staging copy changed.
+- When the page cache of the live site is on, the panel purges the cache after the publish.
+
+To publish with the CLI:
+
+```sh
+cf wordpress publish staging.acme.example --uploads --database
+```
+
+`--files=false --database` publishes only the database.
+
 ## Defaults of a plan
 
 A plan can have plugins and a theme for each new WordPress site. The agent installs them when
@@ -392,6 +470,7 @@ To remove the defaults, clear **Plugins** and **Theme**, and save the plan.
 | `PATCH /v1/websites/{id}/wordpress` | Turns the debug mode on or off: `{"debug": true}`. |
 | `PATCH /v1/websites/{id}/wordpress` | Turns the object cache on or off: `{"objectCache": true}`. Send `objectCache` with no other field. |
 | `PATCH /v1/websites/{id}/security` | Changes the access list of wp-admin: `{"wordpressAdmin": {"allow": ["192.0.2.10"]}}`. |
+| `POST /v1/websites/{id}/wordpress/publish` | Publishes a staging copy to its live site: `{"files": true, "uploads": false, "database": true}`. The job is a job of the live site. |
 | `PATCH /v1/plans/{id}` | Changes the defaults of a plan: `{"wordpressDefaults": {"plugins": ["wordfence"], "theme": "astra"}}`, with the other fields of the plan. A request with no `wordpressDefaults` keeps them. |
 
 Each change of a website gives the status 202 with the job. A theme in a subdirectory of
