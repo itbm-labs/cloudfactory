@@ -99,6 +99,15 @@ jobs:
       - name: Test the Route 53 DNS plugin
         run: node --test test/*.test.mjs
         working-directory: plugins/dns-route53
+      - name: Test the DigitalOcean servers plugin
+        run: node --test test/*.test.mjs
+        working-directory: plugins/server-digitalocean
+      - name: Test the Hetzner Cloud servers plugin
+        run: node --test test/*.test.mjs
+        working-directory: plugins/server-hetzner
+      - name: Test the Vultr servers plugin
+        run: node --test test/*.test.mjs
+        working-directory: plugins/server-vultr
 
   api:
     name: Panel API (PHP ${{ matrix.php }})

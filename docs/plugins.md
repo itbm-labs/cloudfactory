@@ -707,8 +707,12 @@ does these steps:
 The panel keeps the record of each server. The plugin keeps no data. For the steps in the
 panel, refer to [installation.md](installation.md#create-a-server-at-a-provider).
 
-The project has a plugin for [Hetzner Cloud](../plugins/server-hetzner/README.md). It has no
-dependencies. Use it as a start for a different provider.
+The project has plugins for these providers. They have no dependencies. Use one as a start for
+a different provider.
+
+- [DigitalOcean](../plugins/server-digitalocean/README.md)
+- [Hetzner Cloud](../plugins/server-hetzner/README.md)
+- [Vultr](../plugins/server-vultr/README.md)
 
 Only administrators use the server providers. A team member of an administrator needs the
 scope `servers:read` to see the accounts and the new servers. The scope `servers:write` is
