@@ -56,6 +56,10 @@ The clone does not get these items:
    change the data of its source. The panel does this for a WordPress site.
 8. Turn on each cron job that the clone needs, on the **Cron** tab of the clone.
 
+![The dialog Clone acme.example.com with the domain of the clone](screenshots/clones/1-clone-dialog.png)
+
+![The dialog The clone is starting with the passwords of the new database users](screenshots/clones/2-clone-started.png)
+
 The command line tool does the same:
 
 ```sh
