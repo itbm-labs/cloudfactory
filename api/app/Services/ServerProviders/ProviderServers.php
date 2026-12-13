@@ -50,10 +50,35 @@ class ProviderServers
     /** The lock for the names of new servers and for the count of MAX_WAITING. */
     private const NAMES_LOCK = 'provider-servers:names';
 
+    /** The message when a name is the name of a new server at a provider that did not join. */
+    private const RESERVED = 'A new server at a provider has this name. Remove it on the page Servers, or use a different name.';
+
     /** The time between two status requests for one server, in seconds. */
     private const CHECK_SECONDS = 50;
 
     public function __construct(private Providers $providers) {}
+
+    /**
+     * Runs a change of the name of a server with the lock of the names. A new server at a
+     * provider keeps its name until it joins, so the change cannot take that name.
+     *
+     * @template T
+     *
+     * @param  callable(): T  $change
+     * @return T
+     *
+     * @throws ValidationException
+     */
+    public static function rename(string $name, callable $change): mixed
+    {
+        return Cache::lock(self::NAMES_LOCK, 10)->block(10, function () use ($name, $change) {
+            if (ProviderServer::reserves($name)) {
+                throw ValidationException::withMessages(['name' => self::RESERVED]);
+            }
+
+            return $change();
+        });
+    }
 
     /**
      * Makes a server at a provider. The plugin call runs with no lock and no open transaction.
@@ -113,7 +138,7 @@ class ProviderServers
                 throw ValidationException::withMessages(['name' => 'The name has already been taken.']);
             }
             if (ProviderServer::reserves($data['name'])) {
-                throw ValidationException::withMessages(['name' => 'A new server at a provider has this name. Remove it on the page Servers, or use a different name.']);
+                throw ValidationException::withMessages(['name' => self::RESERVED]);
             }
             [$join, $token] = JoinToken::issue(now()->addMinutes(self::JOIN_MINUTES), $data['serverGroupId'] ?? null, $location['name']);
             $row = ProviderServer::create([

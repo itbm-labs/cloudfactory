@@ -81,7 +81,8 @@ class ServerController extends Controller
         unset($data['gvisorPlatform']);
         $answered = Zones::servers()->contains('id', $server->id);
         $nameServers = Zones::nameServers();
-        $server->update(collect($data)->mapWithKeys(fn ($v, $k) => [Str::snake($k) => $v])->all());
+        $apply = fn () => $server->update(collect($data)->mapWithKeys(fn ($v, $k) => [Str::snake($k) => $v])->all());
+        isset($data['name']) && $data['name'] !== $server->name ? ProviderServers::rename($data['name'], $apply) : $apply();
         // A change of the role "dns" or of the name server host name changes the NS records
         // of all zones. A server that does not answer DNS queries now loses its zones.
         if (Zones::nameServers() !== $nameServers) {

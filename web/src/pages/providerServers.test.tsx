@@ -79,6 +79,17 @@ function catalogue(api: PanelApi, answer: (fresh: boolean) => unknown = () => CA
 const card = () => screen.getByRole("heading", { name: "New servers at providers" }).closest("section")!;
 const row = (name: string) => within(card()).getByText(name, { selector: ".cell-title" }).closest("tr")!;
 const change = (api: PanelApi, method: string, path: string) => api.changes.find((c) => c.method === method && c.path === path);
+/**
+ * Shows the tab again until the card asks for the list again. The card adds its listener in an
+ * effect after the render, so a single event can come before the listener.
+ */
+async function showAgain(count: () => number) {
+  const before = count();
+  await waitFor(() => {
+    document.dispatchEvent(new Event("visibilitychange"));
+    expect(count()).toBeGreaterThan(before);
+  });
+}
 const options = (select: HTMLElement) => [...(select as HTMLSelectElement).options].map((o) => o.textContent);
 const select = (dialog: HTMLElement, label: string, value: string) => fireEvent.change(within(dialog).getByLabelText(label), { target: { value } });
 
@@ -186,30 +197,35 @@ describe("the new servers at providers on the Servers page", () => {
     }));
     await waitFor(() => row("web-4"));
     failing = true;
-    document.dispatchEvent(new Event("visibilitychange"));
+    await showAgain(() => calls);
     expect(await within(card()).findByText("Bad gateway")).toBeTruthy();
     // The servers that wait stay in the card while the panel cannot load the list.
     expect(within(row("web-4")).getByText("Creating at Hetzner")).toBeTruthy();
     failing = false;
-    const before = calls;
-    document.dispatchEvent(new Event("visibilitychange"));
-    await waitFor(() => expect(calls).toBeGreaterThan(before));
+    await showAgain(() => calls);
     await waitFor(() => expect(within(card()).queryByText("Bad gateway")).toBeNull());
     expect(within(row("web-4")).getByText("Creating at Hetzner")).toBeTruthy();
   });
 
   it("loads all servers again when a server joins", async () => {
     let loads = 0;
-    const api = await open("/servers", (a) => a.on("GET /servers", () => { loads++; return fixture("administrator", "GET /servers").body; }));
+    let lists = 0;
+    let joined = false;
+    await open("/servers", (a) => {
+      a.on("GET /servers", () => { loads++; return fixture("administrator", "GET /servers").body; });
+      a.on("GET /provider-servers", () => {
+        lists++;
+        const body = structuredClone(fixture<{ data: ProviderServer[] }>("administrator", "GET /provider-servers").body);
+        if (joined) Object.assign(body.data.find((x) => x.name === "web-4")!, { state: "joined", serverId: server("web-2").id, joinedAt: new Date().toISOString() });
+        return body;
+      });
+    });
     await waitFor(() => row("web-4"));
     const before = loads;
     // web-4 joins. The card asks again when the tab shows again, and then every 10 seconds.
-    api.change<{ data: ProviderServer[] }>("/provider-servers", (body) => {
-      const s = body.data.find((x) => x.name === "web-4")!;
-      Object.assign(s, { state: "joined", serverId: server("web-2").id, joinedAt: new Date().toISOString() });
-    });
-    document.dispatchEvent(new Event("visibilitychange"));
-    await waitFor(() => expect(within(card()).queryByText("web-4")).toBeNull());
+    joined = true;
+    await showAgain(() => lists);
+    await waitFor(() => expect(within(card()).queryAllByText("web-4")).toHaveLength(0));
     await waitFor(() => expect(loads).toBeGreaterThan(before));
   });
 });

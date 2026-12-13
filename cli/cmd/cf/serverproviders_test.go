@@ -165,11 +165,24 @@ func TestServerProviderAccounts(t *testing.T) {
 	if err := a.dispatch(ctx, []string{"server-providers", "set", "hetzner production", "--name", "Production", "--credentials"}); err != nil {
 		t.Fatal(err)
 	}
-	if got, want := providerChanges(*calls), []string{`PATCH /server-provider-accounts/A1 {"credentials":{"apiToken":"token-1"},"name":"Production"}`}; !slices.Equal(got, want) {
+	// A new token keeps the project ID of the account. --set changes it, and an empty value clears it.
+	if got, want := providerChanges(*calls), []string{`PATCH /server-provider-accounts/A1 {"credentials":{"apiToken":"token-1","projectId":"1234567"},"name":"Production"}`}; !slices.Equal(got, want) {
 		t.Errorf("calls: %v", got)
 	}
 	if !strings.Contains(out.String(), "Changed the server provider account Production.") {
 		t.Errorf("output:\n%s", out)
+	}
+	*calls = nil
+	for _, args := range [][]string{{"--set", "projectId=7654321"}, {"--set", "projectId="}} {
+		if err := a.dispatch(ctx, append([]string{"server-providers", "set", "A1", "--credentials"}, args...)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got, want := providerChanges(*calls), []string{
+		`PATCH /server-provider-accounts/A1 {"credentials":{"apiToken":"token-1","projectId":"7654321"}}`,
+		`PATCH /server-provider-accounts/A1 {"credentials":{"apiToken":"token-1","projectId":""}}`,
+	}; !slices.Equal(got, want) {
+		t.Errorf("calls: %v", got)
 	}
 
 	out.Reset()
