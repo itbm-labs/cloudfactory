@@ -67,7 +67,7 @@ The panel does not update Joomla. Use the updater of Joomla: **System > Update >
 Joomla cannot send email after the install. Its mailer is **PHP Mail**, and the images of the
 panel have no `sendmail` program. To send email through an SMTP server:
 
-1. Open **System > Global Configuration > Server**.
+1. Open **System > Setup > Global Configuration**, tab **Server**.
 2. Set **Mailer** to **SMTP**.
 3. Type the values of your SMTP server. Use the port 587 or 465, because by default a website
    cannot connect to port 25 of other servers.

@@ -41,7 +41,10 @@ needs more: it installs the dependencies and compiles SQLite. Thus the pack asks
    Uptime Kuma operates without them. The command compiles the SQLite module from its source in
    the package. It does not download a compiled module. It uses the Node.js headers of the image
    (`/usr/local/include/node`). When the image has no headers, `node-gyp` downloads them from
-   `nodejs.org`.
+   `nodejs.org`. To compile, `node-gyp` uses `python3`, `make` and `g++` of the Node.js image
+   of the panel. The image has these programs for `node-gyp`, but the table of programs in the
+   app contract does not list them. Refer to
+   [The commands](../../../docs/packs.md#the-commands).
 5. The agent starts Uptime Kuma (`node server/server.js`). Uptime Kuma listens on port 8080.
    It keeps its files in `/app/data` (`DATA_DIR`). With no database, it makes its tables in
    `/app/data/kuma.db`. With MariaDB, it makes its tables in the MariaDB database.
@@ -78,7 +81,7 @@ Some monitor types do not operate in the container of the website:
 - **HTTP(s) - Browser Engine**: the image has no Chromium.
 - **Docker Container** with a local socket: the website has no Docker socket. A Docker host
   over TCP operates.
-- **SIP Options**: the image has no `sipsak`.
+- **SIP Options Ping**: the image has no `sipsak`.
 - **System Service**: the container has no `systemctl`.
 - **Tailscale Ping**: the image has no `tailscale`.
 - **Apprise** notifications: the image has no Apprise.
@@ -115,12 +118,14 @@ copy and gives no error.
 
 2. Run the restore command only after a restore of a backup that you made immediately after
    step 1. A different backup, for example a nightly backup, can have an older copy in
-   `kuma-backup.db`, from an earlier backup command. After the restore command, restart the
-   website:
+   `kuma-backup.db`, from an earlier backup command. Run the restore command:
 
    ```sh
    d="${DATA_DIR:-/app/data/}"; d="${d%/}/"; test ! -f "${d}kuma-backup.db" || { rm -f "${d}kuma.db-wal" "${d}kuma.db-shm" && mv "${d}kuma-backup.db" "${d}kuma.db"; }
    ```
+
+3. Restart the website (**Restart**). Until the restart, Uptime Kuma uses the database that it
+   had before the restore command.
 
 ## Install the pack
 
@@ -156,7 +161,7 @@ Uptime Kuma publishes no checksums. To check the hash of the source archive, use
 different project that has the same version:
 
 - The file `distinfo` of the FreeBSD port `net-mgmt/uptime-kuma` has the SHA-256 hash of the
-  source archive. For 2.5.13, it has the hash of `pack.json`. The file also has a hash of
+  source archive. For 2.5.13, it has the same hash as `pack.json`. The file also has a hash of
   `dist.tar.gz`, but do not use it: the name of that file has no version, and for 2.5.13 the
   port has the hash of the `dist.tar.gz` of 2.5.9.
 - The AUR package `uptime-kuma` has the BLAKE2b-512 hash of the source archive. Calculate it
