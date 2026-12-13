@@ -34,15 +34,28 @@ uses the contracts `cf-pack/3` and `cf-app/1`. Refer to
    - Writes `configuration.php` in `/app`.
    - Removes the directory `installation`.
    - Makes the public directory `/app/public` (`--public-folder=public`). It has only the
-     entry files and relative symbolic links to `media`, `images` and `files`. Thus the web
-     server does not serve the other files of Joomla.
+     entry files (`index.php`, `administrator/index.php` and `api/index.php`), `defines.php`
+     and copies of `robots.txt` and `htaccess.txt`. It also has relative symbolic links to
+     `media`, `images`, `files` and `administrator/components/com_joomlaupdate/extract.php`.
+     The updater of Joomla uses `extract.php`. Thus the web server does not serve the other
+     files of Joomla.
 4. The agent checks that the home page contains the text
    `Joomla! - Open Source Content Management`. Joomla writes this text in the `generator`
    meta tag.
 
-The installer of Joomla does not read the password of the administrator from the environment.
-Thus the setup command gives it as an argument. Only the container of the website sees the
-command.
+The installer of Joomla does not read the passwords from the environment. Thus the setup
+command writes these lines to the standard input of the installer, in the sequence of its
+questions:
+
+1. The title of the site.
+2. The password of the administrator.
+3. The password of the database user.
+4. An empty line. Thus the installer keeps the random prefix of the tables.
+
+No password is an argument of the installer. The title is also not an argument, because the
+installer reads an argument that contains `db-pass=` or `admin-password=` as that option, and
+then stops. A new version of Joomla can change the questions. Thus test the install again
+with each new version.
 
 The command-line installer installs Joomla in English (`en-GB`). To add a different language,
 use **System > Install > Languages** in the administration of Joomla.
@@ -50,6 +63,28 @@ use **System > Install > Languages** in the administration of Joomla.
 ## After the install
 
 The panel does not update Joomla. Use the updater of Joomla: **System > Update > Joomla**.
+
+Joomla cannot send email after the install. Its mailer is **PHP Mail**, and the images of the
+panel have no `sendmail` program. To send email through an SMTP server:
+
+1. Open **System > Global Configuration > Server**.
+2. Set **Mailer** to **SMTP**.
+3. Type the values of your SMTP server. Use the port 587 or 465, because by default a website
+   cannot connect to port 25 of other servers.
+4. Select **Save**.
+5. Select **Send Test Mail**.
+
+Joomla does not send a password reset to a Super User. To set a new password for the first
+administrator:
+
+1. Open the terminal of the website (tab **Commands**, part **Terminal**).
+2. Run this command, with the user name of the administrator in place of `NAME`:
+
+   ```sh
+   php cli/joomla.php user:reset-password --username=NAME
+   ```
+
+3. Type the new password when the command asks for it.
 
 To use addresses with no `index.php`, turn on **Use URL Rewriting** in the global
 configuration of Joomla:
