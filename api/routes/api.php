@@ -71,6 +71,7 @@ use App\Http\Controllers\Api\TrustedKeyController;
 use App\Http\Controllers\Api\UptimeController;
 use App\Http\Controllers\Api\UsageController;
 use App\Http\Controllers\Api\UserController;
+use App\Http\Controllers\Api\WebsiteCloneController;
 use App\Http\Controllers\Api\WebsiteCommandController;
 use App\Http\Controllers\Api\WebsiteController;
 use App\Http\Controllers\Api\WebsiteTransferController;
@@ -157,6 +158,7 @@ Route::prefix('v1')->group(function () {
             Route::delete('websites/{id}', [WebsiteController::class, 'destroy']);
             Route::post('websites/{id}/power', [WebsiteController::class, 'power']);
             Route::post('websites/{id}/retry', [WebsiteController::class, 'retry']);
+            Route::post('websites/{id}/clone', [WebsiteCloneController::class, 'store']);
             Route::post('websites/{id}/staging', [WebsiteController::class, 'staging']);
             Route::post('websites/{id}/move', [WebsiteController::class, 'move']);
             // A transfer to a different customer. "Move" is a move to a different server.

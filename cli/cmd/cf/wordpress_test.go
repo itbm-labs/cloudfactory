@@ -46,6 +46,10 @@ func wordpressPanel(t *testing.T, exitCode int) (*httptest.Server, *[]siteCall) 
 			w.WriteHeader(http.StatusAccepted)
 			w.Write([]byte(`{"website":{"id":"W2","name":"staging.acme.example"},"databaseCredentials":[{"engine":"mariadb","user":"staging_ab12_app","password":"Copy-secret-1234","databases":["staging_ab12_wp"]}],` +
 				`"wordpress":{"database":"staging_ab12_wp","user":"staging_ab12_app"},` + job + `}`))
+		case "POST /websites/W1/clone":
+			w.WriteHeader(http.StatusAccepted)
+			w.Write([]byte(`{"website":{"id":"W3","name":"shop.example","clonedFrom":"W1"},"databaseCredentials":[{"engine":"mariadb","user":"shop_cd34_app","password":"Clone-secret-1234","databases":["shop_cd34_wp"]}],` +
+				`"wordpress":{"database":"shop_cd34_wp","user":"shop_cd34_app"},` + job + `}`))
 		case "POST /websites/W1/wordpress/cli":
 			w.WriteHeader(http.StatusAccepted)
 			w.Write([]byte(`{"command":{"id":"C1","command":"wp plugin list","status":"running"},` + job + `}`))
@@ -155,6 +159,28 @@ func TestWordPressStagingCopy(t *testing.T) {
 	}
 	if strings.Contains(out.String(), "database copy") {
 		t.Errorf("settings output = %s", out)
+	}
+}
+
+func TestWebsitesClone(t *testing.T) {
+	srv, calls := wordpressPanel(t, 0)
+	a, out := testApp(srv)
+	if err := a.dispatch(context.Background(), []string{"websites", "clone", "acme.example"}); err == nil || !strings.Contains(err.Error(), "--name") {
+		t.Errorf("a clone with no domain: %v", err)
+	}
+	if err := a.dispatch(context.Background(), []string{"websites", "clone", "acme.example", "--name", "shop.example"}); err != nil {
+		t.Fatal(err)
+	}
+	if last := (*calls)[len(*calls)-2]; last.Method != "POST" || last.Path != "/websites/W1/clone" || !reflect.DeepEqual(last.Body, map[string]any{"name": "shop.example"}) {
+		t.Errorf("request = %+v", last)
+	}
+	for _, want := range []string{"Database user shop_cd34_app (mariadb) for shop_cd34_wp: Clone-secret-1234", "WordPress in the clone uses the database copy shop_cd34_wp with the user shop_cd34_app. When the clone runs, the panel changes the site address.\n"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("no %q in:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out.String(), "search engines") {
+		t.Errorf("a clone is not hidden from search engines:\n%s", out)
 	}
 }
 

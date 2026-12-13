@@ -11,6 +11,7 @@ import { jobActive } from "../lib/labels";
 import { HOME, NAVIGATION, ROLE_LABEL, TEAM_ROLE_LABEL, canOpen, pluginPagePath, type NavSection } from "../lib/roles";
 import { BrandMark, useBrand } from "./Brand";
 import { CommandPalette } from "./CommandPalette";
+import { CopyStartedModal } from "./CopyStartedModal";
 import { NAV_ICONS } from "./navIcons";
 import { SecurityNotices } from "./SecurityNotices";
 import { SupportSessionBanner } from "../features/SupportSession";
@@ -277,6 +278,7 @@ export function Layout() {
           <Outlet />
         </div>
       </div>
+      <CopyStartedModal />
       <CommandPalette open={palette !== null} placeholder={palette === null ? "" : t(palette)} placeholderLang={palette !== null && i18n.exists(palette, { ns: "Layout" }) ? lang : ENGLISH} onClose={() => setPalette(null)} />
     </LayoutContext.Provider>
   );

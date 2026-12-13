@@ -357,6 +357,10 @@ class WebsiteTransfer
                 throw ValidationException::withMessages(['website' => ($each->id === $website->id ? 'Only a website that runs or that is stopped can go to a different customer.' : "The website {$each->name} goes with this website, and it is {$each->status->value}.")
                     .' Wait until the current change is complete.']);
             }
+            // The job that makes a staging copy or a clone reads the files and the databases of the website.
+            if (WebsiteCopy::copyingFrom($each)) {
+                throw ValidationException::withMessages(['website' => "The panel makes a staging copy or a clone of the website {$each->name} now. Wait until it is complete."]);
+            }
             self::requireFeature($each->server->name, $each->server->hasAgentFeature(self::FEATURE));
             // A container image of a customer, and its sign-in to the registry, are only for the
             // websites of that customer (docs/container-images.md). The image stays.
