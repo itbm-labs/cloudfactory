@@ -158,11 +158,15 @@ func TestStageWordPressReplacesTheAddressOfTheLiveSite(t *testing.T) {
 	if err := runSteps(t, job, nil); err != nil {
 		t.Fatal(err)
 	}
-	// One replace for all the hosts, the longest host first. The address of the copy is not a
-	// host to replace.
-	want := `(//|\\/\\/)(?:www\.acme\.example|acme\.example)(?![A-Za-z0-9-]|\.[A-Za-z0-9]) ${1}staging.acme.example` + wpReplaceTail
-	if got := replaces(f.Calls); len(got) != 1 || got[0] != want {
-		t.Errorf("search-replace:\n%s\nwant:\n%s", strings.Join(got, "\n"), want)
+	// A staging copy gets a plain replace, which is fast: the longest host first. The address of
+	// the copy is not a host to replace.
+	opts := " --all-tables-with-prefix --skip-columns=guid --report-changed-only" + wpFlags
+	want := []string{
+		"//www.acme.example //staging.acme.example" + opts, `\/\/www.acme.example \/\/staging.acme.example` + opts,
+		"//acme.example //staging.acme.example" + opts, `\/\/acme.example \/\/staging.acme.example` + opts,
+	}
+	if got := replaces(f.Calls); strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Errorf("search-replace:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 	if !job.Long {
 		t.Error("the replace of a large database can take more than an hour, but the job is not long")

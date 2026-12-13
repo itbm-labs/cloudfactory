@@ -50,9 +50,6 @@ class WebsiteCloneController extends Controller
         if ($source->staging_of) {
             throw ValidationException::withMessages(['website' => 'This website is a staging copy. Clone the live website.']);
         }
-        if ($source->previewOf()->exists()) {
-            throw ValidationException::withMessages(['website' => 'This website is a preview of a pull request. Clone the website of the Git source.']);
-        }
         // The panel keeps the settings and the administrator of an app in the record of the
         // app website. A copy of the files does not make such a record.
         if ($source->app()->exists()) {

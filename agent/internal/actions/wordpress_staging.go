@@ -186,17 +186,33 @@ var wpReplaceOptions = []string{"--all-tables-with-prefix", "--skip-columns=guid
 // wpConstantAddress splits an address in wp-config.php into the scheme, the host and the rest.
 var wpConstantAddress = regexp.MustCompile(`^(https?://)([^/?#]+)(.*)$`)
 
-// wpReplaceHosts replaces the hosts in the addresses of the database with to, in one pass
-// with a regular expression. "//" keeps http and https. "\/\/" is the same address in JSON,
-// for example in the blocks of the editor. The host must end where the name ends: the replace
-// of acme.example does not change acme.example.net, acme.example-cdn.com or the bucket
-// acme.example.s3.amazonaws.com. A plain replace would change them, and when the address of
-// the copy starts with a host, for example acme.example.org and acme.example, it would also
-// change the addresses that it wrote. The replace is the same when the job runs again.
+// wpReplaceHosts replaces the hosts in the addresses of the database with to. "//" keeps
+// http and https. "\/\/" is the same address in JSON, for example in the blocks of the editor.
 //
-// WP-CLI does a replace with a regular expression in PHP, row by row. That is much slower
-// than a plain replace in SQL, so the command has a long time limit.
-func (d *Deps) wpReplaceHosts(ctx context.Context, site *Site, hosts []string, to string) error {
+// A staging copy gets a plain replace for each host, the longest host first, as WordPress
+// recommends: WP-CLI does it in SQL, so it is fast. A plain replace does not see where a host
+// ends: the replace of acme.example also changes acme.example.net and the bucket
+// acme.example.s3.amazonaws.com. For a staging copy, which is for tests, the speed is more
+// important.
+//
+// A clone is a live site, and bounded is true. Then the agent replaces all the hosts in one
+// pass with a regular expression, and the host must end where the name ends. The same
+// applies when the address of the copy starts with a host, for example acme.example.org and
+// acme.example: a plain replace would also change the addresses that it wrote. This replace
+// is the same when the job runs again. WP-CLI does a replace with a regular expression in PHP,
+// row by row, which is much slower, so the command has a long time limit.
+func (d *Deps) wpReplaceHosts(ctx context.Context, site *Site, hosts []string, to string, bounded bool) error {
+	if !bounded && !slices.ContainsFunc(hosts, func(h string) bool { return strings.HasPrefix(to, h) }) {
+		for _, h := range hosts {
+			for _, slash := range []string{"//", `\/\/`} {
+				args := append([]string{"search-replace", slash + h, slash + to}, wpReplaceOptions...)
+				if _, err := d.wpFor(ctx, site, wpReplaceLimit, "", append(args, wpMaintenance...)...); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	}
 	quoted := make([]string, len(hosts))
 	for i, h := range hosts {
 		quoted[i] = regexp.QuoteMeta(h)
@@ -246,11 +262,11 @@ func (d *Deps) StageWordPress(req *agentv1.StageWordPressRequest) (jobs.Job, err
 				}
 			}
 			hosts = slices.DeleteFunc(hosts, func(h string) bool { return h == to })
-			// The longest host first in the regular expression: acme.example.org before acme.example.
+			// The longest host first: acme.example.org before acme.example.
 			slices.SortFunc(hosts, func(a, b string) int { return cmp.Or(len(b)-len(a), strings.Compare(a, b)) })
 			hosts = slices.Compact(hosts)
 			if len(hosts) > 0 {
-				if err := d.wpReplaceHosts(ctx, site, hosts, to); err != nil {
+				if err := d.wpReplaceHosts(ctx, site, hosts, to, req.GetClone()); err != nil {
 					return err
 				}
 			}
@@ -303,7 +319,7 @@ func (d *Deps) StageWordPress(req *agentv1.StageWordPressRequest) (jobs.Job, err
 	if req.GetClone() {
 		steps = slices.DeleteFunc(steps, func(s jobs.Step) bool { return s.Name == "Hide from search engines" })
 	}
-	// The replace of a large database can take more than an hour.
+	// The replace of a large database can take more than an hour, mostly for a clone.
 	return jobs.Job{ID: req.GetJobId(), Key: req.GetWebsiteId(), Long: true, Steps: steps,
 		Result: func() map[string]any { return map[string]any{"wordpress": inv.result()} }}, nil
 }

@@ -57,13 +57,21 @@ final class WebsiteCopy
         if ($source->status === WebsiteStatus::Failed) {
             throw ValidationException::withMessages(['website' => "This website failed. Repair the website before you make a {$what}."]);
         }
+        // A preview goes when its pull request closes, also while the job of the copy reads it.
+        if ($source->previewOf()->exists()) {
+            throw ValidationException::withMessages(['website' => "This website is a preview of a pull request. Make the {$what} of the website of the Git source."]);
+        }
         // The job of the copy reads the files and the databases of the source. They are not
         // complete while the panel makes the source: a new website, a copy, or a website that
         // the panel makes again.
         if ($source->status === WebsiteStatus::Starting || $source->copy_pending) {
             throw ValidationException::withMessages(['website' => "This website is not ready. Wait until it runs, then make the {$what}."]);
         }
-        if ($source->wordpress()->whereIn('status', [WordPressSite::INSTALLING, WordPressSite::CHECKING, WordPressSite::COPYING])->exists()) {
+        // A job of WordPress changes the files or the database of the site, also when the
+        // status of the site stays "ready" (an update, a restore, a WP-CLI command).
+        $wordpressJob = AgentJob::where('website_id', $source->id)->whereIn('state', [JobState::Queued->value, JobState::Running->value])
+            ->whereIn('action', array_map(fn (AgentAction $a) => $a->value, WordPress::ACTIONS))->exists();
+        if ($wordpressJob || $source->wordpress()->whereIn('status', [WordPressSite::INSTALLING, WordPressSite::CHECKING, WordPressSite::COPYING])->exists()) {
             throw ValidationException::withMessages(['website' => "WordPress in this website is not ready. Wait until its job is complete, then make the {$what}."]);
         }
         if (WebsiteRemoval::running($source)) {

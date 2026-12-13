@@ -2399,15 +2399,13 @@ the copy never connects to the live database.
 When the copy runs, the panel sends the job `StageWordPress`:
 
 1. **Replace the site address.** The agent reads the options `home` and `siteurl` in the
-   database copy. It runs one `wp search-replace --regex` for all the hosts of the live site
-   on all the tables with the table prefix, apart from the column `guid`. The expression
-   finds each host after `//`, or after `\/\/` for the addresses in JSON. The host must end
-   where the name ends, so the replace of `acme.example` does not change `acme.example.net`
-   or `acme.example.org`, also when the copy is `acme.example.org`. The replace is the same
-   when the job runs again. WP-CLI does this replace in PHP, row by row, so it can take more
-   than an hour for a large database: the command has a limit of 150 minutes, and the job is
-   long. When `wp-config.php` sets `WP_HOME` or `WP_SITEURL` to a live address, the agent
-   changes the constant. The agent does not change the domains of a multisite network.
+   database copy. For each host of the live site, the longest host first, it runs
+   `wp search-replace //<live host> //<copy host>` on all the tables with the table prefix,
+   apart from the column `guid`. It does this again with `\/\/`, for the addresses in JSON.
+   WP-CLI does this plain replace in SQL, so it is fast. It does not see where a host ends:
+   the replace of `acme.example` also changes `acme.example.net`. When `wp-config.php` sets
+   `WP_HOME` or `WP_SITEURL` to a live address, the agent changes the constant. The agent
+   does not change the domains of a multisite network.
 2. **Hide from search engines.** `wp option update blog_public 0`. The agent also sets the
    constant `WP_ENVIRONMENT_TYPE` to `staging`, so that plugins can see that the site is a
    copy.
@@ -2420,7 +2418,13 @@ WP-CLI.
 
 A clone of a website (`WebsiteCopy`, refer to [clones.md](clones.md)) gets the same two jobs.
 The job `StageWordPress` of a clone has the field `clone`: the agent does not do the step
-**Hide from search engines**, because a clone is a live site. An older agent ignores the
+**Hide from search engines**, because a clone is a live site. For a clone, the agent runs one
+`wp search-replace --regex` for all the hosts in place of the plain replace. The host must end
+where the name ends, so the replace of `acme.example` does not change `acme.example.net` or
+`acme.example.org`, also when the clone is `acme.example.org`. The replace is the same when
+the job runs again. WP-CLI does this replace in PHP, row by row, so it can take more than an
+hour for a large database: the command has a limit of 150 minutes, and the job is long. A
+staging copy gets the same replace only when its address starts with a live host. An older agent ignores the
 field, so the panel clones a WordPress site only when the agent reports the function
 `wordpress-clone`. The clone keeps the automatic updates of its source.
 
@@ -2437,10 +2441,11 @@ is a usual website. While that job runs, the panel does not delete the source (a
 stack prune) or move it. The copy and its job are made in one transaction.
 
 `WebsiteCopy::check` refuses a copy of a source that is not ready: a source that starts, a
-copy that the panel has not made, a WordPress site with a job, or a source that the panel
-removes. It also refuses a copy whose plan cannot use the server of the source, and, for a
-user who is not an administrator, a source whose files use more disk than the plan of the
-copy gives.
+copy that the panel has not made, a WordPress site with a job, a preview, or a source that
+the panel removes. For a user who is not an administrator, it also refuses a copy with a
+different plan that cannot use the server of the source, and a source whose files use more
+disk than the plan of the copy gives. While the copy job runs, the WordPress tools of the
+source refuse a new job.
 
 ### WordPress tools
 

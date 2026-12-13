@@ -9,6 +9,7 @@ use App\Models\AgentJob;
 use App\Models\Website;
 use App\Models\WordPressSite;
 use App\Plans\PlanFeatures;
+use App\Services\WebsiteCopy;
 use Illuminate\Http\Request;
 
 /**
@@ -55,5 +56,7 @@ trait WordPressAccess
     private function refuseBusy(Website $website): void
     {
         abort_if($this->busyJob($website) !== null, 409, 'WordPress has a job on this website now. Wait until it is complete.');
+        // The job that makes a staging copy or a clone reads the files and the database of the site.
+        abort_if(WebsiteCopy::copyingFrom($website), 409, 'The panel makes a staging copy or a clone of this website now. Wait until it is complete.');
     }
 }

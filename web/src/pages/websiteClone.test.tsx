@@ -86,6 +86,19 @@ describe("the clone of a website", () => {
     expect(screen.getByRole("button", { name: "More actions for acme.example.com" })).toBeTruthy();
   });
 
+  it("opens the list of websites when the panel accepts the removal, before the job ends", async () => {
+    const api = await signedIn("owner");
+    const id = website("acme.example.com").id;
+    api.on(`DELETE /websites/${id}`, () => [202, { job: apiJob({ id: "job-remove", action: "DeleteWebsite", title: "Remove acme.example.com", websiteId: id, state: "running" }) }]);
+    render(<MemoryRouter initialEntries={[`/websites/${id}`]}><App /></MemoryRouter>);
+    fireEvent.click(await screen.findByRole("button", { name: "More actions for acme.example.com" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Remove website" }));
+    const confirm = await screen.findByRole("dialog", { name: "Remove acme.example.com?" });
+    fireEvent.change(within(confirm).getByLabelText(/Type/), { target: { value: "acme.example.com" } });
+    fireEvent.click(within(confirm).getByRole("button", { name: "Remove website" }));
+    expect(await screen.findByRole("heading", { name: "My websites" })).toBeTruthy();
+  });
+
   it("turns the copy actions off while the website starts", async () => {
     const api = await signedIn("owner");
     api.change<ApiWebsites>(WEBSITES, (body) => {

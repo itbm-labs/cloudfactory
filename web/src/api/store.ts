@@ -510,13 +510,23 @@ export interface StagingCopy {
   wordpress?: StagingWordPress;
 }
 
+/**
+ * The answer of a new staging copy or clone. The passwords are of the user who asked: after a
+ * sign-out or a sign-in of a different user, the answer gives no passwords.
+ */
+function copyMade(r: { website: live.ApiWebsite; job: live.ApiJob; databaseCredentials?: StagingCredential[]; wordpress?: StagingWordPress }, started: number): StagingCopy {
+  if (started !== session) return { websiteId: r.website.id, name: r.website.name, job: Promise.resolve(live.toJob(r.job)), credentials: [] };
+  update((d) => {
+    d.websites = [live.toWebsite(r.website), ...d.websites.filter((w) => w.id !== r.website.id)];
+  });
+  return { websiteId: r.website.id, name: r.website.name, job: track(r.job), credentials: r.databaseCredentials ?? [], wordpress: r.wordpress };
+}
+
 export function createStagingCopy(websiteId: string): Promise<StagingCopy> | StagingCopy {
   return call(async () => {
+    const started = session;
     const r = await live.request<{ website: live.ApiWebsite; job: live.ApiJob; databaseCredentials?: StagingCredential[]; wordpress?: StagingWordPress }>("POST", `/websites/${websiteId}/staging`);
-    update((d) => {
-      d.websites = [live.toWebsite(r.website), ...d.websites.filter((w) => w.id !== r.website.id)];
-    });
-    return { websiteId: r.website.id, name: r.website.name, job: track(r.job), credentials: r.databaseCredentials ?? [], wordpress: r.wordpress };
+    return copyMade(r, started);
   });
 }
 
@@ -527,11 +537,9 @@ export function createStagingCopy(websiteId: string): Promise<StagingCopy> | Sta
  */
 export function cloneWebsite(websiteId: string, name: string): Promise<StagingCopy> {
   return call(async () => {
+    const started = session;
     const r = await live.request<{ website: live.ApiWebsite; job: live.ApiJob; databaseCredentials?: StagingCredential[]; wordpress?: StagingWordPress }>("POST", `/websites/${websiteId}/clone`, { name });
-    update((d) => {
-      d.websites = [live.toWebsite(r.website), ...d.websites.filter((w) => w.id !== r.website.id)];
-    });
-    return { websiteId: r.website.id, name: r.website.name, job: track(r.job), credentials: r.databaseCredentials ?? [], wordpress: r.wordpress };
+    return copyMade(r, started);
   });
 }
 
@@ -550,8 +558,13 @@ export function moveWebsite(websiteId: string, serverId: string): Promise<void> 
   });
 }
 
-export function deleteWebsite(websiteId: string) {
-  return call(() => live.request<JobAnswer>("DELETE", `/websites/${websiteId}`)).then((r) => track(r.job));
+/**
+ * Removes a website. The promise resolves when the API accepts the removal, not when the job
+ * ends: "job" follows the job.
+ */
+export async function deleteWebsite(websiteId: string): Promise<{ job: Promise<Job> }> {
+  const r = await call(() => live.request<JobAnswer>("DELETE", `/websites/${websiteId}`));
+  return { job: track(r.job) };
 }
 
 export function setLimits(websiteId: string, limits: Website["limits"]) {

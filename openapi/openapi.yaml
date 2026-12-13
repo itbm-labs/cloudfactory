@@ -1191,8 +1191,9 @@ paths:
         administrator can clone a website of the server. A clone of a WordPress site needs an
         agent with the function `wordpress-clone`. The response is 422 when the website is not
         ready (it starts, the panel has not made it, a job of its WordPress site runs, or the
-        panel removes it), and when the clone gets a different plan that cannot have websites
-        on the server of the website or that gives less disk than the files of the website use.
+        panel removes it). For a user who is not an administrator, the response is also 422 when
+        the plan of the clone gives less disk than the files of the website use, or when the
+        clone gets a different plan that cannot have websites on the server of the website.
       requestBody:
         required: true
         content:

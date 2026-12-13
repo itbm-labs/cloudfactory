@@ -248,12 +248,24 @@ class WebsiteCloneTest extends TestCase
         $site->update(['status' => WordPressSite::COPYING]);
         $refused('WordPress in this website is not ready.');
         $site->update(['status' => WordPressSite::READY]);
+        // An update keeps the status "ready" while it changes the files and the database.
+        $update = AgentJob::create(['server_id' => $source->server_id, 'website_id' => $source->id, 'customer_id' => $source->customer_id, 'action' => AgentAction::UpdateWordPress, 'title' => 'Update WordPress',
+            'payload' => [], 'steps' => AgentAction::UpdateWordPress->steps(), 'step' => 0, 'state' => JobState::Queued]);
+        $refused('WordPress in this website is not ready.');
+        $update->update(['state' => JobState::Succeeded]);
         $backup = AgentJob::create(['server_id' => $source->server_id, 'website_id' => $source->id, 'customer_id' => $source->customer_id, 'action' => AgentAction::Backup, 'title' => 'Last backup',
             'payload' => [WebsiteRemoval::AFTER_BACKUP => true], 'steps' => AgentAction::Backup->steps(), 'step' => 0, 'state' => JobState::Running]);
         $refused('The panel removes this website now.');
         $backup->update(['state' => JobState::Succeeded]);
+        // A preview goes when its pull request closes.
+        $preview = Preview::create(['website_id' => $source->id, 'preview_website_id' => $source->id, 'number' => 7, 'branch' => 'feature']);
+        $refused('This website is a preview of a pull request.');
+        $preview->delete();
         $this->assertSame(1, Website::count());
         $this->postJson("/api/v1/websites/{$source->id}/clone", ['name' => 'shop.example'])->assertAccepted();
+        // While the job of the clone reads the source, the WordPress tools of the source wait.
+        $this->postJson("/api/v1/websites/{$source->id}/wordpress/check")->assertStatus(409)
+            ->assertJsonPath('message', 'The panel makes a staging copy or a clone of this website now. Wait until it is complete.');
     }
 
     public function test_a_clone_on_a_different_plan_must_fit_its_plan(): void

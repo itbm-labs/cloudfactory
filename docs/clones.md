@@ -85,9 +85,12 @@ the plan of the customer. Only an administrator can give a website its own limit
 - When the user is not an administrator, the clone gets the limits of its plan. It keeps only
   the PHP extensions of its source that its plan allows.
 
-The clone is on the server of its source. When the clone gets a different plan, the panel
-refuses the clone if that plan cannot have websites on that server, or if the files of the
-source use more disk than that plan gives. Ask an administrator to make the clone.
+When you are not an administrator, the panel refuses the clone in these conditions. Ask an
+administrator to make the clone.
+
+- The files of the source use more disk than the plan of the clone gives a website.
+- The clone gets a different plan, and that plan cannot have websites on the server of the
+  source. The clone is always on the server of its source.
 
 ## A clone of a WordPress site
 
@@ -131,8 +134,9 @@ The panel refuses a clone in these conditions:
 - The source has a database in a database server on a different server.
 - A database server has no space for the database copies.
 - The plan of the customer allows no more websites.
-- The clone gets a different plan, and that plan cannot have websites on the server of the
-  source, or the files of the source use more disk than that plan gives.
+- The clone does not fit its plan: the files of the source use more disk than the plan
+  gives, or the plan cannot have websites on the server of the source. This applies only
+  when the user is not an administrator.
 - The server of the source does not accept new websites. An administrator can still clone
   the website. Refer to [server-groups.md](server-groups.md#stop-new-websites-on-a-server).
 - The API token does not have the scope `databases:write`, and the source has databases. The

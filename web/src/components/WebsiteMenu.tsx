@@ -139,7 +139,8 @@ export function WebsiteMenu({ website, bordered = false }: { website: Website; b
                   // A failed job shows in the notifications. A refusal shows here, so the page
                   // changes only after the panel accepts the removal.
                   attempt("Cannot remove the website", async () => {
-                    await deleteWebsite(website.id);
+                    const { job } = await deleteWebsite(website.id);
+                    void job.catch(() => {});
                     navigate("/websites");
                   });
                 }}
