@@ -4250,6 +4250,41 @@ paths:
         '409': { description: 'A deploy is in progress, or the customer of the website is suspended.' }
         '422': { $ref: '#/components/responses/Invalid' }
 
+  /v1/websites/{websiteId}/deploy/releases/{releaseId}/scan:
+    parameters:
+      - { $ref: '#/components/parameters/WebsiteId' }
+      - { name: releaseId, in: path, required: true, schema: { type: string } }
+    get:
+      tags: [Deploys]
+      summary: Read the vulnerability scan of the image of a release
+      description: >-
+        The last vulnerability scan of the image that the deploy built from a Dockerfile.
+        Refer to docs/image-scans.md.
+      responses:
+        '200':
+          description: The scan.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ImageScan' }
+        '404': { description: The website or the release does not exist, or the image of the release has no scan. }
+    post:
+      tags: [Deploys]
+      summary: Scan the image of a release for vulnerabilities now
+      description: >-
+        Starts a scan (a job `ScanImage`) of the image that the deploy built for the release. The
+        release must have the state `ready` and a built image. The agent scans the image with
+        Grype, as the Unix user of the website, with no network.
+      responses:
+        '202':
+          description: The scan started.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ImageScanStarted' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: 'The release has no built image, a scan of the image runs, the server has 3 scans that wait or run, the website does not run and is not stopped, the customer is suspended, or the scans are off.' }
+        '422': { description: The panel could not make the website. }
+        '429': { description: More than 10 scans in one minute. }
+
   /v1/websites/{websiteId}/previews:
     parameters:
       - { $ref: '#/components/parameters/WebsiteId' }
@@ -10590,6 +10625,7 @@ paths:
                 properties:
                   data: { type: array, items: { $ref: '#/components/schemas/ContainerImage' } }
                   canAdd: { type: boolean, description: 'True for an administrator, a reseller, and an owner with a plan that has the switch "container_images".' }
+                  imageScansEnabled: { type: boolean, description: True when the panel scans the images for vulnerabilities (docs/image-scans.md). }
     post:
       tags: [Images]
       summary: Add a container image of a customer
@@ -10686,6 +10722,74 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { description: A website uses the image, or an open job can go back to it. }
 
+  /v1/container-images/{id}/scan:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    post:
+      tags: [Images]
+      summary: Scan a container image of a customer for vulnerabilities now
+      description: >-
+        Starts a scan (a job `ScanImage`) of the current digest of the image, on a website that
+        runs it. The agent pulled the image for that website, so the scan needs no registry.
+        Refer to docs/image-scans.md.
+      responses:
+        '202':
+          description: The scan started.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ImageScanStarted' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: 'No website runs the current version of the image, a scan of the image runs, the server has 3 scans that wait or run, the customer is suspended, or the scans are off.' }
+        '429': { description: More than 10 scans in one minute. }
+
+  /v1/image-scans/settings:
+    get:
+      tags: [Images]
+      summary: Read the settings of the vulnerability scans
+      description: Only an administrator. Refer to docs/image-scans.md.
+      responses:
+        '200':
+          description: The settings.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ImageScanSettings' }
+    put:
+      tags: [Images]
+      summary: Turn the vulnerability scans of the images on or off
+      description: >-
+        Only an administrator. When the scans are off, the schedule starts no scans and "Scan now"
+        is not available. The results of the earlier scans stay.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ImageScanSettings' }
+      responses:
+        '200':
+          description: The settings.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ImageScanSettings' }
+        '422': { $ref: '#/components/responses/Invalid' }
+
+  /v1/image-scans/{id}:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    get:
+      tags: [Images]
+      summary: Read a vulnerability scan of an image
+      description: >-
+        The last scan of one version of an image, with the most severe vulnerabilities. Only an
+        administrator sees the scans of the custom images of the administrators. A user sees the
+        scans of the images of the customers that the user sees.
+      responses:
+        '200':
+          description: The scan.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ImageScan' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
   /v1/images:
     get:
       tags: [Images]
@@ -10766,6 +10870,26 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Image' }
+
+  /v1/images/{id}/scan:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    post:
+      tags: [Images]
+      summary: Scan a custom image for vulnerabilities now
+      description: >-
+        Starts a scan (a job `ScanImage`) of the current digest of a custom image, on a website
+        that runs it. The scheduler scans each version that a website runs one time in 7 days.
+        Refer to docs/image-scans.md.
+      responses:
+        '202':
+          description: The scan started.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ImageScanStarted' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: 'The image has no digest, no website runs the current version of the image, a scan of the image runs, the server has 3 scans that wait or run, or the scans are off.' }
+        '429': { description: More than 10 scans in one minute. }
 
   /v1/rollouts:
     get:
@@ -14533,6 +14657,7 @@ components:
             secretReferences: { type: array, items: { $ref: '#/components/schemas/SecretReference' }, description: The secrets whose values are in a secret manager (docs/secret-managers.md). }
         releases: { type: array, items: { $ref: '#/components/schemas/Release' } }
         canBuildImage: { type: boolean, description: True when the website can build its image from a Dockerfile. It runs a container image, and its plan includes own container images. }
+        imageScansEnabled: { type: boolean, description: True when the panel scans the images for vulnerabilities (docs/image-scans.md). }
     GitSourceGitHub:
       type: object
       description: The GitHub account and the repository of a Git source that deploys with the GitHub App.
@@ -14556,6 +14681,7 @@ components:
         healthError: { type: [string, 'null'], description: 'The error of the health check after the switch, for a deploy with a migration. The website kept the release.' }
         durationSeconds: { type: integer }
         imageId: { type: [string, 'null'], description: The ID of the image that the deploy built from a Dockerfile. }
+        imageScan: { oneOf: [{ $ref: '#/components/schemas/ImageScanSummary' }, { type: 'null' }], description: The last vulnerability scan of the built image. Null for a release with no built image, or with no scan. }
         error: { type: [string, 'null'], description: 'The error of a deploy that failed, with the end of the output of Git, of a build command, of the image build or of the migration command.' }
         jobId: { type: [string, 'null'] }
         createdAt: { type: string, format: date-time }
@@ -16182,6 +16308,66 @@ components:
               customerId: { type: string }
               mailboxes: { type: integer }
         mailCluster: { type: boolean, description: True for a member of a mail cluster. Its mail stays on the other members. }
+    ImageScanSettings:
+      type: object
+      required: [enabled]
+      properties:
+        enabled: { type: boolean, description: True when the panel scans the images. The default is true. }
+    ImageScanSummary:
+      type: object
+      description: The last vulnerability scan of one version of an image (docs/image-scans.md).
+      properties:
+        id: { type: string }
+        state: { type: string, enum: [running, done, failed], description: 'A failed scan keeps the result of the scan before it.' }
+        counts:
+          type: [object, 'null']
+          description: The number of vulnerabilities of each severity. Null before the first complete scan.
+          properties:
+            critical: { type: integer }
+            high: { type: integer }
+            medium: { type: integer }
+            low: { type: integer }
+            negligible: { type: integer }
+            unknown: { type: integer }
+        total: { type: integer }
+        fixable: { type: integer, description: The number of vulnerabilities with a fixed version of the package. }
+        exploited: { type: integer, description: The number of vulnerabilities in the CISA catalogue of known exploited vulnerabilities. }
+        scannedAt: { type: [string, 'null'], format: date-time, description: The end of the last complete scan. }
+        startedAt: { type: [string, 'null'], format: date-time, description: The start of the last scan. }
+    ImageScan:
+      allOf:
+        - { $ref: '#/components/schemas/ImageScanSummary' }
+        - type: object
+          properties:
+            trigger: { type: string, enum: [manual, scheduled] }
+            digest: { type: string, description: The digest of the image, or the ID of a built image. }
+            distro: { type: [string, 'null'], example: debian 12.8, description: The operating system of the image. }
+            scanner: { type: [string, 'null'], example: grype 0.104.1 }
+            databaseBuiltAt: { type: [string, 'null'], format: date-time, description: The build time of the vulnerability database of the scan. }
+            findings:
+              type: array
+              description: The most severe vulnerabilities, at most 500. The most severe first, then the known exploited, then the fixable.
+              items:
+                type: object
+                properties:
+                  id: { type: string, example: CVE-2021-44228 }
+                  severity: { type: string, enum: [critical, high, medium, low, negligible, unknown] }
+                  package: { type: string, example: log4j-core }
+                  version: { type: string, example: 2.14.1 }
+                  type: { type: string, example: java-archive, description: The kind of package. }
+                  fixedIn: { type: [string, 'null'], description: The versions that fix the vulnerability. }
+                  path: { type: [string, 'null'], description: The file in the image that has the package. }
+                  exploited: { type: boolean }
+                  url: { type: [string, 'null'], format: uri }
+                  title: { type: [string, 'null'] }
+            truncated: { type: boolean, description: True when the scan found more vulnerabilities than `findings` has. }
+            error: { type: [string, 'null'], description: The error of a failed scan. An administrator gets the full error of the agent. }
+            jobId: { type: [string, 'null'] }
+    ImageScanStarted:
+      type: object
+      properties:
+        scan: { $ref: '#/components/schemas/ImageScan' }
+        job: { $ref: '#/components/schemas/Job' }
     Image:
       type: object
       properties:
@@ -16211,6 +16397,7 @@ components:
         containerPort: { type: integer }
         command: { type: array, items: { type: string } }
         websites: { type: [integer, 'null'] }
+        imageScan: { oneOf: [{ $ref: '#/components/schemas/ImageScanSummary' }, { type: 'null' }], description: The last vulnerability scan of the current version of a custom image. Null for an official image, and for a version with no scan. }
     ContainerImage:
       type: object
       description: A container image of a customer (docs/container-images.md). The API never gives the password of the registry.
@@ -16227,6 +16414,7 @@ components:
         registryUsername: { type: [string, 'null'], description: The user name for a private registry. Null for a public image. }
         checkedAt: { type: [string, 'null'], format: date-time, description: The time that the panel got the digest. }
         websites: { type: integer }
+        imageScan: { oneOf: [{ $ref: '#/components/schemas/ImageScanSummary' }, { type: 'null' }], description: The last vulnerability scan of the current version. Null for a version with no scan. }
     ContainerImageChange:
       type: object
       properties:

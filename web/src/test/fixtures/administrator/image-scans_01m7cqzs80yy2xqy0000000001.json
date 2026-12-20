@@ -1,0 +1,139 @@
+{
+    "request": "GET /image-scans/01m7cqzs80yy2xqy0000000001",
+    "status": 200,
+    "body": {
+        "id": "01m7cqzs80yy2xqy0000000001",
+        "state": "done",
+        "counts": {
+            "critical": 2,
+            "high": 4,
+            "medium": 2,
+            "low": 0,
+            "negligible": 1,
+            "unknown": 0
+        },
+        "total": 9,
+        "fixable": 7,
+        "exploited": 1,
+        "scannedAt": "2026-11-12T03:12:00+00:00",
+        "startedAt": "2026-11-12T03:08:00+00:00",
+        "trigger": "scheduled",
+        "digest": "sha256:7d2c016f785402668bcc2ddf5b5154653c7fcba40a589d378e7bc9216f0d12a1",
+        "distro": "debian 12.8",
+        "scanner": "grype 0.104.1",
+        "databaseBuiltAt": "2026-11-13T06:00:00+00:00",
+        "findings": [
+            {
+                "id": "CVE-2024-45491",
+                "severity": "critical",
+                "package": "libexpat1",
+                "version": "2.5.0-1",
+                "type": "deb",
+                "fixedIn": "2.5.0-1+deb12u1",
+                "path": "/var/lib/dpkg/status",
+                "exploited": false,
+                "url": "https://nvd.nist.gov/vuln/detail/CVE-2024-45491",
+                "title": "An integer overflow in the XML parser Expat on 32-bit platforms."
+            },
+            {
+                "id": "CVE-2023-45853",
+                "severity": "critical",
+                "package": "zlib1g",
+                "version": "1:1.2.13.dfsg-1",
+                "type": "deb",
+                "fixedIn": null,
+                "path": "/var/lib/dpkg/status",
+                "exploited": false,
+                "url": "https://nvd.nist.gov/vuln/detail/CVE-2023-45853",
+                "title": "An integer overflow in the MiniZip code of zlib, through a long file name."
+            },
+            {
+                "id": "CVE-2023-44487",
+                "severity": "high",
+                "package": "libnghttp2-14",
+                "version": "1.52.0-1",
+                "type": "deb",
+                "fixedIn": "1.52.0-1+deb12u1",
+                "path": "/var/lib/dpkg/status",
+                "exploited": true,
+                "url": "https://nvd.nist.gov/vuln/detail/CVE-2023-44487",
+                "title": "The HTTP/2 protocol permits a denial of service: a fast reset of streams."
+            },
+            {
+                "id": "CVE-2024-21538",
+                "severity": "high",
+                "package": "cross-spawn",
+                "version": "7.0.3",
+                "type": "npm",
+                "fixedIn": "7.0.5",
+                "path": "/srv/app/node_modules/cross-spawn/package.json",
+                "exploited": false,
+                "url": "https://nvd.nist.gov/vuln/detail/CVE-2024-21538",
+                "title": "A regular expression denial of service in cross-spawn."
+            },
+            {
+                "id": "CVE-2024-45590",
+                "severity": "high",
+                "package": "body-parser",
+                "version": "1.20.2",
+                "type": "npm",
+                "fixedIn": "1.20.3",
+                "path": "/srv/app/node_modules/body-parser/package.json",
+                "exploited": false,
+                "url": "https://nvd.nist.gov/vuln/detail/CVE-2024-45590",
+                "title": "A denial of service in body-parser when URL encoding is on."
+            },
+            {
+                "id": "CVE-2024-37890",
+                "severity": "high",
+                "package": "ws",
+                "version": "8.16.0",
+                "type": "npm",
+                "fixedIn": "8.17.1",
+                "path": "/srv/app/node_modules/ws/package.json",
+                "exploited": false,
+                "url": "https://nvd.nist.gov/vuln/detail/CVE-2024-37890",
+                "title": "A request with many HTTP headers can crash a ws server."
+            },
+            {
+                "id": "CVE-2024-28182",
+                "severity": "medium",
+                "package": "libnghttp2-14",
+                "version": "1.52.0-1",
+                "type": "deb",
+                "fixedIn": "1.52.0-1+deb12u2",
+                "path": "/var/lib/dpkg/status",
+                "exploited": false,
+                "url": "https://nvd.nist.gov/vuln/detail/CVE-2024-28182",
+                "title": "Too many CONTINUATION frames make nghttp2 use much CPU."
+            },
+            {
+                "id": "CVE-2024-43796",
+                "severity": "medium",
+                "package": "express",
+                "version": "4.19.2",
+                "type": "npm",
+                "fixedIn": "4.20.0",
+                "path": "/srv/app/node_modules/express/package.json",
+                "exploited": false,
+                "url": "https://nvd.nist.gov/vuln/detail/CVE-2024-43796",
+                "title": "A cross-site scripting risk in res.redirect() of Express."
+            },
+            {
+                "id": "CVE-2011-3374",
+                "severity": "negligible",
+                "package": "apt",
+                "version": "2.6.1",
+                "type": "deb",
+                "fixedIn": null,
+                "path": "/var/lib/dpkg/status",
+                "exploited": false,
+                "url": "https://nvd.nist.gov/vuln/detail/CVE-2011-3374",
+                "title": "apt-key does not check the keys that it downloads correctly."
+            }
+        ],
+        "truncated": false,
+        "error": null,
+        "jobId": null
+    }
+}

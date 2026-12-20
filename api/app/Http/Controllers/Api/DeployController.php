@@ -20,6 +20,7 @@ use App\Services\Deploys\Webhook;
 use App\Services\Deploys\WebhookEvent;
 use App\Services\Git\GitHubFeedback;
 use App\Services\Git\GitHubSources;
+use App\Services\ImageScans;
 use App\Services\JobDispatcher;
 use App\Services\Previews;
 use App\Services\Secrets\Secrets;
@@ -552,9 +553,11 @@ class DeployController extends Controller
                 // The secrets whose values are in a secret manager (docs/secret-managers.md).
                 'secretReferences' => Secrets::listOf($source),
             ] : null,
-            'releases' => $website->releases()->limit(20)->get()->map(fn (Release $r) => self::release($request, $r))->all(),
+            'releases' => $website->releases()->with('imageScan')->limit(20)->get()->map(fn (Release $r) => self::release($request, $r))->all(),
             // True when the website can build its image from a Dockerfile.
             'canBuildImage' => ImageBuilds::allowed($website),
+            // True when the panel scans the images: the tab shows "Scan now" (ImageScans).
+            'imageScansEnabled' => ImageScans::enabled(),
         ];
     }
 
@@ -577,6 +580,8 @@ class DeployController extends Controller
             'durationSeconds' => $r->duration_seconds,
             // The ID of the image that the deploy built from a Dockerfile, or null.
             'imageId' => $r->built_image['id'] ?? null,
+            // The last vulnerability scan of that image (ImageScans), or null.
+            'imageScan' => isset($r->built_image['id']) ? ImageScans::summary($r->imageScan) : null,
             'error' => self::visibleError($request, $r->error),
             'jobId' => $r->agent_job_id,
             'createdAt' => $r->created_at?->toIso8601String(),

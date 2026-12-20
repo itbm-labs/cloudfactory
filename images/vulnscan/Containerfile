@@ -1,0 +1,30 @@
+# The vulnerability scanner (docs/image-scans.md). It has two uses:
+# - The Unix user cf-vulnscan runs cf-vulnscan-update (update.sh) in it to update the Grype
+#   database of the server.
+# - The Unix user of a website runs Grype in it to scan an image of the website, from an OCI
+#   archive, with the database mounted read-only and with no network.
+#   podman build -t vulnscan images/vulnscan
+# SPDX-License-Identifier: AGPL-3.0-only
+FROM docker.io/library/alpine:3.23
+
+# The image has no database: it changes each day, so the server keeps it in
+# /var/lib/cf-vulnscan/db (approximately 3.5 GB).
+RUN apk add --no-cache ca-certificates grype \
+ && command -v grype >/dev/null
+
+# CVE scan, finding 1: take the Alpine security fixes that are newer than the base image. The
+# release workflow gives CF_REFRESH a new value for each build, so this step never comes from
+# the build cache.
+ARG CF_REFRESH
+RUN apk upgrade --no-cache
+
+# The output template gives one JSON object on each line (actions.parseGrype).
+COPY result.tmpl /etc/cf-vulnscan/result.tmpl
+COPY update.sh /usr/local/bin/cf-vulnscan-update
+RUN chmod 0644 /etc/cf-vulnscan/result.tmpl \
+ && chmod 0755 /usr/local/bin/cf-vulnscan-update
+VOLUME /var/lib/grype
+CMD ["grype", "version"]
+LABEL org.opencontainers.image.source="https://github.com/itbm/cloudfactory" \
+      org.opencontainers.image.licenses="AGPL-3.0-only" \
+      org.opencontainers.image.description="Cloudfactory vulnerability scanner (Grype)"

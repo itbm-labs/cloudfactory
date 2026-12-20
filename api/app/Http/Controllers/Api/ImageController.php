@@ -5,7 +5,9 @@ namespace App\Http\Controllers\Api;
 use App\Enums\UpdatePolicy;
 use App\Http\Controllers\Controller;
 use App\Models\Image;
+use App\Models\ImageScan;
 use App\Services\Audit;
+use App\Services\ImageScans;
 use App\Services\ImageUpdateChecker;
 use App\Services\Registry\CosignVerifier;
 use App\Services\Registry\RegistryClient;
@@ -22,7 +24,10 @@ class ImageController extends Controller
     public function index(): JsonResponse
     {
         // The container images of the customers are on their own page (ContainerImageController).
-        return response()->json(['data' => Image::with('pack')->whereNull('customer_id')->withCount('websites')->orderBy('name')->get()->map(fn (Image $i) => self::present($i))]);
+        $images = Image::with('pack')->whereNull('customer_id')->withCount('websites')->orderBy('name')->get();
+        $scans = ImageScans::ofImages($images);
+
+        return response()->json(['data' => $images->map(fn (Image $i) => self::present($i, $scans))]);
     }
 
     /**
@@ -116,7 +121,8 @@ class ImageController extends Controller
         return $p ? ['id' => $p->id, 'slug' => $p->slug, 'name' => $p->name, 'version' => $p->version] : null;
     }
 
-    public static function present(Image $i): array
+    /** @param  array<string, ImageScan>|null  $scans  the scans of a list (ImageScans::ofImages) */
+    public static function present(Image $i, ?array $scans = null): array
     {
         return [
             'id' => $i->id,
@@ -140,6 +146,8 @@ class ImageController extends Controller
             'containerPort' => $i->custom ? ($i->container_port ?? 8080) : 8080,
             'command' => $i->command ?? [],
             'websites' => $i->websites_count ?? null,
+            // The last vulnerability scan of the current version of a custom image (ImageScans).
+            'imageScan' => ImageScans::summary(ImageScans::ofImage($i, $scans)),
         ];
     }
 }

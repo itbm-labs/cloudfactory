@@ -185,7 +185,11 @@ func (e *Error) Is(target error) bool {
 var known = struct {
 	sync.Mutex
 	errs map[string]error
-}{errs: map[string]error{"not-exist": fs.ErrNotExist, "exist": fs.ErrExist}}
+}{errs: map[string]error{
+	"exist":        fs.ErrExist,
+	"not-exist":    fs.ErrNotExist,
+	"output-limit": execx.ErrOutputLimit,
+}}
 
 // RegisterError gives a known error a name. errors.Is then finds the error on the side of
 // the worker, also after it went through the gate.

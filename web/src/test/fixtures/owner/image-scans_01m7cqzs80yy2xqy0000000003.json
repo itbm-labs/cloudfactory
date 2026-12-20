@@ -1,0 +1,30 @@
+{
+    "request": "GET /image-scans/01m7cqzs80yy2xqy0000000003",
+    "status": 200,
+    "body": {
+        "id": "01m7cqzs80yy2xqy0000000003",
+        "state": "done",
+        "counts": {
+            "critical": 0,
+            "high": 0,
+            "medium": 0,
+            "low": 0,
+            "negligible": 0,
+            "unknown": 0
+        },
+        "total": 0,
+        "fixable": 0,
+        "exploited": 0,
+        "scannedAt": "2026-11-05T03:12:00+00:00",
+        "startedAt": "2026-11-05T03:08:00+00:00",
+        "trigger": "manual",
+        "digest": "sha256:55b8515810ceecd97e47f8f9174cc78a8e94475e11437104326779acdd8595c8",
+        "distro": "debian 12.8",
+        "scanner": "grype 0.104.1",
+        "databaseBuiltAt": "2026-11-13T06:00:00+00:00",
+        "findings": [],
+        "truncated": false,
+        "error": null,
+        "jobId": null
+    }
+}

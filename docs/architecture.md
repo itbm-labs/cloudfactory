@@ -792,6 +792,28 @@ worker also have files.
 - When a scan finds malware, the users of the customer and the administrators get the email
   `malware.found`.
 
+## Vulnerability scan of images
+
+The agent can scan an image that a website runs for known vulnerabilities with Grype: a
+custom image, a container image of a customer, or an image that a deploy built. The panel
+starts the scans on a schedule, and the user can start a scan at once. Refer to
+[image-scans.md](image-scans.md).
+
+- The service user `cf-vulnscan` keeps the vulnerability database of the server in
+  `/var/lib/cf-vulnscan/db`. Its home directory has the mode `0711`, and the database
+  directory has the mode `0755`. Thus each website user can read the database, and only
+  `cf-vulnscan` can change it. The root helper (`vulnscan.prepare`) does not follow a
+  symbolic link there.
+- The unit `cf-vulnscan-update.container` of `cf-vulnscan` runs `grype db update` one time,
+  and then stops. The agent starts it before a scan, at most one time in 12 hours.
+- The website user writes the image to an OCI archive in `~/.cf-vulnscan`, and scans the
+  archive in a gVisor container with no network. The database is read-only. The job has the
+  key `image-scan`, so the agent does the image scans of a server one at a time.
+- The image `vulnscan` has Grype from Alpine Linux and the output template of the agent. The
+  agent reads one JSON object on each line, and the result has at most 500 vulnerabilities.
+- The panel keeps the last result of each version of an image in the table `image_scans`. The
+  command `cloudfactory:image-scans` runs each 10 minutes.
+
 ## SFTP for the websites
 
 One SFTP container, `cf-sftp`, on each server serves all websites. It listens on port 2200 (the

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"net"
@@ -115,6 +116,23 @@ func TestRunOnlyAllowedCommands(t *testing.T) {
 			_, err = g.Run(ctx, "sh", "-c", "echo problem >&2; exit 7")
 			if err == nil || !strings.Contains(err.Error(), "exit status 7") || !strings.Contains(err.Error(), "problem") {
 				t.Fatalf("error = %v", err)
+			}
+		})
+	}
+}
+
+// TestOutputLimitThroughTheGate checks that a command with too much output gives the part
+// of the output and ErrOutputLimit on the side of the worker.
+func TestOutputLimitThroughTheGate(t *testing.T) {
+	for name, g := range gates(t) {
+		t.Run(name, func(t *testing.T) {
+			script := fmt.Sprintf("head -c %d /dev/zero | tr '\\0' x", 2*execx.MaxOutput)
+			out, err := g.Run(context.Background(), "sh", "-c", script)
+			if !errors.Is(err, execx.ErrOutputLimit) {
+				t.Fatalf("error = %v, want ErrOutputLimit", err)
+			}
+			if !strings.HasPrefix(out, "xxxx") {
+				t.Fatalf("the output is not kept: %d bytes", len(out))
 			}
 		})
 	}

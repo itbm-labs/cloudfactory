@@ -151,6 +151,8 @@ class JobOutcome
             if (in_array($job->action, [AgentAction::SetDnsZones, AgentAction::DeleteDnsZones], true)) {
                 Zones::jobFinished($job, $state === JobState::Succeeded);
             }
+            // The vulnerability scan of an image.
+            ImageScans::jobFinished($job, $state === JobState::Succeeded, $result);
             if ($job->action === AgentAction::ScanWebsite) {
                 MalwareScans::jobFinished($job, $state === JobState::Succeeded, $result);
             }
@@ -200,8 +202,9 @@ class JobOutcome
         if (! $applied) {
             return;
         }
-        // The users who want it get an email about the failure.
-        if ($state === JobState::Failed) {
+        // The users who want it get an email about the failure. A failed image scan shows on
+        // the page of the image, and the schedule starts it again: it sends no email.
+        if ($state === JobState::Failed && $job->action !== AgentAction::ScanImage) {
             app(Notifier::class)->jobFailed($job, $website);
         }
         // FR-1009: the website kept a release that failed its health check after a migration.

@@ -1074,6 +1074,22 @@ not trust it:
 - A scan does not find all malware. It finds only the malware of the ClamAV signatures. A
   clean scan does not prove that a website is safe.
 
+## Vulnerability scan of images
+
+- The scan runs as the Unix user of the website that runs the image, in a gVisor container
+  with no network. It reads only an image that the website user has. Thus a hostile image that
+  attacks Grype gets only the rights of its own website. Refer to
+  [image-scans.md](image-scans.md#how-a-scan-works).
+- The service user `cf-vulnscan` updates the vulnerability database. The worker can run only
+  `podman image exists` and `podman pull` with the scanner image as `cf-vulnscan`, and start
+  or reload its units. It cannot run a program of its choice as `cf-vulnscan`.
+- The scan mounts the database read-only. Thus a scan cannot change the database of the other
+  scans.
+- Only the administrators see the scans of their custom images. A user sees the scans of the
+  images of the customers that the user sees.
+- A scan finds only known vulnerabilities. A scan with no vulnerabilities does not prove that
+  an image is safe.
+
 ## The agent
 
 - The agent accepts only the typed actions in `agent.proto`. It checks each value, for example
@@ -2339,7 +2355,10 @@ These items stay open in release 0.1:
   images. The last step of each deploy removes the other built images. A build on a server
   with disk limits makes an image that is smaller than the disk limit of the website. But a
   moved image can be larger, up to 64 GiB. An image from before a change of the plan can be as
-  large as the disk limit of the old plan. A user quota counts these files.
+  large as the disk limit of the old plan. During a vulnerability scan, the archive of the
+  image and the temporary files of the scan are there too. A scan starts only when the disk
+  has free space of 3 times the size of the image. Refer to
+  [image-scans.md](image-scans.md#how-a-scan-works). A user quota counts these files.
 - **Sum of the disk limits.** A user quota and a disk image use only the disk space that
   the website or the database server uses, and the sum of the disk limits can be more than
   the disk of the server. Monitor the free disk space of the server.

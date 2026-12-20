@@ -212,6 +212,10 @@ func (a *app) containerImages(ctx context.Context, sub string, args []string) er
 		if len(body) == 0 {
 			return fmt.Errorf("give a change, for example --port 3000")
 		}
+	case "scan":
+		return a.startImageScan(ctx, path+"/scan", cell(image["name"]), "cf container-images vulnerabilities "+cell(image["id"]))
+	case "vulnerabilities", "vulns":
+		return a.showImageScan(ctx, image["imageScan"])
 	case "remove", "delete":
 		if err := a.api.Do(ctx, http.MethodDelete, path, nil, nil, nil); err != nil {
 			return err

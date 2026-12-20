@@ -406,6 +406,20 @@ func (a *app) images(ctx context.Context, sub string, args []string) error {
 			return err
 		}
 		return a.show(ctx, http.MethodPost, "/images/"+url.PathEscape(args[0])+"/check", nil)
+	case "scan":
+		if err := need(args, 1, "an image ID"); err != nil {
+			return err
+		}
+		return a.startImageScan(ctx, "/images/"+url.PathEscape(args[0])+"/scan", args[0], "cf images vulnerabilities "+args[0])
+	case "vulnerabilities", "vulns":
+		if err := need(args, 1, "an image ID"); err != nil {
+			return err
+		}
+		image, err := a.findImage(ctx, args[0])
+		if err != nil {
+			return err
+		}
+		return a.showImageScan(ctx, image["imageScan"])
 	}
 	return fmt.Errorf("unknown command images %s", sub)
 }

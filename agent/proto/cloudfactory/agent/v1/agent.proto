@@ -24,6 +24,7 @@ import "cloudfactory/agent/v1/container_images.proto";
 import "cloudfactory/agent/v1/database_dumps.proto";
 import "cloudfactory/agent/v1/edge.proto";
 import "cloudfactory/agent/v1/image_builds.proto";
+import "cloudfactory/agent/v1/image_scans.proto";
 import "cloudfactory/agent/v1/logforwarding.proto";
 import "cloudfactory/agent/v1/storage.proto";
 import "cloudfactory/agent/v1/visitorstats.proto";
@@ -130,6 +131,8 @@ service AgentService {
   rpc RunCronJob(RunCronJobRequest) returns (JobAccepted);
   // Runs one WP-CLI command in the container of a website, as the website user, with no shell.
   rpc RunWpCli(RunWpCliRequest) returns (JobAccepted);
+  // Scans an image that a website runs for known vulnerabilities (image_scans.proto).
+  rpc ScanImage(ScanImageRequest) returns (JobAccepted);
   // Scans the files of a website for malware with ClamAV. The job first updates the
   // signatures of the server. The result has the files that ClamAV found.
   rpc ScanWebsite(ScanWebsiteRequest) returns (JobAccepted);

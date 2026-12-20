@@ -65,6 +65,7 @@ enum AgentAction: string
     case RunCommand = 'RunCommand';
     case RunCronJob = 'RunCronJob';
     case RunWpCli = 'RunWpCli';
+    case ScanImage = 'ScanImage';
     case ScanWebsite = 'ScanWebsite';
     case SendDatabaseServer = 'SendDatabaseServer';
     case SendWebsite = 'SendWebsite';
@@ -172,6 +173,7 @@ enum AgentAction: string
             self::RunCommand => ['Run the command'],
             self::RunCronJob => ['Run the command'],
             self::RunWpCli => ['Run the command', 'Check WordPress'],
+            self::ScanImage => ['Update vulnerability database', 'Scan image'],
             self::ScanWebsite => ['Update malware signatures', 'Scan files'],
             self::SendDatabaseServer => ['Stop database server', 'Send data'],
             self::SendWebsite => ['Stop website', 'Send files'],

@@ -1,0 +1,9 @@
+{{- /* The output of a scan (actions.parseGrype): one JSON object on each line. The first line is
+the image and the database, and each next line is a vulnerability of a package. toJson writes
+each value, so a value from the image cannot make a new line or a new field. */ -}}
+{{- $built := "" }}{{ with .Descriptor.DB }}{{ with .Status }}{{ $built = .Built }}{{ end }}{{ end -}}
+{{- toJson (dict "distro" (printf "%s %s" .Distro.Name .Distro.Version) "scanner" (printf "%s %s" .Descriptor.Name .Descriptor.Version) "built" $built) }}
+{{ range .Matches -}}
+{{- $path := "" }}{{ range .Artifact.Locations }}{{ if eq $path "" }}{{ $path = .RealPath }}{{ end }}{{ end -}}
+{{ toJson (dict "id" .Vulnerability.ID "severity" .Vulnerability.Severity "package" .Artifact.Name "version" .Artifact.Version "type" .Artifact.Type "fixedIn" .Vulnerability.Fix.Versions "fixState" .Vulnerability.Fix.State "path" $path "exploited" (gt (len .Vulnerability.KnownExploited) 0) "url" .Vulnerability.DataSource "title" (trunc 200 .Vulnerability.Description)) }}
+{{ end -}}
