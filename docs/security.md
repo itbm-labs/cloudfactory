@@ -687,14 +687,17 @@ terminal. These rules apply:
 - The agent sets the public access block in the step **Configure bucket** of the job of the
   bucket. This step comes before the step that gives the bucket its route in the edge proxy.
 - The edge proxy refuses each request for a bucket with no signature, with the status 403:
-  a request with no `Authorization` header and with no query parameter that makes SeaweedFS
-  examine a presigned link (`X-Amz-Credential` or `AWSAccessKeyId`). SeaweedFS reads a request
-  with only `X-Amz-Signature` or `Signature` as a request with no signature, so the edge proxy
-  refuses it too. The query parser of Go reads no parameter of a query with more than 10000
-  parameters, so the edge proxy also refuses a request with no `Authorization` header and a
-  query of 1000 parameters or more. `OPTIONS` and `POST` go to SeaweedFS: a preflight request
-  has no signature, and a form upload has its signature in the body. This check does not
-  depend on the access control of SeaweedFS. The edge proxy removes the `Connection` header
+  a request with no `Authorization` header that SeaweedFS examines (it starts with `AWS` or
+  `Bearer`) and with no query parameter that makes SeaweedFS examine a presigned link
+  (`X-Amz-Credential` or `AWSAccessKeyId`). SeaweedFS reads a request with only
+  `X-Amz-Signature` or `Signature` as a request with no signature, so the edge proxy refuses it
+  too. SeaweedFS also reads an unsigned streaming upload with a different `Authorization`
+  header as a request with no signature. The query parser of Go reads no parameter of a query
+  with more than 10000 parameters, so the edge proxy also refuses a request with a query of
+  1000 parameters or more and no such header. `OPTIONS` and the form of a browser upload (a
+  `POST` with `multipart/form-data` and no query) go to SeaweedFS: a preflight request has no
+  signature, and a form upload has its signature in the body. This check does not depend on
+  the access control of SeaweedFS. The edge proxy removes the `Connection` header
   before it sends a request, so that the proxy cannot remove the `Authorization` header that
   the check found. The edge proxy does not examine the signature: SeaweedFS does. The edge
   proxy does not change the `Host` header or the path, because the signature includes them.

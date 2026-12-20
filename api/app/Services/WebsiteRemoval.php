@@ -42,8 +42,18 @@ class WebsiteRemoval
     /** Starts the removal. It gives the first job: the last backup, when the website has backups. */
     public function start(Website $website): AgentJob
     {
+        $first = $this->first($website);
         // The S3 key of the website goes, and its bucket stays (docs/storage.md#website-storage).
+        // This comes after the first job, so that a request that turns on the storage under the
+        // lock of the customer finds the storage on, or the removal (running()).
         StorageWebsites::websiteRemoved($website);
+
+        return $first;
+    }
+
+    /** The first job of the removal, or the last backup that runs. */
+    private function first(Website $website): AgentJob
+    {
         $open = AgentJob::where(['website_id' => $website->id, 'action' => AgentAction::Backup])->whereIn('state', [JobState::Queued, JobState::Running])->get();
         if ($last = $open->first(fn (AgentJob $j) => $j->payload[self::AFTER_BACKUP] ?? false)) {
             return $last;

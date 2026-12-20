@@ -496,6 +496,14 @@ class Previews
         $site->unsetRelation('projectEnvironment');
     }
 
+    /** True when the website is a preview that gets the variables of its website. */
+    public static function copiesVariables(Website $website): bool
+    {
+        $of = $website->previewOf()->first();
+
+        return $of !== null && (bool) GitSource::where('website_id', $of->website_id)->value('preview_environment');
+    }
+
     /**
      * A user cannot change the variables of a preview that gets the variables of its website:
      * the panel copies them again before each deploy. With the setting off, the variables of a

@@ -328,6 +328,8 @@ that exist.
   variable. For a new website, or a variable that the website does not have, give a value.
 - The panel removes a variable when the previous file had it and the new file does not have it.
 - A variable that you set on the website by hand, and that no file had, stays.
+- While the storage of the website is on, a variable cannot have the name of a storage
+  variable, for example `AWS_BUCKET`. Refer to [storage.md](storage.md#the-variables).
 
 The stored file has `null` for each value. Thus you can apply the stored file again with no
 change of a value. Refer to

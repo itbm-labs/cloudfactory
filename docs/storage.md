@@ -604,7 +604,8 @@ The panel refuses to turn on the storage in these cases:
 - The website is static. A static website has no environment variables.
 - The storage of the website is on.
 - A variable of the website has the name of a storage variable. This applies also to a
-  reference to a secret manager.
+  reference to a secret manager. A preview that gets the variables of its website is not
+  refused: the storage variable replaces the copy.
 - The panel removes the website.
 - The variables of the project, of the environment and of the website, with the 9 storage
   variables, are more than 50.
@@ -632,9 +633,10 @@ The panel refuses to turn on the storage in these cases:
   **Storage** give only their names.
 - The panel never shows the secret key of the key of a website.
 - While the storage is on, a variable of the website cannot have one of these names. This
-  applies also to a reference to a secret manager. A variable of the project or of the
-  environment of the website can have one of these names. The storage variable then replaces
-  it.
+  applies also to a reference to a secret manager and to the variables of a stack file. A
+  variable of the project or of the environment of the website can have one of these names.
+  The storage variable then replaces it. A preview that gets the variables of its website can
+  get these names from its website. The storage variable then replaces them too.
 - While the storage is on, the storage variables count in the 50 variables of the website, with
   the variables of its project and of its environment. A change of the variables that gives the
   website more than 50 variables gets the status 422.
@@ -1092,10 +1094,17 @@ These requests do not operate:
 
 The first route refuses a request for a bucket when all these conditions are true:
 
-- The method is not `OPTIONS` or `POST`.
-- The request has no `Authorization` header.
+- The method is not `OPTIONS`.
+- The request is not the form of a browser upload: a `POST` with a `Content-Type` that starts
+  with `multipart/form-data`, and no query.
+- The request has no `Authorization` header that starts with `AWS` (Signature Version 4 or 2)
+  or `Bearer`. The route examines the first `Authorization` header, as SeaweedFS does.
 - The query has no parameter `X-Amz-Credential` (a presigned link of Signature Version 4) and
   no parameter `AWSAccessKeyId` (Version 2), or the query has 1000 parameters or more.
+
+SeaweedFS refuses a request with a different `Authorization` header. But it reads a `PUT` with
+`X-Amz-Content-Sha256: STREAMING-UNSIGNED-PAYLOAD-TRAILER` and such a header as a request with
+no signature. Thus the route refuses each request with such a header.
 
 The route reads the raw query. A parameter counts when it is at the start of the query or after
 `&`, and its value has only valid escapes (`%` and two hexadecimal digits) and no `;`. SeaweedFS
@@ -1114,7 +1123,9 @@ The request has no signature.*
 - A request with a signature in the headers, and a presigned link, go to SeaweedFS.
 - A preflight request of a browser (`OPTIONS`) has no signature. SeaweedFS answers it with the
   CORS rule of the bucket.
-- A form upload of a browser (`POST`) has its signature in the body. SeaweedFS examines it.
+- A form upload of a browser (`POST`) has its signature in the body. SeaweedFS examines it. A
+  `POST` with a query is a different operation, for example `?delete` or `?uploads`. It needs
+  a signature in the headers or in the query.
 - The edge proxy does not examine a signature. SeaweedFS examines each signature.
 - The route does not change the `Host` header or the path of a request, because the signature
   includes them.

@@ -6807,8 +6807,10 @@ paths:
         agents after the commit: `SetDatabaseServer` for each new database server, then
         `CreateWebsite` for each new website, then the jobs of the members that the panel makes
         again, of the changes and of the removals. A change of the variables or of a command
-        gives the website a job `SetRuntime` with the title "Apply stack". The panel saves the
-        deploy settings, but does not start a deploy. A plugin can refuse a new website or the
+        gives the website a job `SetRuntime` with the title "Apply stack". While the storage of a
+        website is on (GET /v1/websites/{websiteId}/storage), its variables cannot have the
+        names of the storage variables. The panel saves the deploy settings, but does not start
+        a deploy. A plugin can refuse a new website or the
         removal of a website: the error is at `websites.NAME`.
 
 

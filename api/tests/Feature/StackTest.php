@@ -21,6 +21,8 @@ use App\Models\Project;
 use App\Models\Release;
 use App\Models\Server;
 use App\Models\StackMember;
+use App\Models\StorageBucket;
+use App\Models\StorageInstance;
 use App\Models\User;
 use App\Models\Website;
 use App\Services\Networks;
@@ -769,6 +771,24 @@ class StackTest extends TestCase
         $this->apply($stored)->assertJsonValidationErrors(['websites.storefront.environment.NEW_NAME' => 'Give a value. The website has no value for this variable.']);
         $this->preview(['websites' => ['blog' => ['kind' => 'public', 'domain' => 'blog.example.com', 'runtime' => ['family' => 'frankenphp', 'version' => '8.4'], 'environment' => ['X' => null]]]])
             ->assertOk()->assertJsonPath('errors', fn (array $errors) => $errors['websites.blog.environment.X'] === ['Give a value. The website has no value for this variable.']);
+    }
+
+    // While the storage of a website is on, the storage sets the names of the storage variables
+    // (docs/storage.md#the-variables).
+    public function test_a_file_cannot_set_a_storage_variable_while_the_storage_is_on(): void
+    {
+        $this->owner($this->acme);
+        $this->apply(self::shop())->assertStatus(202);
+        $storefront = $this->member($this->acme, 'website', 'storefront');
+        $before = $storefront->variables();
+        $instance = StorageInstance::forceCreate(['customer_id' => $this->acme->id, 'server_id' => $this->web->id, 'port' => 18000, 'limits' => [],
+            'panel_access_key' => 'CF0123456789ABCDEFGH', 'panel_secret_key' => 'secret']);
+        StorageBucket::forceCreate(['customer_id' => $this->acme->id, 'storage_instance_id' => $instance->id, 'name' => 'storefront-files', 'website_id' => $storefront->id]);
+
+        $stack = self::shop();
+        $stack['websites']['storefront']['environment']['AWS_BUCKET'] = 'mine';
+        $this->apply($stack)->assertJsonValidationErrors(['websites.storefront.environment.AWS_BUCKET' => 'The storage of the website sets AWS_BUCKET.']);
+        $this->assertSame($before, $storefront->fresh()->variables());
     }
 
     public function test_a_plan_of_a_reseller_is_only_for_the_customers_of_the_reseller(): void

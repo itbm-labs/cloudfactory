@@ -9,6 +9,8 @@ use App\Enums\TeamRole;
 use App\Jobs\SendJobToAgent;
 use App\Models\AgentJob;
 use App\Models\Customer;
+use App\Models\GitSource;
+use App\Models\Preview;
 use App\Models\Project;
 use App\Models\ProjectEnvironment;
 use App\Models\SecretAccount;
@@ -19,6 +21,7 @@ use App\Models\StorageInstance;
 use App\Models\StorageKey;
 use App\Models\Website;
 use App\Services\AgentClient;
+use App\Services\JobDispatcher;
 use App\Services\JobOutcome;
 use App\Services\Storage\StorageWebsites;
 use App\Services\WebsiteRemoval;
@@ -251,13 +254,14 @@ class WebsiteStorageTest extends TestCase
         }
         $this->app['auth']->forgetGuards();
         // A token with the websites scope or the mail scope only does not see them. A job of the
-        // email also has a customer and no website.
+        // email also has a customer and no website, and the mail scope sees it.
+        $mail = app(JobDispatcher::class)->dispatch($website->server, AgentAction::SetMailDomain, [], 'Add mail domain acme.example', customerId: $customer->id);
         foreach ([['websites:read'], ['mail:read']] as $scopes) {
             $this->actingWith($this->user(Role::Owner, $customer), $scopes);
             foreach ($jobs as $job) {
                 $this->getJson("/api/v1/jobs/{$job['id']}")->assertNotFound();
             }
-            $this->getJson('/api/v1/jobs')->assertOk()->assertJsonCount(0, 'data');
+            $this->assertSame($scopes === ['mail:read'] ? [$mail->id] : [], array_column($this->getJson('/api/v1/jobs')->assertOk()->json('data'), 'id'));
             $this->app['auth']->forgetGuards();
         }
     }
@@ -284,6 +288,30 @@ class WebsiteStorageTest extends TestCase
         $this->patchJson("/api/v1/websites/{$website->id}/secret-references", $reference('AWS_BUCKET'))->assertJsonValidationErrors('references.AWS_BUCKET');
         $this->assertSame(0, SecretRef::where('website_id', $website->id)->count());
         $this->patchJson("/api/v1/websites/{$website->id}/secret-references", $reference('STRIPE_SECRET'))->assertAccepted();
+    }
+
+    // A preview that gets the variables of its website can get the names of the storage
+    // variables there. The user cannot change them on the preview, so the storage variables
+    // replace them, as they replace the variables of the project.
+    public function test_a_preview_that_gets_the_variables_of_its_website_can_turn_on_its_storage(): void
+    {
+        $website = $this->site();
+        $website->update(['environment' => ['AWS_BUCKET' => 'live-files']]);
+        $preview = $this->site($website->customer, 'pr-7.preview.acme.example');
+        $preview->update(['environment' => ['AWS_BUCKET' => 'live-files']]);
+        Preview::create(['website_id' => $website->id, 'preview_website_id' => $preview->id, 'number' => 7, 'branch' => 'feature']);
+        $source = $website->gitSource()->create([
+            'repository' => 'https://git.acme.example/shop.git', 'branch' => 'main', 'build_commands' => [], 'public_key' => 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAITest test',
+            'private_key' => 'unused-private-key', 'secrets' => [], 'preview_environment' => false,
+        ] + GitSource::newWebhook());
+        $this->actingWith($this->user(Role::Owner, $website->customer));
+
+        // With the setting off, the variables of the preview are for the user.
+        $this->postJson("/api/v1/websites/{$preview->id}/storage")->assertJsonValidationErrors(['website' => 'sets AWS_BUCKET']);
+        $source->update(['preview_environment' => true]);
+        $this->postJson("/api/v1/websites/{$preview->id}/storage", ['name' => 'preview-files'])->assertAccepted();
+        // The website itself still cannot have them.
+        $this->postJson("/api/v1/websites/{$website->id}/storage")->assertJsonValidationErrors(['website' => 'sets AWS_BUCKET']);
     }
 
     // The panel removes the key at the start of a removal. While the removal runs, the storage

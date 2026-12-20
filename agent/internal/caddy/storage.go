@@ -59,21 +59,39 @@ const storageSignedQuery = `(^|&)(X-Amz-Credential|AWSAccessKeyId)=([^&%;]|%[0-9
 // character one time.
 const storageLongQuery = `^(?:[^&]*&){999}`
 
+// storageSignedHeader matches the Authorization header that makes SeaweedFS check a
+// signature: Signature Version 4 ("AWS4-HMAC-SHA256"), Version 2 ("AWS") or a token
+// ("Bearer"). SeaweedFS reads only the first value of the header (Header.Get), and the
+// placeholder of Caddy joins the values with ",", so the pattern examines the first value.
+// SeaweedFS refuses a request with a different Authorization header, but it reads a PUT with
+// "X-Amz-Content-Sha256: STREAMING-UNSIGNED-PAYLOAD-TRAILER" and such a header as anonymous.
+const storageSignedHeader = `^(AWS|Bearer)`
+
+// storageFormUpload matches the Content-Type of the form of a browser upload. SeaweedFS sends
+// a POST with this Content-Type and no query to the form upload, which checks the signature in
+// the body. A POST with a query is a different operation, for example "?delete", and needs a
+// signature as each other request.
+const storageFormUpload = `^multipart/form-data`
+
 // storageUnsigned gives the route that refuses a request for one of the paths with no
-// signature: a request with no Authorization header and with no query of a presigned URL. A
-// preflight request of a browser (OPTIONS) has no signature, and the form of a browser upload
-// (POST) has its signature in the body: SeaweedFS checks them. Each Authorization header, also
-// an empty one, makes SeaweedFS check the request: it never reads it as anonymous. The proxy
-// route sends the header (storageKeepHeaders).
+// signature. A request has a signature when it has an Authorization header that SeaweedFS
+// checks (storageSignedHeader) or the query of a presigned URL. A preflight request of a
+// browser (OPTIONS) has no signature, and the form of a browser upload (POST) has its
+// signature in the body: SeaweedFS checks them. The proxy route sends the Authorization header
+// (storageKeepHeaders).
 func storageUnsigned(paths []string) map[string]any {
-	query := func(pattern string) map[string]any {
-		return map[string]any{"vars_regexp": map[string]any{"{http.request.uri.query}": map[string]any{"pattern": pattern}}}
+	vars := func(placeholder, pattern string) map[string]any {
+		return map[string]any{"vars_regexp": map[string]any{placeholder: map[string]any{"pattern": pattern}}}
 	}
-	presigned := query(storageSignedQuery)
-	presigned["not"] = []any{query(storageLongQuery)}
+	presigned := vars("{http.request.uri.query}", storageSignedQuery)
+	presigned["not"] = []any{vars("{http.request.uri.query}", storageLongQuery)}
+	form := vars("{http.request.header.Content-Type}", storageFormUpload)
+	form["method"] = []string{"POST"}
+	form["not"] = []any{vars("{http.request.uri.query}", ".")}
 	signed := []any{
-		map[string]any{"method": []string{"OPTIONS", "POST"}},
-		map[string]any{"header": map[string]any{"Authorization": []string{}}},
+		map[string]any{"method": []string{"OPTIONS"}},
+		form,
+		vars("{http.request.header.Authorization}", storageSignedHeader),
 		presigned,
 	}
 	return map[string]any{

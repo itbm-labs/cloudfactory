@@ -11,6 +11,7 @@ use App\Models\StorageInstance;
 use App\Models\StorageKey;
 use App\Models\Website;
 use App\Services\JobDispatcher;
+use App\Services\Previews;
 use App\Services\Projects\Variables;
 use App\Services\WebsiteRemoval;
 use App\Services\WebsiteTransfer;
@@ -170,8 +171,12 @@ class StorageWebsites
             if (WebsiteRemoval::running($website)) {
                 throw ValidationException::withMessages(['website' => 'The panel removes this website, so it cannot get storage.']);
             }
-            // The values and the references to a secret manager of the website.
-            self::checkUserVariables(Variables::of($website), 'website');
+            // The values and the references to a secret manager of the website. A preview can
+            // get them from its website, and the user cannot change them there: the storage
+            // variables replace them, as they replace the variables of the project.
+            if (! Previews::copiesVariables($website)) {
+                self::checkUserVariables(Variables::of($website), 'website');
+            }
             self::checkCount($website);
             $jobs = [];
             $created = $bucketId === null;

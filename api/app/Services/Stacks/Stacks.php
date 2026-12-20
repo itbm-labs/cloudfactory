@@ -44,6 +44,7 @@ use App\Services\Plugins\Hooks;
 use App\Services\Previews;
 use App\Services\Projects\Projects;
 use App\Services\Projects\Variables;
+use App\Services\Storage\StorageWebsites;
 use App\Services\WebsiteCopy;
 use App\Services\WebsiteRemoval;
 use App\Services\WordPressPublish;
@@ -515,10 +516,17 @@ final class Stacks
         // True when a value refers to a new website whose network name the panel does not know
         // yet (a preview): the value changes.
         $unknown = false;
+        // While the storage of the website is on, the storage sets these names (docs/storage.md).
+        $storage = $site ? StorageWebsites::namesFor($site) : [];
         foreach ($fileEnvironment as $name => $value) {
             $name = (string) $name;
             $at = "{$path}.environment.{$name}";
             if ($errors->has($at)) {
+                continue;
+            }
+            if (in_array($name, $storage, true)) {
+                $errors->add($at, "The storage of the website sets {$name}. Remove the variable from the file, or turn off the storage of the website.");
+
                 continue;
             }
             if ($value === null) {
