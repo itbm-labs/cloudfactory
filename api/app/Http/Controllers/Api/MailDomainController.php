@@ -14,6 +14,7 @@ use App\Services\DomainPolicy;
 use App\Services\JobDispatcher;
 use App\Services\Mail;
 use App\Services\MailDns;
+use App\Services\MailLimits;
 use App\Validation\Input;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
@@ -49,10 +50,14 @@ class MailDomainController extends Controller
     {
         $request->validate(['customerId' => ['nullable', 'string'], 'serverId' => ['nullable', 'string']]);
 
-        return response()->json(['data' => $this->visible($request)
+        $domains = $this->visible($request)
             ->when($request->query('customerId'), fn ($q, $id) => $q->where('customer_id', $id))
             ->when($request->query('serverId'), fn ($q, $id) => $q->where('server_id', $id))
-            ->orderBy('name')->get()->map(fn (MailDomain $d) => self::present($d))]);
+            ->orderBy('name')->get();
+        // The sending limits and the counts of all the domains in a few queries.
+        $sending = MailLimits::forMailDomains($domains);
+
+        return response()->json(['data' => $domains->map(fn (MailDomain $d) => self::present($d, $sending[$d->id]))]);
     }
 
     public function show(Request $request, string $id): JsonResponse
@@ -160,9 +165,13 @@ class MailDomainController extends Controller
         return response()->json(['job' => new JobResource($job)], 202);
     }
 
-    public static function present(MailDomain $d): array
+    /**
+     * @param  array{limitPerHour: int, sentThisHour: int}|null  $sending  the sending limit and the count of the domain (MailLimits::forMailDomains)
+     */
+    public static function present(MailDomain $d, ?array $sending = null): array
     {
         $records = $d->records ?? [];
+        $sending ??= MailLimits::forMailDomains([$d])[$d->id];
 
         return [
             'id' => $d->id,
@@ -182,6 +191,9 @@ class MailDomainController extends Controller
             // The local part of the address that gets the mail for each address of the domain
             // that does not exist. Null: the mail server refuses that mail.
             'catchAll' => $d->catch_all,
+            // The emails that all the mailboxes of the domain sent in the current UTC hour, and
+            // the sending limit of the domain (0: no limit). Each recipient counts as one email.
+            'sending' => MailLimits::present($sending),
             'createdAt' => $d->created_at?->toIso8601String(),
         ];
     }

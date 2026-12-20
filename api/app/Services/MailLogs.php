@@ -159,6 +159,20 @@ class MailLogs
                 $back = (string) $last['at'];
             }
         }
+        // One line of the journal can give two entries with the same cursor, and the next page
+        // of the member starts after that line. So the page also takes the other entries of the
+        // line, after the limit and before the stop time. These entries are older.
+        $rest = [];
+        foreach ($lists as $id => $list) {
+            for ($n = $taken[$id]; $n > 0 && $n < count($list) && (string) ($list[$n]['cursor'] ?? '') !== '' && ($list[$n]['cursor'] ?? '') === ($list[$n - 1]['cursor'] ?? ''); $n++) {
+                $rest[] = ['entry' => $list[$n], 'key' => $keys[$id][$n]];
+            }
+            $taken[$id] = $n;
+        }
+        usort($rest, fn (array $a, array $b) => $b['key'] <=> $a['key']);
+        foreach ($rest as $r) {
+            $entries[] = $r['entry'];
+        }
 
         $after = $before;
         foreach ($lists as $id => $list) {

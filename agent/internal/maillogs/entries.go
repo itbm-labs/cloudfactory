@@ -2,6 +2,7 @@ package maillogs
 
 import (
 	"fmt"
+	"maps"
 	"regexp"
 	"slices"
 	"strings"
@@ -160,7 +161,6 @@ var rules = map[string]rule{
 	"smtp.mail-from-unauthorized":        {status: Refused, remote: remoteClient, session: true},
 	"smtp.mailbox-does-not-exist":        {status: Refused, remote: remoteClient, session: true},
 	"smtp.message-too-large":             {status: Refused, remote: remoteClient, session: true, ends: true},
-	"smtp.rate-limit-exceeded":           {status: Refused, remote: remoteClient, session: true},
 	"smtp.rcpt-to-greylisted":            {status: Deferred, remote: remoteClient, session: true},
 	"smtp.relay-not-allowed":             {status: Refused, remote: remoteClient, session: true},
 	"smtp.too-many-recipients":           {status: Refused, remote: remoteClient, session: true},
@@ -178,6 +178,19 @@ const BlockReply = "550 5.7.1 <%s> does not accept mail from this sender"
 // blocked finds the recipient in an answer of BlockScript.
 var blocked = regexp.MustCompile("^" + strings.Replace(regexp.QuoteMeta(BlockReply), "%s", "([^<>\\s]+)", 1) + "$")
 
+// The descriptions of the throttles of the sending limits (stalwart.Client.SetSendLimits). The
+// description of a throttle of a mailbox or of a domain ends with its limit, for example
+// "cf-send-mailbox-200". SendThrottle is the start of all three.
+const (
+	SendThrottle        = "cf-send-"
+	SendMailboxThrottle = SendThrottle + "mailbox-"
+	SendDomainThrottle  = SendThrottle + "domain-"
+	SendServerThrottle  = SendThrottle + "server"
+)
+
+// inboundThrottle is the start of the name of an inbound throttle in an event, before its ID.
+const inboundThrottle = "MtaInboundThrottle with id "
+
 // ExtraEvents are the events that the delivery log needs and that the mail server writes only
 // at a level below "info". The agent sets the level "info" for them (stalwart.Client.Configure).
 var ExtraEvents = []string{"sieve.action-reject", "smtp.mail-from-unauthorized", "smtp.rset", "spam.classify"}
@@ -187,10 +200,16 @@ var ExtraEvents = []string{"sieve.action-reject", "smtp.mail-from-unauthorized",
 type session struct {
 	seen    time.Time
 	account string
+	// ehlo is true after EHLO, or after a command that comes after EHLO: the connection is
+	// past its start.
+	ehlo bool
 	// mail is true after MAIL FROM: the session has all recipients of the message.
 	mail       bool
 	sender     string
 	recipients []string
+	// limit is the entry of the first line of a refusal of a throttle, until its second line
+	// (Builder.rateLimit).
+	limit *Entry
 }
 
 // reset forgets the message that the client sends now.
@@ -212,41 +231,95 @@ const sessionAge = 15 * time.Minute
 // have the sender: the Builder keeps the state of each connection from the earlier lines.
 //
 // The Builder also keeps the addresses of RCPT TO for each message in the queue (Entry.sent).
+//
+// A message from the webmail goes through JMAP: its SMTP events have no connection. They share
+// one state, webmail. When two messages from the webmail mix their lines (overlap), the state
+// does not tell which message a line is of. Then the entry of the queue has the recipients of
+// its own line, as for a message with no known start, and a refusal at RCPT TO has no sender.
 type Builder struct {
+	// Throttle gives the description of an inbound throttle from its ID, or "" when the
+	// description is not known. It can be nil. The detail of a refusal of a throttle of the
+	// sending limits tells which limit refused (SendThrottle).
+	Throttle func(id string) string
+
 	sessions map[string]*session
+	webmail  session
+	mix      overlap
 	queued   map[string][]string
 }
 
-// Add reads one event, at the time of its line in the journal. It reports false when the
-// event gives no entry.
-func (b *Builder) Add(at time.Time, e Event) (Entry, bool) {
+// Add reads one event, at the time of its line in the journal, and gives its entries. Most
+// events give no entry or one entry. The first line of a refusal of a throttle waits for its
+// second line (rateLimit). When the next event of the connection is not that line, the entry of
+// the first line comes before the entry of the event.
+func (b *Builder) Add(at time.Time, e Event) []Entry {
+	b.mix.see(at)
 	s := b.session(at, e)
+	var out []Entry
+	if s != nil && s.limit != nil && (e.Name != "smtp.rate-limit-exceeded" || !limitAddress(e)) {
+		out = append(out, *s.limit)
+		s.limit = nil
+	}
+	if entry, ok := b.add(at, e, s); ok {
+		out = append(out, entry)
+	}
+	return out
+}
+
+// Flush gives the entries of the first lines of refusals that wait for their second line, at
+// the end of the input. Search does not use it: the second line can come after its last read.
+func (b *Builder) Flush() []Entry {
+	var out []Entry
+	for _, s := range append(slices.Collect(maps.Values(b.sessions)), &b.webmail) {
+		if s.limit != nil {
+			out = append(out, *s.limit)
+			s.limit = nil
+		}
+	}
+	slices.SortStableFunc(out, func(x, y Entry) int { return x.At.Compare(y.At) })
+	return out
+}
+
+// add reads one event of the connection s, or of no connection when s is nil.
+func (b *Builder) add(at time.Time, e Event, s *session) (Entry, bool) {
 	switch e.Name {
 	case "auth.success":
 		if s != nil {
-			s.account = address(e.Keys["accountName"])
+			s.account, s.ehlo = address(e.Keys["accountName"]), true
 		}
 		return Entry{}, false
 	case "smtp.ehlo", "smtp.rset":
 		if s != nil {
 			s.reset()
+			s.ehlo = true
 		}
 		return Entry{}, false
 	case "smtp.mail-from":
+		if s == &b.webmail {
+			b.mix.mailFrom(at)
+		}
 		if s != nil {
 			s.reset()
-			s.mail, s.sender = true, sender(e.Keys["from"])
+			s.mail, s.sender, s.ehlo = true, sender(e.Keys["from"]), true
 		}
 		return Entry{}, false
 	case "smtp.rcpt-to":
 		if s != nil {
-			s.recipients = append(s.recipients, addresses(e.Keys["to"])...)
+			s.recipients, s.ehlo = append(s.recipients, addresses(e.Keys["to"])...), true
 		}
 		return Entry{}, false
+	case "smtp.rate-limit-exceeded":
+		return b.rateLimit(at, e, s)
 	}
 	r, ok := rules[e.Name]
 	if !ok {
 		return Entry{}, false
+	}
+	webmail := s == &b.webmail
+	state := s
+	if webmail && b.mix.mixed {
+		// The state can be of a different message from the webmail.
+		state = nil
 	}
 	out := Entry{At: at.UTC(), Status: r.status, Event: e.Name, QueueID: text(e.Keys["queueId"])}
 	out.Recipients = addresses(e.Keys["to"])
@@ -292,22 +365,22 @@ func (b *Builder) Add(at time.Time, e Event) (Entry, bool) {
 		// and the mail server tries the domain itself.
 		return Entry{}, false
 	}
-	if s != nil {
+	if state != nil {
 		if r.session {
 			if _, ok := e.Keys["from"]; !ok {
 				// An event with "from" is of the MAIL FROM command: the sender and the
 				// recipients of the connection are of the message before it.
 				if out.Sender == "" {
-					out.Sender = s.sender
+					out.Sender = state.sender
 				}
 				if len(out.Recipients) == 0 {
-					out.Recipients = slices.Clone(s.recipients)
+					out.Recipients = slices.Clone(state.recipients)
 				}
 			}
-			out.Account = s.account
+			out.Account = state.account
 		}
 		listener, _ := e.Keys["listenerId"].(string)
-		out.client = s.account != "" || listener != "smtp"
+		out.client = state.account != "" || listener != "smtp"
 		out.addressed, out.known = slices.Clone(out.Recipients), true
 	}
 	if e.Name == "queue.authenticated-message-queued" {
@@ -321,14 +394,18 @@ func (b *Builder) Add(at time.Time, e Event) (Entry, bool) {
 			// A message of a Sieve script, for example a redirect: the client of the sender
 			// did not send the recipients.
 			out.known = true
-		case s != nil && s.mail && len(s.recipients) > 0:
+		case state != nil && state.mail && len(state.recipients) > 0 && (!webmail || state.sender == out.Sender):
 			// The event has the destinations of the aliases and the forwarders: the entry has
-			// the addresses of RCPT TO.
-			out.Recipients = slices.Clone(s.recipients)
-			out.addressed, out.known = slices.Clone(s.recipients), true
+			// the addresses of RCPT TO. A line of the queue of the webmail with a different
+			// sender than the state is of a different message.
+			out.Recipients = slices.Clone(state.recipients)
+			out.addressed, out.known = slices.Clone(state.recipients), true
 		}
 		if out.known && out.QueueID != "" {
 			b.queue(out.QueueID, out.addressed)
+		}
+		if webmail {
+			b.mix.queued()
 		}
 	case s == nil && out.QueueID != "":
 		out.addressed, out.known = b.queued[out.QueueID]
@@ -351,17 +428,23 @@ func (b *Builder) queue(id string, addressed []string) {
 }
 
 // session gives the state of the SMTP connection of an event, or nil for an event with no
-// connection, for example a delivery from the queue.
+// connection, for example a delivery from the queue. An SMTP event of a message from the
+// webmail has no connection: it gives the state webmail.
 func (b *Builder) session(at time.Time, e Event) *session {
-	listener, _ := e.Keys["listenerId"].(string)
-	ip, port := text(e.Keys["remoteIp"]), text(e.Keys["remotePort"])
-	if listener == "" || ip == "" || port == "" {
-		return nil
+	key := sessionKey(e)
+	if key == "" {
+		if !webmailEvent(e) {
+			return nil
+		}
+		if at.Sub(b.webmail.seen) > sessionAge {
+			b.webmail = session{}
+		}
+		b.webmail.seen = at
+		return &b.webmail
 	}
 	if b.sessions == nil {
 		b.sessions = map[string]*session{}
 	}
-	key := listener + " " + ip + " " + port
 	s := b.sessions[key]
 	if s != nil && at.Sub(s.seen) > sessionAge {
 		s = nil
@@ -390,6 +473,128 @@ func (b *Builder) forget(at time.Time) {
 	}
 }
 
+// sessionKey gives the key of the SMTP connection of an event, or "" for an event with no
+// connection.
+func sessionKey(e Event) string {
+	listener, _ := e.Keys["listenerId"].(string)
+	ip, port := text(e.Keys["remoteIp"]), text(e.Keys["remotePort"])
+	if listener == "" || ip == "" || port == "" {
+		return ""
+	}
+	return listener + " " + ip + " " + port
+}
+
+// webmailEvent reports whether an event with no connection is a step of a message from the
+// webmail: an SMTP event, or the queue of a message of a mailbox.
+func webmailEvent(e Event) bool {
+	_, listener := e.Keys["listenerId"]
+	return !listener && (strings.HasPrefix(e.Name, "smtp.") || e.Name == "queue.authenticated-message-queued")
+}
+
+// rateLimit reads a line of a refusal of an inbound throttle. A refusal at MAIL FROM or at
+// RCPT TO writes two lines: first the throttle (with its name, limit and period), then the
+// refused address (from or to). The second line gives one entry, with the detail of the first
+// line. Its recipient is only the refused address: the recipients of the connection before it
+// are accepted. A refusal at the start of a connection, before EHLO, writes only the first
+// line, and that line gives the entry.
+func (b *Builder) rateLimit(at time.Time, e Event, s *session) (Entry, bool) {
+	out := Entry{At: at.UTC(), Status: Refused, Event: e.Name, Remote: text(e.Keys[remoteClient])}
+	if s != nil {
+		out.Sender, out.Account = s.sender, s.account
+		if s == &b.webmail && b.mix.mixed {
+			// The sender of the state can be of a different message from the webmail.
+			out.Sender = ""
+		}
+		listener, _ := e.Keys["listenerId"].(string)
+		out.client = s.account != "" || listener != "smtp"
+		out.known = true
+	}
+	if !limitAddress(e) {
+		out.Detail = limitDetail(e, b.Throttle)
+		if s == nil || s != &b.webmail && !s.ehlo {
+			return out, true
+		}
+		s.limit = &out
+		return Entry{}, false
+	}
+	out.Detail = clean(e.Text)
+	if s != nil && s.limit != nil {
+		out.Detail = s.limit.Detail
+		s.limit = nil
+	}
+	if _, ok := e.Keys["from"]; ok {
+		out.Sender = sender(e.Keys["from"])
+	}
+	out.Recipients = addresses(e.Keys["to"])
+	if out.known {
+		out.addressed = slices.Clone(out.Recipients)
+	}
+	return out, true
+}
+
+// limitAddress reports whether a line of a refusal of a throttle is the second line, with the
+// refused address.
+func limitAddress(e Event) bool {
+	_, from := e.Keys["from"]
+	_, to := e.Keys["to"]
+	return from || to
+}
+
+// throttleID gives the ID of the inbound throttle of the first line of a refusal, or "".
+func throttleID(e Event) string {
+	name, _ := e.Keys["name"].(string)
+	id, ok := strings.CutPrefix(name, inboundThrottle)
+	if !ok {
+		return ""
+	}
+	return id
+}
+
+// limitDetail gives the text of a refusal of a throttle, with its limit and its period. For a
+// throttle of the sending limits, the text tells which limit refused. throttle can be nil.
+func limitDetail(e Event, throttle func(id string) string) string {
+	limit, ok := e.Keys["limit"].(int64)
+	if !ok {
+		return clean(e.Text)
+	}
+	description := ""
+	if id := throttleID(e); id != "" && throttle != nil {
+		description = throttle(id)
+	}
+	every := period(e.Keys["period"])
+	switch {
+	case strings.HasPrefix(description, SendMailboxThrottle):
+		return fmt.Sprintf("Sending limit of the mailbox: %d emails%s", limit, every)
+	case strings.HasPrefix(description, SendDomainThrottle):
+		return fmt.Sprintf("Sending limit of the domain: %d emails%s", limit, every)
+	case description == SendServerThrottle:
+		return fmt.Sprintf("Sending limit of the server: %d emails%s", limit, every)
+	}
+	return fmt.Sprintf("Rate limit: %d%s", limit, every)
+}
+
+// period gives the text of the period of a throttle, for example " each hour" for "3600000ms",
+// or "" when the value is not a period.
+func period(v any) string {
+	s, _ := v.(string)
+	d, err := time.ParseDuration(s)
+	if err != nil || d <= 0 {
+		return ""
+	}
+	for _, u := range []struct {
+		size      time.Duration
+		one, many string
+	}{{24 * time.Hour, "day", "days"}, {time.Hour, "hour", "hours"}, {time.Minute, "minute", "minutes"}, {time.Second, "second", "seconds"}} {
+		if d%u.size == 0 {
+			if n := d / u.size; n > 1 {
+				return fmt.Sprintf(" each %d %s", n, u.many)
+			}
+			return " each " + u.one
+		}
+	}
+	return " each " + d.String()
+}
+
 // detail gives the text of an entry: the reply of the other side, the reason of the event,
 // or the description of the event.
 func detail(e Event) string {
@@ -416,10 +621,8 @@ func detail(e Event) string {
 			}
 		}
 	}
-	if e.Name == "smtp.rate-limit-exceeded" || e.Name == "queue.rate-limit-exceeded" {
-		if limit, ok := e.Keys["limit"].(int64); ok {
-			return clean(fmt.Sprintf("%s: %d messages", e.Text, limit))
-		}
+	if e.Name == "queue.rate-limit-exceeded" {
+		return limitDetail(e, nil)
 	}
 	return clean(e.Text)
 }

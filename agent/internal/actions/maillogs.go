@@ -73,14 +73,17 @@ func (d *Deps) SearchMailLogs(ctx context.Context, req *agentv1.SearchMailLogsRe
 	if info.Hostname == "" {
 		return nil, ErrNoMail
 	}
+	client := d.mailClientFor(info.Password)
 	if !q.All {
-		destinations, err := d.mailClientFor(info.Password).Destinations(ctx)
+		destinations, err := client.Destinations(ctx)
 		if err != nil {
 			return nil, fmt.Errorf("the agent cannot read the aliases and forwarders of the mail server: %w", err)
 		}
 		q.Forwarded = mailForwarded(destinations, q.Domains)
 		q.CatchAll = mailCatchAll(destinations, q.Domains)
 	}
+	// The detail of a refusal of a throttle tells which sending limit refused (mailcounts.go).
+	q.Throttle = d.obs.mail.throttles.lookup(ctx, client)
 	read := func(ctx context.Context, since, until int64, n int) (maillogs.Batch, error) {
 		return d.mailJournal(ctx, mailJournalIn{Since: since, Until: until, Lines: n})
 	}

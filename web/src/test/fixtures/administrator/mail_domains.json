@@ -52,6 +52,10 @@
                 "mailboxes": 4,
                 "aliases": 2,
                 "catchAll": "info",
+                "sending": {
+                    "sentThisHour": 413,
+                    "limitPerHour": 500
+                },
                 "createdAt": "2026-08-14T10:00:00+00:00"
             },
             {
@@ -103,6 +107,10 @@
                 "mailboxes": 2,
                 "aliases": 1,
                 "catchAll": null,
+                "sending": {
+                    "sentThisHour": 18,
+                    "limitPerHour": 300
+                },
                 "createdAt": "2026-08-14T10:00:00+00:00"
             },
             {
@@ -154,6 +162,10 @@
                 "mailboxes": 1,
                 "aliases": 0,
                 "catchAll": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 500
+                },
                 "createdAt": "2026-08-14T10:00:00+00:00"
             },
             {
@@ -205,6 +217,10 @@
                 "mailboxes": 180,
                 "aliases": 65,
                 "catchAll": null,
+                "sending": {
+                    "sentThisHour": 73,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2025-11-14T10:00:00+00:00"
             }
         ]

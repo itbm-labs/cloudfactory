@@ -44,6 +44,7 @@ use Illuminate\Support\Facades\DB;
     'mail_cluster_id',
     'mail_cluster_member',
     'mail_hostname',
+    'mail_limits_hash',
     'mail_relay_password',
     'mail_settings',
     'mail_status',

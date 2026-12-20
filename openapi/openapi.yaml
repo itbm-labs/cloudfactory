@@ -3022,9 +3022,19 @@ paths:
         mailboxes. The panel does not stop a website at its limit because of an
         alert. The panel fires the Laravel events `UsageAlertRaised` and `UsageAlertResolved`
         for delivery, for example by email.
+
+
+        A sending alert (the resource `sends`) of a mailbox or a mail domain opens at 80% of its
+        sending limit in the current or the previous UTC hour. It is critical at 100%, or when
+        the limit of its subject refused a recipient in the current hour: the limit of the
+        mailbox for a mailbox alert, and the limit of the domain for a domain alert. A refusal
+        of the limit of the server opens no alert. It closes when the two hours are below 80%
+        and the limit of its subject refused no recipient in them. While it is open, it shows the
+        larger value of the two hours. The users get the email of a mailbox alert only when the
+        domain of the mailbox has no open sending alert.
       parameters:
         - { name: state, in: query, schema: { type: string, enum: [open, resolved, all], default: open } }
-        - { name: subjectType, in: query, schema: { type: string, enum: [website, server, database_server, mailbox] } }
+        - { name: subjectType, in: query, schema: { type: string, enum: [website, server, database_server, mail_domain, mailbox] } }
         - { name: subjectId, in: query, schema: { type: string } }
       responses:
         '200':
@@ -9987,7 +9997,7 @@ paths:
       - { $ref: '#/components/parameters/Id' }
     put:
       tags: [Servers]
-      summary: Set the spam filter, the outbound relay and the virus scan of a mail server
+      summary: Set the spam filter, the outbound relay, the virus scan and the sending limit of a mail server
       description: >-
         Only an administrator. The spam filter gives each new message a score. A message with
         `spamScore` or more goes to the junk folder of the mailbox. With `rejectScore`, the
@@ -10010,23 +10020,34 @@ paths:
         password. The panel never shows the password again.
 
 
-        The response is 422 when the server has no mail server, when it is a member of a mail
-        cluster, and when a change of the mail server is in progress. The job sets the spam
-        filter, then the relay, then the virus scan. When the job fails, the panel keeps the new
+        `sendsPerHour` is the number of emails that all the mailboxes of the server can send
+        together in one UTC hour. Each recipient counts as one email. 0 is no limit. The plans
+        of the customers give the limits of each mailbox and of each mail domain. The panel
+        sends the limits to the mail server in a separate job (`SetMailLimits`). When only
+        `sendsPerHour` changes, the response is 200 with `job` null. The panel accepts this
+        change also while a change of the mail server is in progress.
+
+
+        The response is 422 when the server has no mail server and when it is a member of a mail
+        cluster. When other settings change, the response is also 422 while a change of the
+        mail server is in progress. The job sets the spam filter, then the relay, then the virus
+        scan. When the job fails, the panel keeps the new
         settings of the steps that completed. The other settings go back to the settings from
-        before the change. The virus scan always goes back.
+        before the change. The virus scan always goes back. The sending limit keeps its new
+        value.
       requestBody:
         required: true
         content:
           application/json:
             schema:
               type: object
-              required: [spamFilter, spamScore, virusScan]
+              required: [spamFilter, spamScore, sendsPerHour, virusScan]
               properties:
                 spamFilter: { type: boolean }
                 spamScore: { type: number, minimum: 1, maximum: 50, example: 5 }
                 rejectScore: { type: [number, 'null'], maximum: 100, description: More than spamScore. Null refuses no message for its score., example: 15 }
                 virusScan: { type: boolean, description: True to scan the mail from the internet for malware. The request replaces all the settings, so give the current value to keep it. }
+                sendsPerHour: { type: integer, minimum: 0, maximum: 1000000, example: 2000, description: The emails each hour from all the mailboxes of the server together. 0 is no limit. The request replaces all the settings, so give the current value to keep it. }
                 relay:
                   type: [object, 'null']
                   required: [host, port]
@@ -10036,15 +10057,16 @@ paths:
                     username: { type: [string, 'null'], maxLength: 500, description: Null when the relay accepts the mail with no sign-in. }
                     password: { type: [string, 'null'], maxLength: 500, writeOnly: true, description: Leave out to keep the password. Needed with a user name. }
       responses:
+        '200':
+          description: Only the sending limit changed. The panel sends no SetMailSettings job.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MailSettingsChange' }
         '202':
           description: The job sets the spam filter, the relay and the virus scan.
           content:
             application/json:
-              schema:
-                type: object
-                properties:
-                  server: { $ref: '#/components/schemas/Server' }
-                  job: { $ref: '#/components/schemas/Job' }
+              schema: { $ref: '#/components/schemas/MailSettingsChange' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '422': { $ref: '#/components/responses/Invalid' }
@@ -13164,7 +13186,7 @@ components:
       name: limit
       in: query
       schema: { type: integer, minimum: 1, maximum: 1000, default: 100 }
-      description: The largest number of entries in the answer.
+      description: The largest number of entries in the answer. In the delivery log, one line of the log of the mail server can give two entries. An answer has both or neither, so it can have one entry more.
     LogSummary:
       name: summary
       in: query
@@ -14234,17 +14256,17 @@ components:
       type: object
       properties:
         id: { type: string }
-        subjectType: { type: string, enum: [website, server, database_server, mailbox] }
+        subjectType: { type: string, enum: [website, server, database_server, mail_domain, mailbox] }
         subjectId: { type: string }
         subjectName: { type: [string, 'null'], description: 'Null when the subject was removed. The name of a mailbox is its address.' }
         customerId: { type: [string, 'null'], description: Null for a server. }
         serverId: { type: [string, 'null'] }
-        resource: { type: string, enum: [cpu, memory, disk, bandwidth, processes, storage], description: '"storage" is the size of a mailbox.' }
+        resource: { type: string, enum: [cpu, memory, disk, bandwidth, processes, sends, storage], description: '"storage" is the size of a mailbox. "sends" is the emails that a mailbox or a mail domain sent in one UTC hour, for its sending limit.' }
         level: { type: string, enum: [warning, critical] }
         used: { type: number }
         limit: { type: number }
         percent: { type: number }
-        usedText: { type: string, example: 9.1 GB }
+        usedText: { type: string, example: 9.1 GB, description: 'The value in the unit of the resource, for example "170 emails".' }
         limitText: { type: string, example: 10 GB }
         openedAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
@@ -15959,13 +15981,14 @@ components:
       enum: [web, database, email, dns, backup, storage]
     MailSettings:
       type: object
-      description: The spam filter, the outbound relay and the virus scan of a mail server. A new mail server has the default values.
-      required: [spamFilter, spamScore, rejectScore, relay, virusScan]
+      description: The mail settings of a mail server. A new mail server has the default values.
+      required: [spamFilter, spamScore, rejectScore, relay, sendsPerHour, virusScan]
       properties:
         spamFilter: { type: boolean, description: True when the mail server gives each new message a spam score. Default true. }
         spamScore: { type: number, description: A message with this score or more goes to the junk folder. Default 5. }
         rejectScore: { type: [number, 'null'], description: The mail server refuses a message with this score or more. Null refuses no message for its score. Default null. }
         virusScan: { type: boolean, description: True when ClamAV examines each message from the internet and the mail server refuses a message with malware. Default false. }
+        sendsPerHour: { type: integer, minimum: 0, maximum: 1000000, description: The emails each hour from all the mailboxes of the server together. Each recipient counts as one email. 0 is no limit. Default 0. }
         relay:
           type: [object, 'null']
           description: Null when the mail server sends each message directly to the mail server of the recipient.
@@ -15974,6 +15997,14 @@ components:
             port: { type: integer, enum: [25, 465, 587, 2525] }
             username: { type: [string, 'null'] }
             hasPassword: { type: boolean }
+    MailSettingsChange:
+      type: object
+      required: [server, job]
+      properties:
+        server: { $ref: '#/components/schemas/Server' }
+        job:
+          oneOf: [{ $ref: '#/components/schemas/Job' }, { type: 'null' }]
+          description: The SetMailSettings job. Null when only the sending limit changed.
     Server:
       type: object
       properties:
@@ -16698,7 +16729,7 @@ components:
         createdAt: { type: string, format: date-time }
     MailDomain:
       type: object
-      required: [id, name, customerId, serverId, status, records, dnsReady, catchAll]
+      required: [id, name, customerId, serverId, status, records, dnsReady, catchAll, sending]
       properties:
         id: { type: string }
         name: { type: string }
@@ -16728,6 +16759,9 @@ components:
           description: >-
             The local part of the mailbox or the alias that gets the mail for each address of
             the domain that does not exist. Null: the mail server refuses that mail.
+        sending:
+          allOf: [{ $ref: '#/components/schemas/MailSending' }]
+          description: The emails that all the mailboxes of the domain sent in the current UTC hour, and the sending limit of the domain from the plan.
         createdAt: { type: string, format: date-time }
     MailDomainPolicyChange:
       type: object
@@ -16735,6 +16769,16 @@ components:
       properties:
         mailDomain: { $ref: '#/components/schemas/MailDomain' }
         job: { $ref: '#/components/schemas/Job' }
+    MailSending:
+      type: object
+      required: [sentThisHour, limitPerHour]
+      description: >-
+        The sending limit of a mailbox or a mail domain. Each recipient counts as one email. The
+        hour is the UTC clock hour. The count comes from the reports of the agents, so it can be
+        some minutes old. In a mail cluster, it is the sum of all the members.
+      properties:
+        sentThisHour: { type: integer, minimum: 0, example: 188, description: The emails sent in the current UTC hour. }
+        limitPerHour: { type: integer, minimum: 0, example: 200, description: The emails each hour that the plan allows. 0 is no limit. }
     MailSenderRule:
       type: object
       required: [id, mailDomainId, mailboxId, address, sender, action]
@@ -16760,7 +16804,7 @@ components:
         job: { oneOf: [{ $ref: '#/components/schemas/Job' }, { type: 'null' }] }
     Mailbox:
       type: object
-      required: [id, address, localPart, domainId, customerId, status, quotaBytes, usedBytes]
+      required: [id, address, localPart, domainId, customerId, status, quotaBytes, usedBytes, sending]
       properties:
         id: { type: string }
         address: { type: string }
@@ -16787,6 +16831,9 @@ components:
           required: [passwordCurrent]
           properties:
             passwordCurrent: { type: boolean, description: False when the private key has an older password of the mailbox. }
+        sending:
+          allOf: [{ $ref: '#/components/schemas/MailSending' }]
+          description: The emails that the mailbox sent in the current UTC hour, and the sending limit of each mailbox of the customer from the plan.
         createdAt: { type: string, format: date-time }
     Autoresponder:
       type: object
@@ -17778,6 +17825,23 @@ components:
                 properties:
                   address: { type: string }
                   usedBytes: { type: integer }
+            senders:
+              type: array
+              description: >-
+                The emails that each signed-in sender sent through this server in the current
+                and in the previous UTC hour: the totals of the hour. The agent leaves it out
+                while it reads the delivery log after a start. The panel keeps only the
+                addresses of the mailboxes of the mail domains of the server, or of its mail
+                cluster, and keeps the larger value of each hour.
+              items:
+                type: object
+                required: [address, hour, sent, refusedMailbox, refusedDomain]
+                properties:
+                  address: { type: string, description: The address in lower case. }
+                  hour: { type: string, format: date-time, description: The start of the UTC hour. }
+                  sent: { type: integer, minimum: 0, maximum: 2147483647, description: The accepted recipients. }
+                  refusedMailbox: { type: integer, minimum: 0, maximum: 2147483647, description: The recipients and the messages that the sending limit of the mailbox refused. }
+                  refusedDomain: { type: integer, minimum: 0, maximum: 2147483647, description: The recipients and the messages that the sending limit of the mail domain refused. The agent does not report the refusals of the sending limit of the server. }
         databaseServers:
           type: [array, 'null']
           description: The state and the resource use of each database server on the server.

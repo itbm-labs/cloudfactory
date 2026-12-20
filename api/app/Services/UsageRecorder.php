@@ -2,10 +2,12 @@
 
 namespace App\Services;
 
+use App\Enums\NotificationEvent;
 use App\Events\UsageAlertRaised;
 use App\Events\UsageAlertResolved;
 use App\Models\DatabaseServer;
 use App\Models\Mailbox;
+use App\Models\MailDomain;
 use App\Models\Server;
 use App\Models\Setting;
 use App\Models\UsageAlert;
@@ -28,7 +30,8 @@ use Throwable;
  * average of the last 30 minutes, so that a short peak does not open an alert.
  *
  * FR-603: the mail report of an agent gives the size of each mailbox (checkMailboxes). A
- * mailbox alert opens at 90% of the size of the mailbox and becomes critical at 98%.
+ * mailbox alert opens at 90% of the size of the mailbox and becomes critical at 98%. The alerts
+ * of the sending limits of the mailboxes and of the mail domains are in MailLimits.
  *
  * The report also gives the limits that the server does not apply to each website now
  * ("limitsNotApplied"), and the traffic of the month can start or end the bandwidth block of a
@@ -362,7 +365,7 @@ class UsageRecorder
     public function checkMailboxes(Server $server, iterable $mailboxes, ?Carbon $now = null): void
     {
         $now ??= Carbon::now();
-        $open = UsageAlert::whereNull('resolved_at')->where(['subject_type' => UsageAlert::MAILBOX, 'server_id' => $server->id])
+        $open = UsageAlert::whereNull('resolved_at')->where(['subject_type' => UsageAlert::MAILBOX, 'server_id' => $server->id, 'resource' => 'storage'])
             ->get()->keyBy('subject_id');
         $seen = [];
         foreach ($mailboxes as $mailbox) {
@@ -411,18 +414,21 @@ class UsageRecorder
         }
     }
 
-    private function resolve(UsageAlert $alert, Carbon $now): void
+    public function resolve(UsageAlert $alert, Carbon $now): void
     {
         $alert->update(['resolved_at' => $now]);
         UsageAlertResolved::dispatch($alert);
     }
 
-    /** The delivery hooks of a new alert, or of an alert that went to "critical". */
-    private function raised(UsageAlert $alert, bool $opened): void
+    /**
+     * The delivery hooks of a new alert, or of an alert that went to "critical". With $notify
+     * false, the users get no email and no message.
+     */
+    public function raised(UsageAlert $alert, bool $opened, bool $notify = true): void
     {
         UsageAlertRaised::dispatch($alert, $opened);
         $notifier = 'App\\Services\\Notifications\\Notifier';
-        if ($alert->customer_id === null || ! class_exists($notifier)) {
+        if (! $notify || $alert->customer_id === null || ! class_exists($notifier)) {
             return;
         }
         try {
@@ -441,10 +447,10 @@ class UsageRecorder
     }
 
     /**
-     * The values of an alert for people, for example for an email. "subject" names the
-     * website, the database server or the mailbox, for example "mailbox info@example.com".
+     * The values of an alert for people, for example for an email. "subject" names the subject
+     * of the alert, for example "mailbox info@example.com".
      *
-     * @return array{resource: string, website: string, subject: string, used: string, limit: string, percent: string, level: string}
+     * @return array{resource: string, website: string, subject: string, advice: string, used: string, limit: string, percent: string, level: string}
      */
     public static function describe(UsageAlert $alert): array
     {
@@ -458,12 +464,15 @@ class UsageRecorder
             $subject = 'database server '.DatabaseServer::whereKey($alert->subject_id)->value('name');
         } elseif ($alert->subject_type === UsageAlert::MAILBOX) {
             $subject = 'mailbox '.(Mailbox::with('domain')->find($alert->subject_id)?->address() ?? 'that was removed');
+        } elseif ($alert->subject_type === UsageAlert::MAIL_DOMAIN) {
+            $subject = 'mail domain '.(MailDomain::whereKey($alert->subject_id)->value('name') ?? 'that was removed');
         }
 
         return [
             'resource' => $resource,
             'website' => $website,
             'subject' => $subject,
+            'advice' => NotificationEvent::usageAdvice($alert->resource),
             'used' => self::amount($alert, $alert->used),
             'limit' => self::amount($alert, $alert->limit),
             'percent' => (string) round($alert->percent),
@@ -471,7 +480,7 @@ class UsageRecorder
         ];
     }
 
-    /** A value of an alert in the units of its resource, for example "9.1 GB" or "1.5 vCPUs". */
+    /** A value of an alert in the units of its resource, for example "9.1 GB", "1.5 vCPUs" or "170 emails". */
     public static function amount(UsageAlert $alert, float $value): string
     {
         if ($alert->subject_type === UsageAlert::SERVER) {
@@ -481,6 +490,7 @@ class UsageRecorder
         return match ($alert->resource) {
             'cpu' => round($value / 100, 2).' vCPUs',
             'processes' => (string) (int) $value,
+            'sends' => (int) $value === 1 ? '1 email' : (int) $value.' emails',
             default => self::bytes($value),
         };
     }

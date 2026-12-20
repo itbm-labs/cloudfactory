@@ -18,6 +18,7 @@ use App\Services\AgentClient;
 use App\Services\Audit;
 use App\Services\Dns\Zones;
 use App\Services\JobDispatcher;
+use App\Services\MailLimits;
 use App\Services\MailSettings;
 use App\Services\Mesh;
 use App\Services\PanelCertificate;
@@ -158,6 +159,7 @@ class ServerController extends Controller
             'relay.port' => ['required_with:relay', 'integer', Rule::in(MailSettings::RELAY_PORTS)],
             'relay.username' => ['nullable', 'string', 'max:500', 'regex:/^[^\x00-\x1f\x7f]*$/'],
             'relay.password' => ['sometimes', 'nullable', 'string', 'max:500', 'regex:/^[^\x00-\x1f\x7f]*$/'],
+            'sendsPerHour' => ['required', 'integer', 'min:0', 'max:'.MailSettings::MAX_SENDS_PER_HOUR],
             'virusScan' => ['required', 'boolean'],
         ], [
             'rejectScore.gt' => 'The reject score must be more than the spam score.',
@@ -170,11 +172,6 @@ class ServerController extends Controller
         }
         if (! $server->hasMail()) {
             throw ValidationException::withMessages(['spamFilter' => 'Turn on email for this server first.']);
-        }
-        $open = AgentJob::where('server_id', $server->id)->whereIn('action', [AgentAction::SetMailServer->value, AgentAction::SetMailSettings->value])
-            ->whereIn('state', [JobState::Queued->value, JobState::Running->value])->exists();
-        if ($open) {
-            throw ValidationException::withMessages(['spamFilter' => 'The panel changes the mail server. Wait until it is complete.']);
         }
         $relay = null;
         $password = null;
@@ -196,13 +193,32 @@ class ServerController extends Controller
             'spamScore' => round((float) $data['spamScore'], 1),
             'rejectScore' => isset($data['rejectScore']) ? round((float) $data['rejectScore'], 1) : null,
             'relay' => $relay,
+            'sendsPerHour' => (int) $data['sendsPerHour'],
             'virusScan' => (bool) $data['virusScan'],
         ];
+        // The sending limit is not in the SetMailSettings job: SetMailLimits sends it. A change of
+        // only the sending limit sends no SetMailSettings job.
+        $current = MailSettings::of($server);
+        $limitChanged = $settings['sendsPerHour'] !== $current['sendsPerHour'];
+        $onlyLimit = $limitChanged && ! $passwordChanged && array_diff_key($settings, ['sendsPerHour' => 0]) == array_diff_key($current, ['sendsPerHour' => 0]);
+        $job = null;
+        if (! $onlyLimit) {
+            $open = AgentJob::where('server_id', $server->id)->whereIn('action', [AgentAction::SetMailServer->value, AgentAction::SetMailSettings->value])
+                ->whereIn('state', [JobState::Queued->value, JobState::Running->value])->exists();
+            if ($open) {
+                throw ValidationException::withMessages(['spamFilter' => 'The panel changes the mail server. Wait until it is complete.']);
+            }
+        }
         $server->update(['mail_settings' => $settings, 'mail_relay_password' => $password]);
-        $job = $this->jobs->dispatch($server, AgentAction::SetMailSettings, [...MailSettings::payload($settings), 'revert' => ['mail_settings' => $previous, 'relayPasswordChanged' => $passwordChanged]], "Change mail settings of {$server->name}");
-        Audit::record($request, 'Changed mail settings', $server->name.($relay ? " relay {$relay['host']}:{$relay['port']}" : ''));
+        if (! $onlyLimit) {
+            $job = $this->jobs->dispatch($server, AgentAction::SetMailSettings, [...MailSettings::payload($settings), 'revert' => ['mail_settings' => $previous, 'relayPasswordChanged' => $passwordChanged]], "Change mail settings of {$server->name}");
+        }
+        if ($limitChanged) {
+            app(MailLimits::class)->sync($server);
+        }
+        Audit::record($request, 'Changed mail settings', $server->name.($relay ? " relay {$relay['host']}:{$relay['port']}" : '').($limitChanged ? ($settings['sendsPerHour'] > 0 ? " sending limit {$settings['sendsPerHour']} emails each hour" : ' no sending limit') : ''));
 
-        return response()->json(['server' => self::present($server), 'job' => new JobResource($job)], 202);
+        return response()->json(['server' => self::present($server), 'job' => $job ? new JobResource($job) : null], $job ? 202 : 200);
     }
 
     /**

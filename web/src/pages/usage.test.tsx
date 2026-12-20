@@ -48,10 +48,21 @@ describe("the usage graphs and the usage alerts", () => {
     expect(main.textContent).not.toContain("harbourbooks");
     expect(within(main).queryByRole("button", { name: "Save thresholds" })).toBeNull();
     // FR-603: a mailbox that is 90% full has an alert. The link opens the mailbox on the email page.
-    const mailbox = within(main).getByRole("link", { name: "sales@acme.example.com" });
-    expect(mailbox.getAttribute("href")).toBe("/email?mailbox=sales%40acme.example.com");
-    expect(mailbox.closest("tr")!.textContent).toContain("Mailbox storage");
+    const alertRow = (name: string, resource: string) => within(main).getAllByRole("link", { name }).map((l) => l.closest("tr")!).find((r) => r.textContent!.includes(resource))!;
+    const storage = alertRow("sales@acme.example.com", "Mailbox storage");
+    expect(within(storage).getByRole("link").getAttribute("href")).toBe("/email?mailbox=sales%40acme.example.com");
     expect(main.textContent).toContain("A mailbox alert opens when a mailbox is 90% full");
+    // The same mailbox sent 94% of its emails of this hour.
+    const sends = alertRow("sales@acme.example.com", "Emails each hour");
+    expect(sends.textContent).toContain("188 emails of 200 emails");
+    expect(sends.textContent).toContain("Mailbox");
+    expect(sends.textContent).toContain("the mail server refuses more recipients until the next UTC hour starts");
+    // The alert of a mail domain opens the mailboxes of the domain.
+    const domain = alertRow("acme.example.com", "Emails each hour");
+    expect(within(domain).getByRole("link").getAttribute("href")).toBe("/email?mailbox=%40acme.example.com");
+    expect(domain.textContent).toContain("Mail domain");
+    expect(domain.textContent).toContain("83% of the limit");
+    expect(main.textContent).toContain("A sending alert opens when a mailbox or a mail domain sends 80% of its sending limit in one hour, and becomes critical at the limit or when the limit refuses an email.");
     // The overview of the website tells about the alert.
     cleanup();
     render(<MemoryRouter initialEntries={[`/websites/${website("shop.acme.example.com").id}`]}><App /></MemoryRouter>);

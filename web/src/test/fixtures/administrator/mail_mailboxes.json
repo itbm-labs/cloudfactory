@@ -14,6 +14,10 @@
                 "usedBytes": 222298112,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 12,
+                    "limitPerHour": 200
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -27,6 +31,10 @@
                 "usedBytes": 1321205760,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 142,
+                    "limitPerHour": 200
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -49,6 +57,10 @@
                 "privateKey": {
                     "passwordCurrent": true
                 },
+                "sending": {
+                    "sentThisHour": 71,
+                    "limitPerHour": 200
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -62,6 +74,10 @@
                 "usedBytes": 2040528896,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 188,
+                    "limitPerHour": 200
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -75,6 +91,10 @@
                 "usedBytes": 406847488,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 100
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -88,6 +108,10 @@
                 "usedBytes": 67108864,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 18,
+                    "limitPerHour": 100
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -101,6 +125,10 @@
                 "usedBytes": 0,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 200
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -114,6 +142,10 @@
                 "usedBytes": 38797312,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 64,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -127,6 +159,10 @@
                 "usedBytes": 1048576,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -140,6 +176,10 @@
                 "usedBytes": 466616320,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -153,6 +193,10 @@
                 "usedBytes": 428867584,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -166,6 +210,10 @@
                 "usedBytes": 391118848,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -179,6 +227,10 @@
                 "usedBytes": 353370112,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -192,6 +244,10 @@
                 "usedBytes": 315621376,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -205,6 +261,10 @@
                 "usedBytes": 277872640,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -218,6 +278,10 @@
                 "usedBytes": 240123904,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -231,6 +295,10 @@
                 "usedBytes": 202375168,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -244,6 +312,10 @@
                 "usedBytes": 164626432,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -257,6 +329,10 @@
                 "usedBytes": 126877696,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -270,6 +346,10 @@
                 "usedBytes": 89128960,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -283,6 +363,10 @@
                 "usedBytes": 51380224,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -296,6 +380,10 @@
                 "usedBytes": 13631488,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -309,6 +397,10 @@
                 "usedBytes": 77594624,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -322,6 +414,10 @@
                 "usedBytes": 39845888,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 9,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -335,6 +431,10 @@
                 "usedBytes": 2097152,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -348,6 +448,10 @@
                 "usedBytes": 467664896,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -361,6 +465,10 @@
                 "usedBytes": 429916160,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -374,6 +482,10 @@
                 "usedBytes": 392167424,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -387,6 +499,10 @@
                 "usedBytes": 354418688,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -400,6 +516,10 @@
                 "usedBytes": 316669952,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -413,6 +533,10 @@
                 "usedBytes": 278921216,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -426,6 +550,10 @@
                 "usedBytes": 241172480,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -439,6 +567,10 @@
                 "usedBytes": 203423744,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -452,6 +584,10 @@
                 "usedBytes": 165675008,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -465,6 +601,10 @@
                 "usedBytes": 127926272,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -478,6 +618,10 @@
                 "usedBytes": 90177536,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -491,6 +635,10 @@
                 "usedBytes": 52428800,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -504,6 +652,10 @@
                 "usedBytes": 116391936,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -517,6 +669,10 @@
                 "usedBytes": 78643200,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -530,6 +686,10 @@
                 "usedBytes": 40894464,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -543,6 +703,10 @@
                 "usedBytes": 3145728,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -556,6 +720,10 @@
                 "usedBytes": 468713472,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -569,6 +737,10 @@
                 "usedBytes": 430964736,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -582,6 +754,10 @@
                 "usedBytes": 393216000,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -595,6 +771,10 @@
                 "usedBytes": 355467264,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -608,6 +788,10 @@
                 "usedBytes": 317718528,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -621,6 +805,10 @@
                 "usedBytes": 279969792,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -634,6 +822,10 @@
                 "usedBytes": 242221056,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -647,6 +839,10 @@
                 "usedBytes": 204472320,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -660,6 +856,10 @@
                 "usedBytes": 166723584,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -673,6 +873,10 @@
                 "usedBytes": 128974848,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -686,6 +890,10 @@
                 "usedBytes": 91226112,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -699,6 +907,10 @@
                 "usedBytes": 155189248,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -712,6 +924,10 @@
                 "usedBytes": 117440512,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -725,6 +941,10 @@
                 "usedBytes": 79691776,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -738,6 +958,10 @@
                 "usedBytes": 41943040,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -751,6 +975,10 @@
                 "usedBytes": 4194304,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -764,6 +992,10 @@
                 "usedBytes": 469762048,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -777,6 +1009,10 @@
                 "usedBytes": 432013312,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -790,6 +1026,10 @@
                 "usedBytes": 394264576,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -803,6 +1043,10 @@
                 "usedBytes": 356515840,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -816,6 +1060,10 @@
                 "usedBytes": 318767104,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -829,6 +1077,10 @@
                 "usedBytes": 281018368,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -842,6 +1094,10 @@
                 "usedBytes": 243269632,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -855,6 +1111,10 @@
                 "usedBytes": 205520896,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -868,6 +1128,10 @@
                 "usedBytes": 167772160,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -881,6 +1145,10 @@
                 "usedBytes": 130023424,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -894,6 +1162,10 @@
                 "usedBytes": 193986560,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -907,6 +1179,10 @@
                 "usedBytes": 156237824,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -920,6 +1196,10 @@
                 "usedBytes": 118489088,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -933,6 +1213,10 @@
                 "usedBytes": 80740352,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -946,6 +1230,10 @@
                 "usedBytes": 42991616,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -959,6 +1247,10 @@
                 "usedBytes": 5242880,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -972,6 +1264,10 @@
                 "usedBytes": 470810624,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -985,6 +1281,10 @@
                 "usedBytes": 433061888,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -998,6 +1298,10 @@
                 "usedBytes": 395313152,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -1011,6 +1315,10 @@
                 "usedBytes": 357564416,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -1024,6 +1332,10 @@
                 "usedBytes": 319815680,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -1037,6 +1349,10 @@
                 "usedBytes": 282066944,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -1050,6 +1366,10 @@
                 "usedBytes": 244318208,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -1063,6 +1383,10 @@
                 "usedBytes": 206569472,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -1076,6 +1400,10 @@
                 "usedBytes": 168820736,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -1089,6 +1417,10 @@
                 "usedBytes": 232783872,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -1102,6 +1434,10 @@
                 "usedBytes": 195035136,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -1115,6 +1451,10 @@
                 "usedBytes": 157286400,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -1128,6 +1468,10 @@
                 "usedBytes": 119537664,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -1141,6 +1485,10 @@
                 "usedBytes": 81788928,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -1154,6 +1502,10 @@
                 "usedBytes": 44040192,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -1167,6 +1519,10 @@
                 "usedBytes": 6291456,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -1180,6 +1536,10 @@
                 "usedBytes": 471859200,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -1193,6 +1553,10 @@
                 "usedBytes": 434110464,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -1206,6 +1570,10 @@
                 "usedBytes": 396361728,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -1219,6 +1587,10 @@
                 "usedBytes": 358612992,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -1232,6 +1604,10 @@
                 "usedBytes": 320864256,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -1245,6 +1621,10 @@
                 "usedBytes": 283115520,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -1258,6 +1638,10 @@
                 "usedBytes": 245366784,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -1271,6 +1655,10 @@
                 "usedBytes": 207618048,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -1284,6 +1672,10 @@
                 "usedBytes": 271581184,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -1297,6 +1689,10 @@
                 "usedBytes": 233832448,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -1310,6 +1706,10 @@
                 "usedBytes": 196083712,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -1323,6 +1723,10 @@
                 "usedBytes": 158334976,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -1336,6 +1740,10 @@
                 "usedBytes": 120586240,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -1349,6 +1757,10 @@
                 "usedBytes": 82837504,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -1362,6 +1774,10 @@
                 "usedBytes": 45088768,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -1375,6 +1791,10 @@
                 "usedBytes": 7340032,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -1388,6 +1808,10 @@
                 "usedBytes": 472907776,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -1401,6 +1825,10 @@
                 "usedBytes": 435159040,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -1414,6 +1842,10 @@
                 "usedBytes": 397410304,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -1427,6 +1859,10 @@
                 "usedBytes": 359661568,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -1440,6 +1876,10 @@
                 "usedBytes": 321912832,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -1453,6 +1893,10 @@
                 "usedBytes": 284164096,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -1466,6 +1910,10 @@
                 "usedBytes": 246415360,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -1479,6 +1927,10 @@
                 "usedBytes": 310378496,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -1492,6 +1944,10 @@
                 "usedBytes": 272629760,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -1505,6 +1961,10 @@
                 "usedBytes": 234881024,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -1518,6 +1978,10 @@
                 "usedBytes": 197132288,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -1531,6 +1995,10 @@
                 "usedBytes": 159383552,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -1544,6 +2012,10 @@
                 "usedBytes": 121634816,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -1557,6 +2029,10 @@
                 "usedBytes": 83886080,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -1570,6 +2046,10 @@
                 "usedBytes": 46137344,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -1583,6 +2063,10 @@
                 "usedBytes": 8388608,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -1596,6 +2080,10 @@
                 "usedBytes": 473956352,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -1609,6 +2097,10 @@
                 "usedBytes": 436207616,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -1622,6 +2114,10 @@
                 "usedBytes": 398458880,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -1635,6 +2131,10 @@
                 "usedBytes": 360710144,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -1648,6 +2148,10 @@
                 "usedBytes": 322961408,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -1661,6 +2165,10 @@
                 "usedBytes": 285212672,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -1674,6 +2182,10 @@
                 "usedBytes": 349175808,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -1687,6 +2199,10 @@
                 "usedBytes": 311427072,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -1700,6 +2216,10 @@
                 "usedBytes": 273678336,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -1713,6 +2233,10 @@
                 "usedBytes": 235929600,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -1726,6 +2250,10 @@
                 "usedBytes": 198180864,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -1739,6 +2267,10 @@
                 "usedBytes": 160432128,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -1752,6 +2284,10 @@
                 "usedBytes": 122683392,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -1765,6 +2301,10 @@
                 "usedBytes": 84934656,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -1778,6 +2318,10 @@
                 "usedBytes": 47185920,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -1791,6 +2335,10 @@
                 "usedBytes": 9437184,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -1804,6 +2352,10 @@
                 "usedBytes": 475004928,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -1817,6 +2369,10 @@
                 "usedBytes": 437256192,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -1830,6 +2386,10 @@
                 "usedBytes": 399507456,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -1843,6 +2403,10 @@
                 "usedBytes": 361758720,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -1856,6 +2420,10 @@
                 "usedBytes": 324009984,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -1869,6 +2437,10 @@
                 "usedBytes": 387973120,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -1882,6 +2454,10 @@
                 "usedBytes": 350224384,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -1895,6 +2471,10 @@
                 "usedBytes": 312475648,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -1908,6 +2488,10 @@
                 "usedBytes": 274726912,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -1921,6 +2505,10 @@
                 "usedBytes": 236978176,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -1934,6 +2522,10 @@
                 "usedBytes": 199229440,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -1947,6 +2539,10 @@
                 "usedBytes": 161480704,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -1960,6 +2556,10 @@
                 "usedBytes": 123731968,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -1973,6 +2573,10 @@
                 "usedBytes": 85983232,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -1986,6 +2590,10 @@
                 "usedBytes": 48234496,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -1999,6 +2607,10 @@
                 "usedBytes": 10485760,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -2012,6 +2624,10 @@
                 "usedBytes": 476053504,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -2025,6 +2641,10 @@
                 "usedBytes": 438304768,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -2038,6 +2658,10 @@
                 "usedBytes": 400556032,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -2051,6 +2675,10 @@
                 "usedBytes": 362807296,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -2064,6 +2692,10 @@
                 "usedBytes": 426770432,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -2077,6 +2709,10 @@
                 "usedBytes": 389021696,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -2090,6 +2726,10 @@
                 "usedBytes": 351272960,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -2103,6 +2743,10 @@
                 "usedBytes": 313524224,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -2116,6 +2760,10 @@
                 "usedBytes": 275775488,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -2129,6 +2777,10 @@
                 "usedBytes": 238026752,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -2142,6 +2794,10 @@
                 "usedBytes": 200278016,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -2155,6 +2811,10 @@
                 "usedBytes": 162529280,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -2168,6 +2828,10 @@
                 "usedBytes": 124780544,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -2181,6 +2845,10 @@
                 "usedBytes": 87031808,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -2194,6 +2862,10 @@
                 "usedBytes": 49283072,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -2207,6 +2879,10 @@
                 "usedBytes": 11534336,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -2220,6 +2896,10 @@
                 "usedBytes": 477102080,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -2233,6 +2913,10 @@
                 "usedBytes": 439353344,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -2246,6 +2930,10 @@
                 "usedBytes": 401604608,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -2259,6 +2947,10 @@
                 "usedBytes": 465567744,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -2272,6 +2964,10 @@
                 "usedBytes": 427819008,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -2285,6 +2981,10 @@
                 "usedBytes": 390070272,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -2298,6 +2998,10 @@
                 "usedBytes": 352321536,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -2311,6 +3015,10 @@
                 "usedBytes": 314572800,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -2324,6 +3032,10 @@
                 "usedBytes": 276824064,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -2337,6 +3049,10 @@
                 "usedBytes": 239075328,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -2350,6 +3066,10 @@
                 "usedBytes": 201326592,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -2363,6 +3083,10 @@
                 "usedBytes": 163577856,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -2376,6 +3100,10 @@
                 "usedBytes": 125829120,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -2389,6 +3117,10 @@
                 "usedBytes": 88080384,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -2402,6 +3134,10 @@
                 "usedBytes": 50331648,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -2415,6 +3151,10 @@
                 "usedBytes": 12582912,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -2428,6 +3168,10 @@
                 "usedBytes": 478150656,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             },
             {
@@ -2441,6 +3185,10 @@
                 "usedBytes": 440401920,
                 "encryption": null,
                 "privateKey": null,
+                "sending": {
+                    "sentThisHour": 0,
+                    "limitPerHour": 0
+                },
                 "createdAt": "2026-11-14T10:00:00+00:00"
             }
         ]

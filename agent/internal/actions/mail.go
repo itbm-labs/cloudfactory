@@ -582,7 +582,9 @@ func (d *Deps) mailReport(ctx context.Context) *panel.MailReport {
 		return report
 	}
 	report.State = "running"
-	usage, err := d.mailClientFor(info.Password).Usage(ctx)
+	client := d.mailClientFor(info.Password)
+	report.Senders = d.mailSenders(ctx, client)
+	usage, err := client.Usage(ctx)
 	if err != nil {
 		slog.Warn("read the size of the mailboxes", "err", err)
 		return report

@@ -2661,7 +2661,10 @@ connection of these users, thus to each connection that a website opens:
 To change these rules, run the script again with all your options and one of these options:
 
 - `--allow-website-smtp` lets the websites connect to port 25. Without this option, a website
-  must send email through a mail service on port 465 or 587.
+  must send email through a mail service on port 465 or 587. The sending limits of the mail
+  server of the panel do not apply to the mail that a website sends directly to port 25 or
+  through a different mail service. Refer to
+  [architecture.md](architecture.md#sending-limits).
 - `--allow-website-network NETWORK` lets the websites connect to a private address or
   network, for example a database server at `10.0.5.10`.
 

@@ -48,8 +48,8 @@ const (
 	maxAllowedRecipients = 10
 	// maxSenderKey is the largest length of a key of the lookup.
 	maxSenderKey = 255
-	// senderBatch is the largest number of changes in one call. The server accepts 500.
-	senderBatch = 500
+	// lookupBatch is the largest number of changes in one call. The server accepts 500.
+	lookupBatch = 500
 )
 
 // blockSieve is the text of the trusted Sieve script blockScript. The answer of the mail server
@@ -233,39 +233,44 @@ func (c *Client) forgetAddress(ctx context.Context, domainID, address string, ru
 	return c.removeSenderRules(ctx, func(target string) bool { return strings.EqualFold(target, address) })
 }
 
-// senderEntry is an entry of the lookup of the sender rules.
-type senderEntry struct {
+// lookupEntry is an entry of a lookup of the mail server (x:MemoryLookupKeyValue).
+type lookupEntry struct {
 	id, key, value string
 }
 
-// target gives the address of the rule of the entry: an address, or "@" and a domain.
-func (e senderEntry) target() string {
+// target gives the address of the sender rule of the entry: an address, or "@" and a domain.
+func (e lookupEntry) target() string {
 	target, _, _ := strings.Cut(e.key, "|")
 	return target
 }
 
 // senderEntries gives the entries of the lookup of the sender rules.
-func (c *Client) senderEntries(ctx context.Context) ([]senderEntry, error) {
-	ids, err := c.query(ctx, "x:MemoryLookupKeyValue", object{"namespace": senderLookup})
+func (c *Client) senderEntries(ctx context.Context) ([]lookupEntry, error) {
+	return c.lookupEntries(ctx, senderLookup)
+}
+
+// lookupEntries gives the entries of a lookup.
+func (c *Client) lookupEntries(ctx context.Context, namespace string) ([]lookupEntry, error) {
+	ids, err := c.query(ctx, "x:MemoryLookupKeyValue", object{"namespace": namespace})
 	if err != nil {
 		return nil, err
 	}
-	var out []senderEntry
+	var out []lookupEntry
 	for len(ids) > 0 {
-		n := min(len(ids), senderBatch)
+		n := min(len(ids), lookupBatch)
 		list, err := c.get(ctx, "x:MemoryLookupKeyValue", ids[:n], "namespace", "key", "value")
 		if err != nil {
 			return nil, err
 		}
 		for _, o := range list {
 			// The agent does not trust that the filter is an exact comparison.
-			if o["namespace"] != senderLookup {
+			if o["namespace"] != namespace {
 				continue
 			}
 			id, _ := o["id"].(string)
 			key, _ := o["key"].(string)
 			value, _ := o["value"].(string)
-			out = append(out, senderEntry{id: id, key: key, value: value})
+			out = append(out, lookupEntry{id: id, key: key, value: value})
 		}
 		ids = ids[n:]
 	}
@@ -307,7 +312,7 @@ func (c *Client) SetSenderRules(ctx context.Context, domain string, rules []Send
 	if err != nil {
 		return err
 	}
-	changes := senderChanges{update: object{}}
+	changes := lookupChanges{update: object{}}
 	for _, e := range current {
 		if !inDomain(e.target(), domain) {
 			continue
@@ -324,7 +329,7 @@ func (c *Client) SetSenderRules(ctx context.Context, domain string, rules []Send
 	for _, key := range sortedKeys(want) {
 		changes.create = append(changes.create, object{"namespace": senderLookup, "key": key, "value": want[key], "isGlobPattern": false})
 	}
-	return c.applySenderChanges(ctx, changes)
+	return c.applyLookupChanges(ctx, changes)
 }
 
 // removeSenderRules removes the entries of the lookup whose address is one that remove gives.
@@ -333,28 +338,28 @@ func (c *Client) removeSenderRules(ctx context.Context, remove func(target strin
 	if err != nil {
 		return err
 	}
-	changes := senderChanges{update: object{}}
+	changes := lookupChanges{update: object{}}
 	for _, e := range current {
 		if remove(e.target()) {
 			changes.destroy = append(changes.destroy, e.id)
 		}
 	}
-	return c.applySenderChanges(ctx, changes)
+	return c.applyLookupChanges(ctx, changes)
 }
 
-// senderChanges are the changes of the entries of the lookup.
-type senderChanges struct {
+// lookupChanges are the changes of the entries of the lookups.
+type lookupChanges struct {
 	create  []object
 	update  object
 	destroy []string
 }
 
-// applySenderChanges sends the changes in batches, and then makes the server read the lookups
+// applyLookupChanges sends the changes in batches, and then makes the server read the lookups
 // again. The server reads them also with no change: the server uses the entries only after
 // the reload, and an earlier run of the job can stop between the changes and the reload.
-func (c *Client) applySenderChanges(ctx context.Context, ch senderChanges) error {
+func (c *Client) applyLookupChanges(ctx context.Context, ch lookupChanges) error {
 	// The removals come first: an entry with a new value of the same key is not a duplicate.
-	for ids := range slices.Chunk(ch.destroy, senderBatch) {
+	for ids := range slices.Chunk(ch.destroy, lookupBatch) {
 		if err := c.destroy(ctx, "x:MemoryLookupKeyValue", ids...); err != nil {
 			return err
 		}
@@ -364,7 +369,7 @@ func (c *Client) applySenderChanges(ctx context.Context, ch senderChanges) error
 			return err
 		}
 	}
-	for batch := range slices.Chunk(ch.create, senderBatch) {
+	for batch := range slices.Chunk(ch.create, lookupBatch) {
 		if err := c.createAll(ctx, "x:MemoryLookupKeyValue", batch); err != nil {
 			return err
 		}

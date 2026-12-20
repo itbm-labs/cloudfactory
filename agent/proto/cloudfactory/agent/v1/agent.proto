@@ -11,6 +11,7 @@ syntax = "proto3";
 // lowerCamelCase, for example "jobId".
 package cloudfactory.agent.v1;
 
+import "cloudfactory/agent/v1/mail_limits.proto";
 import "cloudfactory/agent/v1/mail_logs.proto";
 import "cloudfactory/agent/v1/mail_policy.proto";
 
@@ -161,6 +162,8 @@ service AgentService {
   rpc SetMailDomain(MailDomainRequest) returns (JobAccepted);
   // Sets the catch-all address and the sender rules of a mail domain.
   rpc SetMailDomainPolicy(SetMailDomainPolicyRequest) returns (JobAccepted);
+  // Sets the sending limits of the signed-in senders of the mail server (mail_limits.proto).
+  rpc SetMailLimits(SetMailLimitsRequest) returns (JobAccepted);
   rpc SetMailNode(SetMailNodeRequest) returns (JobAccepted);
   rpc SetMailServer(SetMailServerRequest) returns (JobAccepted);
   rpc SetMailSettings(SetMailSettingsRequest) returns (JobAccepted);

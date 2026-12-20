@@ -20,6 +20,7 @@ use App\Services\Dns\Proxy;
 use App\Services\Dns\Secondaries;
 use App\Services\Dns\Zones;
 use App\Services\JobOutcome;
+use App\Services\MailLimits;
 use App\Services\Mesh;
 use App\Services\Packs\Packs;
 use App\Services\PanelCertificate;
@@ -178,6 +179,14 @@ class AgentController extends Controller
             'mail.mailboxes' => ['array', 'max:1000000'],
             'mail.mailboxes.*.address' => ['required', 'string', 'max:320'],
             'mail.mailboxes.*.usedBytes' => ['required', 'integer', 'min:0'],
+            // The emails that each signed-in sender sent in the current and the previous UTC
+            // hour. The agent leaves it out while it reads the delivery log after a start.
+            'mail.senders' => ['array', 'max:2000000'],
+            'mail.senders.*.address' => ['required', 'string', 'max:320'],
+            'mail.senders.*.hour' => ['required', 'date'],
+            'mail.senders.*.sent' => ['required', 'integer', 'min:0', 'max:2147483647'],
+            'mail.senders.*.refusedMailbox' => ['required', 'integer', 'min:0', 'max:2147483647'],
+            'mail.senders.*.refusedDomain' => ['required', 'integer', 'min:0', 'max:2147483647'],
             // The tunnel key of the server and the state of its tunnels to other servers. An
             // agent of an earlier release does not send it.
             'mesh' => ['nullable', 'array'],
@@ -356,6 +365,10 @@ class AgentController extends Controller
      * agent reports only the mailboxes of the mail domains on its own server. The report also
      * opens and closes the alerts of the mailboxes that are almost full (FR-603).
      *
+     * The report gives the emails that each mailbox sent, and the panel checks the alerts of the
+     * sending limits, also when the report has no counts. It also sends the sending limits
+     * again when the mail server does not have them, for example after a failed job.
+     *
      * @param  array<string, mixed>  $mail
      */
     private static function recordMail(Server $server, array $mail): void
@@ -366,17 +379,22 @@ class AgentController extends Controller
             $server->update(['mail_status' => 'stopped']);
         }
         $used = collect($mail['mailboxes'] ?? [])->pluck('usedBytes', 'address');
-        if ($used->isEmpty()) {
-            return;
-        }
-        $mailboxes = Mailbox::with('domain')->whereIn('mail_domain_id', $server->mailDomains()->select('id'))->get();
-        foreach ($mailboxes as $mailbox) {
-            $bytes = $used->get($mailbox->address());
-            if ($bytes !== null && (int) $bytes !== $mailbox->used_bytes) {
-                $mailbox->update(['used_bytes' => (int) $bytes]);
+        if ($used->isNotEmpty()) {
+            $mailboxes = Mailbox::with('domain')->whereIn('mail_domain_id', $server->mailDomains()->select('id'))->get();
+            foreach ($mailboxes as $mailbox) {
+                $bytes = $used->get($mailbox->address());
+                if ($bytes !== null && (int) $bytes !== $mailbox->used_bytes) {
+                    $mailbox->update(['used_bytes' => (int) $bytes]);
+                }
             }
+            // FR-603: the warning for a mailbox that is 90% full.
+            app(UsageRecorder::class)->checkMailboxes($server, $mailboxes);
         }
-        // FR-603: the warning for a mailbox that is 90% full.
-        app(UsageRecorder::class)->checkMailboxes($server, $mailboxes);
+        if (isset($mail['senders'])) {
+            MailLimits::record($server, $mail['senders']);
+        }
+        $limits = app(MailLimits::class);
+        $limits->checkAlerts($server);
+        $limits->sync($server);
     }
 }

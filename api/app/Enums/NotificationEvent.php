@@ -151,7 +151,7 @@ enum NotificationEvent: string
             self::AccountRestored => ['account' => 'Acme Ltd', 'provider' => 'Cloudfactory'],
             self::NewDeviceSignIn => ['device' => 'Firefox on Linux', 'ip' => '203.0.113.7', 'time' => '15 Nov 2026 09:41 UTC'],
             self::SupportSignIn => ['reason' => 'The customer asked why the contact form of shop.example.com sends no email.', 'minutes' => '60', 'time' => '15 Nov 2026 10:05 UTC'],
-            self::UsageAlert => ['account' => 'Acme Ltd', 'resource' => 'Disk', 'website' => 'shop.example.com', 'subject' => 'website shop.example.com', 'used' => '9.1 GB', 'limit' => '10 GB', 'percent' => '91', 'level' => 'warning'],
+            self::UsageAlert => ['account' => 'Acme Ltd', 'resource' => 'Disk', 'website' => 'shop.example.com', 'subject' => 'website shop.example.com', 'advice' => self::usageAdvice('disk'), 'used' => '9.1 GB', 'limit' => '10 GB', 'percent' => '91', 'level' => 'warning'],
             self::BandwidthBlocked => ['website' => 'shop.example.com', 'websiteId' => '01jbq3z5k8n6t4w2x9y7r5p3q9', 'month' => 'November 2026', 'used' => '100 GB', 'limit' => '100 GB', 'until' => '1 December 2026'],
             self::BandwidthUnblocked => ['website' => 'shop.example.com', 'websiteId' => '01jbq3z5k8n6t4w2x9y7r5p3q9', 'reason' => 'A new month started.'],
             self::ServerOffline => ['server' => 'web-2', 'lastSeen' => '15 Nov 2026 02:55 UTC'],
@@ -173,6 +173,18 @@ enum NotificationEvent: string
             'upload' => 'You uploaded this certificate to the panel, so the panel cannot renew it. Get a new certificate from your certificate authority. Then open the certificate on the Certificates page of the panel and select "Replace":',
             'acme' => 'The panel renews a certificate with DNS validation when two thirds of its time is gone, but it could not renew this certificate. Make sure that the name servers of the domain are the name servers of the panel. Then open the certificate on the Certificates page of the panel and select "Renew now":',
             default => "The panel renews a certificate 30 days before it expires, but it could not renew this certificate. Make sure that the DNS record of {$domain} points to the server of the website. Then open the domains of the website in the panel and select \"Check DNS\":",
+        };
+    }
+
+    /**
+     * The value {{advice}} of the event usage.alert: what to do for the resource of the alert.
+     * The steps for a sending limit are not the same as the steps for the other limits.
+     */
+    public static function usageAdvice(string $resource): string
+    {
+        return match ($resource) {
+            'sends' => 'At the limit, the mail server refuses more recipients until the next UTC hour starts. Look in the sent mail for messages that you did not send: a stolen password can send spam. If you find such messages, change the password of the mailbox. If you must send more email, ask for a higher plan:',
+            default => 'When it uses all of the limit, changes can fail. A full mailbox refuses new mail. Remove data that you do not need, or ask for a larger limit:',
         };
     }
 
@@ -208,7 +220,7 @@ enum NotificationEvent: string
             self::AccountRestored => "Hello {{name}},\n\nThe suspension of your account {{account}} is lifted. The panel starts your websites again, and turns SFTP access on again.\n\n{{panelUrl}}",
             self::NewDeviceSignIn => "Hello {{name}},\n\nSomeone signed in to your user on {{brand}} from a new device.\n\nDevice: {{device}}\nIP address: {{ip}}\nTime: {{time}}\n\nIf this was you, you need not do anything. If not, change your password now, and turn on the authenticator app:\n{{panelUrl}}/settings",
             self::SupportSignIn => "Hello {{name}},\n\nThe support team of {{brand}} signed in to the panel as you, to help you.\n\nReason: {{reason}}\nTime: {{time}}\n\nThe support session ends after {{minutes}} minutes. The audit log of your account shows each change of the session. A support session cannot change your password, your sign-in settings or your API tokens.\n\nTo end the session now, open the sessions in your settings:\n{{panelUrl}}/settings/sessions",
-            self::UsageAlert => "Hello {{name}},\n\n{{account}} uses {{used}} of {{limit}} ({{percent}}%) of its {{resource}} limit.\nFor: {{subject}}\n\nWhen it uses all of the limit, changes can fail. A full mailbox refuses new mail. Remove data that you do not need, or ask for a larger limit:\n{{panelUrl}}/alerts",
+            self::UsageAlert => "Hello {{name}},\n\n{{account}} uses {{used}} of {{limit}} ({{percent}}%) of its {{resource}} limit.\nFor: {{subject}}\n\n{{advice}}\n{{panelUrl}}/alerts",
             self::BandwidthBlocked => "Hello {{name}},\n\nThe website {{website}} used its bandwidth for {{month}} ({{used}} of {{limit}}).\n\nVisitors now see a page that says that the website is not available. SFTP, the cron jobs, the deploys and the panel continue to operate.\n\nThe block ends on {{until}} (UTC), or when the bandwidth limit of the website becomes larger.\n\nOpen the panel to see the usage of the website:\n{{panelUrl}}/websites/{{websiteId}}/usage",
             self::BandwidthUnblocked => "Hello {{name}},\n\nThe bandwidth block of the website {{website}} ended. {{reason}}\n\nVisitors can open the website again.\n\nOpen the panel to see the usage of the website:\n{{panelUrl}}/websites/{{websiteId}}/usage",
             self::ServerOffline => "Hello {{name}},\n\nThe server {{server}} did not report to the panel since {{lastSeen}}. The panel keeps its jobs until it reports again.\n\nMake sure that the server is on and that the agent service runs:\n{{panelUrl}}/servers",

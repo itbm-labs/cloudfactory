@@ -7,7 +7,9 @@
 //
 // Parse reads one line. A Builder reads the lines in the sequence of their times and gives an
 // Entry for each step of the delivery of a message. Search reads the journal from the newest
-// line to the oldest line and gives the entries that agree with a query.
+// line to the oldest line and gives the entries that agree with a query. A Counter reads the
+// lines in the sequence of their times and counts the mail of each signed-in sender in each
+// UTC hour, for the sending limits.
 //
 // The format of the lines is the text format of the tracer of Stalwart
 // (crates/trc/src/serializers/text.rs). A new release of Stalwart can change the names of the

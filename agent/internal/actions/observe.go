@@ -55,6 +55,9 @@ type observer struct {
 	// since the last report. trafficRead is false until the first read.
 	traffic     map[string]caddy.Traffic
 	trafficRead bool
+	// mail has the counts of the mail that each mailbox sent (mailcounts.go). It has its own
+	// lock.
+	mail mailCounts
 }
 
 // trafficReader is the part of the edge proxy that gives the traffic of each host

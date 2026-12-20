@@ -28,6 +28,7 @@ class MailClusters
     private const SHARED = [
         AgentAction::SetMailDomain,
         AgentAction::SetMailDomainPolicy,
+        AgentAction::SetMailLimits,
         AgentAction::DeleteMailDomain,
         AgentAction::SetMailbox,
         AgentAction::DeleteMailbox,
