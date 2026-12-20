@@ -547,10 +547,11 @@ class DemoSeeder extends Seeder
         $app('node26', 'Node.js 26', 'node', '26', '2029-04-30');
         $app('python3.13', 'Python 3.13', 'python', '3.13', '2029-10-31');
         $app('python3.14', 'Python 3.14', 'python', '3.14', '2030-10-31');
-        // FR-307: an image that an administrator added. It has a tag only, and no signature. The
-        // last check of its registry failed, so the panel does not know if it is up to date.
+        // FR-307: an image that an administrator added. It has no signature. The last check of
+        // its registry failed, so the panel does not know if it is up to date.
         $this->images['node'] = Image::create([
             'name' => 'Node.js app', 'family' => 'custom', 'reference' => 'registry.example/acme/storefront', 'tag' => 'stable', 'policy' => 'manual',
+            'digest' => 'sha256:'.hash('sha256', 'registry.example/acme/storefront:stable'),
             'custom' => true, 'signature_verified' => false, 'container_port' => 3000, 'command' => ['node', 'server.js'], 'checked_at' => now()->subMinutes(20),
             'check_error' => 'The registry registry.example refused the request: 401 Unauthorized.',
         ]);

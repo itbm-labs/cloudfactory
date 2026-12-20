@@ -792,6 +792,28 @@ worker also have files.
 - When a scan finds malware, the users of the customer and the administrators get the email
   `malware.found`.
 
+## Vulnerability scan of images
+
+The agent can scan an image that a website runs for known vulnerabilities with Grype: a
+custom image, a container image of a customer, or an image that a deploy built. The panel
+starts the scans on a schedule, and the user can start a scan at once. Refer to
+[image-scans.md](image-scans.md).
+
+- The service user `cf-vulnscan` keeps the vulnerability database of the server in
+  `/var/lib/cf-vulnscan/db`. Its home directory has the mode `0711`, and the database
+  directory has the mode `0755`. Thus each website user can read the database, and only
+  `cf-vulnscan` can change it. The root helper (`vulnscan.prepare`) does not follow a
+  symbolic link there.
+- The unit `cf-vulnscan-update.container` of `cf-vulnscan` runs `grype db update` one time,
+  and then stops. The agent starts it before a scan, at most one time in 12 hours.
+- The website user writes the image to an OCI archive in `~/.cf-vulnscan`, and scans the
+  archive in a gVisor container with no network. The database is read-only. The job has the
+  key `image-scan`, so the agent does the image scans of a server one at a time.
+- The image `vulnscan` has Grype from Alpine Linux and the output template of the agent. The
+  agent reads one JSON object on each line, and the result has at most 500 vulnerabilities.
+- The panel keeps the last result of each version of an image in the table `image_scans`. The
+  command `cloudfactory:image-scans` runs each 10 minutes.
+
 ## SFTP for the websites
 
 One SFTP container, `cf-sftp`, on each server serves all websites. It listens on port 2200 (the
@@ -957,6 +979,7 @@ job only for a domain of that customer.
 | Catch-all addresses and sender rules | `catch_all` of `mail_domains` and the table `mail_sender_rules` in the panel, and the data store of the mail server | The panel is the source. Refer to [Catch-all address and sender rules](#catch-all-address-and-sender-rules). |
 | Spam filter and outbound relay | `mail_settings` of the server in the panel, and the data store of the mail server | An administrator sets them (`PUT /v1/servers/{id}/mail/settings`, or `cf servers mail-settings SERVER`). The panel keeps the password of the relay encrypted, and adds it to the `SetMailSettings` job each time that it sends the job. |
 | Virus scan of incoming mail | `virusScan` in `mail_settings` of the server in the panel, the file `/etc/cloudfactory/mail/virus-scan`, and the milter of the mail server | An administrator turns it on with the other mail settings. The file tells the agent that the virus scan is on. Refer to [Virus scan of incoming mail](#virus-scan-of-incoming-mail). |
+| Sending limits | The plans of the customers, `sendsPerHour` in `mail_settings` of the server, and the lookups and the rate limits of the mail server | The panel is the source. Refer to [Sending limits](#sending-limits). |
 
 The first start of the mail server is in the recovery mode of Stalwart, which has only the
 management API. The agent sets the listeners, the host name and the certificate, and then
@@ -1171,6 +1194,200 @@ The state:
 A mail cluster has no virus scan. The members have one data store, so one milter applies to
 each member. Each member then needs its own scanner. The panel refuses the mail settings of a
 member of a cluster, and a server with a mail server cannot join a cluster.
+
+### Sending limits
+
+The sending limits stop a mailbox, a mail domain or a server that sends too much mail, for
+example a mailbox with a stolen password. A limit is a number of emails in one UTC clock hour.
+Each recipient counts as one email: a message to 3 recipients counts as 3 emails. 0 is no
+limit, and each limit is 0 by default.
+
+| Limit | Where it comes from | What it counts |
+| ----- | ------------------- | -------------- |
+| Each mailbox | The plan feature `mail_sends_per_hour` | The emails of one mailbox. |
+| Each mail domain | The plan feature `mail_domain_sends_per_hour` | The emails of all the mailboxes of the domain together. |
+| The server | `sendsPerHour` in the mail settings of the server: the field **Emails each hour from this server** on the Servers page, `cf servers mail-settings SERVER --sends-per-hour N`, or `PUT /v1/servers/{id}/mail/settings` | The emails of all the mailboxes of the server together. |
+
+The limits of a customer are the smallest limits above 0 of its plan and of the plans of the
+resellers above it ([plans.md](plans.md#features)).
+
+The mail server applies the limits in this way:
+
+- The limits apply only to a sender that signed in: a mail program on port 465 or 587, and the
+  webmail, which sends through JMAP. They do not apply to the mail from the internet, also when
+  a forwarder sends it to a different mail server.
+- The mail server checks the limits at each `RCPT TO`. Over a limit, it refuses the recipient
+  with `452 4.4.5`. This is a temporary error, so the mail program can send again later. The
+  other recipients of the message get it.
+- The mail server counts in fixed windows of one UTC clock hour. Thus a sender can send up to
+  two times the limit around the start of an hour: the limit at the end of one hour, and the
+  limit again at the start of the next hour.
+- The mail server counts each recipient that it accepts at `RCPT TO`, also when the client
+  sends no message after it (no `DATA`). Thus the mail server can refuse before the count in
+  the panel gets to the limit.
+- The webmail can show a message as sent when the limits refused all its recipients. A test
+  with Stalwart 1.1.1 showed that the answer to the JMAP submission is "created". The delivery
+  log shows the refusal.
+
+The order of the limits:
+
+- Each limit is a rate limit of the mail server (`x:MtaInboundThrottle`). The mail server
+  checks the rate limits in the order in which it made them, and stops at the first rate limit
+  that refuses. Each rate limit that it checked before that one also counts the refused
+  recipient.
+- Thus the agent keeps this order: the limits of the mailboxes, then the limits of the
+  domains, then the limit of the server. A mailbox that continues to send after its limit does
+  not use the limit of its domain or of the server.
+- A recipient that the limit of the domain or of the server refuses still counts against the
+  limit of the mailbox. A recipient that the limit of the server refuses still counts against
+  the limit of the domain.
+- When the agent adds a rate limit, it also removes the rate limits that must come after it,
+  and makes them again in the correct order. The mail server keeps the counter of a rate limit
+  with the values of its key and its rate, not with the rate limit. Thus the counters do not
+  go back to 0. The agent never changes a rate limit: it removes it and makes a new one.
+
+The limits get to the mail server in this way:
+
+- All the mailboxes of a mail domain belong to one customer, so they have the same limit. The
+  panel sends the limits of each mail domain, not of each mailbox. Thus a new mailbox needs no
+  job.
+- The agent keeps the limits in two lookups of the mail server (`x:MemoryLookupKeyValue`):
+  `cf-send-mailbox` and `cf-send-domain`. The key of an entry is `@` and the domain, for
+  example `@acme.example.com`. The value is the limit. The agent makes one rate limit for each
+  different value in each lookup, and one rate limit for the server. The agent accepts at most
+  100 different values in each lookup. The descriptions of these rate limits start with
+  `cf-send-` (`agent/internal/stalwart/limits.go`).
+- The panel sends all the limits of a mail server in one job, `SetMailLimits`, with the step
+  "Set sending limits". Each job has all the limits, so the job can run again. The agent always
+  loads the settings and the lookups again. Thus a job after a failed job repairs the mail
+  server. The agent removes the entries of a mail domain when it removes the domain.
+- The panel keeps the state of the limits of the mail server in `mail_limits_hash` of the
+  server, or of the mail cluster for a member of a cluster. Null is the state of a mail server
+  to which the panel did not apply limits. This state is the same as no limits. A hash is the
+  state of the limits of the last job that succeeded. An empty text is the state after a failed
+  `SetMailLimits` job or a failed removal of a mail domain: the agent can have applied a part of
+  the change, so the panel does not know the limits of the mail server.
+- The panel sends a job only when the limits are not the limits of the state, and only one job
+  at a time for a mail server. Thus a mail server that never had limits gets no job. After a
+  failed job, the panel sends the limits again, also when they are the limits from before the
+  failed job.
+- A new mail server has no rate limits. Thus, when the first `SetMailServer` job of a single
+  server succeeds, the panel sets the state to null. A mail server that the panel sets up again
+  (for example to repair it) keeps the limits that it had. Then the panel sets the state to the
+  empty text and sends the limits once. A member of a mail cluster keeps the state of the
+  cluster, because the limits are in the data store that all the members share.
+- The panel compares the limits after each change that can change them: the plan of a
+  customer, the limits of a plan, the mail settings of the server, a new mail domain, a removal
+  of a mail domain (also a failed removal), a new mail server, and the end of a `SetMailLimits`
+  job. It also compares them at each report of the agent, so it repairs the mail server after a
+  failed job (`App\Services\MailLimits::sync`).
+- After a failed job, the panel waits 15 minutes before it sends the same limits again. The
+  time doubles after each failed job, to 1 day at most. When the limits change, the panel sends
+  them at once.
+- The agent accepts at most 100 different limits of the mailboxes and 100 different limits of
+  the domains on one mail server or mail cluster. When the plans give more different values,
+  the panel keeps the smallest value and the 99 values that the most domains use. Of two values
+  that the same number of domains use, the panel keeps the smaller value. The panel changes
+  each other value to the largest kept value below it. Thus a limit never becomes larger. The
+  API, the Email page and the alerts use the limit of the plan. Thus the mail server can refuse
+  a recipient before the count gets to the limit of the plan.
+- The agent accepts the limits of at most 20,000 mail domains on one mail server or mail
+  cluster. The panel sends a job with more domains, and the agent refuses it. The job fails,
+  and the administrators get the email of a failed job (`job.failed`). The panel sends the job
+  again after the wait of a failed job, and the mail server keeps the limits that it had before.
+- A change of only the limit of the server sends no `SetMailSettings` job. The answer of the
+  API is 200 with `job` null. The panel accepts this change also while a change of the mail
+  server is in progress. When a `SetMailSettings` job fails, the limit of the server keeps its
+  new value.
+
+Where the mail server keeps the counters:
+
+- On a single server, the counters are in the memory of the mail server. A restart of the mail
+  server sets them to 0.
+- In a mail cluster, the counters are in the cluster store (`cf-mail-keep`), which all the
+  members share. Thus each limit is for all the members of the cluster together. The limits are
+  in the shared data store, so one member applies the job for the cluster. A member of a
+  cluster has no mail settings, so a cluster has no limit of the server. Nobody has tested the
+  limits on a real cluster yet.
+
+The counts:
+
+- The agent reads the log of the mail server from the journal, as for the
+  [delivery log](#delivery-log). It counts the emails of each signed-in sender in the current
+  and in the previous UTC hour. The status report of the agent has these totals
+  (`mail.senders`).
+- An email is a recipient that the mail server accepted for a message that it put in its
+  queue. The agent counts the `RCPT TO` lines of the message, not the recipients of the queue
+  entry, because the queue entry has the destinations of the aliases.
+- The webmail sends through JMAP on the mail host name. These lines have no SMTP session. The
+  agent counts them by the sender of the message. The mail server lets a user send only from an
+  address of the signed-in account.
+- The lines of two messages from the webmail at the same time can mix. A message from the
+  webmail is open from its `MAIL FROM` line until its queue line, for at most 30 seconds. When
+  a second message from the webmail starts while a message is open, the agent does not know
+  which message a line is of. Until no message is open, the agent uses a safe rule. The count
+  of a message is the number of recipients of its queue line, and a refusal at `RCPT TO` counts
+  for no mailbox. The agent also uses this rule for a message in the first 30 seconds of the
+  lines that it reads, because a message can be open before the first line.
+- For the same time, the delivery log also uses a safe rule. The queue entry has the
+  recipients of its own line, as for a message whose start the agent did not see. A refusal at
+  `RCPT TO` has no sender. Thus the owner of the sender sees the refusal only when the refused
+  recipient is in its own domains.
+- The panel keeps only the counts of the addresses of the mailboxes. Thus a message from the
+  webmail with the address of an alias as the sender is not counted. The limits of the mail
+  server still apply to it.
+- The agent also counts the recipients that a sending limit refused. It counts the refusals of
+  the limit of the mailbox and the refusals of the limit of the domain separately. It does not
+  count the refusals of the limit of the server or of the default rate limits of the mail
+  server. The limit of the server is a limit of the administrator, not of the customer.
+- After a start, the agent reads the log from the start of the previous UTC hour. The report
+  has no counts until the agent has read the log up to the time of a report. Thus the counts
+  can be late after a start of the agent.
+- The panel keeps the counts of the mailboxes of the mail domains of the server, or of all the
+  members of its mail cluster, for the current and the previous hour. It keeps the larger value
+  of each hour. In a mail cluster, the count of a mailbox is the sum of all the members. The
+  count of a mail domain is the sum of its mailboxes that exist now. Thus the panel does not add
+  the emails of a removed mailbox to its domain, but the mail server still counts them. The
+  panel removes the counts after 2 days.
+- The Email page shows "N of M emails this hour" for each mailbox and each mail domain with a
+  limit. At 80% of the limit, the text has the colour of a warning. The API gives the field
+  `sending` with each mailbox and each mail domain. The count comes from the reports, so it can
+  be some minutes old.
+- The delivery log shows each refusal of a rate limit as one `refused` entry, with the refused
+  recipient. The detail tells which limit, for example "Sending limit of the mailbox: 200
+  emails each hour". For a different rate limit, the detail gives the number and the period of
+  the rate limit, for example "Rate limit: 5 each second".
+
+The alerts:
+
+- At 80% of the limit of a mailbox or a mail domain in the current or in the previous UTC hour,
+  the panel opens a usage alert with the resource `sends`. At 100%, or when the limit of the
+  alert refused a recipient in the current hour, the alert becomes critical. The limit of a
+  mailbox alert is the limit of the mailbox, and the limit of a domain alert is the limit of the
+  domain. These values are fixed: the thresholds of the usage alerts do not change them.
+- A refusal of the limit of a mailbox does not open or change the alert of its domain. A
+  refusal of the limit of the server opens no alert, because the customer cannot change that
+  limit.
+- The alert closes when the two hours are below 80% and the limit of the alert refused no
+  recipient in them. It also closes when its mailbox or its domain is removed, or when its
+  limit is 0. While the alert is open, it shows the larger value of the two hours.
+- The report of a server checks only the mail domains of that server and their mailboxes. Thus
+  each alert has one server, also in a mail cluster.
+- The users get the usage alert email of a mailbox only when the domain of the mailbox has no
+  open sending alert. The email of the domain alert is for all its mailboxes. Thus one problem
+  gives one email. This also helps to keep the emails below the limit of the panel: 20 emails
+  of one event to one user in one hour.
+- The email of a sending alert tells the users to look in the sent mail for messages that they
+  did not send, because a stolen password can send spam. It also tells them to ask for a higher
+  plan when they must send more email. The email of a different usage alert has its own advice
+  (the value `{{advice}}` of `usage.alert`).
+- The link of a domain alert on the **Usage alerts** page opens the mailboxes of the domain on
+  the Email page.
+
+The limits apply only to the mail that goes through the mail server of the panel. A website
+that sends mail directly to port 25 of other servers (the option `--allow-website-smtp` of the
+installation script), or through an external SMTP server, for example on port 587, has no
+limit. The panel does not count this mail.
 
 ### Catch-all address and sender rules
 
@@ -1512,12 +1729,17 @@ The search operates in these steps:
    for example a refusal of the spam filter.
 4. The entry of the queue has the addresses that the client sent in `RCPT TO`. The mail server
    changes an alias or a forwarder to its destinations, and the worker keeps the addresses of
-   `RCPT TO` for each queue ID.
+   `RCPT TO` for each queue ID. When two messages from the webmail mix their lines, the entry
+   of the queue has the recipients of its own line (refer to
+   [Sending limits](#sending-limits)).
 5. A permanent error of a different mail server (SMTP code 500 or more) gives no `deferred`
    entry, because `delivery.dsn-perm-fail` follows for each recipient.
 6. The worker applies the filters: the domains, the address, the status, the words and the
    times. A search reads at most 20 parts in 30 seconds. When it stops before the start of the
    journal, it gives a cursor and `readBackTo`, the time back to which it read.
+7. One line of the log can give two entries with the same cursor. The worker and the panel
+   put all the entries of one line on the same page. Thus a page can have one entry more than
+   the limit.
 
 One mail server has the mail of many customers. The panel always sends the domains of the
 search, and the agent shows only this part of each entry:
@@ -2399,11 +2621,13 @@ the copy never connects to the live database.
 When the copy runs, the panel sends the job `StageWordPress`:
 
 1. **Replace the site address.** The agent reads the options `home` and `siteurl` in the
-   database copy. For each host of the live site, it runs
+   database copy. For each host of the live site, the longest host first, it runs
    `wp search-replace //<live host> //<copy host>` on all the tables with the table prefix,
    apart from the column `guid`. It does this again with `\/\/`, for the addresses in JSON.
-   When `wp-config.php` sets `WP_HOME` or `WP_SITEURL` to the live address, the agent
-   changes the constant.
+   WP-CLI does this plain replace in SQL, so it is fast. It does not see where a host ends:
+   the replace of `acme.example` also changes `acme.example.net`. When `wp-config.php` sets
+   `WP_HOME` or `WP_SITEURL` to a live address, the agent changes the constant. The agent
+   does not change the domains of a multisite network.
 2. **Hide from search engines.** `wp option update blog_public 0`. The agent also sets the
    constant `WP_ENVIRONMENT_TYPE` to `staging`, so that plugins can see that the site is a
    copy.
@@ -2413,6 +2637,81 @@ The copy has its own record of the site, with the status `copying` until the job
 complete. The automatic updates of the copy are off. When `StageWordPress` fails, the copy
 still uses its database copy: the **WordPress** tab shows the error, and the owner can use
 WP-CLI.
+
+A clone of a website (`WebsiteCopy`, refer to [clones.md](clones.md)) gets the same two jobs.
+The job `StageWordPress` of a clone has the field `clone`: the agent does not do the step
+**Hide from search engines**, because a clone is a live site. For a clone, the agent runs one
+`wp search-replace --regex` for all the hosts in place of the plain replace. The host must end
+where the name ends, so the replace of `acme.example` does not change `acme.example.net` or
+`acme.example.org`, also when the clone is `acme.example.org`. The replace is the same when
+the job runs again. WP-CLI does this replace in PHP, row by row, so it can take more than an
+hour for a large database: the command has a limit of 150 minutes, and the job is long. A
+staging copy gets the same replace only when its address starts with a live host. An older agent ignores the
+field, so the panel clones a WordPress site only when the agent reports the function
+`wordpress-clone`. The clone keeps the automatic updates of its source.
+
+`WebsiteCopy` gives a staging copy and a clone the plan and the limits that the user can give.
+Only an administrator, or the reseller of the customer, gives a plan that is not the plan of
+the customer, and only an administrator gives limits. Else the copy gets the plan of the
+customer with its limits, as a new website does.
+
+Until its job `CreateWebsite` succeeds, a staging copy or a clone cannot be made again: that
+job has the passwords of the database copies, which the panel does not keep. The column
+`copy_pending` of the website keeps this state, because the jobs of a server go with the
+server. The field `copyFailed` of the website tells the web panel. After that job, the copy
+is a usual website. While that job runs, the panel does not delete the source (also with a
+stack prune), move it or transfer it. The copy and its job are made in one transaction, which
+first locks the customer of the source (`WebsiteTransfer::lockCustomerOf`).
+
+`WebsiteCopy::check` refuses a copy of a source that is not ready: a source that starts, a
+copy that the panel has not made, a WordPress site with a job, a restore from a backup, a
+preview, or a source that the panel removes. For a user who is not an administrator, it also refuses a copy with a
+different plan that cannot use the server of the source, and a source whose files use more
+disk than the plan of the copy gives. While the copy job runs, the WordPress tools, WP-CLI
+and the restore from a backup refuse a new job of the source, and the automatic updates of
+the source wait.
+
+### Publish a staging copy
+
+The job `PublishStagingCopy` publishes the WordPress site of a staging copy to its live site
+(`WordPressPublish`, refer to [wordpress.md](wordpress.md#publish-a-staging-copy)). The job
+is a job of the live site, with a restore point of the live site, as for an update. The
+agent:
+
+- Reads the copy as the website user of the copy, and writes the files as the website user
+  of the live site. The files and the dump of the copy go to `~/.cf-wordpress-publish` of the
+  live website user. The website and SFTP cannot read this directory.
+- Excludes `wp-config.php`, `.maintenance` and the directories of the uploads and the caches
+  from the files of the copy. `wp-config.php` of the live site stays.
+- Loads the dump of the copy as a temporary user with access to the live database only.
+- Replaces the hosts of the copy (the addresses from the panel, and the options `home` and
+  `siteurl` of the copy) with the host of the option `home` of the live site. The replace is
+  plain, as for the staging copy, so the publish gives back the addresses that
+  `StageWordPress` changed.
+- Flushes the object cache before it sets `blog_public` of the live site. The import and the
+  replace change the database only, and `wp option update` writes nothing when the value in
+  the cache is the same.
+- Keeps the object cache of the live site (`keepObjectCacheConfig`), and writes the must-use
+  plugin of the page cache of the live site again, because it has the purge token of the live
+  site.
+
+When the agent stops during the job, the job runs again from its first step. Before step 4
+changes the live site, the agent writes the ID of the job in the directory of the publish.
+When the job runs again and finds its ID, the agent first puts back the restore point of the
+first try, before it checks the copy. Thus the new restore point is never a restore point of a
+half-published site. When the put-back fails, or when a step before step 4 fails after the
+put-back, the agent error contains "an earlier try of the publish changed the live site". Then
+`WordPressPublish::changedLive` treats the job as a failure after step 3: the panel records the
+restore point and purges the page cache.
+
+The panel refuses a publish while a WordPress job, a copy, a restore from a backup or a
+removal of the copy or of the live site runs. While the job runs, `WordPressPublish::running`
+makes the WordPress tools, WP-CLI, the restore from a backup, the move, the transfer, the
+removal and a stack prune refuse the two websites, and the automatic checks and updates skip
+them. The panel takes the restore point from the result: the restore point has
+`publishedFrom`. After a publish that changed the live site and failed, `WebsiteCache` purges
+the page cache too. The panel publishes only when the agent reports the function
+`wordpress-publish`.
 
 ### WordPress tools
 
@@ -3189,7 +3488,8 @@ the two servers at the same time.
   website moves. At the end of the move, the panel sends the current state of the block to the
   new server (refer to [plans.md](plans.md#bandwidth-block)).
 - The panel does not start a move while a job of the website or of its staging copy is not
-  complete, or while an import of the customer runs on the old server.
+  complete, while the job that makes a clone of the website is not complete, or while an
+  import of the customer runs on the old server.
 - The backups of the files from before the move are in the repository of the old server. The
   panel can restore only a database from them. The weekly job of the old server removes them
   after the time for the backups of a deleted website (`forget_moved_website_ids` of

@@ -40,6 +40,7 @@
                 "healthError": null,
                 "durationSeconds": 58,
                 "imageId": null,
+                "imageScan": null,
                 "error": null,
                 "jobId": null,
                 "createdAt": "2026-11-14T08:00:00+00:00"
@@ -56,11 +57,13 @@
                 "healthError": null,
                 "durationSeconds": 62,
                 "imageId": null,
+                "imageScan": null,
                 "error": null,
                 "jobId": null,
                 "createdAt": "2026-11-14T05:00:00+00:00"
             }
         ],
-        "canBuildImage": false
+        "canBuildImage": false,
+        "imageScansEnabled": true
     }
 }

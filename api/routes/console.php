@@ -27,6 +27,9 @@ Schedule::command('cloudfactory:check-branches')->everyMinute()->withoutOverlapp
 // Batch 1, finding 2: servers that do not report, and jobs with no result.
 Schedule::command('cloudfactory:check-jobs')->everyMinute()->withoutOverlapping();
 
+// Servers at cloud providers: the state of each new server until it joins (docs/plugins.md#server-providers).
+Schedule::command('cloudfactory:check-provider-servers')->everyMinute()->withoutOverlapping()->runInBackground();
+
 // The database tool: remove the temporary database users of Adminer that expired.
 Schedule::command('cloudfactory:expire-adminer-logins')->everyMinute()->withoutOverlapping();
 
@@ -38,6 +41,9 @@ Schedule::command('cloudfactory:prune-plugin-deliveries')->daily()->withoutOverl
 
 // The weekly malware scan of each website, in the hour of the week of the website.
 Schedule::command('cloudfactory:malware-scans')->hourly()->withoutOverlapping();
+
+// The vulnerability scans of the images that the websites run (docs/image-scans.md).
+Schedule::command('cloudfactory:image-scans')->everyTenMinutes()->withoutOverlapping();
 
 // Email notifications: the TLS certificates that expire soon. One email for each certificate.
 Schedule::command('cloudfactory:check-certificates')->dailyAt('08:00')->withoutOverlapping();

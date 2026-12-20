@@ -1,0 +1,115 @@
+{
+    "request": "GET /image-scans/01m7cqzs80yy2xqy0000000002",
+    "status": 200,
+    "body": {
+        "id": "01m7cqzs80yy2xqy0000000002",
+        "state": "done",
+        "counts": {
+            "critical": 1,
+            "high": 1,
+            "medium": 2,
+            "low": 2,
+            "negligible": 1,
+            "unknown": 0
+        },
+        "total": 7,
+        "fixable": 5,
+        "exploited": 0,
+        "scannedAt": "2026-11-09T03:12:00+00:00",
+        "startedAt": "2026-11-09T03:08:00+00:00",
+        "trigger": "manual",
+        "digest": "sha256:3827fb852869d5340bd41696353be298267acd32f6794f976650985a6ec58dfb",
+        "distro": "debian 12.8",
+        "scanner": "grype 0.104.1",
+        "databaseBuiltAt": "2026-11-13T06:00:00+00:00",
+        "findings": [
+            {
+                "id": "CVE-2024-45491",
+                "severity": "critical",
+                "package": "libexpat1",
+                "version": "2.5.0-1",
+                "type": "deb",
+                "fixedIn": "2.5.0-1+deb12u1",
+                "path": "/var/lib/dpkg/status",
+                "exploited": false,
+                "url": "https://nvd.nist.gov/vuln/detail/CVE-2024-45491",
+                "title": "An integer overflow in the XML parser Expat on 32-bit platforms."
+            },
+            {
+                "id": "CVE-2024-37890",
+                "severity": "high",
+                "package": "ws",
+                "version": "8.16.0",
+                "type": "npm",
+                "fixedIn": "8.17.1",
+                "path": "/srv/app/node_modules/ws/package.json",
+                "exploited": false,
+                "url": "https://nvd.nist.gov/vuln/detail/CVE-2024-37890",
+                "title": "A request with many HTTP headers can crash a ws server."
+            },
+            {
+                "id": "CVE-2024-28182",
+                "severity": "medium",
+                "package": "libnghttp2-14",
+                "version": "1.52.0-1",
+                "type": "deb",
+                "fixedIn": "1.52.0-1+deb12u2",
+                "path": "/var/lib/dpkg/status",
+                "exploited": false,
+                "url": "https://nvd.nist.gov/vuln/detail/CVE-2024-28182",
+                "title": "Too many CONTINUATION frames make nghttp2 use much CPU."
+            },
+            {
+                "id": "CVE-2024-43796",
+                "severity": "medium",
+                "package": "express",
+                "version": "4.19.2",
+                "type": "npm",
+                "fixedIn": "4.20.0",
+                "path": "/srv/app/node_modules/express/package.json",
+                "exploited": false,
+                "url": "https://nvd.nist.gov/vuln/detail/CVE-2024-43796",
+                "title": "A cross-site scripting risk in res.redirect() of Express."
+            },
+            {
+                "id": "CVE-2024-4741",
+                "severity": "low",
+                "package": "libssl3",
+                "version": "3.0.11-1~deb12u2",
+                "type": "deb",
+                "fixedIn": "3.0.14-1~deb12u1",
+                "path": "/var/lib/dpkg/status",
+                "exploited": false,
+                "url": "https://nvd.nist.gov/vuln/detail/CVE-2024-4741",
+                "title": "A use after free in SSL_free_buffers of OpenSSL."
+            },
+            {
+                "id": "CVE-2022-0563",
+                "severity": "low",
+                "package": "util-linux",
+                "version": "2.38.1-5+b1",
+                "type": "deb",
+                "fixedIn": null,
+                "path": "/var/lib/dpkg/status",
+                "exploited": false,
+                "url": "https://nvd.nist.gov/vuln/detail/CVE-2022-0563",
+                "title": "The commands chfn and chsh can show a part of a file of root."
+            },
+            {
+                "id": "CVE-2011-3374",
+                "severity": "negligible",
+                "package": "apt",
+                "version": "2.6.1",
+                "type": "deb",
+                "fixedIn": null,
+                "path": "/var/lib/dpkg/status",
+                "exploited": false,
+                "url": "https://nvd.nist.gov/vuln/detail/CVE-2011-3374",
+                "title": "apt-key does not check the keys that it downloads correctly."
+            }
+        ],
+        "truncated": false,
+        "error": null,
+        "jobId": null
+    }
+}

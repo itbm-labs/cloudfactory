@@ -91,6 +91,16 @@ class Plugin extends Model
         return $this->spec()['dnsProviders'] ?? [];
     }
 
+    /**
+     * The cloud providers of new servers that the plugin offers (contract cf-server-provider/1).
+     *
+     * @return list<array{id: string, name: string, path: string, credentials: list<array{id: string, label: string, secret: bool, optional: bool, hint: string}>}>
+     */
+    public function serverProviders(): array
+    {
+        return $this->spec()['serverProviders'] ?? [];
+    }
+
     /** The full address of a path of the manifest. */
     public function urlOf(string $path): string
     {

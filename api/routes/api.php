@@ -71,10 +71,12 @@ use App\Http\Controllers\Api\TrustedKeyController;
 use App\Http\Controllers\Api\UptimeController;
 use App\Http\Controllers\Api\UsageController;
 use App\Http\Controllers\Api\UserController;
+use App\Http\Controllers\Api\WebsiteCloneController;
 use App\Http\Controllers\Api\WebsiteCommandController;
 use App\Http\Controllers\Api\WebsiteController;
 use App\Http\Controllers\Api\WebsiteTransferController;
 use App\Http\Controllers\Api\WordPressController;
+use App\Http\Controllers\Api\WordPressPublishController;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -157,6 +159,7 @@ Route::prefix('v1')->group(function () {
             Route::delete('websites/{id}', [WebsiteController::class, 'destroy']);
             Route::post('websites/{id}/power', [WebsiteController::class, 'power']);
             Route::post('websites/{id}/retry', [WebsiteController::class, 'retry']);
+            Route::post('websites/{id}/clone', [WebsiteCloneController::class, 'store']);
             Route::post('websites/{id}/staging', [WebsiteController::class, 'staging']);
             Route::post('websites/{id}/move', [WebsiteController::class, 'move']);
             // A transfer to a different customer. "Move" is a move to a different server.
@@ -219,6 +222,8 @@ Route::prefix('v1')->group(function () {
             Route::post('websites/{websiteId}/wordpress/check', [WordPressController::class, 'check'])->middleware('throttle:30,1,post-websites-x-wordpress-check');
             Route::post('websites/{websiteId}/wordpress/updates', [WordPressController::class, 'updates'])->middleware('throttle:30,1,post-websites-x-wordpress-updates');
             Route::post('websites/{websiteId}/wordpress/restore', [WordPressController::class, 'restore'])->middleware('throttle:10,1,post-websites-x-wordpress-restore');
+            // FR-205: the publish of a staging copy to its live site, with a restore point of the live site.
+            Route::post('websites/{websiteId}/wordpress/publish', [WordPressPublishController::class, 'store'])->middleware('throttle:10,1,post-websites-x-wordpress-publish');
             Route::post('websites/{websiteId}/wordpress/cli', [WordPressController::class, 'cli'])->middleware('throttle:30,1,post-websites-x-wordpress-cli');
             Route::get('websites/{websiteId}/wordpress/commands', [WordPressController::class, 'commands']);
             // Uptime checks: the panel requests an address of a website on a schedule, and sends

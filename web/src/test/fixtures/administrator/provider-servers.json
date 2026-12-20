@@ -1,0 +1,93 @@
+{
+    "request": "GET /provider-servers",
+    "status": 200,
+    "body": {
+        "data": [
+            {
+                "id": "01m7cqzs80zx4ntg0000000001",
+                "name": "web-4",
+                "accountId": "01m7cqzs80xfg1fy0000000001",
+                "accountName": "Hetzner production",
+                "provider": "hetzner",
+                "providerName": "Hetzner",
+                "available": true,
+                "location": "nbg1",
+                "locationName": "Nuremberg",
+                "serverType": "cx32",
+                "serverTypeName": "CX32",
+                "cpus": 4,
+                "memoryBytes": 8589934592,
+                "diskBytes": 85899345920,
+                "architecture": "x86-64",
+                "price": {
+                    "monthly": 6.8,
+                    "hourly": 0.0109,
+                    "currency": "EUR"
+                },
+                "image": "debian-13",
+                "imageName": "Debian 13",
+                "roles": [
+                    "web"
+                ],
+                "serverGroupId": "01m7cqzs804h205p0000000001",
+                "state": "joining",
+                "providerId": "61822743",
+                "providerState": "running",
+                "addresses": [
+                    "203.0.113.44",
+                    "2001:db8:44::1"
+                ],
+                "consoleUrl": "https://console.hetzner.com/projects/1234567/servers/61822743/overview",
+                "error": null,
+                "serverId": null,
+                "expiresAt": "2026-11-14T10:53:00+00:00",
+                "checkedAt": "2026-11-14T09:59:20+00:00",
+                "joinedAt": null,
+                "createdAt": "2026-11-14T09:53:00+00:00"
+            },
+            {
+                "id": "01m7cqzs80zx4ntg0000000002",
+                "name": "web-5",
+                "accountId": "01m7cqzs80xfg1fy0000000001",
+                "accountName": "Hetzner production",
+                "provider": "hetzner",
+                "providerName": "Hetzner",
+                "available": true,
+                "location": "fsn1",
+                "locationName": "Falkenstein",
+                "serverType": "cax21",
+                "serverTypeName": "CAX21",
+                "cpus": 4,
+                "memoryBytes": 8589934592,
+                "diskBytes": 85899345920,
+                "architecture": "arm64",
+                "price": {
+                    "monthly": 6.49,
+                    "hourly": 0.0104,
+                    "currency": "EUR"
+                },
+                "image": "ubuntu-26.04",
+                "imageName": "Ubuntu 26.04 LTS",
+                "roles": [
+                    "web",
+                    "database"
+                ],
+                "serverGroupId": null,
+                "state": "failed",
+                "providerId": "61822519",
+                "providerState": "running",
+                "addresses": [
+                    "203.0.113.45",
+                    "2001:db8:45::1"
+                ],
+                "consoleUrl": "https://console.hetzner.com/projects/1234567/servers/61822519/overview",
+                "error": "The server did not join the panel in 60 minutes. Open the console of Hetzner, and read /var/log/cloud-init-output.log on the server. Then delete the server.",
+                "serverId": null,
+                "expiresAt": "2026-11-14T09:25:00+00:00",
+                "checkedAt": "2026-11-14T09:25:00+00:00",
+                "joinedAt": null,
+                "createdAt": "2026-11-14T08:25:00+00:00"
+            }
+        ]
+    }
+}

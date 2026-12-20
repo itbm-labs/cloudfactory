@@ -51,6 +51,7 @@ enum AgentAction: string
     case OpenTerminal = 'OpenTerminal';
     case PrepareMailNode = 'PrepareMailNode';
     case PruneBackups = 'PruneBackups';
+    case PublishStagingCopy = 'PublishStagingCopy';
     case PublishStaticCopy = 'PublishStaticCopy';
     case PurgeWebsiteCache = 'PurgeWebsiteCache';
     case Reboot = 'Reboot';
@@ -64,6 +65,7 @@ enum AgentAction: string
     case RunCommand = 'RunCommand';
     case RunCronJob = 'RunCronJob';
     case RunWpCli = 'RunWpCli';
+    case ScanImage = 'ScanImage';
     case ScanWebsite = 'ScanWebsite';
     case SendDatabaseServer = 'SendDatabaseServer';
     case SendWebsite = 'SendWebsite';
@@ -80,6 +82,7 @@ enum AgentAction: string
     case SetMailAlias = 'SetMailAlias';
     case SetMailDomain = 'SetMailDomain';
     case SetMailDomainPolicy = 'SetMailDomainPolicy';
+    case SetMailLimits = 'SetMailLimits';
     case SetMailNode = 'SetMailNode';
     case SetMailServer = 'SetMailServer';
     case SetMailSettings = 'SetMailSettings';
@@ -157,6 +160,7 @@ enum AgentAction: string
             self::OpenTerminal => ['Open the terminal'],
             self::PrepareMailNode => ['Make keys'],
             self::PruneBackups => ['Remove backups of deleted and moved websites, and of deleted mailboxes', 'Remove unused data'],
+            self::PublishStagingCopy => ['Check the sites', 'Save a restore point', 'Prepare the copy', 'Publish the copy', 'Health check'],
             self::PublishStaticCopy => ['Install Staatic', 'Publish static copy', 'Purge page cache'],
             self::PurgeWebsiteCache => ['Purge the page cache'],
             self::Reboot => ['Drain the edge proxy', 'Stop containers', 'Reboot', 'Start containers', 'Check all services'],
@@ -170,6 +174,7 @@ enum AgentAction: string
             self::RunCommand => ['Run the command'],
             self::RunCronJob => ['Run the command'],
             self::RunWpCli => ['Run the command', 'Check WordPress'],
+            self::ScanImage => ['Update vulnerability database', 'Scan image'],
             self::ScanWebsite => ['Update malware signatures', 'Scan files'],
             self::SendDatabaseServer => ['Stop database server', 'Send data'],
             self::SendWebsite => ['Stop website', 'Send files'],
@@ -188,6 +193,7 @@ enum AgentAction: string
             self::SetMailAlias => ['Set address'],
             self::SetMailDomain => ['Add domain', 'Make DKIM keys'],
             self::SetMailDomainPolicy => ['Set catch-all address', 'Set sender rules'],
+            self::SetMailLimits => ['Set sending limits'],
             self::SetMailNode => ['Make private network', 'Start cluster store', 'Start database'],
             self::SetMailServer => ['Start mail server', 'Start webmail', 'Open mail ports', 'Get TLS certificate'],
             self::SetMailSettings => ['Set spam filter', 'Set outbound relay', 'Set virus scan'],

@@ -88,6 +88,27 @@ one feature. In the list **Where**, put one path on each line.
   - `cli/cmd/cf/servergroups.go`
   - `docs/server-groups.md`
 
+- Servers at cloud providers: an administrator adds an account of a provider on the page **Server providers**, and creates a server there with **Servers > Create at a provider**. The dialog shows only the locations, the server types with 1 GB of memory and 20 GB of disk or more, and the Debian 13 and Ubuntu 26.04 LTS images that the provider offers, with the prices. The panel makes a join token for this server that works one time for 60 minutes, makes cloud-init user data that installs Cloudfactory and joins the panel, and asks the plugin of the provider to create the server. The page **Servers** shows the server as **Creating at Hetzner** until it joins, and as **Did not join** with a link to the console of the provider after 60 minutes. The removal of a server can also delete it at the provider. A plugin offers a provider with `serverProviders` and the trial contract `cf-server-provider/1`. The project has plugins for DigitalOcean (`plugins/server-digitalocean`), Hetzner Cloud (`plugins/server-hetzner`) and Vultr (`plugins/server-vultr`). `cf server-providers`, `cf servers create`, `/v1/server-provider-accounts` and `/v1/provider-servers`. Refer to [installation.md](installation.md#create-a-server-at-a-provider) and [plugins.md](plugins.md#server-providers). Not tested on a real server: the APIs of DigitalOcean, Hetzner Cloud and Vultr (the tests use a fake API of each provider), cloud-init with the user data, and the join of the new server
+
+  Where:
+
+  - `api/app/Services/ServerProviders/Providers.php`
+  - `api/app/Services/ServerProviders/ProviderServers.php`
+  - `api/app/Services/ServerProviders/UserData.php`
+  - `api/app/Http/Controllers/Api/ServerProviderAccountController.php`
+  - `api/app/Http/Controllers/Api/ProviderServerController.php`
+  - `api/app/Console/Commands/CheckProviderServers.php`
+  - `api/routes/api/server-providers.php`
+  - `web/src/api/serverProviders.ts`
+  - `web/src/pages/ServerProvidersPage.tsx`
+  - `web/src/pages/ProviderServers.tsx`
+  - `cli/cmd/cf/serverproviders.go`
+  - `plugins/server-digitalocean`
+  - `plugins/server-hetzner`
+  - `plugins/server-vultr`
+  - `docs/installation.md`
+  - `docs/plugins.md`
+
 - Plans that resellers make for the customers below them. Each plan must fit in the plan of the reseller, and only the customers below the reseller can have it. The reseller or an administrator can delete a plan that nobody has. The mailboxes and the mail storage of all customers below a reseller count against the plan of the reseller, and the plan of each reseller above a customer must allow a switch. Refer to [plans.md](plans.md#plans-of-a-reseller)
 
   Where:
@@ -326,6 +347,16 @@ one feature. In the list **Where**, put one path on each line.
   - `agent/internal/stalwart/milter.go`
   - `images/scan`
 
+- Sending limits of outgoing mail: the plan of a customer gives the emails each hour of each mailbox and of each mail domain. The mail settings of a server give the emails each hour of all its mailboxes together. Each recipient counts as one email, in each UTC hour, and 0 is no limit. Over a limit, the mail server refuses the recipient with `452 4.4.5`. The agent counts the emails of each mailbox from the log of the mail server, also the mail from the webmail. The Email page shows "N of M emails this hour" for each mailbox and each mail domain with a limit. The panel opens a usage alert at 80% of a limit, and makes it critical at 100% or when that limit refuses a recipient. The delivery log tells which limit refused a recipient. The Plans page, the Servers page, `cf servers mail-settings SERVER --sends-per-hour N` and `/v1/servers/{id}/mail/settings`
+
+  Where:
+
+  - `agent/internal/actions/mailcounts.go`
+  - `agent/internal/maillogs/counts.go`
+  - `agent/internal/stalwart/limits.go`
+  - `api/app/Services/MailLimits.php`
+  - `web/src/pages/EmailPage.tsx`
+
 - Uptime checks: the panel requests up to 5 addresses of each public website on a schedule (each 1 to 60 minutes), from the panel server. A check can expect an HTTP status and a text. After the number of failed requests in a row that the check has, the panel opens an incident and sends the email `uptime.down`, and sends `uptime.up` when the address answers again. Plugins get the same events. The panel connects only to public addresses that it checked, and does not follow redirects. The **Uptime** tab of a website shows the last 24 hours, the response time, the last 30 days and the incidents. The page **Uptime checks** shows the checks of all websites. `cf uptime-checks` does the same work
 
   Where: `api/app/Services/Uptime`, `api/app/Http/Controllers/Api/UptimeController.php`, `web/src/pages/website/UptimeTab.tsx`, `web/src/pages/UptimePage.tsx`, `cli/cmd/cf/uptime.go`
@@ -413,6 +444,24 @@ one feature. In the list **Where**, put one path on each line.
   - `api/app/Services/WordPress.php`
   - `agent/internal/actions/wordpress_staging.go`
   - `web/src/pages/website/WordPressTab.tsx`
+
+- Clone a website to a new domain: a new live website on the same server with the files, a copy of each database, the variables and the cron jobs (off) of its source. A WordPress site of the clone connects to its database copy and gets the address of the clone, and search engines can index it. A staging copy also gets the cron jobs, turned off. A clone and a staging copy get their own key of the panel-only mode, and no static copy, and keep the plan and the limits of the source only when the user can give them. The panel does not change the domains of a multisite network. The action **Clone website**, `cf websites clone` and `/v1/websites/{id}/clone`. Refer to [clones.md](clones.md). Not tested on a real server
+
+  Where:
+
+  - `api/app/Http/Controllers/Api/WebsiteCloneController.php`
+  - `api/app/Services/WebsiteCopy.php`
+  - `web/src/components/CloneWebsiteDialog.tsx`
+  - `cli/cmd/cf/siteclone.go`
+
+- Publish a staging copy to its live site: the files, the uploads and the database of a WordPress staging copy go to the live site, after a restore point of the live site. wp-config.php of the live site stays. The agent replaces the addresses of the copy, keeps the value of `blog_public` and the object cache of the live site, and checks the live site. When a step fails, the agent puts back the restore point. **Roll back** on the live site undoes the publish. The **WordPress** tab of the copy, `cf wordpress publish` and `/v1/websites/{id}/wordpress/publish`. Refer to [wordpress.md](wordpress.md#publish-a-staging-copy). Not tested on a real server
+
+  Where:
+
+  - `api/app/Services/WordPressPublish.php`
+  - `agent/internal/actions/wordpress_publish.go`
+  - `web/src/pages/website/PublishCard.tsx`
+  - `cli/cmd/cf/wordpress.go`
 
 - WordPress object cache: the plugin Redis Object Cache with a Valkey database of the website, which the panel makes and removes. A staging copy gets its own Valkey database. The **WordPress** tab, `cf wordpress object-cache` and `/v1/websites/{id}/wordpress`. Refer to [wordpress.md](wordpress.md#object-cache). Not tested on a real server
 
@@ -692,12 +741,13 @@ one feature. In the list **Where**, put one path on each line.
   - `cli/cmd/cf/apps.go`
   - [apps.md](apps.md)
 
-- App packs of Cloudfactory: app packs in `plugins/packs` that an administrator installs with no change. Joomla 6.2.2 with FrankenPHP or Apache + PHP-FPM, PHP 8.4 or 8.5, and MariaDB or PostgreSQL: the command-line installer of Joomla makes the tables, the first administrator and a public directory with only the entry files, and a cron job runs the scheduled tasks of Joomla. Nextcloud 35.0.3 with Apache + PHP-FPM, PHP 8.4 or 8.5, and MariaDB or PostgreSQL: `occ maintenance:install` reads the passwords from stdin and keeps the data in `/app/data`, outside the document root. The setup sets the trusted domains, the address of the website, the edge proxy and the background jobs, and a cron job runs `cron.php` each 5 minutes. The tests of the agent and of the panel read each app pack of Cloudfactory. Tested outside a container with PHP 8.4 and PostgreSQL 16: the install of Joomla, and the install of Nextcloud with the built-in server of PHP. Not done yet: the release does not sign the app packs, so an administrator signs them with an own key. Not tested on a real server: the installs with MariaDB, Nextcloud with Apache + PHP-FPM, and the installs in a gVisor container (refer to [packs.md](packs.md#the-app-packs-of-cloudfactory))
+- App packs of Cloudfactory: app packs in `plugins/packs` that an administrator installs with no change. Joomla 6.2.2 with FrankenPHP or Apache + PHP-FPM, PHP 8.4 or 8.5, and MariaDB or PostgreSQL: the command-line installer of Joomla reads the passwords from stdin and makes the tables, the first administrator and a public directory with only the entry files and links, and a cron job runs the scheduled tasks of Joomla. Nextcloud 35.0.3 with Apache + PHP-FPM, PHP 8.4 or 8.5, and MariaDB or PostgreSQL: `occ maintenance:install` reads the passwords from stdin and keeps the data in `/app/data`, outside the document root. The setup sets the trusted domains, the address of the website, the edge proxy and the background jobs, and a cron job runs `cron.php` each 5 minutes. Uptime Kuma 2.5.13 with Node.js 24, 22 or 26, and SQLite or MariaDB: the build installs the dependencies from the lock file and compiles SQLite from its source, and the setup makes the first administrator through Socket.IO and sets the address, Trust Proxy and the time zone. The tests of the agent and of the panel read each app pack of Cloudfactory. Tested in the runtime images of the repository with Docker, PHP 8.4, MariaDB 12.3 and PostgreSQL 18, with the database statements of the panel: Joomla with both runtimes and both engines, Nextcloud with both engines, and Uptime Kuma with Node.js 24, 22 and 26 with SQLite, and with Node.js 24 with MariaDB. The Apache image makes the addresses of its own redirects with `https` and with no port, so the redirects of `.htaccess` files, for example the CalDAV and CardDAV addresses of Nextcloud, go to `https://DOMAIN/` and not to `http://DOMAIN:8080/`. Not done yet: the release does not sign the app packs, so an administrator signs them with an own key. Not tested on a real server: PHP 8.5, the PECL extensions redis and imagick with the apps, and the installs in a gVisor container with podman (refer to [packs.md](packs.md#the-app-packs-of-cloudfactory))
 
   Where:
 
   - `plugins/packs/joomla`
   - `plugins/packs/nextcloud`
+  - `plugins/packs/uptime-kuma`
   - `agent/internal/packs/cloudfactory_apps_test.go`
   - `api/tests/Feature/AppPacksOfCloudfactoryTest.php`
 
@@ -868,6 +918,17 @@ one feature. In the list **Where**, put one path on each line.
   - `cli/cmd/cf/sitetools.go`
   - [container-images.md](container-images.md#builds-from-a-dockerfile)
 
+- Vulnerability scans of images: the servers scan the custom images, the container images of the customers and the built images with Grype, as the website user, in gVisor with no network. The panel scans each version that a website runs each week, and the user can scan at once. The Updates page, the Container images page and the Deploys tab show the result. Not tested on a real server: the update of the database as the user `cf-vulnscan`, the scanner image in the shared image store, the archive of a real image with `podman save`, and the scan with `systemd-run` and its limits
+
+  Where:
+
+  - `images/vulnscan`
+  - `agent/internal/actions/imagescans.go`
+  - `api/app/Services/ImageScans.php`
+  - `web/src/features/ImageScans.tsx`
+  - `cli/cmd/cf/imagescans.go`
+  - [image-scans.md](image-scans.md)
+
 - Node.js (22, 24 and 26) and Python (3.13 and 3.14) websites: a start command, an install command that runs in a build container, a change of version with no stop, Git deploys, private websites and workers. Environment variables for each website, encrypted in the panel and written to a file that only the website user can read
 
   Where: `images/node`, `images/python`, `agent/internal/actions/deploy.go`, `api/app/Http/Controllers/Api/RuntimeController.php`, `web/src/pages/website/RuntimeTab.tsx`
@@ -932,7 +993,7 @@ one feature. In the list **Where**, put one path on each line.
 
 - **WordPress**: WP-CLI commands that need a terminal, such as `wp shell` and `wp db cli`, do not run. The restore point has the database only when the database is in a MariaDB server of the customer on the same server. In a staging copy of a multisite network, the panel does not change the domains of the sites of the network. Nobody has tested WP-CLI in a gVisor container on a real server yet.
 
-- **Staging copy**: A staging copy gets its own copies of the databases. The panel changes the database settings only of a WordPress site. A different application keeps the database settings of the original website, so it uses the live databases until the owner changes its configuration.
+- **Staging copy**: A staging copy gets its own copies of the databases. The panel changes the database settings only of a WordPress site. A different application keeps the database settings of the original website, so it uses the live databases until the owner changes its configuration. Only a WordPress staging copy can go to its live site: not done yet for a website with no WordPress. The restore point of a publish does not have the uploads, so a roll back does not remove the uploads of the copy.
 
 - **Restore of a full website**: A restore of the full website restores only the databases in the database servers on the server of the website. Restore a database on a different server from the backup of that server. A database that the website does not have now is not in the restore: make the database first, then restore it.
 
@@ -955,6 +1016,8 @@ one feature. In the list **Where**, put one path on each line.
 - **Autoresponder**: A test with a Stalwart container showed that the mail server answers a message, and that the filter rules of the webmail move the same message to a folder. Nobody has received an answer on a real server yet. While the autoresponder is on, the filter rules of a mail program stop. They start again when the panel turns off the autoresponder, but only when the mailbox has one script that is not `vacation`. A full mailbox refuses the change of the filter rules of the webmail, so the panel does not turn on the autoresponder until the mailbox has space. The panel does not change the period of the vacation forwarding of the webmail (refer to [Filter rules and the autoresponder](architecture.md#filter-rules-and-the-autoresponder)).
 
 - **Catch-all address and sender rules**: Tests with a Stalwart 1.1.1 container sent mail through SMTP: the catch-all address got the mail for an address that does not exist, a block rule refused only its recipient, and an allow rule stopped the spam filter only when each recipient allowed the sender. Nobody has tested them on a real server yet. A block rule of a mailbox does not apply to the mail for its aliases or for the catch-all address, but an allow rule of a mailbox does. The delivery log of a different customer shows `@` and the domain in place of a catch-all address. A message with more than 10 recipients always goes through the spam filter. An allow rule trusts the envelope sender, and other mail servers can send a false one (refer to [Catch-all address and sender rules](architecture.md#catch-all-address-and-sender-rules)).
+
+- **Sending limits on a real server**: Tests with Stalwart 1.1.1 sent mail through SMTP submission: two mailboxes of one domain with a limit of 2 each got 2 recipients and then `452 4.4.5`, and the limit of the domain refused the next recipient. The tests did not set the limit of a server. Nobody has tested the limits on a real server yet. Test there the limits and the counts of the mail from the webmail (JMAP). The webmail can show a message as sent when the limits refused all its recipients. In a mail cluster, test that a `SetMailLimits` job on one member applies the rate limits on all members, and that the members share the counters in `cf-mail-keep`. The counts in the panel can be late after a start of the agent. A message from the webmail with the address of an alias as the sender is not counted. When two messages from the webmail are sent at the same time, the count of a message is the number of recipients of its queue entry, and a refusal at `RCPT TO` counts for no mailbox. The agent accepts the limits of at most 20,000 mail domains on one mail server or mail cluster. A website that sends directly to port 25 or through an external SMTP server has no limit (refer to [Sending limits](architecture.md#sending-limits)).
 
 - **Backups of the mailboxes**: Tests with a Stalwart container and a local restic repository made a backup, a second backup that added less than 1 KB, and a restore of the deleted messages and folders. Nobody has made a backup to real object storage yet. A backup has the folders and the messages only. It does not have the filter rules (Sieve scripts), the autoresponder, the files of the mailbox (for example the OpenPGP key file), the contacts or the calendars. A restore does not add a message that is larger than the upload limit of the mail server. The panel does not restore the backup of a removed mailbox: restore it with restic. Refer to [Backups of the mailboxes](architecture.md#backups-of-the-mailboxes).
 

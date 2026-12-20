@@ -50,6 +50,11 @@ Who gets the email of an event:
   email has the reason. Refer to [security.md](security.md#support-sessions).
 - **Usage alert:** the users of the customer and of its reseller. The usage alerts feature
   makes the alert. A mailbox that is 90% full also gets an alert. The email names the mailbox.
+  A mailbox or a mail domain that sends 80% of its sending limit in one hour also gets an
+  alert. The users get the email of such a mailbox alert only when the domain of the mailbox
+  has no open sending alert. Refer to [architecture.md](architecture.md#sending-limits). The
+  value `{{advice}}` tells you what to do for the kind of limit. For a sending limit, it tells
+  you to look for messages that a stolen password sent, or to ask for a higher plan.
 - **Bandwidth block and its end:** the users of the customer of the website, the users of its
   reseller, and the administrators. The panel blocks a website when its traffic of the month
   reaches its bandwidth limit. The email tells what the visitors see and what continues to

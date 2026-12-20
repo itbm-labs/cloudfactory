@@ -1,0 +1,7 @@
+{
+    "request": "GET /image-scans/settings",
+    "status": 403,
+    "body": {
+        "message": "Only administrators can do this."
+    }
+}

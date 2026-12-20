@@ -47,8 +47,31 @@ final class DemoWordPress
             AgentAction::RunWpCli => ['exitCode' => 0, 'output' => self::output($current, $job), 'ranAt' => now()->toIso8601String(), 'wordpress' => $current],
             // The copy has the versions of the live site, at the address of the copy.
             AgentAction::StageWordPress => ['wordpress' => ['siteUrl' => (string) ($p['url'] ?? ''), 'checkedAt' => now()->toIso8601String()] + $current],
+            // The live site gets the versions of the copy, at the address of the live site.
+            AgentAction::PublishStagingCopy => ['before' => $current, 'wordpress' => self::published($current, $p)],
             default => [],
         };
+    }
+
+    /**
+     * The live site after the publish of a staging copy. The files give the versions of the
+     * copy, and the database gives the users of the copy. The live site keeps its address and
+     * its wp-config.php, with the debug mode.
+     *
+     * @param  array<string, mixed>  $live
+     * @param  array<string, mixed>  $p
+     * @return array<string, mixed>
+     */
+    private static function published(array $live, array $p): array
+    {
+        $copy = WordPressSite::where('website_id', (string) ($p['copyId'] ?? ''))->first();
+        if (! $copy || ! $copy->version) {
+            return $live;
+        }
+        $from = self::inventoryOf($copy);
+        $keys = [...(($p['files'] ?? false) ? ['version', 'coreMinor', 'coreLatest', 'plugins', 'themes'] : []), ...(isset($p['copyDatabase']) ? ['users'] : [])];
+
+        return array_intersect_key($from, array_flip($keys)) + $live;
     }
 
     /** @return array<string, mixed> */

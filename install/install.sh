@@ -1159,6 +1159,17 @@ fi
 step "Set the firewall"
 # The agent writes the database access of each website in this directory (firewall_rules).
 install -d -m 0755 "$CF_ETC/firewall"
+# The firewall of an image, for example ufw on Vultr, has its own tables with a drop policy. A
+# drop in a different table also stops the connections that the Cloudfactory table accepts. The
+# firewall of Cloudfactory replaces it.
+if command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -q '^Status: active'; then
+	info "  The script turns off ufw. The firewall of Cloudfactory replaces it."
+	ufw --force disable >/dev/null
+fi
+if systemctl is-active --quiet firewalld 2>/dev/null; then
+	info "  The script turns off firewalld. The firewall of Cloudfactory replaces it."
+	systemctl disable --now --quiet firewalld
+fi
 # Adversarial review, finding I1-07: a firewall file with an error would be refused at the next
 # start of the server, and the server would then have no firewall. The script checks the new
 # rules before it puts the file in place.

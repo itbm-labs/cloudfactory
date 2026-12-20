@@ -10,6 +10,8 @@ use App\Models\Customer;
 use App\Models\DatabaseServer;
 use App\Models\Plan;
 use App\Models\Website;
+use App\Plans\Features\MailDomainSendsPerHour;
+use App\Plans\Features\MailSendsPerHour;
 use App\Plans\Features\PhpWorkers;
 use App\Plans\PlanAccess;
 use App\Plans\PlanFeature;
@@ -20,6 +22,7 @@ use App\Plans\WordPressDefaults;
 use App\Services\Audit;
 use App\Services\BandwidthBlocks;
 use App\Services\JobDispatcher;
+use App\Services\MailLimits;
 use App\Services\SessionAccess;
 use App\Validation\Input;
 use App\Validation\PhpIni;
@@ -93,6 +96,7 @@ class PlanController extends Controller
             throw ValidationException::withMessages(['databaseLimits' => "A change of the database server {$databaseServers->firstWhere('id', $busy)->name} is in progress. Wait until it is complete, then change the limits of the plan."]);
         }
         $oldWorkers = PhpWorkers::limitOf($plan);
+        $oldSending = self::sendingLimits($plan);
         DB::transaction(function () use ($plan, $new, $request) {
             self::lockParent($plan);
             Plan::whereKey($plan->id)->lockForUpdate()->firstOrFail();
@@ -110,8 +114,31 @@ class PlanController extends Controller
         foreach ($databaseServers as $server) {
             self::applyDatabaseLimits($this->jobs, $server, $plan);
         }
+        // The mail servers of the customers of the plan, and of the customers of each reseller
+        // with the plan, get the new sending limits.
+        if (self::sendingLimits($plan) !== $oldSending) {
+            $customers = Customer::where('plan_id', $plan->id)->get(['id', 'role']);
+            $ids = $customers->pluck('id')->all();
+            foreach ($customers->where('role', 'reseller') as $reseller) {
+                $ids = [...$ids, ...$reseller->treeIds()];
+            }
+            app(MailLimits::class)->syncCustomers($ids);
+        }
 
         return response()->json(self::present($plan));
+    }
+
+    /**
+     * The sending limits of the outgoing mail of a plan. A test can replace the features
+     * (PlanFeatures::use), so the values do not need the classes in the list of the features.
+     *
+     * @return list<int>
+     */
+    private static function sendingLimits(Plan $plan): array
+    {
+        $values = PlanFeatures::values($plan->features);
+
+        return [(int) ($values[MailSendsPerHour::KEY] ?? 0), (int) ($values[MailDomainSendsPerHour::KEY] ?? 0)];
     }
 
     /** Deletes a plan that nobody has. The rights are the rights of a change. */

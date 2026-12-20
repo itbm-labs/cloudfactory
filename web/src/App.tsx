@@ -29,6 +29,7 @@ import { NetworkPage } from "./pages/NetworkPage";
 import { ForgotPasswordPage, ResetPasswordPage } from "./pages/PasswordResetPages";
 import { PlansPage } from "./pages/PlansPage";
 import { ServerGroupsPage } from "./pages/ServerGroupsPage";
+import { ServerProvidersPage } from "./pages/ServerProvidersPage";
 import { ServersPage } from "./pages/ServersPage";
 import { SetPasswordPage } from "./pages/SetPasswordPage";
 import { SetTotpPage } from "./pages/SetTotpPage";
@@ -105,6 +106,7 @@ export function App() {
             <Route path="servers" element={<ServersPage />} />
             <Route path="servers/:id" element={<ServersPage />} />
             <Route path="server-groups" element={<ServerGroupsPage />} />
+            <Route path="server-providers" element={<ServerProvidersPage />} />
             <Route path="updates" element={<UpdatesPage />} />
             <Route path="customers" element={<CustomersPage />} />
             <Route path="customers/:tab" element={<CustomersPage />} />

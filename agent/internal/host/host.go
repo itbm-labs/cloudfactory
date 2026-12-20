@@ -44,6 +44,11 @@ const ScanUser = "cf-scan"
 // clamav-milter in a container. It reads the signatures of ScanUser, but cannot change them.
 const MailScanUser = "cf-mail-scan"
 
+// VulnScanUser is the Unix user of the updates of the vulnerability database of the image scans
+// (docs/image-scans.md). It runs Grype in a container, and owns the database, which each website
+// user can read.
+const VulnScanUser = "cf-vulnscan"
+
 // AgentUser is the Unix user of the worker of the agent. The worker has the connection to
 // the panel and the jobs. It is not root: the root helper of the agent does the work that
 // needs root (package gate).

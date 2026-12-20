@@ -63,6 +63,8 @@ type Query struct {
 	// the mail server changes an address that does not exist to the catch-all address, and
 	// the log has only the catch-all address. The sender sees "@" and the domain in its place.
 	CatchAll map[string]bool
+	// Throttle gives the description of an inbound throttle from its ID (Builder.Throttle).
+	Throttle func(id string) string
 }
 
 // Cursor is a place in the journal: the next search gives the lines before it.
@@ -115,7 +117,9 @@ type Result struct {
 }
 
 // Search reads the journal from the newest line to the oldest line, and gives the entries
-// that agree with the query.
+// that agree with the query. One line can give two entries (Builder.Add). They have the same
+// cursor, and the next page does not have that line. A page thus has both entries or neither:
+// when the limit is between them, the page has one entry more than the limit.
 func Search(ctx context.Context, read Reader, q *Query, c Cursor) (Result, error) {
 	limit := q.Limit
 	if limit <= 0 {
@@ -151,9 +155,10 @@ func Search(ctx context.Context, read Reader, q *Query, c Cursor) (Result, error
 		}
 		found, next := chunk(lines, first, pos, q)
 		for i := len(found) - 1; i >= 0; i-- {
-			if len(out.Entries) == limit {
-				out.Next = out.Entries[limit-1].Cursor
-				out.ReadBackTo = out.Entries[limit-1].At
+			if n := len(out.Entries); n >= limit && found[i].Cursor != out.Entries[n-1].Cursor {
+				last, _ := DecodeCursor(out.Entries[n-1].Cursor)
+				out.Next = out.Entries[n-1].Cursor
+				out.ReadBackTo = time.UnixMicro(last.At).UTC()
 				return out, nil
 			}
 			out.Entries = append(out.Entries, found[i])
@@ -162,7 +167,7 @@ func Search(ctx context.Context, read Reader, q *Query, c Cursor) (Result, error
 			return out, nil
 		}
 		pos = next
-		if len(out.Entries) == limit {
+		if len(out.Entries) >= limit {
 			break
 		}
 	}
@@ -192,19 +197,21 @@ func skip(lines []Line, pos Cursor) []Line {
 // the cursor of lines[first]. The lines before first only give the state of the SMTP
 // connections.
 func chunk(lines []Line, first int, pos Cursor, q *Query) ([]Found, Cursor) {
-	var b Builder
+	b := Builder{Throttle: q.Throttle}
 	var found []Found
 	for i, l := range lines {
 		e, ok := Parse(l.Text)
 		if !ok {
 			continue
 		}
-		entry, ok := b.Add(time.UnixMicro(l.At), e)
-		if !ok || i < first {
+		entries := b.Add(time.UnixMicro(l.At), e)
+		if i < first {
 			continue
 		}
-		if entry, ok = q.match(entry); ok {
-			found = append(found, Found{Entry: entry, Cursor: cursorAt(lines, i, pos).Encode()})
+		for _, entry := range entries {
+			if entry, ok = q.match(entry); ok {
+				found = append(found, Found{Entry: entry, Cursor: cursorAt(lines, i, pos).Encode()})
+			}
 		}
 	}
 	if first >= len(lines) {

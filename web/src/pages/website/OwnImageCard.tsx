@@ -17,7 +17,7 @@ export function OwnImageCard({ website }: { website: Website }) {
   const state = useStore();
   // A member with a list of websites cannot read the images of the customer (EnsureWebsiteList).
   const limited = state.session.user.limitedWebsites ?? false;
-  const list = useLoad(() => (limited ? Promise.resolve<ContainerImageList>({ images: [], canAdd: false }) : listContainerImages()), [limited]);
+  const list = useLoad(() => (limited ? Promise.resolve<ContainerImageList>({ images: [], canAdd: false, imageScansEnabled: false }) : listContainerImages()), [limited]);
   const own = (list.data?.images ?? []).filter((i) => i.customerId === website.customerId);
   const current = own.find((i) => i.id === website.runtime.imageId);
   const canChange = list.data?.canAdd ?? false;

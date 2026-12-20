@@ -3,6 +3,7 @@ import { useAction } from "../api/hooks";
 import { setServerMailSettings } from "../api/store";
 import type { MailSettings, Server } from "../api/types";
 import { Field, FormError, Modal } from "../components/ui";
+import { count } from "../lib/format";
 
 /** The ports of a relay. 465 uses TLS from the start. The other ports use STARTTLS. */
 const RELAY_PORTS: { port: number; label: string }[] = [
@@ -13,6 +14,9 @@ const RELAY_PORTS: { port: number; label: string }[] = [
 ];
 
 const score = (n: number) => String(+n.toFixed(1));
+
+/** The largest sending limit of a server. The panel API and the agent have the same limit. */
+const MAX_SENDS = 1000000;
 
 /** The spam filter and the outgoing mail of a mail server, as text. */
 export function spamText(s: MailSettings): string {
@@ -30,9 +34,14 @@ export function virusText(s: MailSettings): string {
   return "On. The mail server refuses a message from the internet with malware.";
 }
 
+export function sendsText(s: MailSettings): string {
+  if (s.sendsPerHour <= 0) return "No limit for the server. The plans of the customers give the limits of the mailboxes and the mail domains.";
+  return `${count(s.sendsPerHour)} emails each hour from all the mailboxes of the server.`;
+}
+
 /**
- * The spam filter, the outbound relay and the virus scan of the mail server of a server. Only
- * an administrator sees the page of a server.
+ * The mail settings of the mail server of a server. Only an administrator sees the page of a
+ * server.
  */
 export function MailSettingsPanel({ server, busy }: { server: Server; busy: boolean }) {
   const [editing, setEditing] = useState(false);
@@ -49,6 +58,7 @@ export function MailSettingsPanel({ server, busy }: { server: Server; busy: bool
           <tr><th scope="row">Spam filter</th><td>{spamText(settings)}</td></tr>
           <tr><th scope="row">Virus scan</th><td>{virusText(settings)}</td></tr>
           <tr><th scope="row">Outgoing mail</th><td>{relayText(settings)}</td></tr>
+          <tr><th scope="row">Sending limit</th><td>{sendsText(settings)}</td></tr>
         </tbody>
       </table>
       {editing && <MailSettingsDialog server={server} settings={settings} onClose={() => setEditing(false)} />}
@@ -67,6 +77,12 @@ function MailSettingsDialog({ server, settings, onClose }: { server: Server; set
   const [port, setPort] = useState(settings.relay?.port ?? 587);
   const [username, setUsername] = useState(settings.relay?.username ?? "");
   const [password, setPassword] = useState("");
+  const [sends, setSends] = useState(settings.sendsPerHour > 0 ? String(settings.sendsPerHour) : "");
+  // An empty field or 0 is no limit. Other text that is not a whole number from 0 to MAX_SENDS is
+  // an error, and the form does not send it. A number field gives "" for such text, which would
+  // remove the limit.
+  const limit = sends.trim();
+  const badLimit = limit !== "" && (!/^[0-9]{1,7}$/.test(limit) || Number(limit) > MAX_SENDS);
   const save = useAction(setServerMailSettings);
   const keepsPassword = settings.relay?.hasPassword === true && username.trim() === (settings.relay?.username ?? "");
   const fields = save.error?.fields ?? {};
@@ -75,10 +91,11 @@ function MailSettingsDialog({ server, settings, onClose }: { server: Server; set
       title="Mail settings"
       onClose={onClose}
       wide
-      footer={<><button type="button" className="btn" onClick={onClose}>Cancel</button><button type="submit" form="mail-settings" className="btn btn-primary" disabled={save.busy}>Save settings</button></>}
+      footer={<><button type="button" className="btn" onClick={onClose}>Cancel</button><button type="submit" form="mail-settings" className="btn btn-primary" disabled={save.busy || badLimit}>Save settings</button></>}
     >
       <form id="mail-settings" noValidate onSubmit={async (e) => {
         e.preventDefault();
+        if (badLimit) return;
         const user = username.trim();
         const r = await save.run(server.id, {
           spamFilter,
@@ -92,10 +109,13 @@ function MailSettingsDialog({ server, settings, onClose }: { server: Server; set
             ...(password !== "" || !keepsPassword ? { password: user === "" ? null : password } : {}),
           } : null,
           virusScan,
+          // The request replaces all the settings, so it always has the limit.
+          sendsPerHour: limit === "" ? 0 : Number(limit),
         });
+        // A change of only the limit gives no job. That is not an error.
         if (r.ok) onClose();
       }}>
-        <FormError error={save.error} shown={["spamScore", "rejectScore", "relay.host", "relay.port", "relay.username", "relay.password"]} />
+        <FormError error={save.error} shown={["spamScore", "rejectScore", "relay.host", "relay.port", "relay.username", "relay.password", "sendsPerHour"]} />
         <fieldset className="form-section" style={{ marginTop: 0 }}>
           <legend>Spam filter</legend>
           <label className="check" style={{ display: "flex", gap: 8, alignItems: "flex-start" }}>
@@ -172,6 +192,11 @@ function MailSettingsDialog({ server, settings, onClose }: { server: Server; set
               </Field>
             </div>
           )}
+          <div className="form-grid" style={{ marginTop: 14 }}>
+            <Field label="Emails each hour from this server" hint="The total of all the mailboxes of the server. Each recipient counts as one email. Leave empty or give 0 for no limit. The plans of the customers give the limits of each mailbox and each mail domain." error={badLimit ? `Enter a whole number from 0 to ${count(MAX_SENDS)}, or leave the field empty.` : fields.sendsPerHour}>
+              {(p) => <input {...p} className="input" type="text" inputMode="numeric" autoComplete="off" value={sends} onChange={(e) => setSends(e.target.value)} placeholder="No limit" />}
+            </Field>
+          </div>
         </fieldset>
       </form>
     </Modal>

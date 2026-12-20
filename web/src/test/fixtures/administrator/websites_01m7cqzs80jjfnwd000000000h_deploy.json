@@ -4,6 +4,7 @@
     "body": {
         "source": null,
         "releases": [],
-        "canBuildImage": false
+        "canBuildImage": false,
+        "imageScansEnabled": true
     }
 }

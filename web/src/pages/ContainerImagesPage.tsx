@@ -2,10 +2,12 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import { addContainerImage, changeContainerImage, listContainerImages, removeContainerImage, shortDigest, type ContainerImage } from "../api/containerImages";
 import { useAction, useLoad, useStore } from "../api/hooks";
+import { readImageScan, scanContainerImage } from "../api/imageScans";
 import { contextCustomers, inContext } from "../api/selectors";
-import { joinCommand, splitCommand } from "../api/store";
+import { joinCommand, splitCommand, track } from "../api/store";
 import { Topbar } from "../components/Layout";
 import { Card, Field, FormError, Modal, PageHeader, RowMenu, Status, TableWrap } from "../components/ui";
+import { ImageScanCell } from "../features/ImageScans";
 import { relativeTime } from "../lib/format";
 
 /**
@@ -26,6 +28,7 @@ export function ContainerImagesPage() {
   const pull = useAction(changeContainerImage);
   const remove = useAction(removeContainerImage);
   const canAdd = list.data?.canAdd ?? false;
+  const scansOn = list.data?.imageScansEnabled ?? false;
   // The card shows one error. An old error of a different action does not hide a new one.
   const clearErrors = () => {
     pull.clear();
@@ -78,6 +81,7 @@ export function ContainerImagesPage() {
                     <th scope="col">Port and command</th>
                     <th scope="col">Registry</th>
                     <th scope="col">Websites</th>
+                    <th scope="col">Vulnerabilities</th>
                     <th scope="col"><span className="visually-hidden">Actions</span></th>
                   </tr>
                 </thead>
@@ -96,6 +100,15 @@ export function ContainerImagesPage() {
                       <td><code>{i.containerPort}</code><span className="cell-sub">{i.command.length ? <code>{joinCommand(i.command)}</code> : "Command of the image"}</span></td>
                       <td>{i.registryUsername ? <><Status tone="neutral">Private</Status><span className="cell-sub">User {i.registryUsername}</span></> : <Status tone="neutral">Public</Status>}</td>
                       <td>{i.websites}</td>
+                      <td>
+                        {/* A scan needs a website that runs the current version of the image. */}
+                        <ImageScanCell
+                          name={i.name}
+                          summary={i.imageScan}
+                          load={readImageScan}
+                          scan={scansOn && i.websites > 0 ? async () => { const r = await scanContainerImage(i.id); list.reload(); void track(r.job).then(list.reload); } : null}
+                        />
+                      </td>
                       <td className="cell-actions">
                         {/* Without the plan switch, the user can change only the name of an image, or remove it. The API refuses the other changes. */}
                         <RowMenu label={`Actions for the image ${i.name}`} actions={[
@@ -106,8 +119,8 @@ export function ContainerImagesPage() {
                       </td>
                     </tr>
                   ))}
-                  {list.data && images.length === 0 && <tr><td colSpan={6} className="muted">No container images.</td></tr>}
-                  {list.loading && !list.data && <tr><td colSpan={6} className="muted">Loading…</td></tr>}
+                  {list.data && images.length === 0 && <tr><td colSpan={7} className="muted">No container images.</td></tr>}
+                  {list.loading && !list.data && <tr><td colSpan={7} className="muted">Loading…</td></tr>}
                 </tbody>
               </table>
             </TableWrap>

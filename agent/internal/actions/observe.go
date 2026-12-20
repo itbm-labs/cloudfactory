@@ -55,6 +55,9 @@ type observer struct {
 	// since the last report. trafficRead is false until the first read.
 	traffic     map[string]caddy.Traffic
 	trafficRead bool
+	// mail has the counts of the mail that each mailbox sent (mailcounts.go). It has its own
+	// lock.
+	mail mailCounts
 }
 
 // trafficReader is the part of the edge proxy that gives the traffic of each host
@@ -199,6 +202,10 @@ func (d *Deps) FillReport(ctx context.Context, r *panel.Report) {
 	r.Packs = d.PackStates()
 	// The agent runs WP-CLI for the WordPress sites (FR-206).
 	r.Features = append(r.Features, "wordpress")
+	// StageWordPress does not hide the clone of a WordPress site (wordpress_staging.go).
+	r.Features = append(r.Features, "wordpress-clone")
+	// The agent publishes a staging copy to its live site (wordpress_publish.go).
+	r.Features = append(r.Features, "wordpress-publish")
 	// The agent installs the apps of app packs (appinstall.go).
 	r.Features = append(r.Features, "apps")
 	r.Certificates = d.certificateStates(ctx)

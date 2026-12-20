@@ -30,7 +30,8 @@ message SearchMailLogsRequest {
   // The value "next" of an earlier result, or the cursor of an entry. The search then gives
   // the entries that are older.
   string cursor = 8;
-  // The largest number of entries. 0 means 100.
+  // The largest number of entries. 0 means 100. One line of the journal can give two entries
+  // with the same cursor. A page has both or neither, so it can have one entry more.
   int32 limit = 9;
 }
 

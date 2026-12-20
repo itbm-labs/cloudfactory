@@ -6,10 +6,12 @@ use App\Models\Certificate;
 use App\Models\DatabaseDump;
 use App\Models\DnsZone;
 use App\Models\GitHubInstallation;
+use App\Models\ImageScan;
 use App\Models\Import;
 use App\Models\Mailbox;
 use App\Models\MailDomain;
 use App\Models\Project;
+use App\Models\Release;
 use App\Models\StorageBucket;
 use App\Models\UptimeCheck;
 use App\Models\User;
@@ -59,6 +61,7 @@ class Fixtures
         '/github/app',
         '/github/installations',
         '/identity-providers',
+        '/image-scans/settings',
         '/images',
         '/imports',
         '/jobs?perPage=50',
@@ -89,11 +92,13 @@ class Fixtures
         '/plugin-settings',
         '/plugins',
         '/projects',
+        '/provider-servers',
         '/rollouts',
         '/runtime-images',
         '/secret-accounts',
         '/server-groups',
         '/server-groups/placement',
+        '/server-provider-accounts',
         '/servers',
         '/setup',
         '/storage-buckets',
@@ -156,6 +161,7 @@ class Fixtures
         '/certificates/{id}' => Certificate::class,
         '/dns-zones/{id}' => DnsZone::class,
         '/github/installations/{id}/repositories' => GitHubInstallation::class,
+        '/image-scans/{id}' => ImageScan::class,
         '/mail/domains/{id}/logs?limit=50' => MailDomain::class,
         '/mail/domains/{id}/sender-rules' => MailDomain::class,
         '/projects/{id}' => Project::class,
@@ -180,6 +186,10 @@ class Fixtures
             // databases that have dumps.
             foreach (DatabaseDump::whereHas('database', fn ($q) => $q->where('website_id', $id))->distinct()->orderBy('database_id')->pluck('database_id') as $database) {
                 $paths[] = "/websites/{$id}/databases/{$database}/dumps";
+            }
+            // The tab "Deploys" reads the scan of each built image that has one.
+            foreach (ImageScan::whereIn('release_id', Release::where('website_id', $id)->select('id'))->orderBy('release_id')->pluck('release_id') as $release) {
+                $paths[] = "/websites/{$id}/deploy/releases/{$release}/scan";
             }
             // The tab "Uptime" of a website reads each check with its history.
             foreach (UptimeCheck::where('website_id', $id)->orderBy('created_at')->pluck('id') as $check) {

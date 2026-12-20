@@ -18,10 +18,12 @@ use App\Services\AgentClient;
 use App\Services\Audit;
 use App\Services\Dns\Zones;
 use App\Services\JobDispatcher;
+use App\Services\MailLimits;
 use App\Services\MailSettings;
 use App\Services\Mesh;
 use App\Services\PanelCertificate;
 use App\Services\PanelUpdates;
+use App\Services\ServerProviders\ProviderServers;
 use App\Services\Storage\StorageServers;
 use App\Validation\Input;
 use Illuminate\Http\JsonResponse;
@@ -80,7 +82,8 @@ class ServerController extends Controller
         unset($data['gvisorPlatform']);
         $answered = Zones::servers()->contains('id', $server->id);
         $nameServers = Zones::nameServers();
-        $server->update(collect($data)->mapWithKeys(fn ($v, $k) => [Str::snake($k) => $v])->all());
+        $apply = fn () => $server->update(collect($data)->mapWithKeys(fn ($v, $k) => [Str::snake($k) => $v])->all());
+        isset($data['name']) && $data['name'] !== $server->name ? ProviderServers::rename($data['name'], $apply) : $apply();
         // A change of the role "dns" or of the name server host name changes the NS records
         // of all zones. A server that does not answer DNS queries now loses its zones.
         if (Zones::nameServers() !== $nameServers) {
@@ -156,6 +159,7 @@ class ServerController extends Controller
             'relay.port' => ['required_with:relay', 'integer', Rule::in(MailSettings::RELAY_PORTS)],
             'relay.username' => ['nullable', 'string', 'max:500', 'regex:/^[^\x00-\x1f\x7f]*$/'],
             'relay.password' => ['sometimes', 'nullable', 'string', 'max:500', 'regex:/^[^\x00-\x1f\x7f]*$/'],
+            'sendsPerHour' => ['required', 'integer', 'min:0', 'max:'.MailSettings::MAX_SENDS_PER_HOUR],
             'virusScan' => ['required', 'boolean'],
         ], [
             'rejectScore.gt' => 'The reject score must be more than the spam score.',
@@ -168,11 +172,6 @@ class ServerController extends Controller
         }
         if (! $server->hasMail()) {
             throw ValidationException::withMessages(['spamFilter' => 'Turn on email for this server first.']);
-        }
-        $open = AgentJob::where('server_id', $server->id)->whereIn('action', [AgentAction::SetMailServer->value, AgentAction::SetMailSettings->value])
-            ->whereIn('state', [JobState::Queued->value, JobState::Running->value])->exists();
-        if ($open) {
-            throw ValidationException::withMessages(['spamFilter' => 'The panel changes the mail server. Wait until it is complete.']);
         }
         $relay = null;
         $password = null;
@@ -194,13 +193,32 @@ class ServerController extends Controller
             'spamScore' => round((float) $data['spamScore'], 1),
             'rejectScore' => isset($data['rejectScore']) ? round((float) $data['rejectScore'], 1) : null,
             'relay' => $relay,
+            'sendsPerHour' => (int) $data['sendsPerHour'],
             'virusScan' => (bool) $data['virusScan'],
         ];
+        // The sending limit is not in the SetMailSettings job: SetMailLimits sends it. A change of
+        // only the sending limit sends no SetMailSettings job.
+        $current = MailSettings::of($server);
+        $limitChanged = $settings['sendsPerHour'] !== $current['sendsPerHour'];
+        $onlyLimit = $limitChanged && ! $passwordChanged && array_diff_key($settings, ['sendsPerHour' => 0]) == array_diff_key($current, ['sendsPerHour' => 0]);
+        $job = null;
+        if (! $onlyLimit) {
+            $open = AgentJob::where('server_id', $server->id)->whereIn('action', [AgentAction::SetMailServer->value, AgentAction::SetMailSettings->value])
+                ->whereIn('state', [JobState::Queued->value, JobState::Running->value])->exists();
+            if ($open) {
+                throw ValidationException::withMessages(['spamFilter' => 'The panel changes the mail server. Wait until it is complete.']);
+            }
+        }
         $server->update(['mail_settings' => $settings, 'mail_relay_password' => $password]);
-        $job = $this->jobs->dispatch($server, AgentAction::SetMailSettings, [...MailSettings::payload($settings), 'revert' => ['mail_settings' => $previous, 'relayPasswordChanged' => $passwordChanged]], "Change mail settings of {$server->name}");
-        Audit::record($request, 'Changed mail settings', $server->name.($relay ? " relay {$relay['host']}:{$relay['port']}" : ''));
+        if (! $onlyLimit) {
+            $job = $this->jobs->dispatch($server, AgentAction::SetMailSettings, [...MailSettings::payload($settings), 'revert' => ['mail_settings' => $previous, 'relayPasswordChanged' => $passwordChanged]], "Change mail settings of {$server->name}");
+        }
+        if ($limitChanged) {
+            app(MailLimits::class)->sync($server);
+        }
+        Audit::record($request, 'Changed mail settings', $server->name.($relay ? " relay {$relay['host']}:{$relay['port']}" : '').($limitChanged ? ($settings['sendsPerHour'] > 0 ? " sending limit {$settings['sendsPerHour']} emails each hour" : ' no sending limit') : ''));
 
-        return response()->json(['server' => self::present($server), 'job' => new JobResource($job)], 202);
+        return response()->json(['server' => self::present($server), 'job' => $job ? new JobResource($job) : null], $job ? 202 : 200);
     }
 
     /**
@@ -214,13 +232,7 @@ class ServerController extends Controller
             'serverGroupId' => ['sometimes', 'nullable', 'string', 'exists:server_groups,id'],
             'location' => ['sometimes', 'nullable', 'string', 'max:100'],
         ]);
-        $token = 'cfj_'.Str::random(32);
-        JoinToken::create([
-            'token_hash' => hash('sha256', $token),
-            'expires_at' => now()->addDay(),
-            'server_group_id' => $data['serverGroupId'] ?? null,
-            'location' => ($data['location'] ?? '') !== '' ? $data['location'] : null,
-        ]);
+        [$join, $token] = JoinToken::issue(now()->addDay(), $data['serverGroupId'] ?? null, $data['location'] ?? null);
         Audit::record($request, 'Made server join token');
 
         // The new server trusts the CA of the panel by the fingerprint of its root certificate.
@@ -230,7 +242,7 @@ class ServerController extends Controller
 
         return response()->json([
             'token' => $token,
-            'expiresAt' => now()->addDay()->toIso8601String(),
+            'expiresAt' => $join->expires_at->toIso8601String(),
             // R-14: the same signed installation script from GitHub Releases as in the README.
             'command' => 'curl -fsSL '.self::installUrl()." | sh -s -- --join {$token} --panel https://".config('cloudfactory.panel_domain')
                 .($pin ? " --panel-ca-sha256 {$pin}" : ''),
@@ -351,6 +363,10 @@ class ServerController extends Controller
             throw ValidationException::withMessages(['server' => 'This server is a member of a mail cluster. The panel cannot remove a member of a cluster.']);
         }
         StorageServers::refuseRemoval($server);
+        // A server that the panel made at a provider: the provider deletes it first, when the administrator asks.
+        if ($request->boolean('atProvider')) {
+            app(ProviderServers::class)->deleteAtProvider($server, $request);
+        }
         $answered = Zones::servers()->contains('id', $server->id);
         // The tunnels of the server go with it. The other servers then close their side.
         $peers = Mesh::peersOf($server);

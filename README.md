@@ -50,7 +50,7 @@ Refer to [docs/screenshots](docs/screenshots/README.md) for screenshots of all p
 | [`schema/`](schema)    | The input rules that the panel API and the agent share, their examples, and the test cases of the pack contract. |
 | [`cli/`](cli)          | The command line tool `cf`. Go. It uses only the public API.              |
 | [`install/`](install)  | The installation script and its tests.                                    |
-| [`plugins/`](plugins)  | An example plugin, the DNS provider plugins (Cloudflare, Route 53, PowerDNS, Hetzner and DigitalOcean) and an example pack. Refer to [docs/plugins.md](docs/plugins.md) and [docs/packs.md](docs/packs.md). |
+| [`plugins/`](plugins)  | An example plugin, the DNS provider plugins (Cloudflare, Route 53, PowerDNS, Hetzner and DigitalOcean), the servers plugins ([DigitalOcean](plugins/server-digitalocean/README.md), [Hetzner Cloud](plugins/server-hetzner/README.md) and [Vultr](plugins/server-vultr/README.md)) and an example pack. Refer to [docs/plugins.md](docs/plugins.md) and [docs/packs.md](docs/packs.md). |
 | [`images/`](images)    | The Containerfiles of the runtime, edge, panel, database, DNS and Adminer images. |
 | [`.github/workflows/`](.github/workflows) | CI, image scans, releases and the daily image rebuild. |
 | [`docs/`](docs)        | The documentation.                                                        |
@@ -96,6 +96,7 @@ the script before you run it.
 - [Packs: runtimes from publishers](docs/packs.md)
 - [Apps: install an app from an app pack](docs/apps.md)
 - [PHP settings of a website](docs/php.md)
+- [Clone a website to a new domain](docs/clones.md)
 - [Installation](docs/installation.md)
 - [Databases and PostgreSQL extensions](docs/databases.md)
 - [Server groups and the placement of new websites](docs/server-groups.md)
@@ -104,6 +105,7 @@ the script before you run it.
 - [Secret managers: variables from Vault, Infisical and Doppler](docs/secret-managers.md)
 - [Stacks: multi-service apps in one step](docs/stacks.md)
 - [Container images of the customers](docs/container-images.md)
+- [Vulnerability scans of images](docs/image-scans.md)
 - [The GitHub App: deploys from GitHub and feedback on pull requests](docs/github-app.md)
 - [Import an account from a different panel](docs/imports.md)
 - [Email notifications](docs/email-notifications.md)

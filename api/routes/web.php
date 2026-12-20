@@ -1,5 +1,6 @@
 <?php
 
+use App\Demo\DemoServerHetzner;
 use App\Providers\DemoServiceProvider;
 use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
 use Illuminate\Http\Request;
@@ -45,4 +46,6 @@ if (DemoServiceProvider::enabled()) {
         ],
         default => [],
     }))->withoutMiddleware(PreventRequestForgery::class);
+    // The Hetzner Cloud servers plugin (plugins/server-hetzner), with no Hetzner.
+    Route::post('/demo-plugins/server-hetzner/servers/hetzner', DemoServerHetzner::class)->withoutMiddleware(PreventRequestForgery::class);
 }

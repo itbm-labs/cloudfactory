@@ -31,7 +31,7 @@ func boundary(t *testing.T) (*Deps, *execx.Fake) {
 	t.Helper()
 	d, f, _ := deps(t)
 	ids := map[string]int{
-		"acme_x7k2": 20001, "bolt_k3m9": 20002, "cf-edge": 991, "cf-mail": 985, "cf-webmail": 984, "cf-scan": 983, "cf-mail-scan": 982,
+		"acme_x7k2": 20001, "bolt_k3m9": 20002, "cf-edge": 991, "cf-mail": 985, "cf-webmail": 984, "cf-scan": 983, "cf-mail-scan": 982, "cf-vulnscan": 981,
 		// The user of the shared database containers of an earlier release. A server from
 		// that release has it. The worker cannot use it.
 		oldDBUser: 990,
@@ -55,6 +55,7 @@ func boundary(t *testing.T) (*Deps, *execx.Fake) {
 		d.MailDBImage, d.MailKeepImage = mailDBImage, mailKeepImage
 		d.WebmailImage = webmailImage
 		d.ScanImage = scanImage
+		d.VulnScanImage = vulnScanImage
 		d.ResticPasswordFile = "/etc/cloudfactory/restic.key"
 	})
 	return d, f
@@ -70,6 +71,7 @@ const (
 	mailPodman = "runuser -u cf-mail -- env XDG_RUNTIME_DIR=/run/user/985 podman "
 	webPodman  = "runuser -u cf-webmail -- env XDG_RUNTIME_DIR=/run/user/984 podman "
 	scanPodman = "runuser -u cf-scan -- env XDG_RUNTIME_DIR=/run/user/983 podman "
+	vulnPodman = "runuser -u cf-vulnscan -- env XDG_RUNTIME_DIR=/run/user/981 podman "
 	mariaName  = "cf-mariadb-" + mariaServerKey
 	// adminKey is the last part of the name of adminDBUser.
 	adminKey    = "01jbq3z5k8n6t4w2x9y7r5p3zz"
@@ -121,6 +123,12 @@ func TestTheRootHelperRunsTheCommandsOfThePolicy(t *testing.T) {
 		scanPodman + "pull --quiet " + scanImage,
 		"systemctl --user --machine=cf-scan@ daemon-reload",
 		"systemctl --user --machine=cf-scan@ start cf-scan-update.service",
+		// The service user of the vulnerability database: the image of this agent version, and
+		// the update of the database.
+		vulnPodman + "image exists " + vulnScanImage,
+		vulnPodman + "pull --quiet " + vulnScanImage,
+		"systemctl --user --machine=cf-vulnscan@ daemon-reload",
+		"systemctl --user --machine=cf-vulnscan@ start cf-vulnscan-update.service",
 		// The service user of the virus scan of incoming mail: the image of the malware scanner.
 		mailScanPodman + "image exists " + scanImage,
 		"systemctl --user --machine=cf-mail-scan@ daemon-reload",
@@ -310,6 +318,13 @@ func TestTheRootHelperRefusesCommandsOutsideThePolicy(t *testing.T) {
 		scanPodman + "pull --quiet docker.io/library/alpine",
 		scanPodman + "pull --quiet ghcr.io/itbm/mail:0.2.0",
 		"systemctl --user --machine=cf-scan@ set-property --runtime cf-scan-update.service MemoryMax=1",
+		// cf-vulnscan writes the database that each image scan reads. The worker cannot run a
+		// program as cf-vulnscan, or start a different image.
+		"runuser -u cf-vulnscan -- sh -c id",
+		vulnPodman + "run --rm -v /:/host " + vulnScanImage + " sh",
+		vulnPodman + "pull --quiet docker.io/library/alpine",
+		vulnPodman + "pull --quiet " + scanImage,
+		"systemctl --user --machine=cf-vulnscan@ set-property --runtime cf-vulnscan-update.service MemoryMax=1",
 		// The virus scanner reads the mail from the internet. The worker cannot run a program as
 		// its user or in its container, or use a different image.
 		"runuser -u cf-mail-scan -- sh -c id",

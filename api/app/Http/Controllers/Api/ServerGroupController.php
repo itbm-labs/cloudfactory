@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\JoinToken;
+use App\Models\ProviderServer;
 use App\Models\ServerGroup;
 use App\Models\Setting;
 use App\Services\Audit;
@@ -70,6 +71,10 @@ class ServerGroupController extends Controller
             $plans = $group->plans()->orderBy('name')->pluck('name');
             if ($plans->isNotEmpty()) {
                 throw ValidationException::withMessages(['group' => "These plans use the server group {$group->name}: {$plans->join(', ')}. Select a different group for the plans first."]);
+            }
+            // The deletion of the token would stop the join of a server at a provider.
+            if (ProviderServer::whereIn('state', ProviderServer::WAITING)->whereHas('joinToken', fn ($q) => $q->where('server_group_id', $group->id))->exists()) {
+                throw ValidationException::withMessages(['group' => "A server that the panel creates at a provider joins the server group {$group->name}. Wait until it joins, or remove it, first."]);
             }
             JoinToken::where('server_group_id', $group->id)->whereNull('used_at')->delete();
             $group->delete();

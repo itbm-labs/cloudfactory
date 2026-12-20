@@ -31,7 +31,7 @@ func TestTheBuilderGivesTheEntriesOfTheVirusScan(t *testing.T) {
 		if !ok {
 			t.Fatalf("line %d does not parse: %q", i+1, l.Text)
 		}
-		if entry, ok := b.Add(time.UnixMicro(l.At), e); ok {
+		if entry, ok := one(t, b.Add(time.UnixMicro(l.At), e)); ok {
 			got = append(got, show(entry))
 			queueIDs = append(queueIDs, entry.QueueID)
 			if !entry.known || !slices.Equal(entry.addressed, []string{"av@cf-av.example.com"}) {
@@ -87,7 +87,7 @@ func TestEachErrorOfTheMilterIsADeferredMessage(t *testing.T) {
 		b.Add(at, parse(mail))
 		b.Add(at, parse(rcpt))
 		got := ""
-		if e, ok := b.Add(at, parse(strings.Replace(c.line, "%s", c.name, 1))); ok {
+		if e, ok := one(t, b.Add(at, parse(strings.Replace(c.line, "%s", c.name, 1)))); ok {
 			got = show(e)
 		}
 		if got != c.want {
@@ -95,7 +95,7 @@ func TestEachErrorOfTheMilterIsADeferredMessage(t *testing.T) {
 		}
 		// An entry ends the message. An event with no entry does not.
 		ended := c.want != ""
-		if e, _ := b.Add(at, parse(strings.Replace(failure, "%s", "milter.io-error", 1))); (e.Sender == "") != ended {
+		if e, _ := one(t, b.Add(at, parse(strings.Replace(failure, "%s", "milter.io-error", 1)))); (e.Sender == "") != ended {
 			t.Errorf("%s: the next event has the sender %q", c.name, e.Sender)
 		}
 	}

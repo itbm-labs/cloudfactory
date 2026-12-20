@@ -243,7 +243,7 @@ class RunDemoJob implements ShouldQueue
             AgentAction::ConfigureWordPress => DemoWordPressTools::result($job),
             AgentAction::InstallApp => DemoApps::result($job),
             AgentAction::SetWordPressObjectCache => DemoWordPressObjectCache::result($job),
-            AgentAction::InstallWordPress, AgentAction::CheckWordPress, AgentAction::UpdateWordPress, AgentAction::RestoreWordPress, AgentAction::RunWpCli, AgentAction::StageWordPress => DemoWordPress::result($job),
+            AgentAction::InstallWordPress, AgentAction::CheckWordPress, AgentAction::UpdateWordPress, AgentAction::RestoreWordPress, AgentAction::RunWpCli, AgentAction::StageWordPress, AgentAction::PublishStagingCopy => DemoWordPress::result($job),
             AgentAction::PublishStaticCopy => ['staticCopy' => ['files' => 180 + crc32((string) $job->website_id) % 400]],
             AgentAction::RunCronJob => ['cronJobId' => $p['cronJob']['id'] ?? '', 'exitCode' => 0, 'output' => "Running scheduled tasks.\nDone in 0.4 s.", 'ranAt' => now()->toIso8601String()],
             AgentAction::RunCommand => DemoCommands::result((string) ($p['command'] ?? '')),
@@ -271,6 +271,7 @@ class RunDemoJob implements ShouldQueue
             AgentAction::UpdateAgent => ['version' => $p['version'] ?? config('cloudfactory.agent.latest_version')],
             // The demonstration agent changes no panel. The panel of the demonstration keeps its version.
             AgentAction::UpdatePanel => ['version' => $p['version'] ?? ''],
+            AgentAction::ScanImage => DemoImageScan::result(trim(($p['image'] ?? '').'@'.($p['imageDigest'] ?? ''), '@')),
             AgentAction::ScanWebsite => ($website = Website::find($job->website_id)) ? DemoSite::scan($website) : [],
             // Each peer answers through its tunnel.
             AgentAction::SetMesh => ['mesh' => [

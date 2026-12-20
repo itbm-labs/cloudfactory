@@ -4,6 +4,7 @@
 import type { ThemeChoice } from "../lib/theme";
 import type { WebsiteApp } from "./apps";
 import type { GitSourceGitHub } from "./github";
+import type { ImageScanSummary } from "./imageScans";
 import type { InterfacePreferences } from "./interface";
 import type { DatabaseServerProject, WebsiteProject } from "./projects";
 import type { SecretRef } from "./secrets";
@@ -276,6 +277,10 @@ export interface Website {
   lastChange: LastChange;
   /** A staging copy points to its source website (FR-205). */
   stagingOf?: string;
+  /** A clone points to its source website. The source can be removed. */
+  clonedFrom?: string;
+  /** The panel could not make this staging copy or clone. It cannot try again. */
+  copyFailed?: boolean;
   /** A preview website points to its pull request and to the website of the Git source. */
   previewOf?: PreviewOf;
   managedByTerraform: boolean;
@@ -416,6 +421,8 @@ export interface RuntimeImage {
   /** FR-307: the HTTP port and the start command of a custom image. */
   containerPort?: number;
   command?: string[];
+  /** The last vulnerability scan of the current version of a custom image (docs/image-scans.md). */
+  imageScan?: ImageScanSummary;
 }
 
 export type ServerRole = "web" | "database" | "email" | "dns" | "backup" | "storage";
@@ -766,8 +773,21 @@ export interface MailDomain {
   dnsCheckedAt?: string;
   mailboxes: number;
   aliases: number;
+  /** The emails that all the mailboxes of the domain sent in this hour, and the limit of the domain. */
+  sending: MailSending;
   /** The local part of the address that gets the mail for each address that does not exist, for example "info". Null: no catch-all address. */
   catchAll: string | null;
+}
+
+/**
+ * The sending limit of a mailbox or a mail domain, from the plan of the customer, and the emails
+ * that it sent in the current UTC hour. Each recipient counts as one email. The count comes from
+ * the reports of the agents, so it can be some minutes old.
+ */
+export interface MailSending {
+  sentThisHour: number;
+  /** 0: no limit. */
+  limitPerHour: number;
 }
 
 export interface Mailbox {
@@ -780,6 +800,8 @@ export interface Mailbox {
   quotaBytes: number;
   /** The size of the messages, from the last report of the server. */
   usedBytes: number;
+  /** The emails that the mailbox sent in this hour, and the limit of each mailbox of the customer. */
+  sending: MailSending;
   /** Not null: the mail server encrypts each new message with the OpenPGP key of the owner. */
   encryption?: MailEncryption | null;
   /**
@@ -867,7 +889,7 @@ export interface ServerMail {
   domains: number;
   /** Set when the server is a member of this mail cluster. The cluster controls its mail server. */
   clusterId?: string | null;
-  /** The spam filter and the outbound relay. A new mail server has the default settings. */
+  /** The mail settings. A new mail server has the default settings. */
   settings: MailSettings;
 }
 
@@ -880,7 +902,7 @@ export interface ServerStorage {
   instances: number;
 }
 
-/** The spam filter, the outbound relay and the virus scan of a mail server. An administrator sets them. */
+/** The mail settings of a mail server. An administrator sets them. */
 export interface MailSettings {
   /** True: the mail server gives each new message a spam score. */
   spamFilter: boolean;
@@ -890,16 +912,22 @@ export interface MailSettings {
   rejectScore: number | null;
   /** Null: the mail server sends each message to the mail server of the recipient (port 25). */
   relay: { host: string; port: number; username: string | null; hasPassword: boolean } | null;
+  /** The emails each UTC hour from all the mailboxes of the server together. Each recipient counts as one email. 0: no limit. */
+  sendsPerHour: number;
   /** True: ClamAV examines each message from the internet, and the mail server refuses a message with malware. */
   virusScan: boolean;
 }
 
-/** The values that change the settings. Leave out the password of the relay to keep it. */
+/**
+ * The values that change the settings. The request replaces all the settings, so it has each
+ * value. Leave out the password of the relay to keep it.
+ */
 export interface MailSettingsInput {
   spamFilter: boolean;
   spamScore: number;
   rejectScore: number | null;
   relay: { host: string; port: number; username: string | null; password?: string | null } | null;
+  sendsPerHour: number;
   virusScan: boolean;
 }
 
@@ -1743,7 +1771,8 @@ export interface WordPressSite {
   autoUpdates: WordPressAutoUpdates;
   lastUpdate: WordPressUpdate | null;
   /** The files with no uploads, and the database, from before the last update. */
-  restorePoint: { at: string; version: string | null; database: boolean } | null;
+  /** publishedFrom: the staging copy whose publish saved the restore point. */
+  restorePoint: { at: string; version: string | null; database: boolean; publishedFrom?: string } | null;
   error: string | null;
 }
 
@@ -1924,6 +1953,8 @@ export interface Release {
   durationSeconds: number | null;
   /** The ID of the image that the deploy built from a Dockerfile. */
   imageId?: string | null;
+  /** The last vulnerability scan of the built image (docs/image-scans.md). */
+  imageScan?: ImageScanSummary | null;
   error: string | null;
   jobId: string | null;
   createdAt: string;
@@ -1934,6 +1965,8 @@ export interface Deploy {
   releases: Release[];
   /** True when the website can build its image from a Dockerfile: it runs a container image, and its plan permits it. */
   canBuildImage?: boolean;
+  /** True when the panel scans the images for vulnerabilities (docs/image-scans.md). */
+  imageScansEnabled?: boolean;
 }
 
 /** The pull request of a preview website. The panel removes the preview when the pull request closes. */
@@ -2141,9 +2174,22 @@ export interface PluginPageSession {
 // Usage history and usage alerts. The panel reads the history when the user opens a graph.
 
 export type UsageRange = "24h" | "7d" | "30d" | "90d" | "1y";
-export type UsageSubject = "website" | "server" | "database_server" | "mailbox";
-/** "storage" is the size of a mailbox (FR-603). */
-export type UsageResource = "cpu" | "memory" | "disk" | "bandwidth" | "processes" | "storage";
+export type UsageSubject =
+  | "database_server"
+  | "mail_domain"
+  | "mailbox"
+  | "server"
+  | "website";
+export type UsageResource =
+  | "bandwidth"
+  | "cpu"
+  | "disk"
+  | "memory"
+  | "processes"
+  // The emails that a mailbox or a mail domain sent in one UTC hour, for its sending limit.
+  | "sends"
+  // The size of a mailbox (FR-603).
+  | "storage";
 
 /** One point of a graph. A value is null when no report is in the point. */
 export interface UsagePoint {

@@ -89,6 +89,7 @@
                             "username": "mail-1",
                             "hasPassword": true
                         },
+                        "sendsPerHour": 2000,
                         "virusScan": true
                     }
                 },

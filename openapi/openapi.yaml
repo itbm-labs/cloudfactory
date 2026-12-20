@@ -1111,10 +1111,13 @@ paths:
         server, the panel first sends a job for each such database and each such database user
         to the agent of that server, and the response has the first of these jobs. The panel
         removes the website when these jobs are complete. When one fails, the website stays:
-        remove it again.
+        remove it again. The response is 422 while the job that makes a staging copy or a clone
+        of the website runs, because that job reads the files and the databases of the website,
+        and while the panel publishes a staging copy to or from the website.
       responses:
         '202': { $ref: '#/components/responses/JobOnly' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/Invalid' }
 
   /v1/websites/{id}/power:
     parameters:
@@ -1151,11 +1154,86 @@ paths:
         Starts the job that makes the website again, with the settings that the website has now.
         Use this request when the first job failed, for example because the server could not pull
         the image. The job keeps what a previous run made. The panel accepts the request only for
-        a website with the status `failed`. A staging copy cannot be made again: delete it, and
-        make the staging copy again.
+        a website with the status `failed`. A staging copy or a clone that the panel could not
+        make (`copyFailed`) cannot be made again: delete it, and make the copy again. After its
+        first job succeeded, a copy can be made again as each website.
       responses:
         '202': { $ref: '#/components/responses/WebsiteJob' }
         '409': { description: The customer of the website is suspended. }
+        '422': { $ref: '#/components/responses/Invalid' }
+
+  /v1/websites/{id}/clone:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    post:
+      tags: [Websites]
+      summary: Clone a website to a new domain
+      description: >-
+        Makes a new live website with the domain `name`, for the same customer, on the server of
+        the website. The clone gets the files, a copy of each database, the variables and the
+        cron jobs of the website. The cron jobs of the clone are off. The clone keeps the
+        runtime, the project environment and the settings of the website. It keeps the plan of
+        the website only when the user can select that plan (an administrator, or the reseller
+        of the customer), and the limits of the website only for an administrator. Else it gets
+        the plan of the customer and its limits, as a new website does. It does not get the
+        other domains, the SFTP settings, the named networks, the static copy or the key of the
+        panel-only mode of the website. As each new website, it is a member of the network
+        `default` of the customer. Each copy of a MariaDB or PostgreSQL database is in the
+        database server of its source database, and each database server gets one new database
+        user with read-write access to the copies in it. The data of a Valkey database is not
+        copied: the clone gets a new, empty Valkey database. The response shows the passwords
+        of the new users once.
+
+
+        A WordPress site of the clone uses its database copy, gets the address of the clone,
+        and keeps the automatic updates of the website. Unlike a staging copy, search engines
+        can index the clone. The panel does not clone a staging copy, a preview, an app website
+        or a website that failed. When the server does not accept new websites, only an
+        administrator can clone a website of the server. A clone of a WordPress site needs an
+        agent with the function `wordpress-clone`. The response is 422 when the website is not
+        ready (it starts, the panel has not made it, a job of its WordPress site runs, or the
+        panel removes it). For a user who is not an administrator, the response is also 422 when
+        the plan of the clone gives less disk than the files of the website use, or when the
+        clone gets a different plan that cannot have websites on the server of the website.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string, description: The domain of the clone. A domain that a website of a different customer uses needs a DNS TXT record first, as for a new website. }
+      responses:
+        '202':
+          description: The job makes the clone.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  website: { $ref: '#/components/schemas/Website' }
+                  job: { $ref: '#/components/schemas/Job' }
+                  databaseCredentials:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        engine: { $ref: '#/components/schemas/Engine' }
+                        user: { type: string }
+                        password: { type: string }
+                        databases: { type: array, items: { type: string } }
+                        host: { type: string, description: The host name that the application of the clone connects to. }
+                        port: { type: integer }
+                        databaseServerId: { type: string }
+                  wordpress:
+                    type: object
+                    description: Only when the website has a WordPress site with a known database. The agent sets this database copy and its user in wp-config.php of the clone, and then changes the site address to the address of the clone.
+                    properties:
+                      database: { type: string }
+                      user: { type: string }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { description: The customer is suspended, or the website moves to a different server. }
         '422': { $ref: '#/components/responses/Invalid' }
 
   /v1/websites/{id}/staging:
@@ -1169,10 +1247,13 @@ paths:
         PostgreSQL database of the website. Each copy is in the database server of its source
         database, and each database server gets one new database user with read-write access to
         the copies in it. The data of a Valkey database is not copied: the copy gets a new, empty
-        Valkey database, with its own user, for each Valkey database of the website. The response
-        shows the passwords of the new users once. The response is 422 when a database server
-        has no space for the copies, and when the website has a database in a database server
-        on a different server.
+        Valkey database, with its own user, for each Valkey database of the website. The copy
+        gets the cron jobs of the website, turned off. As for a clone, the copy keeps the plan
+        and the limits of the website only when the user can give them. The response shows the
+        passwords of the new users once. The response is 422 when a database server has no
+        space for the copies, when the website has a database in a database server on a
+        different server, when the website is a preview of a pull request, and when the website
+        is not ready or the copy does not fit its plan, as for a clone.
       responses:
         '202':
           description: The job makes the copy.
@@ -1306,7 +1387,9 @@ paths:
         container image of the old customer, deploys from a GitHub account, has a secret
         reference, or has the access key ID of an S3 key of the old customer in a variable; a
         restore of the website from the deleted websites is not complete; the website, a database
-        server, a mail domain or a DNS zone changes now, or the panel removes it; a terminal
+        server, a mail domain or a DNS zone changes now, or the panel removes it; the panel
+        makes a staging copy or a clone of a website that goes, or publishes a staging copy to
+        or from it; a terminal
         session of the website, an import of the old customer, a sign-in of the database tool
         or a backup or a restore of a mailbox is in progress; a different website uses a
         database server, a mail domain or a DNS zone of the website; an alias and its mailbox
@@ -2939,9 +3022,19 @@ paths:
         mailboxes. The panel does not stop a website at its limit because of an
         alert. The panel fires the Laravel events `UsageAlertRaised` and `UsageAlertResolved`
         for delivery, for example by email.
+
+
+        A sending alert (the resource `sends`) of a mailbox or a mail domain opens at 80% of its
+        sending limit in the current or the previous UTC hour. It is critical at 100%, or when
+        the limit of its subject refused a recipient in the current hour: the limit of the
+        mailbox for a mailbox alert, and the limit of the domain for a domain alert. A refusal
+        of the limit of the server opens no alert. It closes when the two hours are below 80%
+        and the limit of its subject refused no recipient in them. While it is open, it shows the
+        larger value of the two hours. The users get the email of a mailbox alert only when the
+        domain of the mailbox has no open sending alert.
       parameters:
         - { name: state, in: query, schema: { type: string, enum: [open, resolved, all], default: open } }
-        - { name: subjectType, in: query, schema: { type: string, enum: [website, server, database_server, mailbox] } }
+        - { name: subjectType, in: query, schema: { type: string, enum: [website, server, database_server, mail_domain, mailbox] } }
         - { name: subjectId, in: query, schema: { type: string } }
       responses:
         '200':
@@ -3187,7 +3280,7 @@ paths:
                   job: { $ref: '#/components/schemas/Job' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
-        '409': { description: 'The website does not run, WordPress has an open job, or the customer is suspended.' }
+        '409': { description: 'The website does not run, WordPress has an open job, the panel makes a staging copy or a clone of the website, the panel publishes a staging copy to or from the website, or the customer is suspended.' }
         '422': { $ref: '#/components/responses/Invalid' }
     patch:
       tags: [WordPress]
@@ -3239,7 +3332,7 @@ paths:
                   job: { $ref: '#/components/schemas/Job' }
         '403': { description: 'For objectCache: the token does not have the scope databases:write.' }
         '404': { $ref: '#/components/responses/NotFound' }
-        '409': { description: 'For debug and objectCache: WordPress is not ready, the website does not run, WordPress has an open job, or the customer is suspended.' }
+        '409': { description: 'For debug and objectCache: WordPress is not ready, the website does not run, WordPress has an open job, the panel makes a staging copy or a clone of the website, the panel publishes a staging copy to or from the website, or the customer is suspended.' }
         '422': { $ref: '#/components/responses/Invalid' }
 
   /v1/websites/{websiteId}/wordpress/check:
@@ -3263,7 +3356,7 @@ paths:
                   wordpress: { $ref: '#/components/schemas/WordPress' }
                   job: { $ref: '#/components/schemas/Job' }
         '404': { $ref: '#/components/responses/NotFound' }
-        '409': { description: 'The website does not run, WordPress has an open job, or the customer is suspended.' }
+        '409': { description: 'The website does not run, WordPress has an open job, the panel makes a staging copy or a clone of the website, the panel publishes a staging copy to or from the website, or the customer is suspended.' }
         '422': { $ref: '#/components/responses/Invalid' }
 
   /v1/websites/{websiteId}/wordpress/updates:
@@ -3291,7 +3384,7 @@ paths:
       responses:
         '202': { $ref: '#/components/responses/JobOnly' }
         '404': { $ref: '#/components/responses/NotFound' }
-        '409': { description: 'WordPress is not ready, the website does not run, WordPress has an open job, or the customer is suspended.' }
+        '409': { description: 'WordPress is not ready, the website does not run, WordPress has an open job, the panel makes a staging copy or a clone of the website, the panel publishes a staging copy to or from the website, or the customer is suspended.' }
         '422': { $ref: '#/components/responses/Invalid' }
 
   /v1/websites/{websiteId}/wordpress/restore:
@@ -3299,16 +3392,59 @@ paths:
       - { $ref: '#/components/parameters/WebsiteId' }
     post:
       tags: [WordPress]
-      summary: Roll back the last update
+      summary: Roll back the last update or publish
       description: >-
-        The agent puts back the restore point of the last update: the files, and the database.
-        The uploads and the caches stay as they are. The changes to the database after the update,
-        for example new posts, comments and orders, go.
+        The agent puts back the restore point of the last update or of the last publish of a
+        staging copy: the files, and the database. The uploads and the caches stay as they are.
+        The changes to the database after the update or the publish, for example new posts,
+        comments and orders, go.
       responses:
         '202': { $ref: '#/components/responses/JobOnly' }
         '404': { $ref: '#/components/responses/NotFound' }
-        '409': { description: 'WordPress is not ready, the website does not run, WordPress has an open job, or the customer is suspended.' }
+        '409': { description: 'WordPress is not ready, the website does not run, WordPress has an open job, the panel makes a staging copy or a clone of the website, the panel publishes a staging copy to or from the website, or the customer is suspended.' }
         '422': { $ref: '#/components/responses/Invalid' }
+
+  /v1/websites/{websiteId}/wordpress/publish:
+    parameters:
+      - { $ref: '#/components/parameters/WebsiteId' }
+    post:
+      tags: [WordPress]
+      summary: Publish a staging copy to its live site
+      description: >-
+        The website is a staging copy. The agent saves a restore point of the live site. Then the
+        files of the copy, its uploads and its database replace the files and the database of the
+        live site. wp-config.php of the live site stays. The agent replaces the addresses of the
+        copy with the address of the live site, and checks the live site. When a step after the
+        restore point fails, the agent puts back the restore point. The restore point of the
+        live site then has `publishedFrom`, and "Roll back" puts it back. The restore point has no
+        uploads: a roll back does not remove the uploads of the copy. With the database, the
+        changes to the live site since the copy go, for example new posts, comments and orders.
+        The database needs a token with the scope databases:write.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [files, database]
+              properties:
+                files: { type: boolean, description: 'WordPress, the plugins and the themes of the copy. The uploads and the caches of the live site stay.' }
+                uploads: { type: boolean, default: false, description: 'Only with files. The uploads of the copy go to the live site. A file of the copy replaces the file of the live site with the same name. The other uploads of the live site stay.' }
+                database: { type: boolean, description: The database of the copy replaces the database of the live site. }
+      responses:
+        '202':
+          description: The job. It is a job of the live site.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  job: { $ref: '#/components/schemas/Job' }
+                  liveWebsiteId: { type: string }
+        '403': { description: 'The publish of the database needs a token with the scope databases:write.' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: 'WordPress is not ready on the copy or on the live site, the copy or the live site does not run, or the customer is suspended.' }
+        '422': { description: 'The website is not a staging copy; no files and no database; uploads with no files; the plan of a website does not include WordPress or staging copies; the copy is on a different server or is not ready; the agent cannot publish; a website has an open job of WordPress, a restore, a copy or a removal; or a website has no MariaDB database on its server for the database.' }
 
   /v1/websites/{websiteId}/wordpress/cli:
     parameters:
@@ -3342,7 +3478,7 @@ paths:
                   command: { $ref: '#/components/schemas/WpCliCommand' }
                   job: { $ref: '#/components/schemas/Job' }
         '404': { $ref: '#/components/responses/NotFound' }
-        '409': { description: 'The website does not run, or the customer is suspended.' }
+        '409': { description: 'The website does not run, the panel makes a staging copy or a clone of the website, the panel publishes a staging copy to or from the website, or the customer is suspended.' }
         '422': { $ref: '#/components/responses/Invalid' }
 
   /v1/websites/{websiteId}/wordpress/commands:
@@ -3382,7 +3518,7 @@ paths:
       responses:
         '202': { $ref: '#/components/responses/JobOnly' }
         '404': { $ref: '#/components/responses/NotFound' }
-        '409': { description: 'WordPress is not ready, the website does not run, WordPress has an open job, or the customer is suspended.' }
+        '409': { description: 'WordPress is not ready, the website does not run, WordPress has an open job, the panel makes a staging copy or a clone of the website, the panel publishes a staging copy to or from the website, or the customer is suspended.' }
         '422': { $ref: '#/components/responses/Invalid' }
 
   /v1/websites/{websiteId}/wordpress/plugins/{name}:
@@ -3409,7 +3545,7 @@ paths:
       responses:
         '202': { $ref: '#/components/responses/JobOnly' }
         '404': { $ref: '#/components/responses/NotFound' }
-        '409': { description: 'WordPress is not ready, the website does not run, WordPress has an open job, or the customer is suspended.' }
+        '409': { description: 'WordPress is not ready, the website does not run, WordPress has an open job, the panel makes a staging copy or a clone of the website, the panel publishes a staging copy to or from the website, or the customer is suspended.' }
         '422': { $ref: '#/components/responses/Invalid' }
     delete:
       tags: [WordPress]
@@ -3421,7 +3557,7 @@ paths:
       responses:
         '202': { $ref: '#/components/responses/JobOnly' }
         '404': { $ref: '#/components/responses/NotFound' }
-        '409': { description: 'WordPress is not ready, the website does not run, WordPress has an open job, or the customer is suspended.' }
+        '409': { description: 'WordPress is not ready, the website does not run, WordPress has an open job, the panel makes a staging copy or a clone of the website, the panel publishes a staging copy to or from the website, or the customer is suspended.' }
         '422': { $ref: '#/components/responses/Invalid' }
 
   /v1/websites/{websiteId}/wordpress/sign-in:
@@ -3483,7 +3619,7 @@ paths:
       responses:
         '202': { $ref: '#/components/responses/JobOnly' }
         '404': { $ref: '#/components/responses/NotFound' }
-        '409': { description: 'WordPress is not ready, the website does not run, WordPress has an open job, or the customer is suspended.' }
+        '409': { description: 'WordPress is not ready, the website does not run, WordPress has an open job, the panel makes a staging copy or a clone of the website, the panel publishes a staging copy to or from the website, or the customer is suspended.' }
         '422': { $ref: '#/components/responses/Invalid' }
 
   /v1/websites/{websiteId}/wordpress/themes/{name}:
@@ -3510,7 +3646,7 @@ paths:
       responses:
         '202': { $ref: '#/components/responses/JobOnly' }
         '404': { $ref: '#/components/responses/NotFound' }
-        '409': { description: 'WordPress is not ready, the website does not run, WordPress has an open job, or the customer is suspended.' }
+        '409': { description: 'WordPress is not ready, the website does not run, WordPress has an open job, the panel makes a staging copy or a clone of the website, the panel publishes a staging copy to or from the website, or the customer is suspended.' }
         '422': { $ref: '#/components/responses/Invalid' }
     delete:
       tags: [WordPress]
@@ -3519,7 +3655,7 @@ paths:
       responses:
         '202': { $ref: '#/components/responses/JobOnly' }
         '404': { $ref: '#/components/responses/NotFound' }
-        '409': { description: 'WordPress is not ready, the website does not run, WordPress has an open job, or the customer is suspended.' }
+        '409': { description: 'WordPress is not ready, the website does not run, WordPress has an open job, the panel makes a staging copy or a clone of the website, the panel publishes a staging copy to or from the website, or the customer is suspended.' }
         '422': { $ref: '#/components/responses/Invalid' }
 
   /v1/websites/{websiteId}/wordpress/users:
@@ -3563,7 +3699,7 @@ paths:
                   password: { type: string }
                   job: { $ref: '#/components/schemas/Job' }
         '404': { $ref: '#/components/responses/NotFound' }
-        '409': { description: 'WordPress is not ready, the website does not run, WordPress has an open job, or the customer is suspended.' }
+        '409': { description: 'WordPress is not ready, the website does not run, WordPress has an open job, the panel makes a staging copy or a clone of the website, the panel publishes a staging copy to or from the website, or the customer is suspended.' }
         '422': { $ref: '#/components/responses/Invalid' }
 
   /v1/websites/{websiteId}/terminal-sessions:
@@ -4123,6 +4259,41 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { description: 'A deploy is in progress, or the customer of the website is suspended.' }
         '422': { $ref: '#/components/responses/Invalid' }
+
+  /v1/websites/{websiteId}/deploy/releases/{releaseId}/scan:
+    parameters:
+      - { $ref: '#/components/parameters/WebsiteId' }
+      - { name: releaseId, in: path, required: true, schema: { type: string } }
+    get:
+      tags: [Deploys]
+      summary: Read the vulnerability scan of the image of a release
+      description: >-
+        The last vulnerability scan of the image that the deploy built from a Dockerfile.
+        Refer to docs/image-scans.md.
+      responses:
+        '200':
+          description: The scan.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ImageScan' }
+        '404': { description: The website or the release does not exist, or the image of the release has no scan. }
+    post:
+      tags: [Deploys]
+      summary: Scan the image of a release for vulnerabilities now
+      description: >-
+        Starts a scan (a job `ScanImage`) of the image that the deploy built for the release. The
+        release must have the state `ready` and a built image. The agent scans the image with
+        Grype, as the Unix user of the website, with no network.
+      responses:
+        '202':
+          description: The scan started.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ImageScanStarted' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: 'The release has no built image, a scan of the image runs, the server has 3 scans that wait or run, the website does not run and is not stopped, the customer is suspended, or the scans are off.' }
+        '422': { description: The panel could not make the website. }
+        '429': { description: More than 10 scans in one minute. }
 
   /v1/websites/{websiteId}/previews:
     parameters:
@@ -8415,7 +8586,9 @@ paths:
         changes the website. Then it restores the files, and then the databases. The restore
         includes each database that the website has now, in a database server on the server
         of the snapshot. skippedDatabases gives the other databases, with the reason. The
-        token needs the scopes websites:write and databases:write.
+        token needs the scopes websites:write and databases:write. The response is 422 while a
+        backup or a restore of the website runs, while the panel makes a staging copy or a clone
+        of the website, and while the panel publishes a staging copy to or from the website.
       requestBody:
         required: true
         content:
@@ -9378,6 +9551,13 @@ paths:
         Removes a server from the panel, for example a server that joined with a wrong address.
         The panel also removes the jobs of the server. It does not change the server itself. The
         answer is status 422 for a server with websites and for the server of the panel.
+
+
+        With atProvider=1, the plugin of the provider first deletes a server that the panel made
+        at a provider. When the provider does not delete it, the answer is 422 and the server
+        stays in the panel.
+      parameters:
+        - { name: atProvider, in: query, required: false, schema: { type: boolean }, description: Also delete the server at its cloud provider. Only for a server that the panel made at a provider. }
       responses:
         '204': { description: Removed. }
         '404': { $ref: '#/components/responses/NotFound' }
@@ -9819,7 +9999,7 @@ paths:
       - { $ref: '#/components/parameters/Id' }
     put:
       tags: [Servers]
-      summary: Set the spam filter, the outbound relay and the virus scan of a mail server
+      summary: Set the spam filter, the outbound relay, the virus scan and the sending limit of a mail server
       description: >-
         Only an administrator. The spam filter gives each new message a score. A message with
         `spamScore` or more goes to the junk folder of the mailbox. With `rejectScore`, the
@@ -9842,23 +10022,34 @@ paths:
         password. The panel never shows the password again.
 
 
-        The response is 422 when the server has no mail server, when it is a member of a mail
-        cluster, and when a change of the mail server is in progress. The job sets the spam
-        filter, then the relay, then the virus scan. When the job fails, the panel keeps the new
+        `sendsPerHour` is the number of emails that all the mailboxes of the server can send
+        together in one UTC hour. Each recipient counts as one email. 0 is no limit. The plans
+        of the customers give the limits of each mailbox and of each mail domain. The panel
+        sends the limits to the mail server in a separate job (`SetMailLimits`). When only
+        `sendsPerHour` changes, the response is 200 with `job` null. The panel accepts this
+        change also while a change of the mail server is in progress.
+
+
+        The response is 422 when the server has no mail server and when it is a member of a mail
+        cluster. When other settings change, the response is also 422 while a change of the
+        mail server is in progress. The job sets the spam filter, then the relay, then the virus
+        scan. When the job fails, the panel keeps the new
         settings of the steps that completed. The other settings go back to the settings from
-        before the change. The virus scan always goes back.
+        before the change. The virus scan always goes back. The sending limit keeps its new
+        value.
       requestBody:
         required: true
         content:
           application/json:
             schema:
               type: object
-              required: [spamFilter, spamScore, virusScan]
+              required: [spamFilter, spamScore, sendsPerHour, virusScan]
               properties:
                 spamFilter: { type: boolean }
                 spamScore: { type: number, minimum: 1, maximum: 50, example: 5 }
                 rejectScore: { type: [number, 'null'], maximum: 100, description: More than spamScore. Null refuses no message for its score., example: 15 }
                 virusScan: { type: boolean, description: True to scan the mail from the internet for malware. The request replaces all the settings, so give the current value to keep it. }
+                sendsPerHour: { type: integer, minimum: 0, maximum: 1000000, example: 2000, description: The emails each hour from all the mailboxes of the server together. 0 is no limit. The request replaces all the settings, so give the current value to keep it. }
                 relay:
                   type: [object, 'null']
                   required: [host, port]
@@ -9868,15 +10059,16 @@ paths:
                     username: { type: [string, 'null'], maxLength: 500, description: Null when the relay accepts the mail with no sign-in. }
                     password: { type: [string, 'null'], maxLength: 500, writeOnly: true, description: Leave out to keep the password. Needed with a user name. }
       responses:
+        '200':
+          description: Only the sending limit changed. The panel sends no SetMailSettings job.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MailSettingsChange' }
         '202':
           description: The job sets the spam filter, the relay and the virus scan.
           content:
             application/json:
-              schema:
-                type: object
-                properties:
-                  server: { $ref: '#/components/schemas/Server' }
-                  job: { $ref: '#/components/schemas/Job' }
+              schema: { $ref: '#/components/schemas/MailSettingsChange' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '422': { $ref: '#/components/responses/Invalid' }
@@ -10024,12 +10216,219 @@ paths:
       description: >-
         Only an administrator. The answer is status 422 for a group with servers or with plans.
         Move the servers to a different group, and select a different group for the plans, first.
-        The join tokens of the group that no server used stop.
+        It is also 422 while a server that the panel creates at a provider waits to join the
+        group. The join tokens of the group that no server used stop.
       responses:
         '204': { description: Removed. }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '422': { $ref: '#/components/responses/Invalid' }
+
+  /v1/server-provider-accounts:
+    get:
+      tags: [Servers]
+      summary: List the server provider accounts and the server providers
+      description: >-
+        Only an administrator. The accounts at cloud providers for new servers, by name, and
+        `providers`: the server providers that the plugins that are on offer (contract
+        cf-server-provider/1). Refer to docs/plugins.md#server-providers.
+      responses:
+        '200':
+          description: The accounts and the providers.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/ServerProviderAccount' } }
+                  providers: { type: array, items: { $ref: '#/components/schemas/ServerProvider' } }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [Servers]
+      summary: Add a server provider account
+      description: >-
+        Only an administrator. A plugin token cannot add an account. The plugin of the provider
+        checks the credentials first. The response is 422 with the error of the plugin when the
+        provider refuses them. The panel keeps the credentials encrypted, and never gives a
+        secret value back. The panel can have 20 accounts.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, pluginId, provider, credentials]
+              properties:
+                name: { type: string, maxLength: 60 }
+                pluginId: { type: string }
+                provider: { type: string, description: The `id` of the provider in the manifest of the plugin, for example `hetzner`. }
+                credentials: { type: object, additionalProperties: { type: string }, description: 'A value for each field of the provider, for example `{"apiToken": "…", "projectId": "1234567"}`.' }
+      responses:
+        '201':
+          description: The account.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ServerProviderAccount' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/Invalid' }
+        '429': { description: Too many requests in one minute. }
+
+  /v1/server-provider-accounts/{id}:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    patch:
+      tags: [Servers]
+      summary: Change a server provider account
+      description: >-
+        Only an administrator. The plugin checks new credentials before the panel keeps them. An
+        empty secret field keeps its current value. New credentials need a plugin that is on.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string, maxLength: 60 }
+                credentials: { type: object, additionalProperties: { type: string } }
+      responses:
+        '200':
+          description: The account.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ServerProviderAccount' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/Invalid' }
+        '429': { description: Too many requests in one minute. }
+    delete:
+      tags: [Servers]
+      summary: Remove a server provider account
+      description: >-
+        Only an administrator. The response is 422 while servers that the panel made at the
+        provider use the account, in each state. Remove the servers from the panel first. The
+        servers at the provider do not change.
+      responses:
+        '204': { description: The account is removed. }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/Invalid' }
+        '429': { description: Too many requests in one minute. }
+
+  /v1/server-provider-accounts/{id}/catalogue:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    get:
+      tags: [Servers]
+      summary: Get the catalogue of a server provider account
+      description: >-
+        Only an administrator, with the scope `servers:write`. The locations, the server types,
+        the images and the SSH keys of the account, from the plugin of the provider. The panel
+        keeps only the server types with 1 GiB of memory and 20 GiB of disk or more (a disk of 0
+        bytes is not known), and only the images of Debian 13 and Ubuntu 26.04 for x86-64 and
+        ARM64. The panel keeps the catalogue for 10 minutes. The response is 422 (`account`)
+        when the plugin is off or gives an error.
+      parameters:
+        - { name: fresh, in: query, required: false, schema: { type: boolean }, description: 'With fresh=1, the panel asks the plugin again.' }
+      responses:
+        '200':
+          description: The catalogue.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ServerCatalogue' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/Invalid' }
+        '429': { description: Too many requests in one minute. }
+
+  /v1/provider-servers:
+    get:
+      tags: [Servers]
+      summary: List the servers that the panel made at providers
+      description: >-
+        Only an administrator. All the servers that the panel made at a cloud provider, the
+        newest first, in each state: `creating`, `joining`, `joined` and `failed`. A server that
+        joined goes with its server. The answer never has the join token or the user data.
+      responses:
+        '200':
+          description: The servers.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/ProviderServer' } }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [Servers]
+      summary: Create a server at a provider
+      description: >-
+        Only an administrator. A plugin token cannot create a server. The location, the server
+        type, the image and the SSH keys must be in the catalogue of the account, and the image
+        must have the architecture of the server type. The panel makes a join token for this
+        server that works one time, for 60 minutes. Then it asks the plugin to make the server
+        with cloud-init user data that installs Cloudfactory and joins the panel with the
+        token. The server gets the name and the roles of the request, and the server group
+        and the location name of the token.
+
+
+        The response is 422 with `provider` when the plugin answered 400, 401, 403, 404, 413 or
+        422, or when the panel did not send the request because it refuses the address of the
+        plugin: the provider made no server, and the panel keeps no row and no token. It is 422
+        with `name` when the name is in use, also by a server at a provider that did not join,
+        and when 10 servers that did not join count. A server counts until it joins, until the
+        provider deletes it at the request of the panel, or until 60 minutes after its creation,
+        also when it was removed only from the panel.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [accountId, name, location, serverType, image]
+              properties:
+                accountId: { type: string }
+                name: { type: string, pattern: '^[a-z][a-z0-9-]{1,30}$' }
+                location: { type: string, description: The `id` of a location of the catalogue. }
+                serverType: { type: string, description: The `id` of a server type of the catalogue that the location offers. }
+                image: { type: string, description: The `id` of an image of the catalogue. }
+                roles: { type: array, minItems: 1, items: { $ref: '#/components/schemas/ServerRole' }, description: 'Default: `["web"]`.' }
+                serverGroupId: { type: [string, 'null'], description: The server group of the new server. }
+                sshKeys: { type: array, maxItems: 10, items: { type: string }, description: The `id` of SSH keys of the catalogue. They can sign in as root. }
+      responses:
+        '201':
+          description: >-
+            The server, in the state `joining` when the plugin gave the server. When the answer of
+            the plugin is lost, when the request has no answer in 30 seconds, or when the plugin
+            answers with a status that is not a refusal (for example 408, 409, 429 or 5xx), the
+            server is in the state `creating`, and `error` has a warning. Then the panel asks
+            the provider for the server by its reference each minute.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProviderServer' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/Invalid' }
+        '429': { description: Too many requests in one minute. }
+
+  /v1/provider-servers/{id}:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    delete:
+      tags: [Servers]
+      summary: Remove a server at a provider that did not join
+      description: >-
+        Only an administrator. The join token of the server stops working first. The response is
+        422 (`server`) for a server that joined (remove it with `DELETE /v1/servers/{id}`), and
+        for a server in the state `creating` with no ID at the provider in its first 5 minutes,
+        because the provider can still make it.
+      parameters:
+        - { name: atProvider, in: query, required: false, schema: { type: boolean }, description: 'With atProvider=1, the plugin then deletes the server at the provider. When the provider does not delete it, the response is 422 (`atProvider`), and the server stays in the state `failed`, because its token does not work now.' }
+      responses:
+        '204': { description: Removed. }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/Invalid' }
+        '429': { description: Too many requests in one minute. }
 
   /v1/mail-clusters:
     get:
@@ -10250,6 +10649,7 @@ paths:
                 properties:
                   data: { type: array, items: { $ref: '#/components/schemas/ContainerImage' } }
                   canAdd: { type: boolean, description: 'True for an administrator, a reseller, and an owner with a plan that has the switch "container_images".' }
+                  imageScansEnabled: { type: boolean, description: True when the panel scans the images for vulnerabilities (docs/image-scans.md). }
     post:
       tags: [Images]
       summary: Add a container image of a customer
@@ -10346,6 +10746,74 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { description: A website uses the image, or an open job can go back to it. }
 
+  /v1/container-images/{id}/scan:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    post:
+      tags: [Images]
+      summary: Scan a container image of a customer for vulnerabilities now
+      description: >-
+        Starts a scan (a job `ScanImage`) of the current digest of the image, on a website that
+        runs it. The agent pulled the image for that website, so the scan needs no registry.
+        Refer to docs/image-scans.md.
+      responses:
+        '202':
+          description: The scan started.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ImageScanStarted' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: 'No website runs the current version of the image, a scan of the image runs, the server has 3 scans that wait or run, the customer is suspended, or the scans are off.' }
+        '429': { description: More than 10 scans in one minute. }
+
+  /v1/image-scans/settings:
+    get:
+      tags: [Images]
+      summary: Read the settings of the vulnerability scans
+      description: Only an administrator. Refer to docs/image-scans.md.
+      responses:
+        '200':
+          description: The settings.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ImageScanSettings' }
+    put:
+      tags: [Images]
+      summary: Turn the vulnerability scans of the images on or off
+      description: >-
+        Only an administrator. When the scans are off, the schedule starts no scans and "Scan now"
+        is not available. The results of the earlier scans stay.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ImageScanSettings' }
+      responses:
+        '200':
+          description: The settings.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ImageScanSettings' }
+        '422': { $ref: '#/components/responses/Invalid' }
+
+  /v1/image-scans/{id}:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    get:
+      tags: [Images]
+      summary: Read a vulnerability scan of an image
+      description: >-
+        The last scan of one version of an image, with the most severe vulnerabilities. Only an
+        administrator sees the scans of the custom images of the administrators. A user sees the
+        scans of the images of the customers that the user sees.
+      responses:
+        '200':
+          description: The scan.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ImageScan' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
   /v1/images:
     get:
       tags: [Images]
@@ -10426,6 +10894,26 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Image' }
+
+  /v1/images/{id}/scan:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    post:
+      tags: [Images]
+      summary: Scan a custom image for vulnerabilities now
+      description: >-
+        Starts a scan (a job `ScanImage`) of the current digest of a custom image, on a website
+        that runs it. The scheduler scans each version that a website runs one time in 7 days.
+        Refer to docs/image-scans.md.
+      responses:
+        '202':
+          description: The scan started.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ImageScanStarted' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: 'The image has no digest, no website runs the current version of the image, a scan of the image runs, the server has 3 scans that wait or run, or the scans are off.' }
+        '429': { description: More than 10 scans in one minute. }
 
   /v1/rollouts:
     get:
@@ -12700,7 +13188,7 @@ components:
       name: limit
       in: query
       schema: { type: integer, minimum: 1, maximum: 1000, default: 100 }
-      description: The largest number of entries in the answer.
+      description: The largest number of entries in the answer. In the delivery log, one line of the log of the mail server can give two entries. An answer has both or neither, so it can have one entry more.
     LogSummary:
       name: summary
       in: query
@@ -12959,6 +13447,7 @@ components:
                 status: { type: string, enum: [starting, running, stopped, failed, removing] }
         commands: { type: array, items: { type: object, properties: { name: { type: string }, description: { type: string } } } }
         dnsProviders: { type: array, items: { $ref: '#/components/schemas/DnsProvider' }, description: 'The external DNS providers of the plugin. Each item has the fields of DnsProvider, and `path`, but no `pluginId`. An item also has `maxPriority` (the largest priority for some record types, for example `{"HTTPS": 32767}`) and `maxValueLength` when the manifest gives them. The panel refuses a record above them in a zone at the provider.' }
+        serverProviders: { type: array, items: { $ref: '#/components/schemas/ServerProvider' }, description: 'The cloud providers for new servers of the plugin. Each item has the fields of ServerProvider, and `path`, but no `pluginId` and no `pluginName`.' }
         signedBy: { oneOf: [{ $ref: '#/components/schemas/TrustedKey' }, { type: 'null' }] }
         tokenExpiresAt: { type: [string, 'null'], format: date-time }
         tokenLastUsedAt: { type: [string, 'null'], format: date-time }
@@ -13769,17 +14258,17 @@ components:
       type: object
       properties:
         id: { type: string }
-        subjectType: { type: string, enum: [website, server, database_server, mailbox] }
+        subjectType: { type: string, enum: [website, server, database_server, mail_domain, mailbox] }
         subjectId: { type: string }
         subjectName: { type: [string, 'null'], description: 'Null when the subject was removed. The name of a mailbox is its address.' }
         customerId: { type: [string, 'null'], description: Null for a server. }
         serverId: { type: [string, 'null'] }
-        resource: { type: string, enum: [cpu, memory, disk, bandwidth, processes, storage], description: '"storage" is the size of a mailbox.' }
+        resource: { type: string, enum: [cpu, memory, disk, bandwidth, processes, sends, storage], description: '"storage" is the size of a mailbox. "sends" is the emails that a mailbox or a mail domain sent in one UTC hour, for its sending limit.' }
         level: { type: string, enum: [warning, critical] }
         used: { type: number }
         limit: { type: number }
         percent: { type: number }
-        usedText: { type: string, example: 9.1 GB }
+        usedText: { type: string, example: 9.1 GB, description: 'The value in the unit of the resource, for example "170 emails".' }
         limitText: { type: string, example: 10 GB }
         openedAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
@@ -13905,6 +14394,8 @@ components:
           items: { $ref: '#/components/schemas/Domain' }
         sftp: { $ref: '#/components/schemas/Sftp' }
         stagingOf: { type: [string, 'null'] }
+        clonedFrom: { type: [string, 'null'], description: The website that this website is a clone of. The panel keeps the value after it removes that website. }
+        copyFailed: { type: boolean, description: True for a staging copy or a clone that the panel could not make. The panel cannot make it again (POST /v1/websites/{id}/retry answers 422). Delete it, and make the copy again. }
         previewOf:
           type: [object, 'null']
           description: The pull request of a preview website. The panel removes the preview when the pull request closes.
@@ -14089,6 +14580,7 @@ components:
             at: { type: string, format: date-time }
             version: { type: [string, 'null'], description: The version of WordPress in the restore point. }
             database: { type: boolean, description: True when the restore point has a dump of the database. }
+            publishedFrom: { type: string, description: 'The staging copy whose publish saved the restore point. No value: an update saved it.' }
             restoredAt: { type: string, format: date-time }
         error: { type: [string, 'null'] }
     WordPressItemInstall:
@@ -14189,6 +14681,7 @@ components:
             secretReferences: { type: array, items: { $ref: '#/components/schemas/SecretReference' }, description: The secrets whose values are in a secret manager (docs/secret-managers.md). }
         releases: { type: array, items: { $ref: '#/components/schemas/Release' } }
         canBuildImage: { type: boolean, description: True when the website can build its image from a Dockerfile. It runs a container image, and its plan includes own container images. }
+        imageScansEnabled: { type: boolean, description: True when the panel scans the images for vulnerabilities (docs/image-scans.md). }
     GitSourceGitHub:
       type: object
       description: The GitHub account and the repository of a Git source that deploys with the GitHub App.
@@ -14212,6 +14705,7 @@ components:
         healthError: { type: [string, 'null'], description: 'The error of the health check after the switch, for a deploy with a migration. The website kept the release.' }
         durationSeconds: { type: integer }
         imageId: { type: [string, 'null'], description: The ID of the image that the deploy built from a Dockerfile. }
+        imageScan: { oneOf: [{ $ref: '#/components/schemas/ImageScanSummary' }, { type: 'null' }], description: The last vulnerability scan of the built image. Null for a release with no built image, or with no scan. }
         error: { type: [string, 'null'], description: 'The error of a deploy that failed, with the end of the output of Git, of a build command, of the image build or of the migration command.' }
         jobId: { type: [string, 'null'] }
         createdAt: { type: string, format: date-time }
@@ -15489,13 +15983,14 @@ components:
       enum: [web, database, email, dns, backup, storage]
     MailSettings:
       type: object
-      description: The spam filter, the outbound relay and the virus scan of a mail server. A new mail server has the default values.
-      required: [spamFilter, spamScore, rejectScore, relay, virusScan]
+      description: The mail settings of a mail server. A new mail server has the default values.
+      required: [spamFilter, spamScore, rejectScore, relay, sendsPerHour, virusScan]
       properties:
         spamFilter: { type: boolean, description: True when the mail server gives each new message a spam score. Default true. }
         spamScore: { type: number, description: A message with this score or more goes to the junk folder. Default 5. }
         rejectScore: { type: [number, 'null'], description: The mail server refuses a message with this score or more. Null refuses no message for its score. Default null. }
         virusScan: { type: boolean, description: True when ClamAV examines each message from the internet and the mail server refuses a message with malware. Default false. }
+        sendsPerHour: { type: integer, minimum: 0, maximum: 1000000, description: The emails each hour from all the mailboxes of the server together. Each recipient counts as one email. 0 is no limit. Default 0. }
         relay:
           type: [object, 'null']
           description: Null when the mail server sends each message directly to the mail server of the recipient.
@@ -15504,6 +15999,14 @@ components:
             port: { type: integer, enum: [25, 465, 587, 2525] }
             username: { type: [string, 'null'] }
             hasPassword: { type: boolean }
+    MailSettingsChange:
+      type: object
+      required: [server, job]
+      properties:
+        server: { $ref: '#/components/schemas/Server' }
+        job:
+          oneOf: [{ $ref: '#/components/schemas/Job' }, { type: 'null' }]
+          description: The SetMailSettings job. Null when only the sending limit changed.
     Server:
       type: object
       properties:
@@ -15641,6 +16144,142 @@ components:
             servers: { type: integer, description: The number of servers in the group. }
             plans: { type: integer, description: The number of plans that use the group. }
             createdAt: { type: [string, 'null'], format: date-time }
+    ServerProvider:
+      type: object
+      description: A cloud provider for new servers that a plugin offers (contract cf-server-provider/1).
+      properties:
+        pluginId: { type: string }
+        pluginName: { type: string }
+        id: { type: string, description: 'The ID of the provider in the manifest, for example "hetzner".' }
+        name: { type: string }
+        credentials:
+          type: array
+          items:
+            type: object
+            properties:
+              id: { type: string }
+              label: { type: string }
+              secret: { type: boolean }
+              optional: { type: boolean }
+              hint: { type: string }
+    ServerProviderAccount:
+      type: object
+      description: An account at a cloud provider for new servers. The API never gives a secret credential back.
+      properties:
+        id: { type: string }
+        name: { type: string }
+        pluginId: { type: string }
+        provider: { type: string }
+        providerName: { type: string }
+        available: { type: boolean, description: False when the plugin is off, or does not offer the provider now. }
+        account: { type: [string, 'null'], description: The name of the account at the provider, as the plugin gives it. }
+        credentials: { type: object, additionalProperties: { type: [string, 'null'] }, description: The values of the fields that are not secret. A secret field is null. }
+        servers: { type: integer, description: The servers that the panel made with the account, in each state. }
+        checkedAt: { type: [string, 'null'], format: date-time, description: The time when the plugin checked the credentials. }
+        createdAt: { type: [string, 'null'], format: date-time }
+    ServerCatalogue:
+      type: object
+      description: >-
+        The choices of a server provider account. Sizes are in bytes. Prices are the price of
+        the server type only, without tax when the provider gives the net price. A provider can
+        charge more, for example for an IPv4 address.
+      properties:
+        currency: { type: [string, 'null'], description: 'ISO 4217, for example "EUR".' }
+        locations:
+          type: array
+          items:
+            type: object
+            properties:
+              id: { type: string }
+              name: { type: string }
+              country: { type: [string, 'null'], description: 'ISO 3166-1 alpha-2, for example "DE".' }
+        serverTypes:
+          type: array
+          description: The lowest monthly price first. A type with no price is last.
+          items:
+            type: object
+            properties:
+              id: { type: string }
+              name: { type: string }
+              cpus: { type: integer }
+              memoryBytes: { type: integer }
+              diskBytes: { type: integer, description: 0 when the provider does not give it. }
+              architecture: { type: string, enum: [x86-64, arm64] }
+              locations: { type: array, items: { type: string }, description: The IDs of the locations that offer the type. }
+              prices:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    location: { type: [string, 'null'], description: Null for all locations. }
+                    monthly: { type: number }
+                    hourly: { type: [number, 'null'] }
+        images:
+          type: array
+          items:
+            type: object
+            properties:
+              id: { type: string }
+              name: { type: string }
+              os: { type: string, enum: [debian-13, ubuntu-26.04] }
+              architectures: { type: array, items: { type: string, enum: [x86-64, arm64] } }
+        sshKeys:
+          type: array
+          items:
+            type: object
+            properties:
+              id: { type: string }
+              name: { type: string }
+              fingerprint: { type: [string, 'null'] }
+    ProviderServer:
+      type: object
+      description: A server that the panel made at a cloud provider. It never has the join token or the user data.
+      properties:
+        id: { type: string, description: The reference of the server at the provider. }
+        name: { type: string }
+        accountId: { type: string }
+        accountName: { type: string }
+        provider: { type: string }
+        providerName: { type: string }
+        available: { type: boolean, description: True when the plugin of the account is on and offers the provider, so that the panel can delete the server there. }
+        location: { type: string }
+        locationName: { type: string }
+        serverType: { type: string }
+        serverTypeName: { type: string }
+        cpus: { type: [integer, 'null'] }
+        memoryBytes: { type: [integer, 'null'] }
+        diskBytes: { type: [integer, 'null'] }
+        architecture: { type: [string, 'null'], enum: [x86-64, arm64, null] }
+        price:
+          type: [object, 'null']
+          description: The price of the server type in the location, when the catalogue gave one.
+          properties:
+            monthly: { type: number }
+            hourly: { type: [number, 'null'] }
+            currency: { type: [string, 'null'] }
+        image: { type: string }
+        imageName: { type: string }
+        roles: { type: array, items: { $ref: '#/components/schemas/ServerRole' } }
+        serverGroupId: { type: [string, 'null'], description: The server group of the join token. }
+        state:
+          type: string
+          enum: [creating, joining, joined, failed]
+          description: >-
+            `creating`: the panel has no ID at the provider yet. `joining`: the provider has the
+            server, and the panel waits for the agent. `joined`: the agent joined, and `serverId`
+            is set. `failed`: the server did not join in 60 minutes, or the provider does not
+            have it. The join token does not work any more, but the server can still run at the
+            provider.
+        providerId: { type: [string, 'null'], description: The ID of the server at the provider. }
+        providerState: { type: [string, 'null'], enum: [starting, running, 'off', removing, unknown, null] }
+        addresses: { type: array, items: { type: string }, description: The public IPv4 and IPv6 addresses. }
+        consoleUrl: { type: [string, 'null'], description: A link to the server in the console of the provider. }
+        error: { type: [string, 'null'], description: A warning while the server waits, or the reason of a failure. }
+        serverId: { type: [string, 'null'], description: The server of the panel after the join. }
+        expiresAt: { type: string, format: date-time, description: The end of the time to join, and of the join token. }
+        checkedAt: { type: [string, 'null'], format: date-time, description: The time of the last answer from the provider. }
+        joinedAt: { type: [string, 'null'], format: date-time }
+        createdAt: { type: string, format: date-time }
     ServerRecovery:
       type: object
       description: >-
@@ -15702,6 +16341,66 @@ components:
               customerId: { type: string }
               mailboxes: { type: integer }
         mailCluster: { type: boolean, description: True for a member of a mail cluster. Its mail stays on the other members. }
+    ImageScanSettings:
+      type: object
+      required: [enabled]
+      properties:
+        enabled: { type: boolean, description: True when the panel scans the images. The default is true. }
+    ImageScanSummary:
+      type: object
+      description: The last vulnerability scan of one version of an image (docs/image-scans.md).
+      properties:
+        id: { type: string }
+        state: { type: string, enum: [running, done, failed], description: 'A failed scan keeps the result of the scan before it.' }
+        counts:
+          type: [object, 'null']
+          description: The number of vulnerabilities of each severity. Null before the first complete scan.
+          properties:
+            critical: { type: integer }
+            high: { type: integer }
+            medium: { type: integer }
+            low: { type: integer }
+            negligible: { type: integer }
+            unknown: { type: integer }
+        total: { type: integer }
+        fixable: { type: integer, description: The number of vulnerabilities with a fixed version of the package. }
+        exploited: { type: integer, description: The number of vulnerabilities in the CISA catalogue of known exploited vulnerabilities. }
+        scannedAt: { type: [string, 'null'], format: date-time, description: The end of the last complete scan. }
+        startedAt: { type: [string, 'null'], format: date-time, description: The start of the last scan. }
+    ImageScan:
+      allOf:
+        - { $ref: '#/components/schemas/ImageScanSummary' }
+        - type: object
+          properties:
+            trigger: { type: string, enum: [manual, scheduled] }
+            digest: { type: string, description: The digest of the image, or the ID of a built image. }
+            distro: { type: [string, 'null'], example: debian 12.8, description: The operating system of the image. }
+            scanner: { type: [string, 'null'], example: grype 0.104.1 }
+            databaseBuiltAt: { type: [string, 'null'], format: date-time, description: The build time of the vulnerability database of the scan. }
+            findings:
+              type: array
+              description: The most severe vulnerabilities, at most 500. The most severe first, then the known exploited, then the fixable.
+              items:
+                type: object
+                properties:
+                  id: { type: string, example: CVE-2021-44228 }
+                  severity: { type: string, enum: [critical, high, medium, low, negligible, unknown] }
+                  package: { type: string, example: log4j-core }
+                  version: { type: string, example: 2.14.1 }
+                  type: { type: string, example: java-archive, description: The kind of package. }
+                  fixedIn: { type: [string, 'null'], description: The versions that fix the vulnerability. }
+                  path: { type: [string, 'null'], description: The file in the image that has the package. }
+                  exploited: { type: boolean }
+                  url: { type: [string, 'null'], format: uri }
+                  title: { type: [string, 'null'] }
+            truncated: { type: boolean, description: True when the scan found more vulnerabilities than `findings` has. }
+            error: { type: [string, 'null'], description: The error of a failed scan. An administrator gets the full error of the agent. }
+            jobId: { type: [string, 'null'] }
+    ImageScanStarted:
+      type: object
+      properties:
+        scan: { $ref: '#/components/schemas/ImageScan' }
+        job: { $ref: '#/components/schemas/Job' }
     Image:
       type: object
       properties:
@@ -15731,6 +16430,7 @@ components:
         containerPort: { type: integer }
         command: { type: array, items: { type: string } }
         websites: { type: [integer, 'null'] }
+        imageScan: { oneOf: [{ $ref: '#/components/schemas/ImageScanSummary' }, { type: 'null' }], description: The last vulnerability scan of the current version of a custom image. Null for an official image, and for a version with no scan. }
     ContainerImage:
       type: object
       description: A container image of a customer (docs/container-images.md). The API never gives the password of the registry.
@@ -15747,6 +16447,7 @@ components:
         registryUsername: { type: [string, 'null'], description: The user name for a private registry. Null for a public image. }
         checkedAt: { type: [string, 'null'], format: date-time, description: The time that the panel got the digest. }
         websites: { type: integer }
+        imageScan: { oneOf: [{ $ref: '#/components/schemas/ImageScanSummary' }, { type: 'null' }], description: The last vulnerability scan of the current version. Null for a version with no scan. }
     ContainerImageChange:
       type: object
       properties:
@@ -16030,7 +16731,7 @@ components:
         createdAt: { type: string, format: date-time }
     MailDomain:
       type: object
-      required: [id, name, customerId, serverId, status, records, dnsReady, catchAll]
+      required: [id, name, customerId, serverId, status, records, dnsReady, catchAll, sending]
       properties:
         id: { type: string }
         name: { type: string }
@@ -16060,6 +16761,9 @@ components:
           description: >-
             The local part of the mailbox or the alias that gets the mail for each address of
             the domain that does not exist. Null: the mail server refuses that mail.
+        sending:
+          allOf: [{ $ref: '#/components/schemas/MailSending' }]
+          description: The emails that all the mailboxes of the domain sent in the current UTC hour, and the sending limit of the domain from the plan.
         createdAt: { type: string, format: date-time }
     MailDomainPolicyChange:
       type: object
@@ -16067,6 +16771,16 @@ components:
       properties:
         mailDomain: { $ref: '#/components/schemas/MailDomain' }
         job: { $ref: '#/components/schemas/Job' }
+    MailSending:
+      type: object
+      required: [sentThisHour, limitPerHour]
+      description: >-
+        The sending limit of a mailbox or a mail domain. Each recipient counts as one email. The
+        hour is the UTC clock hour. The count comes from the reports of the agents, so it can be
+        some minutes old. In a mail cluster, it is the sum of all the members.
+      properties:
+        sentThisHour: { type: integer, minimum: 0, example: 188, description: The emails sent in the current UTC hour. }
+        limitPerHour: { type: integer, minimum: 0, example: 200, description: The emails each hour that the plan allows. 0 is no limit. }
     MailSenderRule:
       type: object
       required: [id, mailDomainId, mailboxId, address, sender, action]
@@ -16092,7 +16806,7 @@ components:
         job: { oneOf: [{ $ref: '#/components/schemas/Job' }, { type: 'null' }] }
     Mailbox:
       type: object
-      required: [id, address, localPart, domainId, customerId, status, quotaBytes, usedBytes]
+      required: [id, address, localPart, domainId, customerId, status, quotaBytes, usedBytes, sending]
       properties:
         id: { type: string }
         address: { type: string }
@@ -16119,6 +16833,9 @@ components:
           required: [passwordCurrent]
           properties:
             passwordCurrent: { type: boolean, description: False when the private key has an older password of the mailbox. }
+        sending:
+          allOf: [{ $ref: '#/components/schemas/MailSending' }]
+          description: The emails that the mailbox sent in the current UTC hour, and the sending limit of each mailbox of the customer from the plan.
         createdAt: { type: string, format: date-time }
     Autoresponder:
       type: object
@@ -17110,6 +17827,23 @@ components:
                 properties:
                   address: { type: string }
                   usedBytes: { type: integer }
+            senders:
+              type: array
+              description: >-
+                The emails that each signed-in sender sent through this server in the current
+                and in the previous UTC hour: the totals of the hour. The agent leaves it out
+                while it reads the delivery log after a start. The panel keeps only the
+                addresses of the mailboxes of the mail domains of the server, or of its mail
+                cluster, and keeps the larger value of each hour.
+              items:
+                type: object
+                required: [address, hour, sent, refusedMailbox, refusedDomain]
+                properties:
+                  address: { type: string, description: The address in lower case. }
+                  hour: { type: string, format: date-time, description: The start of the UTC hour. }
+                  sent: { type: integer, minimum: 0, maximum: 2147483647, description: The accepted recipients. }
+                  refusedMailbox: { type: integer, minimum: 0, maximum: 2147483647, description: The recipients and the messages that the sending limit of the mailbox refused. }
+                  refusedDomain: { type: integer, minimum: 0, maximum: 2147483647, description: The recipients and the messages that the sending limit of the mail domain refused. The agent does not report the refusals of the sending limit of the server. }
         databaseServers:
           type: [array, 'null']
           description: The state and the resource use of each database server on the server.

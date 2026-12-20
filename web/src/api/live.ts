@@ -233,7 +233,7 @@ interface ApiWebsite {
   maintenance?: boolean;
   limits: Limits; limitsNotApplied?: string[] | null; usage: Partial<Website["use"]> | null; bandwidthBytes?: number; bandwidthBlocked?: boolean;
   domains?: { name: string; kind: Website["domains"][number]["kind"]; dnsPointsHere: boolean; certificate: { state: Website["domains"][number]["certificate"]["state"]; expiresAt: string | null; source?: CertificateSource; certificateId?: string | null }; verified?: boolean; verification?: DomainVerification | null }[];
-  stagingOf: string | null; previewOf?: Website["previewOf"] | null; managedByTerraform: boolean; createdAt: string; updatedAt: string;
+  stagingOf: string | null; clonedFrom?: string | null; copyFailed?: boolean; previewOf?: Website["previewOf"] | null; managedByTerraform: boolean; createdAt: string; updatedAt: string;
 }
 interface ApiServer {
   id: string; name: string; location: string; roles: Server["roles"]; state: Server["state"]; agentVersion: string | null; os: string | null; kernel: string | null; arch: string | null;
@@ -246,6 +246,7 @@ interface ApiImage {
   id: string; name: string; family: RuntimeImage["family"]; reference: string; tag: string; digest: string | null; availableTag: string | null; phpVersion: RuntimeImage["phpVersion"] | null; version?: string | null;
   supportEndsAt: string | null; policy: RuntimeImage["policy"]; custom: boolean; signatureVerified: boolean; websites: number | null; checkedAt?: string | null; checkError?: string | null;
   containerPort?: number; command?: string[] | null; pack?: RuntimeImage["pack"] | null; defaults?: RuntimeImage["defaults"] | null;
+  imageScan?: RuntimeImage["imageScan"] | null;
 }
 interface ApiRuntimeImage {
   id: string; name: string; family: RuntimeImage["family"]; tag: string; phpVersion?: RuntimeImage["phpVersion"] | null; version?: string | null; custom: boolean; supportEndsAt: string | null;
@@ -373,7 +374,7 @@ export function toWebsite(w: ApiWebsite): Website {
     })),
     sftp: w.sftp ? { ...w.sftp, host: w.sftp.host ?? location.host.replace(/:\d+$/, ""), authorizedKeys: w.sftp.authorizedKeys ?? [] } : undefined,
     lastChange: { at: w.updatedAt, summary: "" },
-    stagingOf: w.stagingOf ?? undefined, previewOf: w.previewOf ?? undefined, managedByTerraform: w.managedByTerraform, imageTag: tagOfReference(w.runtime.image) || undefined, imageReference: w.runtime.image || undefined,
+    stagingOf: w.stagingOf ?? undefined, clonedFrom: w.clonedFrom ?? undefined, copyFailed: w.copyFailed || undefined, previewOf: w.previewOf ?? undefined, managedByTerraform: w.managedByTerraform, imageTag: tagOfReference(w.runtime.image) || undefined, imageReference: w.runtime.image || undefined,
   };
 }
 
@@ -405,7 +406,7 @@ export function toImage(i: ApiImage, rollouts: ApiRollout[]): RuntimeImage {
     availableNote: i.availableTag && rolling ? "rolling_out" : undefined, phpVersion: i.phpVersion ?? undefined, version: i.version ?? undefined, supportEndsAt: i.supportEndsAt ?? undefined,
     websites: String(i.websites ?? 0), policy: i.policy, checkError: i.checkError ?? undefined,
     custom: i.custom, signatureVerified: i.signatureVerified, digest: i.digest ?? "", containerPort: i.containerPort, command: i.command ?? undefined,
-    defaults: i.defaults ?? undefined, pack: i.pack ?? undefined,
+    defaults: i.defaults ?? undefined, pack: i.pack ?? undefined, imageScan: i.imageScan ?? undefined,
   };
 }
 

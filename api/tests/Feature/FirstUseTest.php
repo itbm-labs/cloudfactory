@@ -160,7 +160,7 @@ class FirstUseTest extends TestCase
         $server = $this->server();
         $image = $this->image();
         $running = $this->website($customer, $server, $image);
-        $copy = $this->website($customer, $server, $image, 'staging.acme.example', ['status' => 'failed', 'staging_of' => $running->id]);
+        $copy = $this->website($customer, $server, $image, 'staging.acme.example', ['status' => 'failed', 'staging_of' => $running->id, 'copy_pending' => true]);
         $this->actingWith($this->user());
 
         $this->postJson("/api/v1/websites/{$running->id}/retry")->assertUnprocessable()->assertJsonValidationErrors('website');

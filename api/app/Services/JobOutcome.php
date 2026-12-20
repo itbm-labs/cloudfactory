@@ -131,6 +131,8 @@ class JobOutcome
             if (isset($job->payload['mailClusterId']) && in_array($job->action, [AgentAction::PrepareMailNode, AgentAction::SetMailNode, AgentAction::SetMailServer], true)) {
                 app(MailClusters::class)->finished($job, $state === JobState::Succeeded, $result);
             }
+            // The mail server gets the sending limits of its mail domains.
+            MailLimits::jobFinished($job, $state === JobState::Succeeded);
             // The export or the import of a database dump.
             DatabaseDumps::jobFinished($job, $state === JobState::Succeeded, $error, $result);
             // The container of Adminer and its temporary database users.
@@ -151,6 +153,8 @@ class JobOutcome
             if (in_array($job->action, [AgentAction::SetDnsZones, AgentAction::DeleteDnsZones], true)) {
                 Zones::jobFinished($job, $state === JobState::Succeeded);
             }
+            // The vulnerability scan of an image.
+            ImageScans::jobFinished($job, $state === JobState::Succeeded, $result);
             if ($job->action === AgentAction::ScanWebsite) {
                 MalwareScans::jobFinished($job, $state === JobState::Succeeded, $result);
             }
@@ -200,8 +204,9 @@ class JobOutcome
         if (! $applied) {
             return;
         }
-        // The users who want it get an email about the failure.
-        if ($state === JobState::Failed) {
+        // The users who want it get an email about the failure. A failed image scan shows on
+        // the page of the image, and the schedule starts it again: it sends no email.
+        if ($state === JobState::Failed && $job->action !== AgentAction::ScanImage) {
             app(Notifier::class)->jobFailed($job, $website);
         }
         // FR-1009: the website kept a release that failed its health check after a migration.
@@ -239,6 +244,10 @@ class JobOutcome
     private function websiteMade(Website $website, array $result): bool
     {
         $website->moveTo(WebsiteStatus::Running);
+        // A staging copy or a clone is a usual website now: it can try again (WebsiteCopy::pending).
+        if ($website->copy_pending) {
+            $website->update(['copy_pending' => false]);
+        }
         // A staging copy: the database number of each new Valkey database.
         foreach (is_array($result['valkey'] ?? null) ? $result['valkey'] : [] as $name => $number) {
             if (is_string($name) && is_int($number) && $number > 0) {

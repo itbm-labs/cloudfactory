@@ -1,0 +1,30 @@
+{
+  "schema": 1,
+  "slug": "server-hetzner",
+  "name": "Hetzner Cloud servers",
+  "version": "1.0.0",
+  "publisher": "Cloudfactory",
+  "description": "Creates servers in Hetzner Cloud with the Hetzner Cloud API. Each new server installs Cloudfactory with cloud-init and joins the panel.",
+  "scopes": [],
+  "serverProviders": [
+    {
+      "id": "hetzner",
+      "name": "Hetzner",
+      "path": "/servers/hetzner",
+      "credentials": [
+        {
+          "id": "apiToken",
+          "label": "API token",
+          "secret": true,
+          "hint": "An API token of the Hetzner Cloud project for the new servers, with the permission Read & Write. Make it in Hetzner Console, in Security > API tokens."
+        },
+        {
+          "id": "projectId",
+          "label": "Project ID",
+          "optional": true,
+          "hint": "The number in the address of the project in Hetzner Console. The panel then links to each server in the console."
+        }
+      ]
+    }
+  ]
+}

@@ -1,12 +1,14 @@
 import { Check } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { useAction, useStore } from "../api/hooks";
-import { checkImage, pauseRollout, rollBackAll, setImagePolicy, startRollout } from "../api/store";
+import { useAction, useLoad, useStore } from "../api/hooks";
+import { readImageScan, readImageScanSettings, scanImage, setImageScanSettings } from "../api/imageScans";
+import { checkImage, pauseRollout, rollBackAll, setImagePolicy, startRollout, track } from "../api/store";
 import type { Rollout, UpdatePolicy } from "../api/types";
 import { Topbar } from "../components/Layout";
 import { Card, ConfirmButton, FormError, PageHeader, Status, TableWrap } from "../components/ui";
 import { AgentRolloutCard } from "../features/AgentRolloutCard";
+import { ImageScanCell } from "../features/ImageScans";
 import { PanelUpdateCard } from "../features/PanelUpdateCard";
 import { clockTime, shortDate } from "../lib/format";
 import { POLICY_LABEL } from "../lib/labels";
@@ -107,6 +109,10 @@ export function UpdatesPage() {
   const start = useAction(startRollout);
   const check = useAction(checkImage);
   const [editing, setEditing] = useState<string | null>(null);
+  // The vulnerability scans of the custom images (docs/image-scans.md).
+  const scans = useLoad(readImageScanSettings, []);
+  const scansOn = scans.data?.enabled ?? false;
+  const toggleScans = useAction(async (enabled: boolean) => scans.set(await setImageScanSettings(enabled)));
   const [dismissed, setDismissed] = useState(readDismissed);
   const dismiss = (id: string) => {
     setDismissed(id);
@@ -139,7 +145,7 @@ export function UpdatesPage() {
           <FormError error={start.error ?? check.error} />
           <TableWrap>
             <table>
-              <thead><tr><th scope="col">Image</th><th scope="col">Running</th><th scope="col">Available</th><th scope="col">Websites</th><th scope="col">Update policy</th><th scope="col"><span className="visually-hidden">Actions</span></th></tr></thead>
+              <thead><tr><th scope="col">Image</th><th scope="col">Running</th><th scope="col">Available</th><th scope="col">Websites</th><th scope="col">Vulnerabilities</th><th scope="col">Update policy</th><th scope="col"><span className="visually-hidden">Actions</span></th></tr></thead>
               <tbody>
                 {state.images.map((i) => (
                   <tr key={i.id}>
@@ -164,6 +170,17 @@ export function UpdatesPage() {
                         : <span className="muted">Up to date</span>}
                     </td>
                     <td>{i.websites}</td>
+                    <td>
+                      {i.custom ? (
+                        <ImageScanCell
+                          name={i.name}
+                          summary={i.imageScan}
+                          load={readImageScan}
+                          // A scan needs a website that runs the current version of the image.
+                          scan={scansOn && i.digest && i.websites !== "0" ? async () => { void track((await scanImage(i.id)).job); } : null}
+                        />
+                      ) : <span className="muted small">Not scanned</span>}
+                    </td>
                     <td>
                       {editing === i.id ? (
                         <>
@@ -192,6 +209,16 @@ export function UpdatesPage() {
               </tbody>
             </table>
           </TableWrap>
+          <div className="card-body" style={{ paddingTop: 16, borderTop: "1px solid var(--border)" }}>
+            <FormError error={scans.error ?? toggleScans.error} />
+            <label className="check">
+              <input type="checkbox" checked={scansOn} disabled={!scans.data || toggleScans.busy} onChange={(e) => void toggleScans.run(e.target.checked)} />
+              <span>Scan the images for vulnerabilities</span>
+            </label>
+            <p className="muted small" style={{ marginTop: 6 }}>
+              Each week, the servers scan with Grype each version of a custom image that a website runs. They also scan the container images of the customers and the images that the deploys build. The panel does not scan the official images and the images of the packs.
+            </p>
+          </div>
         </Card>
         <Card title="Servers" className="mt" actions={<Link className="btn btn-primary" to="/servers?add=1">Add server</Link>}>
           <ServersTable />

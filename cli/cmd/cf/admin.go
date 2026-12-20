@@ -314,9 +314,21 @@ func (a *app) server(ctx context.Context, sub string, args []string) error {
 		fmt.Fprintf(a.out, "The panel can connect to %s at %s.\n", cell(out["name"]), cell(out["agentAddress"]))
 		return nil
 	case "remove", "rm":
-		// The panel refuses a server that has websites, and the server of the panel.
-		if err := a.api.Do(ctx, http.MethodDelete, path, nil, nil, nil); err != nil {
+		atProvider := fs.Bool("at-provider", false, "also delete the server at its cloud provider, when the panel made it there")
+		if err := fs.Parse(args[1:]); err != nil {
 			return err
+		}
+		var q url.Values
+		if *atProvider {
+			q = url.Values{"atProvider": {"1"}}
+		}
+		// The panel refuses a server that has websites, and the server of the panel.
+		if err := a.api.Do(ctx, http.MethodDelete, path, q, nil, nil); err != nil {
+			return err
+		}
+		if *atProvider {
+			fmt.Fprintf(a.out, "Deleted the server %s at its provider, and removed it from the panel.\n", cell(s["name"]))
+			return nil
 		}
 		fmt.Fprintf(a.out, "The server %s is removed from the panel. The panel did not change the server itself.\n", cell(s["name"]))
 		return nil
@@ -394,6 +406,20 @@ func (a *app) images(ctx context.Context, sub string, args []string) error {
 			return err
 		}
 		return a.show(ctx, http.MethodPost, "/images/"+url.PathEscape(args[0])+"/check", nil)
+	case "scan":
+		if err := need(args, 1, "an image ID"); err != nil {
+			return err
+		}
+		return a.startImageScan(ctx, "/images/"+url.PathEscape(args[0])+"/scan", args[0], "cf images vulnerabilities "+args[0])
+	case "vulnerabilities", "vulns":
+		if err := need(args, 1, "an image ID"); err != nil {
+			return err
+		}
+		image, err := a.findImage(ctx, args[0])
+		if err != nil {
+			return err
+		}
+		return a.showImageScan(ctx, image["imageScan"])
 	}
 	return fmt.Errorf("unknown command images %s", sub)
 }
@@ -850,8 +876,8 @@ func (a *app) panelCertificate(ctx context.Context, sub string, args []string) e
 	return fmt.Errorf("unknown command panel-certificate %s", sub)
 }
 
-// mailSettings changes the spam filter, the virus scan and the outbound relay of the mail
-// server of a server. The values that the user does not give stay as they are.
+// mailSettings changes the mail settings of the mail server of a server. The values that the user
+// does not give stay as they are.
 func (a *app) mailSettings(ctx context.Context, s map[string]any, path string, fs *flag.FlagSet, args []string) error {
 	mail, _ := s["mail"].(map[string]any)
 	current, _ := mail["settings"].(map[string]any)
@@ -867,16 +893,41 @@ func (a *app) mailSettings(ctx context.Context, s map[string]any, path string, f
 	user := fs.String("relay-user", "", "the user name for the relay")
 	newPassword := fs.Bool("new-relay-password", false, "give a new password for the same user")
 	noRelay := fs.Bool("no-relay", false, "send the outgoing mail directly to the mail server of each recipient")
+	sends := fs.Int("sends-per-hour", 0, "the emails each UTC hour from all the mailboxes of the server together; each recipient counts as one email; 0 removes the limit")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
 	if fs.NFlag() == 0 {
-		return errors.New("give --spam-filter, --spam-score, --reject-score, --no-reject, --virus-scan, --relay or --no-relay")
+		return errors.New("give --spam-filter, --spam-score, --reject-score, --no-reject, --virus-scan, --relay, --no-relay or --sends-per-hour")
+	}
+	// 0 is a value of --sends-per-hour (no limit), so the flag is found by its name.
+	sendsGiven := false
+	fs.Visit(func(f *flag.Flag) {
+		if f.Name == "sends-per-hour" {
+			sendsGiven = true
+		}
+	})
+	if *sends < 0 || *sends > 1000000 {
+		return errors.New("--sends-per-hour is 0 (no limit) to 1000000")
 	}
 	if (*reject != 0 && *noReject) || (*relay != "" && *noRelay) || (*user == "" && *newPassword) || (*user != "" && *relay == "") {
 		return errors.New("give --reject-score or --no-reject, and --relay (with --relay-user) or --no-relay")
 	}
-	body := map[string]any{"spamFilter": current["spamFilter"], "spamScore": current["spamScore"], "rejectScore": current["rejectScore"], "virusScan": current["virusScan"]}
+	// The request replaces all the settings, so the body has each current value. The relay has
+	// its own rules below.
+	body := map[string]any{}
+	for _, key := range []string{
+		"rejectScore",
+		"sendsPerHour",
+		"spamFilter",
+		"spamScore",
+		"virusScan",
+	} {
+		body[key] = current[key]
+	}
+	if sendsGiven {
+		body["sendsPerHour"] = *sends
+	}
 	switch *filter {
 	case "":
 	case "true", "on":

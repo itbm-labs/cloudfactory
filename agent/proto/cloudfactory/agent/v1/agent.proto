@@ -11,6 +11,7 @@ syntax = "proto3";
 // lowerCamelCase, for example "jobId".
 package cloudfactory.agent.v1;
 
+import "cloudfactory/agent/v1/mail_limits.proto";
 import "cloudfactory/agent/v1/mail_logs.proto";
 import "cloudfactory/agent/v1/mail_policy.proto";
 
@@ -24,6 +25,7 @@ import "cloudfactory/agent/v1/container_images.proto";
 import "cloudfactory/agent/v1/database_dumps.proto";
 import "cloudfactory/agent/v1/edge.proto";
 import "cloudfactory/agent/v1/image_builds.proto";
+import "cloudfactory/agent/v1/image_scans.proto";
 import "cloudfactory/agent/v1/logforwarding.proto";
 import "cloudfactory/agent/v1/storage.proto";
 import "cloudfactory/agent/v1/visitorstats.proto";
@@ -106,6 +108,9 @@ service AgentService {
   rpc OpenTerminal(OpenTerminalRequest) returns (JobAccepted);
   rpc PrepareMailNode(PrepareMailNodeRequest) returns (JobAccepted);
   rpc PruneBackups(PruneBackupsRequest) returns (JobAccepted);
+  // Publishes the WordPress site of a staging copy to its live site, after a restore point of
+  // the live site.
+  rpc PublishStagingCopy(PublishStagingCopyRequest) returns (JobAccepted);
   // Makes the static copy of a WordPress site with Staatic (edge.proto).
   rpc PublishStaticCopy(PublishStaticCopyRequest) returns (JobAccepted);
   rpc PurgeWebsiteCache(PurgeWebsiteCacheRequest) returns (JobAccepted);
@@ -127,6 +132,8 @@ service AgentService {
   rpc RunCronJob(RunCronJobRequest) returns (JobAccepted);
   // Runs one WP-CLI command in the container of a website, as the website user, with no shell.
   rpc RunWpCli(RunWpCliRequest) returns (JobAccepted);
+  // Scans an image that a website runs for known vulnerabilities (image_scans.proto).
+  rpc ScanImage(ScanImageRequest) returns (JobAccepted);
   // Scans the files of a website for malware with ClamAV. The job first updates the
   // signatures of the server. The result has the files that ClamAV found.
   rpc ScanWebsite(ScanWebsiteRequest) returns (JobAccepted);
@@ -155,6 +162,8 @@ service AgentService {
   rpc SetMailDomain(MailDomainRequest) returns (JobAccepted);
   // Sets the catch-all address and the sender rules of a mail domain.
   rpc SetMailDomainPolicy(SetMailDomainPolicyRequest) returns (JobAccepted);
+  // Sets the sending limits of the signed-in senders of the mail server (mail_limits.proto).
+  rpc SetMailLimits(SetMailLimitsRequest) returns (JobAccepted);
   rpc SetMailNode(SetMailNodeRequest) returns (JobAccepted);
   rpc SetMailServer(SetMailServerRequest) returns (JobAccepted);
   rpc SetMailSettings(SetMailSettingsRequest) returns (JobAccepted);
@@ -1855,6 +1864,36 @@ message StageWordPressRequest {
   string url = 3;
   // The addresses of the live site that the panel knows.
   repeated string from_urls = 4;
+  // The copy is a clone: a new live site. The agent does not ask search engines not to index
+  // it, and does not set WP_ENVIRONMENT_TYPE.
+  bool clone = 5;
+}
+
+// PublishStagingCopy. The live site and the staging copy are on this server, and are websites
+// of one customer. The agent saves a restore point of the live site first. When a later step
+// fails, it puts back the restore point.
+message PublishStagingCopyRequest {
+  string job_id = 1;
+  // The live website.
+  string website_id = 2;
+  // The staging copy of the live website.
+  string copy_id = 3;
+  // The files of WordPress, the plugins and the themes of the copy replace the files of the
+  // live site. wp-config.php and the directories of the uploads and the caches stay.
+  bool files = 4;
+  // With files: the uploads of the copy also go to the live site. A file of the copy replaces
+  // the file of the live site with the same name. The other uploads of the live site stay.
+  bool uploads = 5;
+  // The database of the live site. The restore point has it.
+  DatabaseRef database = 6;
+  // The database of the copy. It replaces the database of the live site. With no name, the
+  // database of the live site stays.
+  DatabaseRef copy_database = 7;
+  // The address of the live site: "https://" and the name of the live site.
+  string url = 8;
+  // The addresses of the copy that the panel knows. The agent replaces them in the database.
+  repeated string from_urls = 9;
+  HealthCheck health_check = 10;
 }
 
 message GetFirewallEventsRequest {

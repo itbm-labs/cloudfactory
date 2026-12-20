@@ -3,6 +3,7 @@
 // then run the image. The pages load this data when they open, so it is not in the state of
 // the store.
 
+import type { ImageScanSummary } from "./imageScans";
 import * as live from "./live";
 import { ApiError, refresh } from "./store";
 
@@ -24,6 +25,8 @@ export interface ContainerImage {
   /** The time that the panel got the digest. */
   checkedAt: string | null;
   websites: number;
+  /** The last vulnerability scan of the current version (docs/image-scans.md). */
+  imageScan?: ImageScanSummary | null;
 }
 
 export interface ContainerImageInput {
@@ -42,6 +45,8 @@ export interface ContainerImageInput {
 export interface ContainerImageList {
   images: ContainerImage[];
   canAdd: boolean;
+  /** True when the panel scans the images for vulnerabilities (docs/image-scans.md). */
+  imageScansEnabled: boolean;
 }
 
 async function call<T>(fn: () => Promise<T>): Promise<T> {
@@ -56,7 +61,8 @@ async function call<T>(fn: () => Promise<T>): Promise<T> {
 const path = (id: string) => `/container-images/${encodeURIComponent(id)}`;
 
 export const listContainerImages = () =>
-  call(() => live.request<{ data: ContainerImage[]; canAdd: boolean }>("GET", "/container-images")).then((r) => ({ images: r.data, canAdd: r.canAdd }));
+  call(() => live.request<{ data: ContainerImage[]; canAdd: boolean; imageScansEnabled: boolean }>("GET", "/container-images"))
+    .then((r): ContainerImageList => ({ images: r.data, canAdd: r.canAdd, imageScansEnabled: r.imageScansEnabled }));
 
 export const addContainerImage = (input: ContainerImageInput) =>
   call(() => live.request<ContainerImage>("POST", "/container-images", input));

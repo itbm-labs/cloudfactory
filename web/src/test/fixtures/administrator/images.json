@@ -29,7 +29,8 @@
                 "checkError": null,
                 "containerPort": 8080,
                 "command": [],
-                "websites": 0
+                "websites": 0,
+                "imageScan": null
             },
             {
                 "id": "01m7cqzs80g1zfka000000000d",
@@ -57,7 +58,8 @@
                 "checkError": null,
                 "containerPort": 8080,
                 "command": [],
-                "websites": 0
+                "websites": 0,
+                "imageScan": null
             },
             {
                 "id": "01m7cqzs80g1zfka0000000003",
@@ -80,7 +82,8 @@
                 "checkError": null,
                 "containerPort": 8080,
                 "command": [],
-                "websites": 2
+                "websites": 2,
+                "imageScan": null
             },
             {
                 "id": "01m7cqzs80g1zfka0000000004",
@@ -103,7 +106,8 @@
                 "checkError": null,
                 "containerPort": 8080,
                 "command": [],
-                "websites": 1
+                "websites": 1,
+                "imageScan": null
             },
             {
                 "id": "01m7cqzs80g1zfka0000000001",
@@ -126,7 +130,8 @@
                 "checkError": null,
                 "containerPort": 8080,
                 "command": [],
-                "websites": 3
+                "websites": 3,
+                "imageScan": null
             },
             {
                 "id": "01m7cqzs80g1zfka0000000002",
@@ -149,7 +154,8 @@
                 "checkError": null,
                 "containerPort": 8080,
                 "command": [],
-                "websites": 7
+                "websites": 7,
+                "imageScan": null
             },
             {
                 "id": "01m7cqzs80g1zfka000000000c",
@@ -180,7 +186,8 @@
                 "checkError": null,
                 "containerPort": 8080,
                 "command": [],
-                "websites": 0
+                "websites": 0,
+                "imageScan": null
             },
             {
                 "id": "01m7cqzs80g1zfka000000000b",
@@ -211,7 +218,8 @@
                 "checkError": null,
                 "containerPort": 8080,
                 "command": [],
-                "websites": 0
+                "websites": 0,
+                "imageScan": null
             },
             {
                 "id": "01m7cqzs80g1zfka0000000005",
@@ -237,7 +245,8 @@
                 "checkError": null,
                 "containerPort": 8080,
                 "command": [],
-                "websites": 0
+                "websites": 0,
+                "imageScan": null
             },
             {
                 "id": "01m7cqzs80g1zfka0000000006",
@@ -263,7 +272,8 @@
                 "checkError": null,
                 "containerPort": 8080,
                 "command": [],
-                "websites": 1
+                "websites": 1,
+                "imageScan": null
             },
             {
                 "id": "01m7cqzs80g1zfka0000000007",
@@ -289,7 +299,8 @@
                 "checkError": null,
                 "containerPort": 8080,
                 "command": [],
-                "websites": 0
+                "websites": 0,
+                "imageScan": null
             },
             {
                 "id": "01m7cqzs80g1zfka000000000a",
@@ -297,7 +308,7 @@
                 "family": "custom",
                 "reference": "registry.example/acme/storefront",
                 "tag": "stable",
-                "digest": null,
+                "digest": "sha256:7d2c016f785402668bcc2ddf5b5154653c7fcba40a589d378e7bc9216f0d12a1",
                 "availableTag": null,
                 "availableDigest": null,
                 "phpVersion": null,
@@ -315,7 +326,24 @@
                     "node",
                     "server.js"
                 ],
-                "websites": 1
+                "websites": 1,
+                "imageScan": {
+                    "id": "01m7cqzs80yy2xqy0000000001",
+                    "state": "done",
+                    "counts": {
+                        "critical": 2,
+                        "high": 4,
+                        "medium": 2,
+                        "low": 0,
+                        "negligible": 1,
+                        "unknown": 0
+                    },
+                    "total": 9,
+                    "fixable": 7,
+                    "exploited": 1,
+                    "scannedAt": "2026-11-12T03:12:00+00:00",
+                    "startedAt": "2026-11-12T03:08:00+00:00"
+                }
             },
             {
                 "id": "01m7cqzs80g1zfka0000000008",
@@ -341,7 +369,8 @@
                 "checkError": null,
                 "containerPort": 8080,
                 "command": [],
-                "websites": 0
+                "websites": 0,
+                "imageScan": null
             },
             {
                 "id": "01m7cqzs80g1zfka0000000009",
@@ -367,7 +396,8 @@
                 "checkError": null,
                 "containerPort": 8080,
                 "command": [],
-                "websites": 1
+                "websites": 1,
+                "imageScan": null
             }
         ]
     }

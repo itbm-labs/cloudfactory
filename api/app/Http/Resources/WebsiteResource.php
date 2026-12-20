@@ -2,6 +2,7 @@
 
 namespace App\Http\Resources;
 
+use App\Enums\WebsiteStatus;
 use App\Models\Certificate;
 use App\Models\Domain;
 use App\Models\Website;
@@ -12,6 +13,7 @@ use App\Services\ContainerImages;
 use App\Services\Networks;
 use App\Services\Projects\Projects;
 use App\Services\UsageRecorder;
+use App\Services\WebsiteCopy;
 use App\Services\WebsiteEdge;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
@@ -113,6 +115,10 @@ class WebsiteResource extends JsonResource
                 'authorizedKeys' => $this->sftp_keys ?? [],
             ],
             'stagingOf' => $this->staging_of,
+            // The source of a clone (App\Services\WebsiteCopy).
+            'clonedFrom' => $this->cloned_from,
+            // A staging copy or a clone that the panel could not make: it cannot be made again.
+            'copyFailed' => $this->status === WebsiteStatus::Failed && WebsiteCopy::pending($this->resource),
             // A preview of a pull request (App\Services\Previews): the website of the Git source
             // and the pull request. The panel removes the preview when the pull request closes.
             'previewOf' => ($p = $this->previewOf) ? [

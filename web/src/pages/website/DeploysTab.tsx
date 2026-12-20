@@ -2,12 +2,14 @@ import { useId, useState } from "react";
 import { shortDigest } from "../../api/containerImages";
 import { readGitHubInstallations } from "../../api/github";
 import { useAction, useLoad, useStore } from "../../api/hooks";
+import { readReleaseScan, scanRelease } from "../../api/imageScans";
 import { setDeploySecretRefs, type SecretRefInput } from "../../api/secrets";
-import { activateRelease, newWebhook, readDeploy, removeDeploySecret, removeGitSource, setDeploySecret, setGitSource, startDeploy } from "../../api/store";
+import { activateRelease, newWebhook, readDeploy, removeDeploySecret, removeGitSource, setDeploySecret, setGitSource, startDeploy, track } from "../../api/store";
 import type { GitSourceInput } from "../../api/store";
 import type { BuildMode, DeployTrigger, GitSource, Release, Website } from "../../api/types";
 import { Card, ConfirmButton, Field, FormError, JobRow, Status, TableWrap } from "../../components/ui";
 import { GitHubConnectedNotice, GitHubLink, GitHubSourceFields, accountProblem, useGitHubConnected, type GitHubChoice } from "../../features/GitHubApp";
+import { ImageScanCell } from "../../features/ImageScans";
 import { canChangeSecretRefs, EMPTY_REF, refChange, refComplete, refErrors, SecretRefFields, SecretRefName, SourceChoice, type ValueSource } from "../../features/SecretReferences";
 import { relativeTime } from "../../lib/format";
 import { jobActive } from "../../lib/labels";
@@ -525,6 +527,21 @@ export function DeploysTab({ website }: { website: Website }) {
                       <td>
                         <ReleaseState release={r} />
                         {r.healthError && <div style={{ marginTop: 4 }}><Status tone="warning">Check failed</Status></div>}
+                        {/* The vulnerability scan of the image that the deploy built (docs/image-scans.md). */}
+                        {r.imageId && r.state === "ready" && (
+                          <div style={{ marginTop: 6 }}>
+                            <ImageScanCell
+                              name={r.commit ? r.commit.slice(0, 7) : "this release"}
+                              summary={r.imageScan}
+                              load={() => readReleaseScan(id, r.id)}
+                              scan={website.status === "failed" || !deploy.data?.imageScansEnabled ? null : async () => {
+                                const started = await scanRelease(id, r.id);
+                                deploy.reload();
+                                void track(started.job).then(deploy.reload);
+                              }}
+                            />
+                          </div>
+                        )}
                       </td>
                       <td className="cell-actions" style={{ width: 130 }}>
                         {!r.live && r.state === "ready" && (
