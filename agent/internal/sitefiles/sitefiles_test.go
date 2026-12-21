@@ -170,12 +170,6 @@ func TestMainAnswers(t *testing.T) {
 	}
 }
 
-func TestIsText(t *testing.T) {
-	if !IsText([]byte("héllo\n")) || IsText([]byte{0xff, 0xfe}) || IsText([]byte("a\x00b")) {
-		t.Error("IsText is not correct")
-	}
-}
-
 // The read of a FIFO fails at once. It did not return before (adversarial review, findings
 // A2-03 and G5-03).
 func TestReadOfAFifoDoesNotBlock(t *testing.T) {

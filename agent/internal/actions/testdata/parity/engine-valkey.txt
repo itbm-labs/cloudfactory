@@ -65,7 +65,6 @@ valkey acme_x7k2_cache 0
 valkey acme_x7k2_jobs 0
 valkey> AUTH default
 valkey> ACL LIST
-valkey> ACL LIST
 valkey> INFO keyspace
 
 == DeleteDatabase
@@ -226,7 +225,3 @@ unknown engine: line 1 of the secret of the mongodb superuser is not valid
   
   [Install]
   WantedBy=default.target
---- $DIR/user@.service.d/zz-cloudfactory-stop.conf (-rw-r--r--)
-  # Managed by the Cloudfactory agent. The agent replaces changes to this file.
-  [Service]
-  TimeoutStopSec=120

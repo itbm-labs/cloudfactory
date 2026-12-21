@@ -11,8 +11,6 @@ $ loginctl enable-linger staging_ab12
 $ runuser -u staging_ab12 -- mkdir -p -m 0750 $DIR/sites/staging_ab12/app/public
 $ systemctl start user@20001.service
 $ runuser -u acme_x7k2 -- tar --create --file=- --directory=$DIR/sites/acme_x7k2/app -- . | runuser -u staging_ab12 -- tar --extract --file=- --directory=$DIR/sites/staging_ab12/app --no-same-owner --preserve-permissions
-$ ip address replace 169.254.80.1/20 dev lo
-$ systemctl daemon-reload
 $ install -d -o root -g root -m 0711 $DIR/cf-db $DIR/cf-db/servers $DIR/cf-db/homes
 $ chmod 0700 $DIR/cf-db/homes/db-01jbq3z5k8n6t4w2x9y7r5p3d2
 $ loginctl enable-linger db-01jbq3z5k8n6t4w2x9y7r5p3d2
@@ -260,7 +258,3 @@ result port: 20000
   
   [Install]
   WantedBy=default.target
---- $DIR/user@.service.d/zz-cloudfactory-stop.conf (-rw-r--r--)
-  # Managed by the Cloudfactory agent. The agent replaces changes to this file.
-  [Service]
-  TimeoutStopSec=120

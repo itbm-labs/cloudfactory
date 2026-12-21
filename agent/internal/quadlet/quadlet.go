@@ -171,7 +171,7 @@ const ServiceAddress = "169.254.77.1"
 
 // The network of the database servers on the loopback interface of the host. Each customer
 // has its own database servers on a server, and they publish their ports on one address of
-// this network: the address of the customer. The installer and the agent add
+// this network: the address of the customer. The installer adds
 // DatabaseClientAddress to "lo" with the prefix of the network. For the loopback interface,
 // the kernel then makes each address of the network a local address, so the agent does not add
 // an address for each customer.
@@ -184,35 +184,19 @@ const (
 	// DatabaseNetwork. The database servers see it as the address of each website container.
 	// No customer gets this address.
 	DatabaseClientAddress = "169.254.80.1"
-	// DatabasePrefix is the prefix length of DatabaseNetwork.
-	DatabasePrefix = 20
 	// DatabaseAddresses is the number of customers of one server that can have database
 	// servers: the addresses from 169.254.80.2 to 169.254.95.254.
 	DatabaseAddresses = 4093
 )
 
-// The stop times when the server stops or starts again. A database server must write its data
-// to the disk before it stops. If it gets SIGKILL first, it must repair its data at the next
-// start.
-const (
-	// DatabaseStopSeconds is the time that Podman gives to a database server to stop, before
-	// it stops the container with SIGKILL. The default of Podman is 10 seconds.
-	DatabaseStopSeconds = 60
-	// UserStopSeconds is the time that systemd gives to the services of a Unix user to stop,
-	// before it stops all processes of the user with SIGKILL. It must be more than
-	// DatabaseStopSeconds. Ubuntu sets 5 seconds (UserStopFile).
-	UserStopSeconds = 120
-	// UserStopFile is the drop-in file for "user@.service" with UserStopSeconds. systemd
-	// reads the drop-in files of a unit in the sequence of their names, and the last value
-	// applies. Thus the name must come after "timeout.conf", the file of the systemd package
-	// of Ubuntu with "TimeoutStopSec=5".
-	UserStopFile = "zz-cloudfactory-stop.conf"
-)
-
-// UserStopUnit gives the content of UserStopFile. The installer writes the same lines.
-func UserStopUnit() string {
-	return "[Service]\nTimeoutStopSec=" + strconv.Itoa(UserStopSeconds) + "\n"
-}
+// DatabaseStopSeconds is the time that Podman gives to a database server to stop, before it
+// stops the container with SIGKILL. The default of Podman is 10 seconds. A database server must
+// write its data to the disk before it stops. If it gets SIGKILL first, it must repair its data
+// at the next start.
+//
+// systemd must give the services of a Unix user more time than this. The installer sets that
+// time (install/install.sh, zz-cloudfactory-stop.conf).
+const DatabaseStopSeconds = 60
 
 // DatabaseAddress gives address number n of DatabaseNetwork for the database servers of a
 // customer. n is from 1 to DatabaseAddresses. Address 1 is 169.254.80.2.

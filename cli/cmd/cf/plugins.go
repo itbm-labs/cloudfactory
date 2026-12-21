@@ -135,6 +135,34 @@ func readManifest(manifestPath, signaturePath string) (manifest, signature strin
 	return string(b), signature, nil
 }
 
+// developerMode turns on or off the developer mode of the plugins or of the packs. path is the
+// address of their settings, and what is their name in the answer.
+func (a *app) developerMode(ctx context.Context, args []string, path, what string) error {
+	if err := need(args, 1, "on or off"); err != nil {
+		return err
+	}
+	fs := flag.NewFlagSet("developer-mode", flag.ContinueOnError)
+	fs.SetOutput(a.err)
+	totp := fs.String("totp", "", "the code from your authenticator app")
+	if err := fs.Parse(args[1:]); err != nil {
+		return err
+	}
+	if args[0] != "on" && args[0] != "off" {
+		return errors.New("give on or off")
+	}
+	body := map[string]any{"developerMode": args[0] == "on"}
+	if args[0] == "on" {
+		if err := a.confirmPlugin(body, *totp); err != nil {
+			return err
+		}
+	}
+	if err := a.api.Do(ctx, http.MethodPut, path, nil, body, nil); err != nil {
+		return err
+	}
+	fmt.Fprintf(a.out, "The developer mode for %s is %s.\n", what, args[0])
+	return nil
+}
+
 // confirmPlugin adds the password, and the TOTP code when there is one, to a change that gives
 // a plugin access. The password comes from CF_PASSWORD or stdin.
 func (a *app) confirmPlugin(body map[string]any, totp string) error {
@@ -271,29 +299,7 @@ func (a *app) plugins(ctx context.Context, sub string, args []string) error {
 	case "keys", "key":
 		return a.pluginKeys(ctx, args)
 	case "developer-mode":
-		if err := need(args, 1, "on or off"); err != nil {
-			return err
-		}
-		fs := flag.NewFlagSet("developer-mode", flag.ContinueOnError)
-		fs.SetOutput(a.err)
-		totp := fs.String("totp", "", "the code from your authenticator app")
-		if err := fs.Parse(args[1:]); err != nil {
-			return err
-		}
-		if args[0] != "on" && args[0] != "off" {
-			return errors.New("give on or off")
-		}
-		body := map[string]any{"developerMode": args[0] == "on"}
-		if args[0] == "on" {
-			if err := a.confirmPlugin(body, *totp); err != nil {
-				return err
-			}
-		}
-		if err := a.api.Do(ctx, http.MethodPut, "/plugin-settings", nil, body, nil); err != nil {
-			return err
-		}
-		fmt.Fprintf(a.out, "The developer mode is %s.\n", args[0])
-		return nil
+		return a.developerMode(ctx, args, "/plugin-settings", "plugins")
 	}
 
 	if err := need(args, 1, "a plugin"); err != nil {

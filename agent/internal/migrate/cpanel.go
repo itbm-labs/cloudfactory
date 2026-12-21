@@ -165,7 +165,7 @@ func (c *cpanel) account() (Account, error) {
 	var cp map[string]string
 	for rel, b := range c.files {
 		if name, ok := strings.CutPrefix(rel, "cp/"); ok && !strings.Contains(name, "/") {
-			user, cp = name, keyValues(b, "=")
+			user, cp = name, keyValues(b)
 		}
 	}
 	if u := cp["USER"]; u != "" {

@@ -133,7 +133,7 @@ func TestALongCommandWrapsToTheNextRow(t *testing.T) {
 	// Readline writes a space and a carriage return at the margin with some terminals.
 	s.in("x")
 	cmd := strings.Repeat("y", 30-len(prompt)-1)
-	s.out("x" + cmd[:len(cmd)])
+	s.out("x" + cmd)
 	s.out(" \r")
 	s.typeEcho("zz")
 	s.enter("")

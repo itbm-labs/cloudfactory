@@ -8,9 +8,7 @@ import (
 	"os"
 	"os/user"
 	"path/filepath"
-	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 
@@ -66,7 +64,7 @@ var errNoDatabaseServer = errors.New("the request has no database server")
 
 // errNoCustomer is the answer when the agent has no record of the customer of a website.
 // The panel sends the customer with each website.
-var errNoCustomer = errors.New("the agent does not know the customer of the website; send the website again")
+var errNoCustomer = errors.New("the agent does not know the customer of the website")
 
 // instanceKey checks the ID of a customer from the panel, and gives the key of its record:
 // the ID in lower case.
@@ -558,10 +556,11 @@ func (d *Deps) databaseAddress(websiteID string) string {
 }
 
 // useDatabases is State.UseDatabases. It holds dbMu, as each change of the records does.
-func (d *Deps) useDatabases(key, websiteID string) (string, error) {
+func (d *Deps) useDatabases(key, websiteID string) error {
 	d.dbMu.Lock()
 	defer d.dbMu.Unlock()
-	return d.State.UseDatabases(key, websiteID)
+	_, err := d.State.UseDatabases(key, websiteID)
+	return err
 }
 
 // releaseDatabases records that a website does not use the database servers of its customer.
@@ -700,13 +699,6 @@ func (d *Deps) firewallDir() string {
 	return "/etc/cloudfactory/firewall"
 }
 
-func (d *Deps) addressUnit() string {
-	if d.AddressUnit != "" {
-		return d.AddressUnit
-	}
-	return "/etc/systemd/system/cloudfactory-address.service"
-}
-
 // databaseAccessSet is the nftables set of the installer with the database access of the
 // websites, and databaseAccessFile is the file of the agent with its elements. Each element is
 // the UID of a website, the address of its customer, and the port of a database server of its
@@ -715,170 +707,6 @@ const (
 	databaseAccessSet  = "database_access"
 	databaseAccessFile = "database-access.nft"
 )
-
-// databaseAddressArgs are the arguments of "ip" that add the database network to "lo". The
-// installer has the same command in cloudfactory-address.service.
-func databaseAddressArgs() []string {
-	return []string{"address", "replace", quadlet.DatabaseClientAddress + "/" + strconv.Itoa(quadlet.DatabasePrefix), "dev", "lo"}
-}
-
-// addDatabaseAddress adds the database network to "lo", now and at each start of the server.
-// A server from an earlier release has the address unit of the installer with no line for
-// the network: the agent adds the line in a drop-in file.
-func (d *Deps) addDatabaseAddress(ctx context.Context) error {
-	unit := d.addressUnit()
-	line := "ExecStart=/usr/sbin/ip " + strings.Join(databaseAddressArgs(), " ")
-	b, err := os.ReadFile(unit)
-	switch {
-	case os.IsNotExist(err):
-		slog.Warn("no address unit of the installer; the agent adds the database network to lo only while it operates", "unit", unit)
-	case err != nil:
-		return err
-	case !strings.Contains(string(b), line):
-		if err := os.MkdirAll(unit+".d", 0o755); err != nil {
-			return err
-		}
-		content := quadlet.Header + "# The network of the database containers of the customers (quadlet.DatabaseNetwork).\n[Service]\n" + line + "\n"
-		changed, err := host.WriteFile(filepath.Join(unit+".d", "database-network.conf"), content, 0o644)
-		if err != nil {
-			return err
-		}
-		if changed {
-			if _, err := d.Run.Run(ctx, "systemctl", "daemon-reload"); err != nil {
-				return err
-			}
-		}
-	}
-	_, err = d.Run.Run(ctx, "ip", databaseAddressArgs()...)
-	return err
-}
-
-// keepStopTime gives the user services of the server the time to stop their containers when
-// the server stops or starts again (quadlet.UserStopSeconds). The installer of this release
-// writes the drop-in file. A server from an earlier release does not have the file: the
-// agent writes it. Without it, Ubuntu stops the database servers with SIGKILL after 5
-// seconds, before they write their data to the disk.
-func (d *Deps) keepStopTime(ctx context.Context) error {
-	dir := filepath.Join(filepath.Dir(d.addressUnit()), "user@.service.d")
-	file := filepath.Join(dir, quadlet.UserStopFile)
-	if _, err := os.Stat(file); err == nil {
-		return nil
-	} else if !os.IsNotExist(err) {
-		return err
-	}
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return err
-	}
-	if _, err := host.WriteFile(file, quadlet.Header+quadlet.UserStopUnit(), 0o644); err != nil {
-		return err
-	}
-	// systemd applies the new time to the user services that operate now.
-	_, err := d.Run.Run(ctx, "systemctl", "daemon-reload")
-	return err
-}
-
-var websiteJumpRE = regexp.MustCompile(`^(\s*)ct state new meta skuid (\d+)-(\d+) jump websites\s*$`)
-
-// addDatabaseRules gives the firewall file of the installer with the rules of the database
-// containers of the customers. A file of this release has them already. In a file of an
-// earlier release, the function adds:
-//
-//   - the set database_access,
-//   - a rule that lets only root and the websites connect to the database network,
-//   - a rule that lets a website connect to the database servers of its customer, and
-//   - the include of the files of the agent in dir.
-//
-// It gives an error when the file does not have the rules of the installer.
-func addDatabaseRules(content, dir string) (string, error) {
-	if strings.Contains(content, "set "+databaseAccessSet+" {") {
-		return content, nil
-	}
-	lines := strings.Split(strings.TrimRight(content, "\n"), "\n")
-	out := make([]string, 0, len(lines)+16)
-	var table, jump, chain bool
-	for _, l := range lines {
-		if m := websiteJumpRE.FindStringSubmatch(l); m != nil && !jump {
-			out = append(out,
-				m[1]+"# The database servers of the customers. Only root (the agent) and the websites can",
-				m[1]+"# connect to them. The chain \"websites\" lets a website connect only to the database",
-				m[1]+"# servers of its own customer.",
-				m[1]+fmt.Sprintf("ct state new ip daddr %s meta skuid != 0 meta skuid != %s-%s jump refuse", quadlet.DatabaseNetwork, m[2], m[3]),
-			)
-			jump = true
-		}
-		out = append(out, l)
-		in := indent(l) + "  "
-		switch strings.TrimSpace(l) {
-		case "table inet cloudfactory {":
-			if !table {
-				out = append(out,
-					in+"# Each element is the UID of a website, the address of its customer, and the port of a",
-					in+"# database server of its customer. The agent writes the elements in",
-					in+"# "+filepath.Join(dir, databaseAccessFile)+".",
-					in+"set "+databaseAccessSet+" {",
-					in+"  typeof meta skuid . ip daddr . tcp dport",
-					in+"}",
-				)
-				table = true
-			}
-		case "chain websites {":
-			if !chain {
-				out = append(out,
-					in+"# The database servers of the customer of the website: MariaDB, PostgreSQL and Valkey.",
-					in+"# A website cannot connect to a database server of a different customer.",
-					in+fmt.Sprintf("meta skuid . ip daddr . tcp dport @%s accept", databaseAccessSet),
-				)
-				chain = true
-			}
-		}
-	}
-	if !table || !jump || !chain || !strings.Contains(content, "chain refuse {") {
-		return "", errors.New("the file does not have the rules of the installer, so the agent cannot add the rules of the database servers")
-	}
-	out = append(out, "# The elements of the set "+databaseAccessSet+". The agent writes them.", `include "`+dir+`/*.nft"`, "")
-	return strings.Join(out, "\n"), nil
-}
-
-// openDatabaseNetwork makes sure that the firewall of the installer has the rules of the
-// database servers of the customers. With no file, the administrator manages the firewall.
-func (d *Deps) openDatabaseNetwork(ctx context.Context) error {
-	d.firewallMu.Lock()
-	defer d.firewallMu.Unlock()
-	path := d.firewallFile()
-	b, err := os.ReadFile(path)
-	if os.IsNotExist(err) {
-		slog.Warn("no Cloudfactory firewall file; let each website connect only to the database servers of its customer in your firewall", "file", path, "network", quadlet.DatabaseNetwork)
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	if err := os.MkdirAll(d.firewallDir(), 0o755); err != nil {
-		return err
-	}
-	next, err := addDatabaseRules(string(b), d.firewallDir())
-	if err != nil {
-		return fmt.Errorf("the firewall file %s: %w; run the installer again on this server", path, err)
-	}
-	if next == string(b) {
-		return nil
-	}
-	// nftables checks the new rules before they replace the file of the installer.
-	check := path + ".new"
-	if _, err := host.WriteFile(check, next, 0o644); err != nil {
-		return err
-	}
-	defer os.Remove(check)
-	if _, err := d.Run.Run(ctx, "nft", "-c", "-f", check); err != nil {
-		return fmt.Errorf("nftables refuses the rules of the database servers for %s (%w); run the installer again on this server", path, err)
-	}
-	if _, err := host.WriteFile(path, next, 0o644); err != nil {
-		return err
-	}
-	slog.Info("added the rules of the database servers of the customers to the firewall", "file", path)
-	_, err = d.Run.Run(ctx, "nft", "-f", path)
-	return err
-}
 
 // databaseAccess gives the database access of the websites: one element for each website and
 // each database server of its customer.
@@ -977,20 +805,17 @@ func (d *Deps) syncDatabaseAccess(ctx context.Context) error {
 	return nil
 }
 
-// ensureDatabaseNetwork adds the database network to "lo", and the rules of the database
-// servers to the firewall of the installer. It also makes sure that the database servers
-// have the time to stop (keepStopTime).
+// ensureDatabaseNetwork makes sure that the firewall of the installer has the rules of the
+// database servers. The installer also adds the database network to "lo".
 func (d *Deps) ensureDatabaseNetwork(ctx context.Context) error {
 	if d.Gate != nil {
 		return d.Gate.Call(ctx, opDBNetwork, nil, nil)
 	}
-	if err := d.addDatabaseAddress(ctx); err != nil {
-		return err
+	managed, err := d.installerFirewall()
+	if err == nil && !managed {
+		slog.Warn("no Cloudfactory firewall file; let each website connect only to the database servers of its customer in your firewall", "file", d.firewallFile(), "network", quadlet.DatabaseNetwork)
 	}
-	if err := d.openDatabaseNetwork(ctx); err != nil {
-		return err
-	}
-	return d.keepStopTime(ctx)
+	return err
 }
 
 // loadDatabaseAccess writes the database access file and loads it into the kernel.
@@ -1005,7 +830,7 @@ func (d *Deps) loadDatabaseAccess(ctx context.Context, elements []accessElement)
 		return err
 	}
 	if _, err := os.Stat(d.firewallFile()); os.IsNotExist(err) {
-		// The administrator manages the firewall (openDatabaseNetwork).
+		// The administrator manages the firewall (installerFirewall).
 		return nil
 	}
 	d.accessMu.Lock()

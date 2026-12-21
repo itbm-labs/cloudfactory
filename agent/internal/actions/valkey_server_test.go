@@ -40,7 +40,7 @@ func valkeyServer(t *testing.T) *Deps {
 		var dialer net.Dialer
 		return dialer.DialContext(ctx, "tcp", address)
 	}
-	if _, err := d.useDatabases(customerKey, websiteID); err != nil {
+	if err := d.useDatabases(customerKey, websiteID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := d.putServer(customerKey, valkeyServerKey, recordOf(databaseServer("valkey")), false); err != nil {

@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"os"
-	"os/exec"
 	"os/user"
 	"path/filepath"
 	"strings"
@@ -114,7 +113,7 @@ func mariaRequest(id, unixUser, name string, server *agentv1.DatabaseServer) *ag
 // no container: the first statement for a database server starts it.
 func customerServers(t *testing.T, d *Deps, engines ...string) {
 	t.Helper()
-	if _, err := d.useDatabases(customerKey, websiteID); err != nil {
+	if err := d.useDatabases(customerKey, websiteID); err != nil {
 		t.Fatal(err)
 	}
 	for _, engine := range engines {
@@ -146,23 +145,6 @@ func inputsOf(f *execx.Fake, prefix string) string {
 		}
 	}
 	return b.String()
-}
-
-// newFirewall writes a firewall file of this release, so that the agent loads the database
-// access of the websites.
-func newFirewall(t *testing.T, d *Deps) {
-	t.Helper()
-	old, err := os.ReadFile("testdata/firewall-0.1.9.nft")
-	if err != nil {
-		t.Fatal(err)
-	}
-	next, err := addDatabaseRules(string(old), d.firewallDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(d.firewallFile(), []byte(next), 0o644); err != nil {
-		t.Fatal(err)
-	}
 }
 
 func accessFile(t *testing.T, d *Deps) string {
@@ -289,9 +271,6 @@ func TestEachDatabaseServerHasItsOwnContainer(t *testing.T) {
 	want := "flush set inet cloudfactory database_access\nadd element inet cloudfactory database_access { 20001 . 169.254.80.2 . 3306, 20002 . 169.254.80.3 . 3306 }\n"
 	if !strings.HasSuffix(access, want) || !f.Called("nft -f "+filepath.Join(d.firewallDir(), databaseAccessFile)) {
 		t.Errorf("access file:\n%s\ncalls: %v", access, f.Calls)
-	}
-	if !f.Called("ip address replace 169.254.80.1/20 dev lo") {
-		t.Errorf("the database network is not on lo: %v", f.Calls)
 	}
 	// The report has the databases of all database servers.
 	f.Rules = []execx.Rule{
@@ -746,15 +725,14 @@ func TestCheckDatabaseServer(t *testing.T) {
 	}
 }
 
-// A website from an earlier release has no record of its customer. A change of its runtime
-// records the customer. Then the website can use the database servers of its customer.
-func TestAWebsiteOfAnEarlierReleaseGetsItsCustomer(t *testing.T) {
-	d, f, _ := deps(t)
+// A website with no record of its customer gets no database server.
+func TestAWebsiteWithNoCustomerGetsNoDatabaseServer(t *testing.T) {
+	d, _, _ := deps(t)
 	users(d)
 	if err := run(t)(d.CreateWebsite(&agentv1.WebsiteRequest{JobId: jobID, Website: customerWebsite()})); err != nil {
 		t.Fatal(err)
 	}
-	// The state of an earlier release has the website, and no customer for it.
+	// The state has the website, and no customer for it.
 	if err := d.releaseDatabases(customerKey, websiteID); err != nil {
 		t.Fatal(err)
 	}
@@ -765,18 +743,6 @@ func TestAWebsiteOfAnEarlierReleaseGetsItsCustomer(t *testing.T) {
 	if instances, _ := d.State.DatabaseInstances(); len(instances) != 0 {
 		t.Errorf("the website got database servers: %+v", instances)
 	}
-	if err := run(t)(d.SetRuntime(&agentv1.WebsiteRequest{JobId: jobID2, Website: customerWebsite()})); err != nil {
-		t.Fatal(err)
-	}
-	if u := websiteHostsFile(t, d, "acme_x7k2"); !hasDatabaseNames(u, customerAddress) || !strings.Contains(unitFile(t, d, "acme_x7k2", "cf-acme_x7k2-b.container"), ":/etc/hosts:ro\n") {
-		t.Errorf("the website does not have the address of its customer:\n%s", u)
-	}
-	if err := run(t)(d.CreateDatabase(shop)); err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(strings.Join(f.Inputs, ""), "CREATE USER 'acme_x7k2_shop'@'"+quadlet.DatabaseClientAddress+"'") {
-		t.Errorf("the database is not in the database server of the customer: %v", f.Inputs)
-	}
 	// A request with no database server is not correct, and a website with no customer is
 	// not correct.
 	if _, err := d.CreateDatabase(mariaRequest(websiteID, "acme_x7k2", "acme_x7k2_blog", nil)); !errors.Is(err, errNoDatabaseServer) {
@@ -786,173 +752,6 @@ func TestAWebsiteOfAnEarlierReleaseGetsItsCustomer(t *testing.T) {
 	w.DatabaseInstance = ""
 	if _, err := d.SetRuntime(&agentv1.WebsiteRequest{JobId: jobID2, Website: w}); err == nil {
 		t.Error("the agent accepted a website with no customer")
-	}
-	// The agent uses no container and no user of the shared databases of an earlier release.
-	for _, c := range f.Calls {
-		if strings.Contains(c, "runuser -u cf-db") || strings.Contains(c, "--machine=cf-db@") || strings.Contains(c, "cf-mariadb.service") {
-			t.Errorf("the agent used the shared databases of an earlier release: %s", c)
-		}
-	}
-}
-
-// newFakeValkeyFor sets the fake Valkey servers with no website and no database server of
-// the tests in the state.
-func newFakeValkeyFor(d *Deps) {
-	newFakeValkey(d)
-	if err := d.State.DeleteDatabaseServer(valkeyServerKey); err != nil {
-		panic(err)
-	}
-	if err := d.State.ReleaseDatabases(customerKey, websiteID); err != nil {
-		panic(err)
-	}
-}
-
-// The agent adds the rules of the database servers to the firewall file of an earlier
-// release, and nftables accepts the result.
-func TestAddDatabaseRules(t *testing.T) {
-	b, err := os.ReadFile("testdata/firewall-0.1.9.nft")
-	if err != nil {
-		t.Fatal(err)
-	}
-	old := string(b)
-	dir := t.TempDir()
-	next, err := addDatabaseRules(old, dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	lines := strings.Split(next, "\n")
-	line := func(text string) int {
-		for i, l := range lines {
-			if strings.TrimSpace(l) == text {
-				return i
-			}
-		}
-		t.Errorf("no line %q in:\n%s", text, next)
-		return -1
-	}
-	set := line("set database_access {")
-	only := line("ct state new ip daddr 169.254.80.0/20 meta skuid != 0 meta skuid != 20000-59999 jump refuse")
-	jump := line("ct state new meta skuid 20000-59999 jump websites")
-	chain := line("chain websites {")
-	accept := line("meta skuid . ip daddr . tcp dport @database_access accept")
-	local := line("fib daddr type { local, broadcast, multicast } jump refuse")
-	include := line(`include "` + dir + `/*.nft"`)
-	if !(line("table inet cloudfactory {") < set && set < only && only < jump && jump < chain && chain < accept && accept < local && local < include) {
-		t.Errorf("the order of the rules is wrong:\n%s", next)
-	}
-	if line("typeof meta skuid . ip daddr . tcp dport") != set+1 {
-		t.Errorf("the set has no type:\n%s", next)
-	}
-	// Each line of the old file stays, in its order.
-	i := 0
-	for _, l := range strings.Split(strings.TrimRight(old, "\n"), "\n") {
-		for i < len(lines) && lines[i] != l {
-			i++
-		}
-		if i == len(lines) {
-			t.Fatalf("the line %q of the old file is gone", l)
-		}
-	}
-	if again, err := addDatabaseRules(next, dir); err != nil || again != next {
-		t.Errorf("a file of this release changed: %v", err)
-	}
-	for name, content := range map[string]string{
-		"a file of an administrator": "table inet filter {\n}\n",
-		"no chain of the websites":   strings.Replace(old, "chain websites {", "chain sites {", 1),
-		"no jump to the websites":    strings.Replace(old, "jump websites", "jump sites", 1),
-	} {
-		if _, err := addDatabaseRules(content, dir); err == nil {
-			t.Errorf("%s: no error", name)
-		}
-	}
-	// nftables checks the result, when the test runs as root on a system with nft.
-	if _, err := exec.LookPath("nft"); err != nil || exec.Command("nft", "-c", "add table inet cloudfactory_test").Run() != nil {
-		t.Log("nft cannot run here, so nftables did not check the rules")
-		return
-	}
-	// The file is not in the directory of the include line.
-	file := filepath.Join(t.TempDir(), "main.nft")
-	os.WriteFile(file, []byte(next), 0o644)
-	os.WriteFile(filepath.Join(dir, databaseAccessFile), []byte("flush set inet cloudfactory database_access\nadd element inet cloudfactory database_access { 20001 . 169.254.80.2 . 3306, 20001 . 169.254.80.2 . 3307 }\n"), 0o644)
-	if out, err := exec.Command("nft", "-c", "-f", file).CombinedOutput(); err != nil {
-		t.Errorf("nft refuses the rules: %v\n%s", err, out)
-	}
-}
-
-// On a server from an earlier release, the agent adds the rules and the database network when
-// the first website can use the database servers of its customer.
-func TestTheFirstCustomerPreparesAServerOfAnEarlierRelease(t *testing.T) {
-	d, f, _ := deps(t)
-	users(d)
-	old, _ := os.ReadFile("testdata/firewall-0.1.9.nft")
-	os.WriteFile(d.firewallFile(), old, 0o644)
-	os.WriteFile(d.addressUnit(), []byte("[Service]\nType=oneshot\nExecStart=/usr/sbin/ip address replace 169.254.77.1/32 dev lo\n"), 0o644)
-	if err := run(t)(d.CreateWebsite(&agentv1.WebsiteRequest{JobId: jobID, Website: customerWebsite()})); err != nil {
-		t.Fatal(err)
-	}
-	b, _ := os.ReadFile(d.firewallFile())
-	if !strings.Contains(string(b), "set database_access {") || !strings.Contains(string(b), `include "`+d.firewallDir()+`/*.nft"`) {
-		t.Errorf("firewall file:\n%s", b)
-	}
-	// nftables checks the new file before it replaces the file of the installer.
-	check, load, access := -1, -1, -1
-	for i, c := range f.Calls {
-		switch c {
-		case "nft -c -f " + d.firewallFile() + ".new":
-			check = i
-		case "nft -f " + d.firewallFile():
-			load = i
-		case "nft -f " + filepath.Join(d.firewallDir(), databaseAccessFile):
-			access = i
-		}
-	}
-	if check < 0 || !(check < load && load < access) {
-		t.Errorf("check = %d, load = %d, access = %d in %v", check, load, access, f.Calls)
-	}
-	dropIn, err := os.ReadFile(filepath.Join(d.addressUnit()+".d", "database-network.conf"))
-	if err != nil || !strings.Contains(string(dropIn), "[Service]\nExecStart=/usr/sbin/ip address replace 169.254.80.1/20 dev lo\n") {
-		t.Errorf("drop-in of the address unit: %q %v", dropIn, err)
-	}
-	if !f.Called("systemctl daemon-reload") || !f.Called("ip address replace 169.254.80.1/20 dev lo") {
-		t.Errorf("calls = %v", f.Calls)
-	}
-	// A server of an earlier release gets the stop time of the user services.
-	stop := filepath.Join(filepath.Dir(d.addressUnit()), "user@.service.d", "zz-cloudfactory-stop.conf")
-	if b, err := os.ReadFile(stop); err != nil || !strings.HasSuffix(string(b), "[Service]\nTimeoutStopSec=120\n") {
-		t.Errorf("stop time of the user services: %q %v", b, err)
-	}
-	// A unit of this release has the line, so it gets no drop-in file. The agent does not
-	// change the stop time file of the installer.
-	d, f, _ = deps(t)
-	users(d)
-	stop = filepath.Join(filepath.Dir(d.addressUnit()), "user@.service.d", "zz-cloudfactory-stop.conf")
-	os.MkdirAll(filepath.Dir(stop), 0o755)
-	os.WriteFile(stop, []byte("[Service]\nTimeoutStopSec=120\n"), 0o644)
-	os.WriteFile(d.addressUnit(), []byte("[Service]\nExecStart=/usr/sbin/ip address replace 169.254.77.1/32 dev lo\nExecStart=/usr/sbin/ip address replace 169.254.80.1/20 dev lo\n"), 0o644)
-	if err := d.syncDatabaseAccess(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(d.addressUnit() + ".d"); !os.IsNotExist(err) {
-		t.Errorf("a unit of this release got a drop-in file: %v", err)
-	}
-	if b, _ := os.ReadFile(stop); string(b) != "[Service]\nTimeoutStopSec=120\n" || f.Called("systemctl daemon-reload") {
-		t.Errorf("the agent changed the stop time file of the installer: %q, calls = %v", b, f.Calls)
-	}
-	// A firewall file that nftables refuses stays as it is, and the job stops.
-	d, f, _ = deps(t)
-	users(d)
-	os.WriteFile(d.firewallFile(), old, 0o644)
-	f.Rules = []execx.Rule{{Prefix: "nft -c -f", Err: errors.New("syntax error")}}
-	err = run(t)(d.CreateWebsite(&agentv1.WebsiteRequest{JobId: jobID, Website: customerWebsite()}))
-	if b, _ := os.ReadFile(d.firewallFile()); err == nil || !strings.Contains(err.Error(), "run the installer again") || string(b) != string(old) {
-		t.Errorf("err = %v, file changed = %v", err, string(b) != string(old))
-	}
-	// A firewall file that is not from the installer stops the job too.
-	d, _, _ = deps(t)
-	users(d)
-	os.WriteFile(d.firewallFile(), []byte("table inet filter {\n}\n"), 0o644)
-	if err := run(t)(d.CreateWebsite(&agentv1.WebsiteRequest{JobId: jobID, Website: customerWebsite()})); err == nil || !strings.Contains(err.Error(), "run the installer again") {
-		t.Errorf("err = %v", err)
 	}
 }
 

@@ -87,10 +87,11 @@ func (s *State) MoveDatabaseServer(customer, key string, port int) (bool, error)
 }
 
 // moveDatabases is State.MoveDatabases. It holds dbMu, as each change of the records does.
-func (d *Deps) moveDatabases(key, websiteID string) (string, error) {
+func (d *Deps) moveDatabases(key, websiteID string) error {
 	d.dbMu.Lock()
 	defer d.dbMu.Unlock()
-	return d.State.MoveDatabases(key, websiteID)
+	_, err := d.State.MoveDatabases(key, websiteID)
+	return err
 }
 
 // transferServer gives a database server of this server to the customer of the request, with

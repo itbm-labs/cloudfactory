@@ -28,7 +28,6 @@ import (
 	"sync"
 	"syscall"
 	"time"
-	"unicode/utf8"
 
 	"golang.org/x/sys/unix"
 )
@@ -526,9 +525,4 @@ func removeAtStop(root *os.Root, name string) func() {
 		stop.root = nil
 		stop.Unlock()
 	}
-}
-
-// IsText reports whether the content of a file is text: valid UTF-8 with no NUL byte.
-func IsText(b []byte) bool {
-	return utf8.Valid(b) && !strings.ContainsRune(string(b), 0)
 }

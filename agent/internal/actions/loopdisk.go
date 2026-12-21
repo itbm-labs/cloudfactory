@@ -85,7 +85,12 @@ func mountUnit(mountPoint string) string {
 }
 
 // systemdDir holds the units of the system manager that the agent writes.
-func (d *Deps) systemdDir() string { return filepath.Dir(d.addressUnit()) }
+func (d *Deps) systemdDir() string {
+	if d.SystemdDir != "" {
+		return d.SystemdDir
+	}
+	return "/etc/systemd/system"
+}
 
 // isMountPoint reports whether dir is the top directory of a file system.
 func isMountPoint(dir string) bool {

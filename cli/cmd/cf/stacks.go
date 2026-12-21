@@ -162,16 +162,13 @@ func stackErrors(raw json.RawMessage) []stackError {
 	return out
 }
 
-// printStackErrors shows each error as PATH: MESSAGE and gives the number of messages.
-func (a *app) printStackErrors(list []stackError) int {
-	n := 0
+// printStackErrors shows each error as PATH: MESSAGE.
+func (a *app) printStackErrors(list []stackError) {
 	for _, e := range list {
 		for _, m := range e.messages {
 			fmt.Fprintf(a.out, "%s: %s\n", e.path, oneLine(m))
-			n++
 		}
 	}
-	return n
 }
 
 // printRawJSON shows an answer of the API with no change to the order of its fields.
@@ -216,8 +213,7 @@ func (a *app) sendStack(ctx context.Context, path string, body any) (json.RawMes
 }
 
 // printStackPlan shows what an apply adds, changes and removes, then the errors of the file.
-// It gives the number of errors.
-func (a *app) printStackPlan(plan stackPlan) int {
+func (a *app) printStackPlan(plan stackPlan) {
 	fmt.Fprintf(a.out, "Project:       %s (%s)\nEnvironment:   %s (%s)\n", oneLine(plan.Project.Name), plan.Project.Action,
 		oneLine(plan.Environment.Name), plan.Environment.Action)
 	rows := make([]map[string]any, 0, len(plan.Members))
@@ -254,7 +250,7 @@ func (a *app) printStackPlan(plan stackPlan) int {
 			fmt.Fprintf(a.out, "  %s\n", oneLine(d))
 		}
 	}
-	return a.printStackErrors(stackErrors(plan.Errors))
+	a.printStackErrors(stackErrors(plan.Errors))
 }
 
 // stackErrorCount gives the text "the stack file has N errors".

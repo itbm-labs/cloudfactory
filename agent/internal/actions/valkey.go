@@ -284,35 +284,6 @@ func valkeyRules(prefix string, number int) []string {
 // sessions (adversarial review, finding G3-04).
 var valkeyNoTracking = []string{"-client|tracking", "-client|trackinginfo", "-client|caching", "-client|getredir"}
 
-// valkeyTighten gives the rules of valkeyNoTracking to each user from an earlier release of
-// the agent, and closes the connections of that user, which can have tracking on.
-func valkeyTighten(v *valkeyConn) {
-	res, err := v.do("ACL", "LIST")
-	if err != nil {
-		return
-	}
-	lines, _ := res.([]any)
-	changed := false
-	for _, l := range lines {
-		line, _ := l.(string)
-		name, _ := parseValkeyUser(line)
-		if name == "" || name == valkeyAdmin || strings.Contains(line, valkeyNoTracking[0]) {
-			continue
-		}
-		if _, err := v.do(append([]string{"ACL", "SETUSER", name}, valkeyNoTracking...)...); err != nil {
-			slog.Warn("Valkey: the user did not get the rules against client tracking", "user", name, "err", err)
-			continue
-		}
-		_, _ = v.do("CLIENT", "KILL", "USER", name)
-		changed = true
-	}
-	if changed {
-		if _, err := v.do("ACL", "SAVE"); err != nil {
-			slog.Warn("Valkey: save the users", "err", err)
-		}
-	}
-}
-
 // valkeyUsers gives the database number of each user of Valkey, without the administrator.
 // The number is -1 for a user that does not have one database.
 func valkeyUsers(v *valkeyConn) (map[string]int, error) {
@@ -466,6 +437,13 @@ func (d *Deps) valkeyDelete(ctx context.Context, s dbServer, name string) error 
 // valkeySetPassword gives the user of a Valkey database a new password, and closes the
 // connections that used the old password.
 func (d *Deps) valkeySetPassword(ctx context.Context, s dbServer, name, password string) error {
+	return d.valkeySetUser(ctx, s, name, ">"+password)
+}
+
+// valkeySetUser replaces the password of the user of a Valkey database, and closes the
+// connections of that user. rule is the rule of the new password: ">" and the password, or "#"
+// and its hash.
+func (d *Deps) valkeySetUser(ctx context.Context, s dbServer, name, rule string) error {
 	d.valkeyMu.Lock()
 	defer d.valkeyMu.Unlock()
 	v, err := d.valkeyService(ctx, s)
@@ -480,7 +458,7 @@ func (d *Deps) valkeySetPassword(ctx context.Context, s dbServer, name, password
 	if _, found := users[name]; !found {
 		return fmt.Errorf("the Valkey database %s does not exist", name)
 	}
-	if _, err := v.do("ACL", "SETUSER", name, "resetpass", ">"+password); err != nil {
+	if _, err := v.do("ACL", "SETUSER", name, "resetpass", rule); err != nil {
 		return err
 	}
 	if _, err := v.do("ACL", "SAVE"); err != nil {
@@ -514,7 +492,6 @@ func (d *Deps) valkeySizes(ctx context.Context, s dbServer) ([]panel.DatabaseSiz
 	if err != nil {
 		return nil, err
 	}
-	valkeyTighten(v)
 	info, err := v.do("INFO", "keyspace")
 	if err != nil {
 		return nil, err

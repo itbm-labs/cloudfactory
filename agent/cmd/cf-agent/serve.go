@@ -54,12 +54,10 @@ import (
 // The worker has the agent port, the connection to the panel, the jobs and the state. A
 // fault in that code gives an attacker the rights of cf-agent, not the rights of root.
 //
-// The service has one unit, as before. When the worker stops, the root helper stops with
-// the same result, and systemd starts the two again. Thus an update of the agent, a restart
-// and "cf-agent rollback" operate as before.
+// The service has one unit. When the worker stops, the root helper stops with the same
+// result, and systemd starts the two again.
 
-// oneProcessEnv makes the agent operate as one root process, as before this release. It is
-// for an administrator who must go around a fault of the two processes: add
+// oneProcessEnv makes the agent operate as one root process. It is for an administrator who must go around a fault of the two processes: add
 // "Environment=CF_AGENT_ONE_PROCESS=1" to cf-agent.service.
 const oneProcessEnv = "CF_AGENT_ONE_PROCESS"
 
@@ -100,7 +98,7 @@ func serve(ctx context.Context) error {
 		slog.Warn("the agent operates as one root process, because " + oneProcessEnv + " is set")
 		return work(ctx, cfg, srv.Local())
 	}
-	uid, gid, err := workerUser(ctx, run)
+	uid, gid, err := workerUser()
 	if err == nil {
 		err = prepareWorker(cfg, uid, gid)
 	}
@@ -292,19 +290,9 @@ func newDeps(cfg config.Config, run execx.Runner) (*actions.Deps, error) {
 	return d, nil
 }
 
-// workerUser gives the UID and the GID of the user of the worker. A server from an earlier
-// release does not have the user: the agent makes it, as the installer of this release does.
-func workerUser(ctx context.Context, run execx.Runner) (uid, gid int, err error) {
+// workerUser gives the UID and the GID of the user of the worker. The installer makes the user.
+func workerUser() (uid, gid int, err error) {
 	u, err := user.Lookup(host.AgentUser)
-	var unknown user.UnknownUserError
-	if errors.As(err, &unknown) {
-		// The user has no home directory and no shell. It is in no other group.
-		if _, err := run.Run(ctx, "useradd", "--system", "--user-group", "--no-create-home", "--home-dir", "/nonexistent", "--shell", "/usr/sbin/nologin", host.AgentUser); err != nil {
-			return 0, 0, err
-		}
-		slog.Info("made the user of the worker of the agent", "user", host.AgentUser)
-		u, err = user.Lookup(host.AgentUser)
-	}
 	if err != nil {
 		return 0, 0, err
 	}
@@ -325,9 +313,6 @@ func workerUser(ctx context.Context, run execx.Runner) (uid, gid int, err error)
 // prepareWorker gives the worker the files that it needs, and no more. The worker reads the
 // settings of the agent and the private key of the agent port, and it owns the records of
 // the jobs. Root keeps all other files of the agent, for example the state and the backups.
-//
-// The paths do not change, so that the binary of an earlier release finds the files after
-// "cf-agent rollback".
 func prepareWorker(cfg config.Config, uid, gid int) error {
 	// The group of the worker can read the settings and the key. Only root can write them,
 	// and the worker cannot change their directories.
@@ -455,7 +440,7 @@ func ownWorkerDir(dataDir, name string, uid, gid int) error {
 //
 // After the first start, the worker can write in the directory. Thus root does not change
 // the owner of all that is in it again: it changes only a file that root made, for example
-// while the binary of an earlier release operated, and never the target of a link.
+// while the agent operated as one process, and never the target of a link.
 func ownJobs(dataDir string, uid, gid int) error {
 	data, err := safefs.Open(dataDir)
 	if err != nil {
@@ -724,8 +709,7 @@ func work(ctx context.Context, cfg config.Config, g gate.Gate) error {
 			slog.Error("start database containers", "err", err)
 		}
 	}()
-	// The SFTP container of the websites. On a server from release 0.1, this also moves SFTP
-	// from the SSH service of the host to the container.
+	// The SFTP container of the websites.
 	if err := deps.EnsureSftp(ctx); err != nil {
 		slog.Error("start the SFTP container", "err", err)
 	}

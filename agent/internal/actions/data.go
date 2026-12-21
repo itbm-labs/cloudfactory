@@ -484,7 +484,7 @@ func (d *Deps) SetDatabaseUser(req *agentv1.SetDatabaseUserRequest) (jobs.Job, e
 					return err
 				}
 				if hash != "" {
-					return d.valkeySetHash(ctx, srv, user, hash)
+					return d.valkeySetUser(ctx, srv, user, "#"+hash)
 				}
 				return d.valkeySetPassword(ctx, srv, user, pass)
 			}},

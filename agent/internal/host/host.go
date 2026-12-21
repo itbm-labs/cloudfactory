@@ -410,7 +410,7 @@ func (h *Host) linkStorageConfig(unixUser, home string) error {
 		if err := dir.MkdirAll(d.rel, d.mode, d.uid, d.gid); err != nil {
 			return err
 		}
-		// A directory from an earlier release gets the owner and the mode again.
+		// A directory that is there already gets the owner and the mode again.
 		if err := dir.SetDir(d.rel, d.mode, d.uid, d.gid); err != nil {
 			return err
 		}

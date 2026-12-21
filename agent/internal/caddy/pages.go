@@ -1,5 +1,7 @@
 package caddy
 
+import "net/http"
+
 // The pages that the edge proxy gives in place of a website (docs/edge.md). The panel makes the
 // page of a stopped website, the page of the maintenance mode and the page of a bandwidth block
 // with the brand of the customer, and the agent puts them in the route of the website. With no
@@ -49,8 +51,9 @@ const BandwidthPage = `<!doctype html>
 </html>
 `
 
-// pageResponse is a static answer with an HTML page that no cache keeps.
-func pageResponse(status int, page string, headers map[string]any) map[string]any {
+// pageResponse is a static answer "503 Service Unavailable" with an HTML page that no cache
+// keeps.
+func pageResponse(page string, headers map[string]any) map[string]any {
 	h := map[string]any{
 		"Content-Type":  []string{"text/html; charset=utf-8"},
 		"Cache-Control": []string{"no-store"},
@@ -58,7 +61,7 @@ func pageResponse(status int, page string, headers map[string]any) map[string]an
 	for k, v := range headers {
 		h[k] = v
 	}
-	return map[string]any{"handler": "static_response", "status_code": status, "headers": h, "body": page}
+	return map[string]any{"handler": "static_response", "status_code": http.StatusServiceUnavailable, "headers": h, "body": page}
 }
 
 // stoppedResponse is the answer for each request to a stopped website: the page from the panel,
@@ -67,7 +70,7 @@ func stoppedResponse(page string) map[string]any {
 	if page == "" {
 		page = StoppedPage
 	}
-	return pageResponse(503, page, nil)
+	return pageResponse(page, nil)
 }
 
 // bandwidthResponse is the answer for each request to a website with a bandwidth block: the
@@ -76,7 +79,7 @@ func bandwidthResponse(page string) map[string]any {
 	if page == "" {
 		page = BandwidthPage
 	}
-	return pageResponse(503, page, nil)
+	return pageResponse(page, nil)
 }
 
 // maintenanceHandler puts the maintenance mode in front of the handler of a website. It comes
@@ -87,7 +90,7 @@ func maintenanceHandler(m *Maintenance, next map[string]any) map[string]any {
 	if page == "" {
 		page = MaintenancePage
 	}
-	closed := pageResponse(503, page, map[string]any{"Retry-After": []string{MaintenanceRetryAfter}})
+	closed := pageResponse(page, map[string]any{"Retry-After": []string{MaintenanceRetryAfter}})
 	var routes []any
 	if len(m.Allow) > 0 {
 		routes = append(routes, map[string]any{

@@ -15,19 +15,18 @@ import (
 	"github.com/itbm/cloudfactory/agent/internal/quadlet"
 )
 
-// firewall01 is the input chain of the firewall file of release 0.1.
-const firewall01 = `table inet cloudfactory {
+// sftpFirewall is a part of the input chain in the firewall file of the installer.
+const sftpFirewall = `table inet cloudfactory {
   chain input {
     type filter hook input priority filter; policy drop;
     ct state established,related accept
     iif lo accept
     tcp dport 22 accept
+    tcp dport 2200 accept # cloudfactory-sftp
     tcp dport { 80, 443, 8080, 8443 } accept
   }
 }
 `
-
-const hostSftp01 = "# Managed by the Cloudfactory installer.\nMatch Group cf-sites\n\tChrootDirectory /srv/cloudfactory/sites/%u\n"
 
 func sftpDeps(t *testing.T) (*Deps, *execx.Fake) {
 	d, f, _ := deps(t)
@@ -37,7 +36,6 @@ func sftpDeps(t *testing.T) (*Deps, *execx.Fake) {
 		d.SftpUsersDir = filepath.Join(dir, "sftp-users")
 		d.SystemUnitDir = filepath.Join(dir, "systemd")
 		d.FirewallFile = filepath.Join(dir, "firewall.nft")
-		d.HostSftpConfig = filepath.Join(dir, "50-cloudfactory-sftp.conf")
 		d.SftpImage = "ghcr.io/cloudfactory/sftp:0.2.0"
 		d.Host.LookupGID = func(string) (int, error) { return 20001, nil }
 	})
@@ -46,18 +44,13 @@ func sftpDeps(t *testing.T) (*Deps, *execx.Fake) {
 	return d, f
 }
 
-// A server from release 0.1: the agent starts the container, opens port 2200 after port 22,
-// and then removes the SFTP configuration from the SSH service of the host.
-func TestEnsureSftpMovesSftpFromTheHost(t *testing.T) {
+// The agent starts the SFTP container. The firewall rule follows the SFTP port.
+func TestEnsureSftp(t *testing.T) {
 	d, f := sftpDeps(t)
-	os.WriteFile(d.FirewallFile, []byte(firewall01), 0o644)
-	os.WriteFile(d.HostSftpConfig, []byte(hostSftp01), 0o644)
+	os.WriteFile(d.FirewallFile, []byte(sftpFirewall), 0o644)
 	os.MkdirAll(d.SftpKeysDir, 0o755)
 	os.WriteFile(filepath.Join(d.SftpKeysDir, "acme_x7k2.keys"), []byte("# Managed\nrestrict ssh-ed25519 AAAA owner\n"), 0o644)
 	os.WriteFile(filepath.Join(d.SftpKeysDir, "other_ab12.keys"), []byte("# Managed\n"), 0o644)
-	if got := d.SftpPortInUse(); got != 22 {
-		t.Errorf("before the move, the port is %d, not 22", got)
-	}
 	f.Rules = []execx.Rule{{Prefix: "podman image exists", Err: errors.New("no image")}}
 	if err := d.EnsureSftp(context.Background()); err != nil {
 		t.Fatal(err)
@@ -66,8 +59,6 @@ func TestEnsureSftpMovesSftpFromTheHost(t *testing.T) {
 		"podman pull --quiet ghcr.io/cloudfactory/sftp:0.2.0",
 		"systemctl daemon-reload",
 		"systemctl restart cf-sftp.service",
-		"nft -f " + d.FirewallFile,
-		"systemctl try-reload-or-restart ssh.service",
 	} {
 		if !f.Called(want) {
 			t.Errorf("no call %q: %v", want, f.Calls)
@@ -81,19 +72,12 @@ func TestEnsureSftpMovesSftpFromTheHost(t *testing.T) {
 	if fi, err := os.Stat(d.sshSocketDir()); err != nil || fi.Mode().Perm() != 0o711 || !strings.Contains(string(unit), "Volume="+d.sshSocketDir()+":/srv/cf-shell/sock:ro\n") {
 		t.Errorf("the directory of the SSH sockets: %v, %v\n%s", fi, err, unit)
 	}
-	fw, _ := os.ReadFile(d.FirewallFile)
-	if !strings.Contains(string(fw), "    tcp dport 22 accept\n    tcp dport 2200 accept # cloudfactory-sftp\n") {
-		t.Errorf("firewall:\n%s", fw)
-	}
-	if _, err := os.Stat(d.HostSftpConfig); !os.IsNotExist(err) {
-		t.Error("the SFTP configuration of the host is still there")
+	if fw, _ := os.ReadFile(d.FirewallFile); string(fw) != sftpFirewall || f.Called("nft") {
+		t.Errorf("the agent changed the firewall with the same port:\n%s", fw)
 	}
 	passwd, _ := os.ReadFile(filepath.Join(d.SftpUsersDir, "passwd"))
 	if !strings.Contains(string(passwd), "acme_x7k2:x:20001:20001:") || strings.Contains(string(passwd), "other_ab12") {
 		t.Errorf("only the users with a key can sign in:\n%s", passwd)
-	}
-	if got := d.SftpPortInUse(); got != 2200 {
-		t.Errorf("after the move, the port is %d, not 2200", got)
 	}
 
 	// The second start changes nothing.
@@ -101,7 +85,7 @@ func TestEnsureSftpMovesSftpFromTheHost(t *testing.T) {
 	if err := d.EnsureSftp(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if f.Called("systemctl restart") || f.Called("nft") || f.Called("systemctl try-reload-or-restart") || !f.Called("systemctl start cf-sftp.service") {
+	if f.Called("systemctl restart") || f.Called("nft") || !f.Called("systemctl start cf-sftp.service") {
 		t.Errorf("calls: %v", f.Calls)
 	}
 
@@ -111,7 +95,7 @@ func TestEnsureSftpMovesSftpFromTheHost(t *testing.T) {
 	if err := d.EnsureSftp(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	fw, _ = os.ReadFile(d.FirewallFile)
+	fw, _ := os.ReadFile(d.FirewallFile)
 	if !strings.Contains(string(fw), "    tcp dport 2222 accept # cloudfactory-sftp\n") || strings.Contains(string(fw), "2200") {
 		t.Errorf("firewall:\n%s", fw)
 	}
@@ -120,37 +104,25 @@ func TestEnsureSftpMovesSftpFromTheHost(t *testing.T) {
 	}
 }
 
-// If the container does not answer, SFTP stays on the SSH service of the host.
-func TestEnsureSftpKeepsTheHostWhenTheContainerFails(t *testing.T) {
-	d, f := sftpDeps(t)
-	os.WriteFile(d.FirewallFile, []byte(firewall01), 0o644)
-	os.WriteFile(d.HostSftpConfig, []byte(hostSftp01), 0o644)
+// If the container does not answer, the step gives an error.
+func TestEnsureSftpNeedsAnAnswerOfTheContainer(t *testing.T) {
+	d, _ := sftpDeps(t)
 	d.SftpReady = func(context.Context, int) error { return errors.New("connection refused") }
-	if err := d.EnsureSftp(context.Background()); err == nil || !strings.Contains(err.Error(), "SFTP stays on the SSH service of the host") {
+	if err := d.EnsureSftp(context.Background()); err == nil || !strings.Contains(err.Error(), "connection refused") {
 		t.Fatalf("err = %v", err)
-	}
-	if _, err := os.Stat(d.HostSftpConfig); err != nil || f.Called("systemctl try-reload-or-restart") {
-		t.Errorf("the agent removed the SFTP configuration of the host: %v", f.Calls)
-	}
-	if d.SftpPortInUse() != 22 {
-		t.Error("the panel must show port 22 while the host serves SFTP")
 	}
 }
 
-// The agent keeps a file that an administrator changed, and does not touch a firewall that it
-// does not know.
-func TestEnsureSftpKeepsFilesOfTheAdministrator(t *testing.T) {
+// With no firewall file, the administrator manages the firewall. The agent does not change a
+// firewall file that is not from the installer.
+func TestEnsureSftpKeepsTheFirewallOfTheAdministrator(t *testing.T) {
 	d, f := sftpDeps(t)
-	os.WriteFile(d.HostSftpConfig, []byte("# My own SFTP settings\n"), 0o644)
-	if err := d.EnsureSftp(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(d.HostSftpConfig); err != nil || f.Called("nft") || f.Called("systemctl try-reload-or-restart") {
-		t.Errorf("calls: %v", f.Calls)
+	if err := d.EnsureSftp(context.Background()); err != nil || f.Called("nft") {
+		t.Fatalf("err = %v, calls: %v", err, f.Calls)
 	}
 	os.WriteFile(d.FirewallFile, []byte("table inet filter {\n}\n"), 0o644)
-	if err := d.EnsureSftp(context.Background()); err == nil {
-		t.Error("a firewall file with no SSH rule must give an error")
+	if err := d.EnsureSftp(context.Background()); err == nil || f.Called("nft") {
+		t.Errorf("a firewall file with no SFTP rule: err = %v, calls: %v", err, f.Calls)
 	}
 }
 
@@ -319,15 +291,14 @@ func TestSyncSSHDirsRemovesOnlyTheDirectoriesOfUsers(t *testing.T) {
 }
 
 func TestSetSftpRule(t *testing.T) {
-	got, err := setSftpRule(firewall01, 2200)
-	if err != nil || !strings.Contains(got, "\n    tcp dport 2200 accept # cloudfactory-sftp\n    tcp dport { 80") {
-		t.Fatalf("%v\n%s", err, got)
+	if got, err := setSftpRule(sftpFirewall, 2200); err != nil || got != sftpFirewall {
+		t.Errorf("the same port changes the file: %v\n%s", err, got)
 	}
-	again, _ := setSftpRule(got, 2200)
-	if again != got {
-		t.Errorf("the second change is different:\n%s", again)
+	want := strings.Replace(sftpFirewall, "dport 2200", "dport 2222", 1)
+	if got, err := setSftpRule(sftpFirewall, 2222); err != nil || got != want {
+		t.Errorf("%v\n%s", err, got)
 	}
 	if _, err := setSftpRule("table inet x {}\n", 2200); err == nil {
-		t.Error("no error for a file with no SSH rule")
+		t.Error("no error for a file with no SFTP rule")
 	}
 }

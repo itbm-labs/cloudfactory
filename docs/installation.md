@@ -109,8 +109,8 @@ browsers to use only HTTPS for its domain (HSTS). Thus a browser that opened the
 certificate from Let's Encrypt does not let you continue past the warning.
 
 The panel changes back to its CA only when all other servers trust the panel CA. Each agent gets
-the fingerprint of the panel CA from the panel. An agent from an earlier release does not. Update
-the agent on these servers first. The page shows the names of the servers.
+the fingerprint of the panel CA from the panel. The page shows the names of the servers that do
+not trust the panel CA. Make sure that these servers are online.
 
 #### A panel on localhost
 
@@ -1282,11 +1282,6 @@ To update the agent of one server:
 The agent checks the signature of the new binary. The previous binary comes back if the new
 agent does not start.
 
-Release 0.1.9 and the earlier releases had one shared MariaDB container and one shared
-PostgreSQL container on each server. This release does not have them, and the update removes
-their databases from the panel. Before you update such a server, refer to
-[A server from release 0.1.9](#a-server-from-release-019).
-
 The update also changes the official runtime images to the tag of the new release. An image
 that no website uses changes immediately. An image that websites use shows the new tag on the
 **Updates** page, and you start the rollout there. An image with the update policy `manual`
@@ -1396,12 +1391,6 @@ A new installation has these plans:
 | Starter | 3 | 3 | 1 vCPU, 512 MB of memory, 5 GB of disk space |
 | Business | 6 | 10 | 2 vCPU, 1 GB of memory, 20 GB of disk space |
 | Agency | 12 | 50 | 4 vCPU, 2 GB of memory, 50 GB of disk space |
-
-After an update from an earlier release, each plan permits 3 database servers. A database
-server gets the vCPUs of a website of the plan, half of its memory and half of its disk
-space, but not less than 512 MB of memory and 1 GB of disk space. The value **Databases** of
-the plan was the number of databases of a website. It is now the number of databases in each
-database server. Examine your plans after the update.
 
 When you change the limits of a plan, each database server with the limits of the plan gets
 the new limits. New limits for the CPU or the memory restart these database servers. A
@@ -1802,8 +1791,7 @@ customer on the server again, and the agent writes the units again.
   of the server. Give a server with many database servers sufficient memory.
 - **Restart of the server.** When the server stops, each database server has 60 seconds to
   write its data to the disk. The installer gives the containers of the server this time on
-  Ubuntu, where the default is 5 seconds. A server of an earlier release gets the setting
-  from the agent of this release, when the agent adds the database network.
+  Ubuntu, where the default is 5 seconds.
 - **Unix user.** Each database server has its own Unix user with the name `db-<id>`, as each
   website has its own Unix user. `<id>` is the ID of the database server in lower case. The
   user owns the files of the database server in `/var/lib/cf-db/servers/<id>`, and has a UID
@@ -1813,46 +1801,6 @@ customer on the server again, and the agent writes the units again.
   no connection itself. The firewall refuses each connection that a database server opens.
 - **Disk limit of a website.** The disk limit of a website applies to the files of the
   website only, not to its databases.
-
-#### A server from release 0.1.9
-
-In release 0.1.9 and earlier, all websites of a server used one shared MariaDB container and
-one shared PostgreSQL container. The two containers ran as the Unix user `cf-db`. This release
-does not have the shared containers, and it has no procedure that moves their databases to
-database servers.
-
-- The update of the panel removes the records of the databases and of the database users of
-  the shared containers. After the update, the panel shows no databases for a website that
-  used them.
-- The update does not change the data on the server. The shared containers continue to run
-  until you remove them. Their data is in `/var/lib/cf-db/mariadb` and
-  `/var/lib/cf-db/postgresql`.
-- The agent of this release does not operate the shared containers. A website gets only the
-  host names of the database servers of its customer.
-
-If you need the data of a shared container, export each database before the update, for
-example with `mariadb-dump` or `pg_dump`. After the update, make a database in a database
-server of the customer and import the data.
-
-To remove the shared containers after the update, run these commands as root on the server:
-
-```sh
-loginctl disable-linger cf-db
-systemctl stop "user@$(id -u cf-db).service"
-userdel cf-db
-rm -rf /var/lib/cf-db/mariadb /var/lib/cf-db/postgresql
-rm -rf /var/lib/cf-db/mariadb.env /var/lib/cf-db/postgresql.env /var/lib/cf-db/.config /var/lib/cf-db/.local
-rm -f /var/lib/cf-db/.bash_logout /var/lib/cf-db/.bashrc /var/lib/cf-db/.profile
-chown root:root /var/lib/cf-db
-chmod 0711 /var/lib/cf-db
-```
-
-Do not use `userdel -r`. The home directory of `cf-db` is `/var/lib/cf-db`, and this directory
-also has the files of the database servers of the customers.
-
-Then run the installation script of this release on the server, with all your options. The
-script writes the firewall rules of this release, which have no rule for the ports of the
-shared containers.
 
 ### Storage
 
@@ -1895,11 +1843,10 @@ other roles.
    cf servers set web-2 --roles web,database,dns --dns-name ns2.example.net
    ```
 
-4. Set the number of DNS zones of each plan in **Plans**. A plan from an earlier release has
-   5 DNS zones. With 0, the customers of the plan cannot make a zone.
+4. Set the number of DNS zones of each plan in **Plans**. With 0, the customers of the plan
+   cannot make a zone.
 
-The server starts its DNS container, `cf-dns`, when it gets its first zone. A server whose
-agent is from an earlier release cannot be a DNS server: update the agent first.
+The server starts its DNS container, `cf-dns`, when it gets its first zone.
 
 #### Make a zone
 
@@ -2338,30 +2285,6 @@ release of the panel server. To change the time that a temporary user is valid, 
 
 Adminer does not open Valkey databases.
 
-### Servers that you installed with release 0.1
-
-Release 0.1 used the SSH service of the host for SFTP, on port 22. Later releases move SFTP to
-the container. You do not have to run the script again. When the agent starts with the new
-release, it does these steps:
-
-1. It writes the user list of the container from the SSH keys in `/etc/cloudfactory/sftp`. The
-   keys stay the same.
-2. It starts the container `cf-sftp` on port 2200.
-3. It adds the SFTP rule after the rule for port 22 in `/etc/nftables.d-cloudfactory.nft`.
-4. It checks that the container answers on port 2200.
-5. It removes `/etc/ssh/sshd_config.d/50-cloudfactory-sftp.conf` and reloads the SSH service.
-   Open SSH sessions of the administrators do not stop.
-
-If step 4 fails, the agent keeps the SSH configuration of release 0.1, so SFTP continues on
-port 22, and the panel continues to show port 22. The agent tries again at its next start. If
-you changed `50-cloudfactory-sftp.conf`, the agent does not remove it. Remove it yourself.
-
-Before you update, do these steps:
-
-1. Open port 2200 in the firewall of your provider, if the server has one.
-2. Tell the website owners that the SFTP port changes to 2200. Their SFTP client also shows a
-   new host key on the first connection, because the container has its own host keys.
-
 ### The two processes of the agent
 
 The agent service (`cf-agent.service`) has two processes. The root helper runs as root. The
@@ -2377,18 +2300,16 @@ root      /usr/local/bin/cf-agent serve
 cf-agent  /usr/local/bin/cf-agent work --sealed
 ```
 
-You do not have to run the script again on a server from release 0.1.9 or an earlier
-release. When the new agent starts, it does these steps:
+When the agent starts, the root helper does these steps:
 
-1. It makes the user and the group `cf-agent`, with no home directory and no shell.
-2. It lets the group `cf-agent` read `/etc/cloudfactory/agent.json` and the TLS key of the
+1. It lets the group `cf-agent` read `/etc/cloudfactory/agent.json` and the TLS key of the
    agent. It gives the records of the jobs in `/var/lib/cloudfactory/jobs` to the user
    `cf-agent`.
-3. It starts the worker.
+2. It starts the worker.
 
-The firewall needs no rule for the user `cf-agent`, and the websites do not restart.
+The firewall needs no rule for the user `cf-agent`.
 
-If a step fails, the agent operates as one root process, as in release 0.1.9. The panel then
+If a step fails, the agent operates as one root process. The panel then
 shows `agent-root-helper` as an optional part that is off. This does not make the server
 degraded. To see the cause, run `journalctl -u cf-agent | grep "one root process"`.
 
@@ -2408,16 +2329,7 @@ With this setting, a fault in the agent gives an attacker the rights of root. Re
 when you have the correction.
 
 The agent does not update itself to a release that has no root helper, also when you permit
-an older version. `cf-agent rollback` and the automatic rollback after a failed update
-continue to operate, because all releases use the same service unit and the same files.
-
-After the update from release 0.1.9 or an earlier release, the previous binary is one root
-process. If the new agent does not start, the service goes back to that binary, as before.
-When the worker has operated for 10 minutes, the root helper removes that binary. After that
-time, `cf-agent rollback` has no binary until the next update of the agent. Thus a person
-who can stop the worker again and again cannot make the service go back to an agent with no
-root helper. To go back to release 0.1.9 or an earlier release after that time, run the
-`install.sh` of that release as root.
+an older version. Release 0.1.9 and the earlier releases have no root helper.
 
 ### Disk quotas
 
@@ -2462,8 +2374,8 @@ After the script turns on the quotas, it restarts the agent. At its start, the a
 disk limit of each website and of each database server that the server has. A website or a
 database server that has a disk image keeps the disk image.
 
-To turn on the quotas on a server of an earlier release, run the installation script on that
-server again. To turn the quotas off again, do these steps:
+To turn on the quotas on a server that has none, run the installation script on that server
+again. To turn the quotas off again, do these steps:
 
 1. Run `systemctl disable cloudfactory-quota.service`.
 2. Delete `/etc/cloudfactory/quota-mounts`.
@@ -2572,11 +2484,7 @@ before you run the script on a server with websites:
 - A website that uses more disk space than its limit cannot write files after the quotas are
   on. Compare the disk use of each website with its limit in the panel first. Then increase
   the limit, or remove files.
-- The limit counts all files of the Unix user of the website on that file system. A website
-  that release 0.1.9 or an earlier release made has its own copy of its runtime image in its
-  home directory, until the next change of its runtime. The copy uses about 0.7 to 0.9 GB of
-  the limit. To remove the copy, change the runtime or the runtime version of the website in the
-  panel. The website then uses the shared runtime images.
+- The limit counts all files of the Unix user of the website on that file system.
 - To install the release with no quotas, use the option `--no-disk-quotas`. You can run the
   script again without this option later.
 
@@ -2692,8 +2600,6 @@ The first check was in the virtual machine with Ubuntu 26.04, with release 0.1.9
 earlier version of the agent of this release. In that version, all database servers ran as one
 Unix user, and each database server had a disk image:
 
-- The agent added the database network, the firewall rules and the stop time of the user
-  services to the server of release 0.1.9.
 - A MariaDB database server with 1 vCPU, 512 MB of memory and 1 GB of disk space started in
   gVisor on port 3307. Its service had the CPU limit and the memory limit, with no swap. Its
   disk image file was mounted as a loop device, and its file system had the size of the limit.
@@ -2734,12 +2640,8 @@ release 0.1.9 and the agent of this release:
   answered their clients with the firewall rule loaded.
 - The removal of a database server removed its Unix user, its directories and its user
   quota. The next database server got the same UID with its own quota.
-- The agent started on the server while the shared containers of release 0.1.9 operated, and
-  the database servers continued to operate. The agent refused a database with no database
-  server, and it made and removed a database in a database server.
-- The commands that remove the shared containers and the user `cf-db` (refer to
-  [A server from release 0.1.9](#a-server-from-release-019)) kept the database servers and
-  their data.
+- The agent refused a database with no database server, and it made and removed a database in
+  a database server.
 
 The third check was in the same virtual machine with Debian 13, with the user quotas off,
 with release 0.1.9 and the agent of this release. It examined the disk image of a website:

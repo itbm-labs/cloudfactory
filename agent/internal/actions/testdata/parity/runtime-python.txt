@@ -11,8 +11,6 @@ $ loginctl enable-linger acme_x7k2
 $ runuser -u acme_x7k2 -- mkdir -p -m 0750 $DIR/sites/acme_x7k2/app/public
 $ systemctl start user@20001.service
 $ runuser -u acme_x7k2 -- env XDG_RUNTIME_DIR=/run/user/20001 podman pull --quiet ghcr.io/cloudfactory/python3.13:3.13.0-1
-$ ip address replace 169.254.80.1/20 dev lo
-$ systemctl daemon-reload
 $ systemctl --user --machine=acme_x7k2@ daemon-reload
 $ systemctl --user --machine=acme_x7k2@ restart cf-acme_x7k2.service
 result dnsPointsHere: true
@@ -124,7 +122,3 @@ $ systemctl --user --machine=acme_x7k2@ daemon-reload
   
   [Install]
   WantedBy=default.target
---- $DIR/user@.service.d/zz-cloudfactory-stop.conf (-rw-r--r--)
-  # Managed by the Cloudfactory agent. The agent replaces changes to this file.
-  [Service]
-  TimeoutStopSec=120

@@ -1907,12 +1907,7 @@ func (a *app) valkeyConnection(ctx context.Context, websiteID, name string) erro
 		if d["engine"] != "valkey" || (d["name"] != name && d["name"] != l.Prefix+name) {
 			continue
 		}
-		// A panel of an earlier release does not send the host name and the port.
-		host, port := "valkey.internal", "6379"
-		if d["host"] != nil && d["port"] != nil {
-			host, port = cell(d["host"]), cell(d["port"])
-		}
-		fmt.Fprintf(a.out, "Host: %s\nPort: %s\nUser: %v\n", host, port, d["name"])
+		fmt.Fprintf(a.out, "Host: %s\nPort: %s\nUser: %v\n", cell(d["host"]), cell(d["port"]), d["name"])
 		if d["number"] == nil {
 			fmt.Fprintln(a.out, "The database number comes when the job is complete. Then run: cf databases list WEBSITE")
 		} else {

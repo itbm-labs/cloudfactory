@@ -120,7 +120,7 @@ func (d *directAdmin) add(e Entry, content []byte) {
 }
 
 func (d *directAdmin) detected() bool {
-	return keyValues(d.files["backup/user.conf"], "=")["username"] != ""
+	return keyValues(d.files["backup/user.conf"])["username"] != ""
 }
 
 func (d *directAdmin) account() (Account, error) {
@@ -128,7 +128,7 @@ func (d *directAdmin) account() (Account, error) {
 	warn := func(item, format string, args ...any) {
 		acc.Warnings = append(acc.Warnings, Warning{Item: item, Message: fmt.Sprintf(format, args...)})
 	}
-	conf := keyValues(d.files["backup/user.conf"], "=")
+	conf := keyValues(d.files["backup/user.conf"])
 	user := conf["username"]
 	acc.Source = Source{Account: user}
 	acc.Customer = &Customer{Name: firstNonEmpty(conf["name"], user), Email: conf["email"]}
@@ -230,7 +230,7 @@ func (d *directAdmin) account() (Account, error) {
 		c := d.dumps[db]
 		i := ownerOf(db)
 		websites[i].Databases = append(websites[i].Databases, Database{Engine: "mariadb", Name: db, Content: &c})
-		for key, value := range keyValues(d.files["backup/"+db+".conf"], "=") {
+		for key, value := range keyValues(d.files["backup/"+db+".conf"]) {
 			if key == "db_collation" || key == "accesshosts" || key == user || !strings.Contains(value, "_priv=") {
 				continue
 			}

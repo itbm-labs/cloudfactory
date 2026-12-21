@@ -244,7 +244,7 @@ func (s *shipper) run(ctx context.Context) {
 	wait.Stop()
 	backoff := s.opts.minBackoff
 	for {
-		full := false
+		var full bool
 		select {
 		case <-ctx.Done():
 			return

@@ -38,32 +38,19 @@ func TestParseTraffic(t *testing.T) {
 	}
 }
 
-func TestTrafficTurnsOnMetrics(t *testing.T) {
-	var posted bool
+func TestTrafficReadsTheMetricsOfTheEdgeProxy(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch {
-		case r.Method == http.MethodGet && r.URL.Path == "/config/apps/http/metrics":
-			if posted {
-				w.Write([]byte(`{"per_host":true}`))
-			} else {
-				w.Write([]byte(`null`))
-			}
-		case r.Method == http.MethodPost && r.URL.Path == "/config/apps/http/metrics":
-			posted = true
-		case r.URL.Path == "/metrics":
-			w.Write([]byte(sampleMetrics))
-		default:
+		if r.Method != http.MethodGet || r.URL.Path != "/metrics" {
 			http.NotFound(w, r)
+			return
 		}
+		w.Write([]byte(sampleMetrics))
 	}))
 	defer srv.Close()
 	c := New(srv.URL)
 	got, err := c.Traffic(context.Background())
 	if err != nil {
 		t.Fatal(err)
-	}
-	if !posted {
-		t.Error("the edge proxy of an earlier release did not get the metrics of each host")
 	}
 	if got["example.com"].Out != 5500000 {
 		t.Errorf("traffic = %v", got)

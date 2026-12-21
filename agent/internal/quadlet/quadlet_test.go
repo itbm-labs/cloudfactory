@@ -2,6 +2,8 @@ package quadlet
 
 import (
 	"net"
+	"os"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -378,17 +380,23 @@ func TestDatabaseUnitOfADatabaseServer(t *testing.T) {
 	}
 }
 
-// systemd must give the user services more time than Podman gives a database server, and the
-// drop-in file must come after the file of Ubuntu.
+// systemd must give the user services more time than Podman gives a database server. systemd
+// reads the drop-in files of a unit in the sequence of their names, and the last value applies.
+// Thus the file of the installer must come after "timeout.conf", the file of Ubuntu.
 func TestStopTimes(t *testing.T) {
-	if UserStopSeconds <= DatabaseStopSeconds || DatabaseStopSeconds >= 90 {
-		t.Errorf("stop times: database server %d s, user services %d s", DatabaseStopSeconds, UserStopSeconds)
+	b, err := os.ReadFile("../../../install/install.sh")
+	if err != nil {
+		t.Fatal(err)
 	}
-	if UserStopFile <= "timeout.conf" || !strings.HasSuffix(UserStopFile, ".conf") {
-		t.Errorf("systemd reads %q before timeout.conf", UserStopFile)
+	m := regexp.MustCompile(`(?s)/user@\.service\.d/([\w-]+\.conf) <<'UNIT'\n[^\n]*\[Service\]\nTimeoutStopSec=(\d+)\nUNIT`).FindStringSubmatch(string(b))
+	if m == nil {
+		t.Fatal("the installer does not set the stop time of the user services")
 	}
-	if got := UserStopUnit(); got != "[Service]\nTimeoutStopSec=120\n" {
-		t.Errorf("UserStopUnit() = %q", got)
+	if seconds, _ := strconv.Atoi(m[2]); seconds <= DatabaseStopSeconds {
+		t.Errorf("stop times: database server %d s, user services %d s", DatabaseStopSeconds, seconds)
+	}
+	if m[1] <= "timeout.conf" {
+		t.Errorf("systemd reads %q before timeout.conf", m[1])
 	}
 }
 
@@ -436,7 +444,6 @@ func TestPostgresWriteAheadLogLimit(t *testing.T) {
 }
 
 // The database host names of a website go to the address of its customer.
-// A website of an earlier release keeps the service address.
 func TestWebsiteDatabaseAddress(t *testing.T) {
 	w := website()
 	w.DatabaseAddress = "169.254.80.9"
@@ -458,9 +465,6 @@ func TestDatabaseAddress(t *testing.T) {
 	_, network, err := net.ParseCIDR(DatabaseNetwork)
 	if err != nil {
 		t.Fatal(err)
-	}
-	if ones, _ := network.Mask.Size(); ones != DatabasePrefix {
-		t.Errorf("prefix %d, not %d", ones, DatabasePrefix)
 	}
 	seen := map[string]bool{DatabaseClientAddress: true}
 	for n := 1; n <= DatabaseAddresses; n++ {

@@ -1265,8 +1265,8 @@ still do these things, because they are the function of the agent:
 - Use the token and the TLS key of the agent to send reports and job events to the panel.
 - Install an earlier agent release that has a root helper and a valid signature.
 
-If the root helper cannot start the worker, the agent operates as one root process, as in
-release 0.1.9. The websites then continue to operate, the root helper writes the cause to the
+If the root helper cannot start the worker, the agent operates as one root process.
+The websites then continue to operate, the root helper writes the cause to the
 log, and the panel shows `agent-root-helper` as an optional part of the server that is off.
 The setting `CF_AGENT_ONE_PROCESS=1` has the same effect. Refer to
 [installation.md](installation.md#the-two-processes-of-the-agent).
@@ -2310,17 +2310,6 @@ These items stay open in release 0.1:
   then sends requests to that address.
 - **Join token.** The person who has a join token gives the agent address that the panel
   calls. Give a join token only to a person whom you trust with a server.
-- **Shared database containers of release 0.1.9.** A server from release 0.1.9 or an earlier
-  release has one shared MariaDB container and one shared PostgreSQL container, which run as
-  the Unix user `cf-db`. This release does not operate them, and the update does not remove
-  them. Until an administrator removes them, the containers run with their data, and the
-  firewall of the earlier release lets each website of the server connect to them. Remove
-  them after the update, and run the installer again (refer to
-  [installation.md](installation.md#a-server-from-release-019)).
-- **Firewall rule of the database servers on a server from an earlier release.** The
-  installer writes the rule that refuses the connections of the Unix users of the database
-  servers. A server that you installed with an earlier release gets the rule when you run
-  the installer again.
 - **Client addresses behind a CDN.** The IP address rules and the sign-in limit use the
   address that connects to the edge proxy. When a website is behind a CDN or a proxy, for
   example Cloudflare, all requests come from the addresses of the CDN. The edge proxy does

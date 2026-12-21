@@ -145,7 +145,7 @@ func (c *Client) EnsureBase(ctx context.Context) error {
 	if status != http.StatusOK {
 		base := BaseConfig()
 		base["apps"].(map[string]any)["cache"] = CacheConfig(c.cacheEntries())
-		return c.expect(ctx, http.MethodPost, "/load", base, http.StatusOK)
+		return c.expect(ctx, http.MethodPost, "/load", base)
 	}
 	if err := c.ensureLogging(ctx); err != nil {
 		return err
@@ -168,7 +168,7 @@ func (c *Client) ensureLogging(ctx context.Context) error {
 	if status == http.StatusOK && sameJSON(body, want) {
 		return nil
 	}
-	return c.expect(ctx, http.MethodPost, "/config/logging", LoggingConfig(), http.StatusOK)
+	return c.expect(ctx, http.MethodPost, "/config/logging", LoggingConfig())
 }
 
 // sameJSON reports whether two JSON documents have the same values.
@@ -283,7 +283,7 @@ func (c *Client) put(ctx context.Context, id string, route map[string]any) error
 	case status == http.StatusOK:
 		return nil
 	case status == http.StatusNotFound || unknownID(body):
-		return c.expect(ctx, http.MethodPost, "/config/apps/http/servers/"+serverName+"/routes", route, http.StatusOK)
+		return c.expect(ctx, http.MethodPost, "/config/apps/http/servers/"+serverName+"/routes", route)
 	}
 	return fmt.Errorf("caddy: patch %s: status %d: %s", id, status, body)
 }
@@ -453,12 +453,12 @@ func RedirectRoute(s Site) map[string]any {
 	}
 }
 
-func (c *Client) expect(ctx context.Context, method, path string, body any, want int) error {
+func (c *Client) expect(ctx context.Context, method, path string, body any) error {
 	status, resp, err := c.do(ctx, method, path, body)
 	if err != nil {
 		return err
 	}
-	if status != want {
+	if status != http.StatusOK {
 		return fmt.Errorf("caddy: %s %s: status %d: %s", method, path, status, resp)
 	}
 	return nil
@@ -555,5 +555,5 @@ func (c *Client) ApplyPanel(ctx context.Context, domain, method string, apiPort,
 	}
 	// CF-03: the panel route is always the first route, so that no website route for the
 	// same domain can come before it. A PUT on an index of a list puts the value at that index.
-	return c.expect(ctx, http.MethodPut, "/config/apps/http/servers/"+serverName+"/routes/0", route, http.StatusOK)
+	return c.expect(ctx, http.MethodPut, "/config/apps/http/servers/"+serverName+"/routes/0", route)
 }

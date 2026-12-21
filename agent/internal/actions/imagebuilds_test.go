@@ -397,7 +397,7 @@ func TestAWebsiteMoveRefusesAnImagePartThatTheWebsiteDoesNotHave(t *testing.T) {
 	}
 
 	// The image is larger than the limit.
-	_, to, toRun = sender(t)
+	_, to, _ = sender(t)
 	frames := func(data string) io.Reader {
 		var b bytes.Buffer
 		w := frameWriter{w: &b}

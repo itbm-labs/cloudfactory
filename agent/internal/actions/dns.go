@@ -590,7 +590,7 @@ func (d *Deps) startDns(ctx context.Context) error {
 			return err
 		}
 	}
-	if err := d.makeDnsDirs(ctx); err != nil {
+	if err := d.makeDnsDirs(); err != nil {
 		return err
 	}
 	// From now on, this server has a DNS server, also with no zone.
@@ -638,7 +638,7 @@ func (d *Deps) startDns(ctx context.Context) error {
 
 // makeDnsDirs makes the directories of the DNS server. Root owns the configuration and the
 // zone files. The DNS user owns the data of Knot.
-func (d *Deps) makeDnsDirs(ctx context.Context) error {
+func (d *Deps) makeDnsDirs() error {
 	for _, dir := range []struct {
 		path string
 		mode os.FileMode

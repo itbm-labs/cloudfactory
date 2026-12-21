@@ -588,7 +588,7 @@ func TestDnsDirsRefuseASymbolicLinkOfTheContainer(t *testing.T) {
 	if err := os.Symlink(target, root.dnsImportDir()); err != nil {
 		t.Fatal(err)
 	}
-	if err := root.makeDnsDirs(context.Background()); err == nil {
+	if err := root.makeDnsDirs(); err == nil {
 		t.Error("the agent used a symbolic link as the import directory")
 	}
 	if info, err := os.Stat(target); err != nil || info.Mode().Perm() != 0o755 {

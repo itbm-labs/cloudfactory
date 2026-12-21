@@ -138,7 +138,7 @@ func walkStream(ctx context.Context, r io.Reader, prefix string, expand func(str
 		}
 		e := Entry{Name: name, Size: h.Size, Mode: h.Mode, ModTime: h.ModTime, Link: h.Linkname}
 		switch h.Typeflag {
-		case tar.TypeReg, tar.TypeRegA, tar.TypeGNUSparse:
+		case tar.TypeReg, tar.TypeGNUSparse:
 			e.Type = TypeFile
 		case tar.TypeDir:
 			e.Type, e.Size = TypeDir, 0

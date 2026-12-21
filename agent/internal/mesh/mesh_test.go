@@ -3,7 +3,6 @@ package mesh
 import (
 	"context"
 	"net/netip"
-	"os"
 	"strings"
 	"testing"
 	"time"
@@ -137,70 +136,6 @@ func TestHandshakes(t *testing.T) {
 }
 
 // lines gives the trimmed lines of a text that are not empty.
-func lines(text string) []string {
-	var out []string
-	for _, l := range strings.Split(text, "\n") {
-		if l = strings.TrimSpace(l); l != "" {
-			out = append(out, l)
-		}
-	}
-	return out
-}
-
-// inOrder reports whether each rule is a line of the text, in the same sequence.
-func inOrder(t *testing.T, text string, rules ...[]string) {
-	t.Helper()
-	all := lines(text)
-	i := 0
-	for _, group := range rules {
-		for _, rule := range group {
-			rule = strings.TrimSpace(rule)
-			for i < len(all) && all[i] != rule {
-				i++
-			}
-			if i == len(all) {
-				t.Fatalf("no line %q after the rules before it", rule)
-			}
-		}
-	}
-}
-
-func TestAddRulesToTheFileOfAnEarlierRelease(t *testing.T) {
-	b, err := os.ReadFile("../actions/testdata/firewall-0.1.9.nft")
-	if err != nil {
-		t.Fatal(err)
-	}
-	old := string(b)
-	next, err := AddRules(old)
-	if err != nil {
-		t.Fatal(err)
-	}
-	inOrder(t, next, []string{"table inet cloudfactory {"}, tableRules, []string{"chain input {", "iif lo accept"}, inputRules, []string{"chain output {"}, outputRules)
-	// Each line of the old file stays, in its sequence.
-	inOrder(t, next, lines(old))
-	// The rule for the traffic of a tunnel is before the rules of the public ports.
-	inOrder(t, next, []string{`iifname "cf-mesh" jump mesh_input`, "tcp dport 22 accept"})
-	// A second call changes nothing.
-	if again, err := AddRules(next); err != nil || again != next {
-		t.Errorf("a second call changes the file: %v", err)
-	}
-	if _, err := AddRules("table inet other {\n}\n"); err == nil {
-		t.Error("AddRules accepts a file that is not from the installer")
-	}
-}
-
-// The installer of this release writes the same rules as AddRules.
-func TestTheInstallerHasTheRules(t *testing.T) {
-	b, err := os.ReadFile("../../../install/install.sh")
-	if err != nil {
-		t.Fatal(err)
-	}
-	inOrder(t, string(b), []string{"table inet cloudfactory {"}, tableRules, []string{"chain input {", "iif lo accept"}, inputRules, []string{"chain output {"}, outputRules, []string{"ct state new meta skuid $WEBSITE_UID_MIN-$WEBSITE_UID_MAX jump websites"})
-	if !strings.Contains(string(b), "wireguard-tools") {
-		t.Error("the installer does not install the package wireguard-tools")
-	}
-}
-
 func TestPing(t *testing.T) {
 	local := netip.MustParseAddr("127.0.0.1")
 	rtt, err := Ping(context.Background(), local, local, time.Second)

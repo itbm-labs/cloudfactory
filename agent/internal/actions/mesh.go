@@ -216,7 +216,7 @@ func (d *Deps) applyMesh(ctx context.Context, s mesh.State) error {
 	if err := d.writeMeshFile(meshStateFile, string(b)+"\n"); err != nil {
 		return err
 	}
-	if err := d.loadMesh(ctx, s, previous, true); err != nil {
+	if err := d.loadMesh(ctx, s, previous); err != nil {
 		// The file has the state that the server applied. After a failed change, it has the
 		// state from before again. Thus the next attempt still knows the old address and
 		// removes it (adversarial review, finding G7-06).
@@ -242,13 +242,12 @@ func (d *Deps) RestoreMesh(ctx context.Context) error {
 	if err != nil || !ok || s.Off() {
 		return err
 	}
-	return d.loadMesh(ctx, s, s, false)
+	return d.loadMesh(ctx, s, s)
 }
 
 // loadMesh applies a checked state to the host. The caller holds meshMu. previous is the
-// state from before. With install set, the function installs the WireGuard tools when the
-// server does not have them.
-func (d *Deps) loadMesh(ctx context.Context, s, previous mesh.State, install bool) error {
+// state from before.
+func (d *Deps) loadMesh(ctx context.Context, s, previous mesh.State) error {
 	run := d.Run
 	exists := func() bool {
 		_, err := run.Run(ctx, "ip", "link", "show", "dev", mesh.Interface)
@@ -271,13 +270,7 @@ func (d *Deps) loadMesh(ctx context.Context, s, previous mesh.State, install boo
 		return err
 	}
 	if _, err := run.Run(ctx, "wg", "--version"); err != nil {
-		if !install {
-			return fmt.Errorf("the server has no WireGuard tools: %w", err)
-		}
-		// A server from an earlier release. The installer of this release installs the package.
-		if _, err := run.Run(ctx, "apt-get", "install", "-y", "-q", "--no-install-recommends", "wireguard-tools"); err != nil {
-			return fmt.Errorf("install the package wireguard-tools: %w", err)
-		}
+		return fmt.Errorf("the server has no WireGuard tools (%w); run the installer again on this server", err)
 	}
 	// The firewall is first: the tunnel port is open for the peers when the interface starts.
 	managed, err := d.loadMeshFirewall(ctx, s)
@@ -320,11 +313,10 @@ func (d *Deps) loadMesh(ctx context.Context, s, previous mesh.State, install boo
 	return nil
 }
 
-// loadMeshFirewall makes sure that the firewall file of the installer has the rules of the
-// mesh, writes the elements of the sets, and loads them. managed is false when the server
+// loadMeshFirewall writes the elements of the sets of the mesh, and loads them. managed is false when the server
 // has no firewall file of the installer: then the administrator manages the firewall.
 func (d *Deps) loadMeshFirewall(ctx context.Context, s mesh.State) (managed bool, err error) {
-	managed, err = d.addMeshRules(ctx, map[string]string{meshFirewallFile: s.Firewall(quadlet.Header)})
+	managed, err = d.writeFirewallFile(meshFirewallFile, s.Firewall(quadlet.Header))
 	if err != nil || !managed {
 		return managed, err
 	}
@@ -334,66 +326,15 @@ func (d *Deps) loadMeshFirewall(ctx context.Context, s mesh.State) (managed bool
 	return true, err
 }
 
-// addMeshRules makes sure that the firewall file of the installer has the rules of the mesh
-// and of the networks, and writes files of the agent in the firewall directory (the name and
-// the content of each file). It does not load a file of the agent, but when it adds the
-// rules, it loads the file of the installer, which includes them. managed is false when the
-// server has no firewall file of the installer.
-func (d *Deps) addMeshRules(ctx context.Context, files map[string]string) (managed bool, err error) {
-	path := d.firewallFile()
-	b, err := os.ReadFile(path)
-	if os.IsNotExist(err) {
-		return false, nil
-	}
-	if err != nil {
-		return false, err
-	}
-	if err := os.MkdirAll(d.firewallDir(), 0o755); err != nil {
-		return false, err
-	}
-	// A file of an earlier release does not include the files of the agent. The rules of
-	// the database servers add the include.
-	if err := d.openDatabaseNetwork(ctx); err != nil {
-		return false, err
-	}
+// writeFirewallFile writes a file of the agent in the firewall directory. It does not load the
+// file. managed is false when the server has no firewall file of the installer.
+func (d *Deps) writeFirewallFile(name, content string) (managed bool, err error) {
 	d.firewallMu.Lock()
 	defer d.firewallMu.Unlock()
-	if b, err = os.ReadFile(path); err != nil {
-		return false, err
+	if managed, err = d.installerFirewall(); err != nil || !managed {
+		return managed, err
 	}
-	next, err := mesh.AddRules(string(b))
-	if err != nil {
-		return false, fmt.Errorf("the firewall file %s: %w; run the installer again on this server", path, err)
-	}
-	write := func() error {
-		for name, content := range files {
-			if _, err := host.WriteFile(filepath.Join(d.firewallDir(), name), content, 0o644); err != nil {
-				return err
-			}
-		}
-		return nil
-	}
-	if next == string(b) {
-		return true, write()
-	}
-	// The file of the installer includes the files of the agent, so they change in one
-	// step: nftables checks the new rules with the new elements.
-	check := path + ".new"
-	if _, err := host.WriteFile(check, next, 0o644); err != nil {
-		return false, err
-	}
-	defer os.Remove(check)
-	if _, err := d.Run.Run(ctx, "nft", "-c", "-f", check); err != nil {
-		return false, fmt.Errorf("nftables refuses the rules of the mesh for %s (%w); run the installer again on this server", path, err)
-	}
-	if _, err := host.WriteFile(path, next, 0o644); err != nil {
-		return false, err
-	}
-	if err := write(); err != nil {
-		return false, err
-	}
-	slog.Info("added the rules of the mesh and of the networks to the firewall", "file", path)
-	_, err = d.Run.Run(ctx, "nft", "-f", path)
+	_, err = host.WriteFile(filepath.Join(d.firewallDir(), name), content, 0o644)
 	return true, err
 }
 
@@ -420,7 +361,7 @@ func (d *Deps) rotateMeshKey(ctx context.Context) (public string, err error) {
 	if err != nil || !ok || s.Off() {
 		return public, err
 	}
-	return public, d.loadMesh(ctx, s, s, false)
+	return public, d.loadMesh(ctx, s, s)
 }
 
 // meshStatus gives the public key of this server and the state of each tunnel. It sends

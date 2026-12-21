@@ -56,7 +56,7 @@ func newFakeValkey(d *Deps) *fakeValkey {
 	// The agent writes the user file of Valkey in the data directory, which "install -d"
 	// makes on a server. Thus the fake runner makes the directories in these tests.
 	rootOf(d).Run.(*execx.Fake).MakeDirs = true
-	if _, err := d.useDatabases(customerKey, websiteID); err != nil {
+	if err := d.useDatabases(customerKey, websiteID); err != nil {
 		panic(err)
 	}
 	if _, err := d.putServer(customerKey, valkeyServerKey, recordOf(databaseServer("valkey")), false); err != nil {
@@ -382,8 +382,6 @@ func TestValkeyDatabaseGetsANumberAndAUser(t *testing.T) {
 		"install -d -o root -g " + account + " -m 0750 " + filepath.Join(serverDir(d, valkeyServerKey), "disk"),
 		"install -d -o " + account + " -g " + account + " -m 0700 " + data,
 		systemctlOf(valkeyServerKey) + "restart cf-valkey-" + valkeyServerKey + ".service",
-		// The network of the database servers is on "lo" before the container starts.
-		"ip address replace 169.254.80.1/20 dev lo",
 	} {
 		if !f.Called(want) {
 			t.Errorf("no call %q in %v", want, f.Calls)

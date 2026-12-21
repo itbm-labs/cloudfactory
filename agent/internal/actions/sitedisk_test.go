@@ -113,7 +113,7 @@ func TestANewWebsiteGetsADiskImage(t *testing.T) {
 	if want := `srv-cloudfactory-sites-acme_x7k2.mount`; mountUnit("/srv/cloudfactory/sites/acme_x7k2") != want {
 		t.Errorf("mount unit = %q, want %q", mountUnit("/srv/cloudfactory/sites/acme_x7k2"), want)
 	}
-	content, err := os.ReadFile(filepath.Join(filepath.Dir(d.AddressUnit), unit))
+	content, err := os.ReadFile(filepath.Join(d.SystemdDir, unit))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -435,7 +435,7 @@ func TestTheAgentRemovesTheDiskImageWithTheWebsite(t *testing.T) {
 	newSite(t, d, 5<<30)
 	k := d.siteDisk(siteUser)
 	unit := mountUnit(k.Dir)
-	file := filepath.Join(filepath.Dir(d.AddressUnit), unit)
+	file := filepath.Join(d.SystemdDir, unit)
 	req := &agentv1.DeleteWebsiteRequest{JobId: jobID2, WebsiteId: websiteID, UnixUser: siteUser}
 
 	// The unmount fails: the image and its unit stay, and the job can run again.

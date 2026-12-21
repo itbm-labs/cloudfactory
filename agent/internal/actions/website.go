@@ -555,7 +555,7 @@ func (d *Deps) CreateWebsite(req *agentv1.WebsiteRequest) (jobs.Job, error) {
 	return jobs.Job{ID: req.GetJobId(), Key: w.GetId(), Long: req.GetCopyFrom() != "", Steps: []jobs.Step{
 		{Name: "Create Unix user", Do: func(ctx context.Context) error {
 			// The website can use the database servers of its customer from its first step.
-			if _, err := d.useDatabases(instance, w.GetId()); err != nil {
+			if err := d.useDatabases(instance, w.GetId()); err != nil {
 				return err
 			}
 			// On a server with no user quotas, the new user gets a disk image with the size
@@ -865,23 +865,13 @@ func (d *Deps) runtimeChange(req *agentv1.WebsiteRequest, keep func(error), read
 			if old == nil {
 				return errors.New("the agent does not know this website; create it first")
 			}
-			// A website from an earlier release has no record of its customer. The new unit
-			// then has the address of the customer, and the firewall lets the website connect
-			// to the database servers of its customer.
+			// A transfer: the website goes to a different customer. The firewall and the hosts
+			// file give it the database servers of the new customer, and the new container gets
+			// the address of that customer.
 			if known, _, err := d.State.WebsiteDatabases(w.GetId()); err != nil {
 				return err
-			} else if known == "" {
-				if _, err := d.useDatabases(instance, w.GetId()); err != nil {
-					return err
-				}
-				if err := d.syncDatabaseAccess(ctx); err != nil {
-					return err
-				}
 			} else if known != instance && req.GetTransfer() {
-				// A transfer: the website goes to a different customer. The firewall and the
-				// hosts file give it the database servers of the new customer, and the new
-				// container gets the address of that customer.
-				if _, err := d.moveDatabases(instance, w.GetId()); err != nil {
+				if err := d.moveDatabases(instance, w.GetId()); err != nil {
 					return err
 				}
 				if err := d.syncDatabaseAccess(ctx); err != nil {

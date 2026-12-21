@@ -307,7 +307,7 @@ else
 	echo 'FAIL: the installer and the agent do not agree about the database network'
 fi
 # The address unit adds the database network to "lo" at each start of the server, and a second
-# run of the installer starts the unit again, so that a server of an earlier release gets it.
+# run of the installer starts the unit again.
 # shellcheck disable=SC2016 # The patterns are text of the script, not variables of this test.
 if grep -qxF 'ExecStart=/usr/sbin/ip address replace $DATABASE_CLIENT_ADDRESS/${DATABASE_NETWORK#*/} dev lo' "$HERE/install.sh" &&
 	grep -q '^systemctl restart cloudfactory-address.service$' "$HERE/install.sh"; then
@@ -317,13 +317,12 @@ else
 	echo 'FAIL: the address unit does not add the database network'
 fi
 # The user services get the time to stop their containers. The file comes after "timeout.conf"
-# of Ubuntu (5 seconds), and the installer and the agent write the same file with the same time.
+# of Ubuntu (5 seconds). The time is longer than the time that Podman gives a database server.
 stop_file=$(sed -n 's#^cat >/etc/systemd/system/user@\.service\.d/\(.*\) <<.UNIT.$#\1#p' "$HERE/install.sh" | grep -v '^cloudfactory-delegate\.conf$')
 stop_time=$(sed -n "/^cat >.*user@\\.service\\.d\\/$stop_file /,/^UNIT\$/s/^TimeoutStopSec=//p" "$HERE/install.sh")
 if [ "$stop_file" = zz-cloudfactory-stop.conf ] && [ "$(printf '%s\n' timeout.conf "$stop_file" | LC_ALL=C sort | tail -n 1)" = "$stop_file" ] &&
 	[ "$stop_time" = 120 ] &&
-	grep -q "UserStopFile = \"$stop_file\"" "$HERE/../agent/internal/quadlet/quadlet.go" &&
-	grep -q "UserStopSeconds = $stop_time\$" "$HERE/../agent/internal/quadlet/quadlet.go"; then
+	grep -q '^const DatabaseStopSeconds = 60$' "$HERE/../agent/internal/quadlet/quadlet.go"; then
 	PASS=$((PASS + 1))
 else
 	FAIL=$((FAIL + 1))

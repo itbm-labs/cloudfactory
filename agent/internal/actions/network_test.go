@@ -71,10 +71,6 @@ func TestSetMeshWithNetworks(t *testing.T) {
 	if callIndex(f.Calls, "nft -f "+filepath.Join(root.firewallDir(), networkFirewallFile)) < 0 {
 		t.Errorf("the agent did not load the firewall file of the networks:\n%s", strings.Join(f.Calls, "\n"))
 	}
-	// The firewall file of the installer has the rules of the networks.
-	if b, _ := os.ReadFile(root.FirewallFile); !strings.Contains(string(b), "set network_access {") || !strings.Contains(string(b), "dnat ip to ip daddr . tcp dport map @mesh_members") {
-		t.Errorf("the firewall file has no rules of the networks:\n%s", b)
-	}
 	// The hosts file of the website has the names, with the names of the engines.
 	hosts := websiteHostsFile(t, d, "acme_x7k2")
 	if !hasDatabaseNames(hosts, customerAddress) || !strings.Contains(hosts, "10.207.1.10 shop-db.internal\n10.207.1.20 reports.internal\n") {

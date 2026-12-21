@@ -339,7 +339,7 @@ check_arguments() {
 	for port in $SSH_PORTS; do
 		case "$port" in
 		"" | *[!0-9]*) problem "--ssh-port $port is not a port number." ;;
-		*) [ "$port" -ge 1 ] && [ "$port" -le 65535 ] || problem "--ssh-port $port is not a port number." ;;
+		*) if [ "$port" -lt 1 ] || [ "$port" -gt 65535 ]; then problem "--ssh-port $port is not a port number."; fi ;;
 		esac
 	done
 	for registry in $UNSIGNED_REGISTRIES; do
@@ -826,7 +826,7 @@ setup_quotas() {
 	systemctl daemon-reload
 	systemctl enable cloudfactory-quota.service >/dev/null 2>&1 ||
 		info "  The script cannot enable cloudfactory-quota.service. After a restart of the server, the quotas are off."
-	# A server of an earlier release has websites that had no disk limit until now.
+	# The websites of this server had no disk limit until now.
 	if [ "$QUOTAS_CHANGED" -eq 1 ] && [ -n "$(ls -A "$ROOT/srv/cloudfactory/sites" 2>/dev/null)" ]; then
 		info "  The websites of this server get their disk limits now. A website that uses more disk space than its limit cannot write files. Refer to \"Disk quotas\" in the installation guide."
 	fi
@@ -953,9 +953,8 @@ WantedBy=multi-user.target
 UNIT
 systemctl daemon-reload
 systemctl enable --quiet cloudfactory-address.service
-# A restart adds the addresses again. It is necessary when an earlier release of this script
-# started the service with only the first address. The service has no stop command, so the
-# addresses stay on "lo" during the restart.
+# A restart adds the addresses again. The service has no stop command, so the addresses stay on
+# "lo" during the restart.
 systemctl restart cloudfactory-address.service
 
 step "Let rootless containers use CPU, memory, I/O and process limits"
@@ -975,8 +974,7 @@ UNIT
 # user services. When the server stops, systemd then stops the containers of each user with
 # SIGKILL after 5 seconds, before a database server writes its data to the disk. systemd reads
 # the drop-in files in the sequence of their names and the last value applies, so the name of
-# this file must come after "timeout.conf". The agent writes the same file on a server of an
-# earlier release (quadlet.UserStopFile).
+# this file must come after "timeout.conf".
 cat >/etc/systemd/system/user@.service.d/zz-cloudfactory-stop.conf <<'UNIT'
 [Service]
 TimeoutStopSec=120
@@ -1017,10 +1015,10 @@ step "Install the AppArmor profiles"
 # permissions. Two profiles for one program conflict, and AppArmor then runs Podman with no
 # profile. Ubuntu then does not let rootless Podman use user namespaces, and Podman stops with
 # "failed to reexec: Permission denied". Thus add a profile for Podman only if the system does
-# not have one, and remove the profile of an earlier installation.
+# not have one, and remove the profile that an earlier run of this script made.
 podman_profile=""
 for file in /etc/apparmor.d/*; do
-	[ -f "$file" ] && [ "$file" != /etc/apparmor.d/cloudfactory-podman ] || continue
+	if [ ! -f "$file" ] || [ "$file" = /etc/apparmor.d/cloudfactory-podman ]; then continue; fi
 	if grep -Eq '^[[:space:]]*profile[[:space:]]+[^[:space:]]+[[:space:]]+/usr/bin/podman([[:space:]]|$)' "$file"; then
 		podman_profile=$file
 	fi
@@ -1113,8 +1111,7 @@ install -d -o root -g root -m 0711 /var/lib/cf-db
 # The worker of the agent. The agent service starts as root, and starts its worker as this
 # user. The worker has the agent port, the connection to the panel and the jobs. It is not
 # root: the root part of the agent does only the operations of a fixed list for it. The user
-# has no home directory, no shell and no containers. The agent makes the user on a server
-# from an earlier release.
+# has no home directory, no shell and no containers.
 if ! id cf-agent >/dev/null 2>&1; then
 	useradd --system --user-group --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin cf-agent
 fi

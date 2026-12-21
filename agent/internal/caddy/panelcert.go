@@ -162,7 +162,7 @@ func (c *Client) applyLocalPolicy(ctx context.Context, s Site) error {
 	}
 	// A POST on a list adds the value at the end. Each policy has its own subjects, so the
 	// sequence of the website policies is not important.
-	return c.expect(ctx, http.MethodPost, path, policy, http.StatusOK)
+	return c.expect(ctx, http.MethodPost, path, policy)
 }
 
 // SetPanelCertificate sets the certificate method of the panel domain. It keeps the routes and
@@ -199,7 +199,7 @@ func (c *Client) SetPanelCertificate(ctx context.Context, domain, method string)
 		return c.putOrPatch(ctx, path, []any{policy})
 	}
 	// A PUT on an index of a list puts the value at that index.
-	return c.expect(ctx, http.MethodPut, path+"/0", policy, http.StatusOK)
+	return c.expect(ctx, http.MethodPut, path+"/0", policy)
 }
 
 // tlsPolicies reads the list of the TLS policies of the edge proxy. A list that is not there
@@ -240,7 +240,7 @@ func (c *Client) putOrPatch(ctx context.Context, path string, value any) error {
 	case http.StatusOK:
 		return nil
 	case http.StatusConflict:
-		return c.expect(ctx, http.MethodPatch, path, value, http.StatusOK)
+		return c.expect(ctx, http.MethodPatch, path, value)
 	}
 	return fmt.Errorf("caddy: put %s: status %d: %s", path, status, body)
 }
