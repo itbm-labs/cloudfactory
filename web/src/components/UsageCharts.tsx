@@ -9,7 +9,7 @@ import { bytes, nextMonthUtc, relativeTime } from "../lib/format";
 import { DISK_LIMIT_NOT_APPLIED } from "../lib/labels";
 import { Card, FormError, Meter, Tabs } from "./ui";
 
-export const RANGES: { id: UsageRange; label: string }[] = [
+const RANGES: { id: UsageRange; label: string }[] = [
   { id: "24h", label: "24 hours" },
   { id: "7d", label: "7 days" },
   { id: "30d", label: "30 days" },
@@ -227,7 +227,7 @@ const value = (points: UsagePoint[], key: keyof UsagePoint) => points.map((p) =>
 const sum = (a: (number | null)[], b: (number | null)[]) => a.map((v, i) => (v === null && b[i] === null ? null : (v ?? 0) + (b[i] ?? 0)));
 
 /** The list of the open alerts of one website, server or database server. */
-export function AlertNotices({ alerts }: { alerts: UsageAlert[] }) {
+function AlertNotices({ alerts }: { alerts: UsageAlert[] }) {
   if (!alerts.length) return null;
   return (
     <div className="stack-tight">

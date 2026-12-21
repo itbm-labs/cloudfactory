@@ -2,7 +2,7 @@ import { Link } from "react-router-dom";
 import { useStore } from "../api/hooks";
 import { failedServices, platformAttention } from "../api/selectors";
 import type { Server } from "../api/types";
-import { Topbar } from "../components/Layout";
+import { PLATFORM_PLACEHOLDER, Topbar } from "../components/Layout";
 import { Card, JobRow, Live, Meter, PageHeader, Status, TableWrap } from "../components/ui";
 import { openFailures } from "../lib/jobFailure";
 import { jobActive, SERVER_STATE } from "../lib/labels";
@@ -44,7 +44,7 @@ export function OverviewPage() {
   ] as const;
   return (
     <>
-      <Topbar placeholder="Search servers, images, customers and jobs" />
+      <Topbar placeholder={PLATFORM_PLACEHOLDER} />
       <main id="main" className="content content-wide">
         <PageHeader title="Overview" description="The health of the platform: servers, updates and jobs." />
         {setup && !setup.complete && (

@@ -11,14 +11,14 @@ import { FormError } from "../components/ui";
  */
 
 /** The colours of the terminal. It is dark in the light and in the dark theme of the panel. */
-export const TERMINAL_THEME: ITheme = {
+const TERMINAL_THEME: ITheme = {
   background: "#0f1b33", foreground: "#e6eaf2", cursor: "#e6eaf2", cursorAccent: "#0f1b33", selectionBackground: "#35507f",
 };
 
 const FONT = 'ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace';
 
 /** The terminal library is large, so the panel loads it only when a user opens a terminal. */
-export async function loadTerminal() {
+async function loadTerminal() {
   const [{ Terminal }, { FitAddon }] = await Promise.all([import("@xterm/xterm"), import("@xterm/addon-fit"), import("@xterm/xterm/css/xterm.css")]);
   return { Terminal, FitAddon };
 }

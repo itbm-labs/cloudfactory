@@ -14,7 +14,7 @@ export function appRuntimeText(app: Pick<PackApp, "runtimes">): string {
 }
 
 /** The name of a database engine of an app: a built-in engine, or the name of a database pack. */
-export const appEngineName = (engine: string) => (engine in ENGINE_NAME ? ENGINE_NAME[engine as keyof typeof ENGINE_NAME] : engine);
+const appEngineName = (engine: string) => (engine in ENGINE_NAME ? ENGINE_NAME[engine as keyof typeof ENGINE_NAME] : engine);
 
 /** True when the customer can select a database engine for the app. */
 export const appHasDatabase = (app: PackApp) => app.databases.some((d) => d.engine !== "none");

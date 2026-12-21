@@ -91,7 +91,7 @@ function channels(hex: string): [number, number, number] {
 }
 
 /** The relative luminance of a colour #rrggbb. */
-export function luminance(hex: string): number {
+function luminance(hex: string): number {
   const [r, g, b] = channels(hex).map((c) => {
     const v = c / 255;
     return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;

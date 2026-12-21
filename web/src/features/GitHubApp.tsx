@@ -61,7 +61,7 @@ const EVENTS: Record<string, string> = {
 };
 
 /** For example "Contents: read, Deployments: write". */
-export const permissionsText = (permissions: GitHubPermissions) =>
+const permissionsText = (permissions: GitHubPermissions) =>
   Object.entries(permissions).map(([name, access]) => `${PERMISSIONS[name] ?? name.replace(/_/g, " ")}: ${access}`).join(", ");
 
 /** For example "Push, Pull request": the events of the list first, in its order. */
@@ -72,7 +72,7 @@ const eventsText = (events: string[]) => {
 };
 
 /** For example "acme-example (organisation)". */
-export const accountLabel = (i: Pick<GitHubInstallation, "account" | "accountType">) => `${i.account} (${i.accountType === "Organization" ? "organisation" : "user"})`;
+const accountLabel = (i: Pick<GitHubInstallation, "account" | "accountType">) => `${i.account} (${i.accountType === "Organization" ? "organisation" : "user"})`;
 
 /** The text for an account that cannot deploy, or null for an active account. */
 export function accountProblem(state: GitHubInstallationState, account: string): string | null {
@@ -465,7 +465,7 @@ export function GitHubConnectedPage() {
 }
 
 /** Starts a connection for a customer, and keeps its error for the page. */
-export function useGitHubConnect(customerId: string, returnTo: string) {
+function useGitHubConnect(customerId: string, returnTo: string) {
   return useAction(() => connectAccount(customerId, returnTo));
 }
 

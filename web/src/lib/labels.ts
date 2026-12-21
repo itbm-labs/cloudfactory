@@ -70,14 +70,14 @@ export const phpFamilyName = (family: string) => (family === "frankenphp" || fam
  * agent have the same rule (PanelCertificate::publicName, caddy.PublicName). For a different
  * name, for example shop.test, the CA of the panel signs the certificate.
  */
-export function publicName(name: string): boolean {
+function publicName(name: string): boolean {
   const n = name.toLowerCase().replace(/\.$/, "");
   if (!n.includes(".") || /^[\d.]+$/.test(n) || n.includes(":")) return false;
   return ![".localhost", ".local", ".internal", ".home.arpa", ".test", ".example", ".invalid"].some((suffix) => n.endsWith(suffix));
 }
 
 /** Audit item U12: the text for a valid certificate that the CA of the panel signed. */
-export const PANEL_CA_NOTE = "panel CA, not trusted by browsers";
+const PANEL_CA_NOTE = "panel CA, not trusted by browsers";
 
 type CertificateOf = Pick<Domain, "certificate" | "dnsPointsHere"> & { name?: string };
 
@@ -137,7 +137,7 @@ export const ENGINE_NAME = { mariadb: "MariaDB", postgresql: "PostgreSQL", valke
 
 /**
  * The built-in engines and their features. The panel uses them until it has the list from the
- * API, and with a panel API of an earlier release.
+ * API.
  */
 export const BUILT_IN_ENGINES: DatabaseEngineInfo[] = [
   { engine: "mariadb", name: "MariaDB", port: 3306, pack: null, versions: [], users: true, moves: true, adminer: true, anywhere: true },
@@ -164,7 +164,7 @@ export function engineHost(engine: DatabaseEngine): string | undefined {
 }
 
 /** The host name that a website container connects to, for each database engine. */
-export const DATABASE_HOST = { mariadb: "mariadb.internal", postgresql: "postgres.internal", valkey: "valkey.internal" } as const;
+const DATABASE_HOST = { mariadb: "mariadb.internal", postgresql: "postgres.internal", valkey: "valkey.internal" } as const;
 
 /** The port of the first database server of an engine. A second database server of the engine gets the next port. */
 export const DATABASE_PORT = { mariadb: 3306, postgresql: 5432, valkey: 6379 } as const;

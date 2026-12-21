@@ -5,7 +5,7 @@ import { parentPlan } from "../api/resellerPlans";
 import { listServerGroups } from "../api/serverGroups";
 import { deletePlan, savePlan } from "../api/store";
 import type { Plan } from "../api/types";
-import { Topbar } from "../components/Layout";
+import { PLATFORM_PLACEHOLDER, Topbar } from "../components/Layout";
 import { Card, Field, FormError, Modal, PageHeader, TableWrap } from "../components/ui";
 import { limitsText } from "../features/DatabaseServersPanel";
 import { PlanFeatureFields } from "../features/PlanFeatureFields";
@@ -81,7 +81,7 @@ export function PlansPage() {
   };
   return (
     <>
-      <Topbar placeholder={admin ? "Search servers, images, customers and jobs" : undefined} />
+      <Topbar placeholder={admin ? PLATFORM_PLACEHOLDER : undefined} />
       <main id="main" className="content content-wide">
         <PageHeader
           title="Plans"

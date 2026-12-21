@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useAction, useLoad, useStore } from "../api/hooks";
 import { addServerGroup, listServerGroups, PLACEMENT, readPlacement, removeServerGroup, setPlacement, setServerGroup, type PlacementPolicy, type ServerGroup } from "../api/serverGroups";
-import { Topbar } from "../components/Layout";
+import { PLATFORM_PLACEHOLDER, Topbar } from "../components/Layout";
 import { Card, ConfirmButton, Empty, Field, FormError, Modal, PageHeader, TableWrap } from "../components/ui";
 
 const POLICIES = Object.keys(PLACEMENT) as PlacementPolicy[];
@@ -29,7 +29,7 @@ export function ServerGroupsPage() {
   const current = placement.data;
   return (
     <>
-      <Topbar placeholder="Search servers, images, customers and jobs" />
+      <Topbar placeholder={PLATFORM_PLACEHOLDER} />
       <main id="main" className="content content-wide">
         <PageHeader
           title="Server groups"

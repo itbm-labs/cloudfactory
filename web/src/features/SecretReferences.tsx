@@ -34,7 +34,7 @@ export function canChangeSecretRefs(state: State): boolean {
 }
 
 /** Where the value of a reference is: the account, the path and the key. An empty path is the default of the account. */
-export function refLocation(ref: SecretRef): string {
+function refLocation(ref: SecretRef): string {
   return [ref.accountName ?? "a removed account", ref.path ? `path ${ref.path}` : "", `key ${ref.key}`].filter(Boolean).join(", ");
 }
 

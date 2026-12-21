@@ -11,7 +11,7 @@ function sftpUrl(sftp: SftpAccess) {
 }
 
 /** The command that opens the SSH shell, for example "ssh -p 2222 acme_x7k2@web-1.example". */
-export function sshCommand(sftp: SftpAccess) {
+function sshCommand(sftp: SftpAccess) {
   return `ssh ${sftp.port === 22 ? "" : `-p ${sftp.port} `}${sftp.username}@${sftp.host}`;
 }
 

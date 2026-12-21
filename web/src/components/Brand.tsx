@@ -9,7 +9,7 @@ import { signInBrand } from "../api/live";
 import type { Brand } from "../api/types";
 import { BRAND_THEME_KEY, DARK, applyScheme, blend, contrast, isThemeChoice, onSystemSchemeChange, readStoredTheme, resolveScheme, storeTheme, systemPrefersDark, themeChoice, tintFor, type Scheme } from "../lib/theme";
 
-export function Logo() {
+function Logo() {
   return (
     <svg width="28" height="28" viewBox="0 0 32 32" aria-hidden="true">
       <path d="M8 19a5 5 0 0 1 1.2-9.8A6.5 6.5 0 0 1 21.6 9.6 4.8 4.8 0 0 1 24 19Z" fill="#fff" />
@@ -51,7 +51,7 @@ export function useBrand(): Brand {
 }
 
 /** Mixes a colour with white (amount 0 to 1) or, with a negative amount, with black. */
-export function mix(hex: string, amount: number): string {
+function mix(hex: string, amount: number): string {
   const n = parseInt(hex.slice(1), 16);
   const target = amount >= 0 ? 255 : 0;
   const a = Math.abs(amount);
@@ -103,7 +103,7 @@ function useSystemDark(): boolean {
  * that this browser keeps, else the default of the brand of the domain, else the copy of that
  * default.
  */
-export function useScheme(): Scheme {
+function useScheme(): Scheme {
   const state = useStore();
   const brand = useBrand();
   const prefs = useInterface();

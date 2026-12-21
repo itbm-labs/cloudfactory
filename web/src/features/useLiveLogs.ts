@@ -7,9 +7,9 @@ import { ApiError, searchLogs } from "../api/store";
 import type { LogEntry, LogQuery } from "../api/types";
 
 /** The time between two requests. */
-export const LIVE_INTERVAL_MS = 3000;
+const LIVE_INTERVAL_MS = 3000;
 /** The longest time between two requests after failed requests. */
-export const LIVE_MAX_WAIT_MS = 30_000;
+const LIVE_MAX_WAIT_MS = 30_000;
 /** The live view keeps the newest entries only, at most this number. */
 export const LIVE_MAX = 500;
 /** The first page of the live view, as large as a page of the search. */

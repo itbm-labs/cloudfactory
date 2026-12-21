@@ -70,7 +70,7 @@ export function NotificationSettings() {
 }
 
 /** The emails and the channel messages that the panel sent, with filters, and the text of each one. */
-export function SentNotifications({ canRetry, everyone }: { canRetry: boolean; everyone: boolean }) {
+function SentNotifications({ canRetry, everyone }: { canRetry: boolean; everyone: boolean }) {
   const [filter, setFilter] = useState<DeliveryState | "">("");
   const [via, setVia] = useState<"email" | "channel" | "">("");
   const list = useLoad(() => readDeliveries({ state: filter || undefined, via: via || undefined }), [filter, via]);

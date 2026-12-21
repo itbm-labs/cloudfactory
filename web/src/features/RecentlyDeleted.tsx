@@ -8,7 +8,7 @@ import { CopyField } from "../pages/website/AccessTab";
 import { clockTime, longDate, relativeTime, shortDate } from "../lib/format";
 
 /** The time between two reads of the list while a restore runs. */
-export const RESTORE_POLL_MS = 5000;
+const RESTORE_POLL_MS = 5000;
 
 const STEP: Record<RestoreStep, string> = {
   website: "Making the website",

@@ -53,7 +53,7 @@ function Sending({ sending }: { sending?: MailSending }) {
 const usable = (state: State) => state.mailDomains.filter((d) => inContext(state, d.customerId) && d.status === "active").sort((a, b) => a.name.localeCompare(b.name));
 
 /** The number of rows on one page of a list. */
-export const PAGE_SIZE = 25;
+const PAGE_SIZE = 25;
 
 /**
  * A list that the user can search and read page by page. A customer can have hundreds of

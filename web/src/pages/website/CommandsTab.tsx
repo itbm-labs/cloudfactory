@@ -19,7 +19,7 @@ const LIMITS = [
 const EXAMPLES = ["php artisan migrate --force", "composer install --no-dev", "wp plugin list", "php -v"];
 
 /** The result of a command, as a status with a text label. */
-export function CommandResult({ command: c }: { command: WebsiteCommand }) {
+function CommandResult({ command: c }: { command: WebsiteCommand }) {
   // The output of the terminal is in the recording of the session.
   if (c.source === "terminal") return <Status tone="neutral">In the terminal</Status>;
   // The panel does not get the output of an SSH command. The first command of a session with

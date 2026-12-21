@@ -7,7 +7,7 @@ import { FormError, Modal, Status } from "../components/ui";
 import { bytes, clockTime, longDate, relativeTime } from "../lib/format";
 
 /** The time between two reads of the downloads while the panel prepares one. */
-export const DOWNLOAD_POLL_MS = 2000;
+const DOWNLOAD_POLL_MS = 2000;
 
 /**
  * G18: the downloads of the backups of a website. The list loads again while the panel

@@ -345,7 +345,7 @@ export function WebsitesPage() {
   );
 }
 
-export function HealthPill() {
+function HealthPill() {
   const state = useStore();
   // An optional part that is off, for example the disk quotas, is not a fault.
   const bad = state.servers.filter((s) => s.state === "degraded" || s.state === "offline" || failedServices(s.services).length > 0);

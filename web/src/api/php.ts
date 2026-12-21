@@ -85,7 +85,7 @@ export function parsePhpIni(text: string): ParsedPhpIni {
 }
 
 /** A size for a person: "16M" for 16777216. */
-export function iniSize(bytes: number): string {
+function iniSize(bytes: number): string {
   for (const [suffix, scale] of [["G", 1024 ** 3], ["M", 1024 ** 2], ["K", 1024]] as const) {
     if (bytes >= scale && bytes % scale === 0) return `${bytes / scale}${suffix}`;
   }

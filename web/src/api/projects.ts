@@ -133,8 +133,6 @@ const reloadNames = (p: Project): Project => {
 export const listProjects = () =>
   call(() => live.request<{ data: Project[] }>("GET", "/projects")).then((r) => r.data);
 
-export const readProject = (id: string) => call(() => live.request<Project>("GET", path(id)));
-
 /** Makes a project. With no environments, the project has the environment "production". */
 export const createProject = (input: { name: string; description?: string; customerId?: string; environments?: string[] }) =>
   call(() => live.request<Project>("POST", "/projects", input));

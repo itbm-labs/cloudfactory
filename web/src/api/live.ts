@@ -239,7 +239,7 @@ interface ApiServer {
   id: string; name: string; location: string; roles: Server["roles"]; state: Server["state"]; agentVersion: string | null; os: string | null; kernel: string | null; arch: string | null;
   serverGroupId: string | null; acceptsWebsites: boolean;
   podmanVersion: string | null; gvisorVersion: string | null; gvisorPlatform: Server["gvisorPlatform"]; bareMetal: boolean; updatePolicy: Server["updatePolicy"]; maintenanceWindow: string;
-  pendingUpdates: Server["pendingUpdates"]; lastUpdateAt: string | null; rebootRequired: boolean; agentUpdateAvailable?: boolean; agentAddress?: string | null; connectionError?: string | null; panel?: boolean; databaseEngines?: Database["engine"][]; databaseInstances?: boolean; services: Server["services"]; sftpPort?: number | null; dnsName?: string | null; dns?: boolean; addresses?: string[]; mail?: Server["mail"] | null; storage?: Server["storage"] | null;
+  pendingUpdates: Server["pendingUpdates"]; lastUpdateAt: string | null; rebootRequired: boolean; agentUpdateAvailable: boolean; agentAddress?: string | null; connectionError?: string | null; panel?: boolean; databaseEngines?: Database["engine"][]; services: Server["services"]; sftpPort: number; dnsName?: string | null; dns?: boolean; addresses?: string[]; mail?: Server["mail"] | null; storage?: Server["storage"] | null;
   usage: { cpuPercent?: number; memoryPercent?: number; diskPercent?: number } | null;
 }
 interface ApiImage {
@@ -275,9 +275,8 @@ export interface ApiDnsSecondaries extends Omit<DnsSecondaries, "data"> { data: 
 interface ApiDnsZone extends Omit<DnsZone, "delegation" | "dnssec" | "records" | "createdAt" | "provider" | "transfers"> {
   delegation: { state: DnsZone["delegation"]["state"]; nameServers: string[]; checkedAt: string | null };
   transfers?: ApiDnsTransfers | null;
-  // A panel API of an earlier release has no state and no provider.
   dnssec: {
-    enabled: boolean; state?: DnsZone["dnssec"]["state"]; ds: DsRecord | null; dnskey: string | null;
+    enabled: boolean; state: DnsZone["dnssec"]["state"]; ds: DsRecord | null; dnskey: string | null;
     rollover?: (Omit<DnssecRollover, "startedAt" | "until"> & { startedAt: string | null; until: string | null }) | null;
     parent?: (Omit<DnssecParent, "checkedAt"> & { checkedAt: string | null }) | null;
   };
@@ -318,7 +317,7 @@ interface ApiAccount {
   users: ApiUser[];
 }
 
-export function toAccount(a: ApiAccount): Account {
+function toAccount(a: ApiAccount): Account {
   const usage = a.usage ?? { websites: 0, databaseServers: 0, databases: 0, diskBytes: 0, customers: null, mailboxes: 0, mailStorageBytes: 0 };
   return {
     customer: a.customer!, provider: a.provider ?? undefined, plan: a.plan ?? undefined,
@@ -386,12 +385,10 @@ export function toServer(s: ApiServer): Server {
     os: s.os ?? "", kernel: s.kernel ?? "", arch: s.arch === "aarch64" || s.arch === "arm64" ? "arm64" : "x86-64",
     podmanVersion: s.podmanVersion ?? "", gvisorVersion: s.gvisorVersion ?? "", gvisorPlatform: s.gvisorPlatform, bareMetal: s.bareMetal,
     updatePolicy: s.updatePolicy, maintenanceWindow: s.maintenanceWindow, pendingUpdates: s.pendingUpdates ?? [], lastUpdateAt: s.lastUpdateAt ?? "",
-    rebootRequired: s.rebootRequired, services: s.services ?? [], sftpPort: s.sftpPort ?? 22,
-    // A panel of an earlier release does not send the field. Then the state tells the same thing.
-    agentUpdateAvailable: s.agentUpdateAvailable ?? s.state === "agent_update",
+    rebootRequired: s.rebootRequired, services: s.services ?? [], sftpPort: s.sftpPort,
+    agentUpdateAvailable: s.agentUpdateAvailable,
     agentAddress: s.agentAddress ?? undefined, connectionError: s.connectionError ?? undefined, panel: s.panel ?? false,
     databaseEngines: s.databaseEngines ?? undefined,
-    databaseInstances: s.databaseInstances ?? false,
     dnsName: s.dnsName ?? undefined, dns: s.dns ?? false, addresses: s.addresses ?? [],
     mail: s.mail ?? undefined,
     storage: s.storage ?? undefined,
@@ -399,7 +396,7 @@ export function toServer(s: ApiServer): Server {
   };
 }
 
-export function toImage(i: ApiImage, rollouts: ApiRollout[]): RuntimeImage {
+function toImage(i: ApiImage, rollouts: ApiRollout[]): RuntimeImage {
   const rolling = rollouts.some((r) => r.imageId === i.id && (r.state === "running" || r.state === "paused"));
   return {
     id: i.id, name: i.name, family: i.family, reference: i.reference, running: i.tag, available: i.availableTag ?? undefined,
@@ -418,7 +415,7 @@ export function toRuntimeImage(i: ApiRuntimeImage): RuntimeImage {
   };
 }
 
-export function toRollout(r: ApiRollout, servers: number): Rollout {
+function toRollout(r: ApiRollout, servers: number): Rollout {
   return {
     id: r.id, imageId: r.imageId, title: r.title, fromTag: r.fromTag, toTag: r.toTag, severity: r.severity, state: r.state, startedAt: r.startedAt, finishedAt: r.finishedAt ?? undefined,
     window: "", websites: r.websites, servers, stages: r.stages, healthy: r.healthy, rolledBack: r.rolledBack, rollbacks: r.rollbacks,
@@ -439,7 +436,7 @@ export const toDnsRecord = (r: ApiDnsRecord): DnsRecord => ({ id: r.id, name: r.
 
 export interface ApiNetwork extends PrivateNetwork { createdAt?: string | null }
 
-export const toNetwork = (n: ApiNetwork): PrivateNetwork => ({ id: n.id, customerId: n.customerId, name: n.name, isDefault: n.isDefault, websiteIds: n.websiteIds ?? [], databaseServerIds: n.databaseServerIds ?? [] });
+const toNetwork = (n: ApiNetwork): PrivateNetwork => ({ id: n.id, customerId: n.customerId, name: n.name, isDefault: n.isDefault, websiteIds: n.websiteIds ?? [], databaseServerIds: n.databaseServerIds ?? [] });
 
 interface ApiDnsAccount extends Omit<DnsAccount, "customerId" | "account" | "checkedAt" | "createdAt" | "credentials"> {
   customerId: string | null; account: string | null; checkedAt: string | null; createdAt: string | null;
@@ -526,7 +523,7 @@ const toCustomer = (c: ApiCustomer): Customer => ({
   brandStatus: c.brandStatus ?? undefined,
 });
 
-export const toUser = (u: ApiUser): ManagedUser => ({
+const toUser = (u: ApiUser): ManagedUser => ({
   id: String(u.id), name: u.name, email: u.email, role: u.role, teamRole: u.teamRole, customerId: u.customerId ?? undefined, totpEnabled: u.totpEnabled, mustChangePassword: u.mustChangePassword, createdAt: u.createdAt ?? "",
 });
 
@@ -625,14 +622,13 @@ export async function load(previous: State): Promise<State> {
     websites,
   } = await allNamed({
     account: admin ? Promise.resolve(null) : optional(request<ApiAccount>("GET", "/account"), null),
-    // A panel API of an earlier release has no usage alerts.
     alerts: optional(request<{ data: UsageAlert[]; settings: UsageAlertSettings }>("GET", "/usage-alerts"), { data: [], settings: previous.alertSettings }),
     audit: optional(request<{ data: ApiAudit[] }>("GET", "/audit?perPage=100").then((r) => r.data), []),
     certificate: admin ? optional(request<ApiPanelCertificate>("GET", "/panel-certificate"), null) : Promise.resolve(null),
     // The certificates of the customers. A token with no websites scope gives no list.
     certificates: optional(request<{ data: ApiCertificate[] }>("GET", "/certificates").then((r) => r.data), []),
     customers: optional(request<{ data: ApiCustomer[] }>("GET", "/customers").then((r) => r.data), []),
-    // The engines of the database packs. A panel API of an earlier release has the built-in engines only.
+    // The database engines: the built-in engines and the engines of the database packs.
     databaseEngines: optional(request<{ data: DatabaseEngineInfo[] }>("GET", "/database-engines").then((r) => r.data), previous.databaseEngines),
     // The database servers of the customers that the user can see.
     databaseServers: optional(request<{ data: ApiDatabaseServer[] }>("GET", "/database-servers").then((r) => r.data), []),
@@ -648,16 +644,14 @@ export async function load(previous: State): Promise<State> {
     jobs: request<{ data: ApiJob[] }>("GET", "/jobs?perPage=50").then((r) => r.data),
     mailAliases: optional(request<{ data: MailAlias[] }>("GET", "/mail/aliases").then((r) => r.data), []),
     mailClusters: admin ? optional(request<{ data: MailCluster[] }>("GET", "/mail-clusters").then((r) => r.data), []) : Promise.resolve([] as MailCluster[]),
-    // Email. A panel of an earlier release, or a token with no mail scope, gives no lists.
+    // Email. A token with no mail scope gives no lists.
     mailDomains: optional(request<{ data: ApiMailDomain[] }>("GET", "/mail/domains").then((r) => r.data), []),
     mailboxes: optional(request<{ data: ApiMailbox[] }>("GET", "/mail/mailboxes").then((r) => r.data), []),
-    // A panel API of an earlier release has no mesh.
     mesh: admin ? optional(request<Mesh>("GET", "/mesh"), undefined) : Promise.resolve(undefined),
-    // A panel API of an earlier release has no private networks.
     networks: optional(request<{ data: ApiNetwork[] }>("GET", "/networks").then((r) => r.data.map(toNetwork)), []),
     plans: optional(request<{ data: Plan[] }>("GET", "/plans").then((r) => r.data), []),
     pluginActions: optional(request<{ data: PluginAction[] }>("GET", "/plugin-actions").then((r) => r.data), []),
-    // The pages of the plugins for the menu. A panel API of an earlier release has no plugins.
+    // The pages of the plugins for the menu.
     pluginPages: optional(request<{ data: PluginPage[] }>("GET", "/plugin-pages").then((r) => r.data), []),
     policy: optional(request<BackupPolicy>("GET", "/backup-policy"), previous.backupPolicy),
     rollouts: admin ? request<{ data: ApiRollout[] }>("GET", "/rollouts").then((r) => r.data) : Promise.resolve([] as ApiRollout[]),
@@ -802,7 +796,7 @@ const DEVICE_KEY = "cloudfactory.device";
  * A random ID of this browser. The panel sends an email to the user after a sign-in from a
  * browser that it does not know. The ID stays after a sign-out.
  */
-export function deviceId(): string | undefined {
+function deviceId(): string | undefined {
   try {
     let id = localStorage.getItem(DEVICE_KEY);
     if (!id || !/^[A-Za-z0-9_-]{16,100}$/.test(id)) {

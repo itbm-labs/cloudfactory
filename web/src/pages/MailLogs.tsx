@@ -8,7 +8,7 @@ import { logTime } from "../features/LogSearch";
 import { bytes, count } from "../lib/format";
 
 /** The number of entries on each page. The web fixtures have the first page of each mail domain. */
-export const MAIL_LOG_PAGE = 50;
+const MAIL_LOG_PAGE = 50;
 
 export const MAIL_LOG_STATUS: Record<MailLogStatus, { label: string; tone: Tone }> = {
   accepted: { label: "Accepted", tone: "info" },
