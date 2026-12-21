@@ -17,12 +17,15 @@ import { jobActive } from "../lib/labels";
 /** While a storage instance, a bucket or a key changes, the page loads the lists again after this time. */
 const RELOAD_MS = 5_000;
 
-const STORAGE_STATUS: Record<StorageInstanceStatus, { label: string; tone: Tone }> = {
+export const STORAGE_STATUS: Record<StorageInstanceStatus, { label: string; tone: Tone }> = {
   starting: { label: "Starting", tone: "info" },
   running: { label: "Running", tone: "success" },
   failed: { label: "Failed", tone: "danger" },
   removing: { label: "Removing", tone: "info" },
 };
+
+/** "1 vCPU · 512 MB memory · 10 GB disk" */
+export const storageLimitsText = (l: StorageLimits) => `${l.vcpus} vCPU · ${bytes(l.memoryBytes)} memory · ${bytes(l.diskBytes)} disk`;
 
 /**
  * The S3 storage of the customers: the buckets, the keys and the storage instances. Each
