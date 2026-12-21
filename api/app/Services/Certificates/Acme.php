@@ -36,11 +36,6 @@ class Acme
         return new self((string) config('cloudfactory.acme.directory'), $email !== '' ? $email : null);
     }
 
-    public function directoryUrl(): string
-    {
-        return $this->directoryUrl;
-    }
-
     /**
      * Makes a new order for the names.
      *

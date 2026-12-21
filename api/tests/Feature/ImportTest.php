@@ -20,8 +20,11 @@ use App\Models\Website;
 use App\Services\Imports\Description;
 use App\Services\Imports\Runner;
 use App\Services\JobOutcome;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
+use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Testing\TestResponse;
+use PDOException;
 use Tests\TestCase;
 
 /**
@@ -294,6 +297,26 @@ class ImportTest extends TestCase
         $this->assertNotEmpty($items['website cornerbakery.example.org']['error']);
         $this->assertSame('skipped', $items['files cornerbakery.example.org']['state']);
         $this->assertSame($this->images['apache-8.5']->id, Website::where('name', 'orders.bakeryclub.example.org')->sole()->image_id);
+    }
+
+    /** An error of the database has the SQL and the values of the record in its message. */
+    public function test_an_error_of_the_database_does_not_show_its_message(): void
+    {
+        $import = $this->ready();
+        Website::creating(fn () => throw new QueryException('pgsql', 'insert into "websites" ("unix_user") values (?)', ['secret'], new PDOException('SQLSTATE[23505]')));
+        $this->start($import, ['websites' => [['name' => 'cornerbakery.example.org']], 'mailDomains' => [], 'dnsZones' => []])->assertAccepted();
+
+        $item = collect($import->fresh()->items)->firstWhere('kind', 'website');
+        $this->assertSame(['failed', 'The panel could not make this part.'], [$item['state'], $item['error']]);
+    }
+
+    public function test_a_record_that_is_not_there_gives_a_clear_reason(): void
+    {
+        $import = $this->ready();
+        Website::creating(fn () => throw (new ModelNotFoundException)->setModel(Image::class));
+        $this->start($import, ['websites' => [['name' => 'cornerbakery.example.org']], 'mailDomains' => [], 'dnsZones' => []])->assertAccepted();
+
+        $this->assertSame('The panel does not have a part that this part needs.', collect($import->fresh()->items)->firstWhere('kind', 'website')['error']);
     }
 
     public function test_the_import_starts_one_time_with_the_parts_of_the_plan(): void

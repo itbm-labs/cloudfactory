@@ -30,9 +30,6 @@ final class WordPressTools
     /** A sign-in link works one time, in the 5 minutes after the agent writes it. */
     public const SIGN_IN_SECONDS = 300;
 
-    /** The kinds of items that the tools install, change and delete. */
-    public const KINDS = ['plugin', 'theme'];
-
     /** The global options of WP-CLI for a command that must work when a plugin or a theme is broken. */
     private const SAFE = ['--skip-plugins', '--skip-themes'];
 

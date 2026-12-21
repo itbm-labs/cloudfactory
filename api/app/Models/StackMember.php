@@ -31,8 +31,6 @@ class StackMember extends Model
 
     public const NETWORK = 'network';
 
-    public const TYPES = [self::WEBSITE, self::DATABASE_SERVER, self::NETWORK];
-
     public function project(): BelongsTo
     {
         return $this->belongsTo(Project::class);

@@ -453,8 +453,8 @@ class ServerController extends Controller
             'lastUpdateAt' => $s->last_update_at?->toIso8601String(),
             'rebootRequired' => $s->reboot_required,
             'services' => Server::presentServices($s->services),
-            // Spec section 10: the port of the SFTP container. 22 means an agent of release 0.1.
-            'sftpPort' => $s->sftp_port ?? 22,
+            // Spec section 10: the port of the SFTP container.
+            'sftpPort' => $s->sftp_port ?? Server::SFTP_PORT,
             'usage' => $s->usage,
             // Email: null until an administrator turns it on. "status" is "starting",
             // "running" or "failed".

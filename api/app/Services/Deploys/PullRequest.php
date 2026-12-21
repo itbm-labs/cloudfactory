@@ -37,8 +37,6 @@ final readonly class PullRequest
     public const MAX_NUMBER = 999999;
 
     public function __construct(
-        /** github, gitlab, gitea or bitbucket. Gitea and Forgejo use the same format. */
-        public string $provider,
         /** One of the constants above. */
         public string $action,
         public int $number,
@@ -83,7 +81,7 @@ final readonly class PullRequest
     public static function from(Request $request): ?self
     {
         return match (self::provider($request)) {
-            'github', 'gitea' => self::github($request, (string) self::provider($request)),
+            'github', 'gitea' => self::github($request),
             'gitlab' => self::gitlab($request),
             'bitbucket' => self::bitbucket($request, substr((string) $request->header('X-Event-Key'), strlen('pullrequest:'))),
             default => null,
@@ -91,7 +89,7 @@ final readonly class PullRequest
     }
 
     /** GitHub, Gitea and Forgejo. */
-    private static function github(Request $request, string $provider): self
+    private static function github(Request $request): self
     {
         $pr = (array) $request->input('pull_request', []);
         $action = match ((string) $request->input('action')) {
@@ -106,7 +104,7 @@ final readonly class PullRequest
         $head = data_get($pr, 'head.repo.full_name');
         $fork = ! is_string($head) || strcasecmp($head, (string) data_get($pr, 'base.repo.full_name')) !== 0;
 
-        return self::make($provider, $action, $request->input('number', $pr['number'] ?? null), data_get($pr, 'head.ref'), data_get($pr, 'base.ref'), $fork, $pr['title'] ?? '', $pr['html_url'] ?? null);
+        return self::make($action, $request->input('number', $pr['number'] ?? null), data_get($pr, 'head.ref'), data_get($pr, 'base.ref'), $fork, $pr['title'] ?? '', $pr['html_url'] ?? null);
     }
 
     private static function gitlab(Request $request): self
@@ -122,7 +120,7 @@ final readonly class PullRequest
         };
         $fork = (string) ($mr['source_project_id'] ?? '') !== (string) ($mr['target_project_id'] ?? '');
 
-        return self::make('gitlab', $action, $mr['iid'] ?? null, $mr['source_branch'] ?? null, $mr['target_branch'] ?? null, $fork, $mr['title'] ?? '', $mr['url'] ?? null);
+        return self::make($action, $mr['iid'] ?? null, $mr['source_branch'] ?? null, $mr['target_branch'] ?? null, $fork, $mr['title'] ?? '', $mr['url'] ?? null);
     }
 
     private static function bitbucket(Request $request, string $event): self
@@ -137,11 +135,11 @@ final readonly class PullRequest
         $head = data_get($pr, 'source.repository.full_name');
         $fork = ! is_string($head) || strcasecmp($head, (string) data_get($pr, 'destination.repository.full_name')) !== 0;
 
-        return self::make('bitbucket', $action, $pr['id'] ?? null, data_get($pr, 'source.branch.name'), data_get($pr, 'destination.branch.name'), $fork, $pr['title'] ?? '', data_get($pr, 'links.html.href'));
+        return self::make($action, $pr['id'] ?? null, data_get($pr, 'source.branch.name'), data_get($pr, 'destination.branch.name'), $fork, $pr['title'] ?? '', data_get($pr, 'links.html.href'));
     }
 
     /** Checks the values of an event. */
-    private static function make(string $provider, string $action, mixed $number, mixed $branch, mixed $base, bool $fork, mixed $title, mixed $url): self
+    private static function make(string $action, mixed $number, mixed $branch, mixed $base, bool $fork, mixed $title, mixed $url): self
     {
         if (! is_int($number) && ! (is_string($number) && ctype_digit($number))) {
             throw ValidationException::withMessages(['number' => 'The pull request has no number.']);
@@ -155,7 +153,7 @@ final readonly class PullRequest
         }
         $base = is_string($base) && Input::valid('gitBranch', $base) ? $base : '';
 
-        return new self($provider, $action, $number, $branch, $base, $fork, self::title($title), self::url($url));
+        return new self($action, $number, $branch, $base, $fork, self::title($title), self::url($url));
     }
 
     /** One line of printable text, at most 200 characters. */

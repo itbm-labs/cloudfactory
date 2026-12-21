@@ -138,7 +138,6 @@ class GitHubAppServiceTest extends TestCase
         Http::assertSent(fn (Request $r) => str_ends_with($r->url(), '/issues/7/comments') && $r->header('Authorization')[0] === 'Bearer '.$this->issuedTokens[1]);
         Http::assertSent(fn (Request $r) => str_ends_with($r->url(), '/deployments') && $r->header('Authorization')[0] === 'Bearer '.$this->issuedTokens[2]);
         Http::assertSent(fn (Request $r) => str_ends_with($r->url(), '/deployments/'.self::DEPLOYMENT_ID.'/statuses') && $r->header('Authorization')[0] === 'Bearer '.$this->issuedTokens[2]);
-        $this->assertSame($this->issuedTokens[2], $github->deploymentToken($source));
         $this->assertCount(3, $this->issuedTokens);
     }
 
@@ -348,7 +347,7 @@ class GitHubAppServiceTest extends TestCase
         // The service of the real panel also refuses each request in the demonstration mode.
         $real = new GitHubApp;
         foreach ([fn () => $github->convertManifest('abc'), fn () => $github->userInstallation($installation->app, 'abc', 1), fn () => $github->describeApp($installation->app),
-            fn () => $github->installationToken($installation, [], ['metadata' => 'read']), fn () => $github->deploymentToken($source),
+            fn () => $github->installationToken($installation, [], ['metadata' => 'read']),
             fn () => $real->deployToken($source), fn () => $real->setCommitStatus($source, self::HEAD, 'pending', 'x', 'https://panel.example/x', GitHubApp::CONTEXT),
             fn () => $real->convertManifest('abc')] as $call) {
             try {

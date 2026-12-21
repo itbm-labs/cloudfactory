@@ -69,8 +69,6 @@ class Texts
 
     public const CHAT_ID = 'Give the chat ID, for example -1001234567890, or the name of a public channel, for example @status.';
 
-    public const NO_ADDRESS = 'The host name has no address.';
-
     /** The text does not have the address, so that it does not show the addresses of a private network. */
     public static function notPublic(string $host): string
     {

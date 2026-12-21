@@ -20,8 +20,8 @@ class TotpTest extends TestCase
     {
         $secret = Totp::generateSecret();
 
-        $this->assertTrue(Totp::verify($secret, Totp::code($secret, 1000), 1030));
-        $this->assertFalse(Totp::verify($secret, Totp::code($secret, 1000), 1100));
-        $this->assertFalse(Totp::verify($secret, 'abcdef', 1000));
+        $this->assertSame(33, Totp::step($secret, Totp::code($secret, 1000), 1030));
+        $this->assertNull(Totp::step($secret, Totp::code($secret, 1000), 1100));
+        $this->assertNull(Totp::step($secret, 'abcdef', 1000));
     }
 }

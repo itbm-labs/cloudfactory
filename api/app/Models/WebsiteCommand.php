@@ -63,11 +63,6 @@ class WebsiteCommand extends Model
         return $this->belongsTo(Website::class);
     }
 
-    public function terminalSession(): BelongsTo
-    {
-        return $this->belongsTo(TerminalSession::class);
-    }
-
     public function job(): BelongsTo
     {
         return $this->belongsTo(AgentJob::class, 'agent_job_id');

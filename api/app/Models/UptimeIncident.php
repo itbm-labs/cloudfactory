@@ -26,11 +26,6 @@ class UptimeIncident extends Model
         return $this->belongsTo(UptimeCheck::class, 'uptime_check_id');
     }
 
-    public function isOpen(): bool
-    {
-        return $this->resolved_at === null;
-    }
-
     /** The length of the incident in seconds, until now for an open incident. */
     public function durationSeconds(): int
     {

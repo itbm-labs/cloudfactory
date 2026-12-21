@@ -42,12 +42,6 @@ enum TeamRole: string
         };
     }
 
-    /** True when a user in an account of this kind can have the role. */
-    public function allowedFor(Role $kind): bool
-    {
-        return in_array($this, self::for($kind), true);
-    }
-
     /** @return list<self> The roles that a user in an account of this kind can have. */
     public static function for(Role $kind): array
     {

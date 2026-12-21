@@ -49,8 +49,6 @@ class Hosting
 
     public const FAILED = 'failed';
 
-    public const REMOVING = 'removing';
-
     public function __construct(private JobDispatcher $jobs) {}
 
     /** The domain of the host names of the plugins. */

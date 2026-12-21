@@ -16096,7 +16096,6 @@ components:
           type: integer
           description: >-
             The port of the SFTP container of the websites on this server. The default is 2200.
-            The value is 22 for an agent of release 0.1, which uses the SSH service of the host.
         usage:
           type: [object, 'null']
           description: The use of the host in percent.

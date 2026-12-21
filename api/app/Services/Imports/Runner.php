@@ -30,6 +30,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
+use PDOException;
 use RuntimeException;
 use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 use Throwable;
@@ -596,8 +597,9 @@ final class Runner
     {
         return match (true) {
             $e instanceof ValidationException => (string) (collect($e->errors())->flatten()->first() ?? $e->getMessage()),
-            $e instanceof HttpExceptionInterface, $e instanceof RuntimeException => $e->getMessage(),
             $e instanceof ModelNotFoundException => 'The panel does not have a part that this part needs.',
+            // An error of the database is a RuntimeException too, and its message has the SQL.
+            $e instanceof HttpExceptionInterface, $e instanceof RuntimeException && ! $e instanceof PDOException => $e->getMessage(),
             default => tap('The panel could not make this part.', fn () => report($e)),
         };
     }

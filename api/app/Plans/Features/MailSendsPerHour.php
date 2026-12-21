@@ -3,9 +3,7 @@
 namespace App\Plans\Features;
 
 use App\Models\Customer;
-use App\Plans\PlanFeatures;
 use App\Plans\PlanLimit;
-use App\Services\MailLimits;
 
 /**
  * The number of emails that each mailbox of the customer can send in one UTC hour. Each
@@ -38,15 +36,5 @@ class MailSendsPerHour extends PlanLimit
     public function zeroIsNoLimit(): bool
     {
         return true;
-    }
-
-    /**
-     * The limit of the customer: the smallest limit of its plan and of the plans of the resellers
-     * above it, or 0. A test can replace the features (PlanFeatures::use), so the limit does not
-     * need the class in the list of the features.
-     */
-    public static function limitOf(?Customer $customer): int
-    {
-        return $customer === null ? 0 : MailLimits::smallest(PlanFeatures::plansOf($customer), self::KEY);
     }
 }

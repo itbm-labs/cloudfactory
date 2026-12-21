@@ -5,6 +5,7 @@ namespace App\Http\Resources;
 use App\Enums\WebsiteStatus;
 use App\Models\Certificate;
 use App\Models\Domain;
+use App\Models\Server;
 use App\Models\Website;
 use App\Plans\Features\PhpWorkers;
 use App\Services\Apps\Apps;
@@ -109,8 +110,8 @@ class WebsiteResource extends JsonResource
                 // The SSH shell in the container of the website (docs/security.md#the-ssh-shell).
                 'shell' => (bool) $this->sftp_shell,
                 'host' => $this->server ? self::sftpHost($this->server->agent_url) : null,
-                // The SFTP container of the server. An agent of release 0.1 uses SSH on port 22.
-                'port' => $this->server?->sftp_port ?? 22,
+                // The port of the SFTP container of the server.
+                'port' => $this->server?->sftp_port ?? Server::SFTP_PORT,
                 'username' => $this->unix_user,
                 'authorizedKeys' => $this->sftp_keys ?? [],
             ],

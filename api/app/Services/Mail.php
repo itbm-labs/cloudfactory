@@ -13,7 +13,6 @@ use App\Models\MailSenderRule;
 use App\Models\Server;
 use App\Models\User;
 use App\Plans\MailTotals;
-use App\Validation\Input;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -275,11 +274,6 @@ class Mail
             'expiresAt' => $expires,
             'warnings' => $texts($r['warnings'] ?? null, '/^[A-Za-z]{1,40}$/'),
         ];
-    }
-
-    public static function validLocalPart(mixed $value): bool
-    {
-        return Input::valid('mailLocalPart', $value);
     }
 
     /** For example "10 GB" or "500 MB". */
