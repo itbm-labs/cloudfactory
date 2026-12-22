@@ -4,6 +4,7 @@ import { useAction, useStore } from "../api/hooks";
 import { changePassword, createToken, revokeToken, setPanelCertificate, setTotp, startTotpSetup } from "../api/store";
 import type { PanelCertificateMethod, TokenScope } from "../api/types";
 import { Topbar } from "../components/Layout";
+import { NoRows } from "../components/NotLoaded";
 import { Card, ConfirmButton, Field, FormError, JobRow, Modal, PageHeader, Status, TableWrap, Tabs } from "../components/ui";
 import { auditCsv } from "../lib/csv";
 import { daysUntil, longDate, relativeTime, shortDate } from "../lib/format";
@@ -211,6 +212,7 @@ function Tokens() {
         <table>
           <thead><tr><th scope="col">Name</th><th scope="col">Scopes</th><th scope="col">Expires</th><th scope="col">Last used</th><th scope="col"><span className="visually-hidden">Actions</span></th></tr></thead>
           <tbody>
+            {state.tokens.length === 0 && <tr><td colSpan={5} className="muted"><NoRows part="tokens">No API tokens.</NoRows></td></tr>}
             {state.tokens.map((t) => {
               const left = daysUntil(t.expiresAt);
               return (
@@ -291,7 +293,7 @@ function Audit() {
                 <td>{a.target}</td>
               </tr>
             ))}
-            {rows.length === 0 && <tr><td colSpan={5} className="muted">No changes match the filter.</td></tr>}
+            {rows.length === 0 && <tr><td colSpan={5} className="muted"><NoRows part="audit">No changes match the filter.</NoRows></td></tr>}
           </tbody>
         </table>
       </TableWrap>

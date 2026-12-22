@@ -31,7 +31,7 @@ async function call<T>(fn: () => Promise<T>): Promise<T> {
   try {
     return await fn();
   } catch (e) {
-    if (e instanceof live.LiveError) throw new ApiError(e.message, e.fields);
+    if (e instanceof live.LiveError) throw new ApiError(e.message, e.fields, e.status);
     throw e;
   }
 }

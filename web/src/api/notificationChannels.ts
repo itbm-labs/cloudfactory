@@ -79,7 +79,7 @@ async function call<T>(fn: () => Promise<T>): Promise<T> {
   try {
     return await fn();
   } catch (e) {
-    if (e instanceof live.LiveError) throw new ApiError(e.message, e.fields);
+    if (e instanceof live.LiveError) throw new ApiError(e.message, e.fields, e.status);
     throw e;
   }
 }
@@ -100,7 +100,7 @@ export async function testChannel(id: string): Promise<{ ok: true }> {
     return await live.request<{ ok: true }>("POST", `${path(id)}/test`);
   } catch (e) {
     // The answer of a failed test is { ok: false, message }: the message is the reason.
-    if (e instanceof live.LiveError) throw new ApiError((e.body as { message?: string } | undefined)?.message || e.message, e.fields);
+    if (e instanceof live.LiveError) throw new ApiError((e.body as { message?: string } | undefined)?.message || e.message, e.fields, e.status);
     throw e;
   }
 }

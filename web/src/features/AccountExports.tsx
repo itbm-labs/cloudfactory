@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useAction, useStore } from "../api/hooks";
 import { downloadExport, removeExport, startExport } from "../api/store";
 import type { AccountExport } from "../api/types";
+import { NoRows } from "../components/NotLoaded";
 import { Card, ConfirmButton, FormError, Modal, Status, TableWrap } from "../components/ui";
 import { bytes, clockTime, longDate, relativeTime, shortDate } from "../lib/format";
 
@@ -59,7 +60,7 @@ export function AccountExportsPanel({ customerId, customerName, inCard = true }:
                 </td>
               </tr>
             ))}
-            {exports.length === 0 && <tr><td colSpan={5} className="muted">No exports. Select Export account to make an archive.</td></tr>}
+            {exports.length === 0 && <tr><td colSpan={5} className="muted"><NoRows part="exports">No exports. Select Export account to make an archive.</NoRows></td></tr>}
           </tbody>
         </table>
       </TableWrap>

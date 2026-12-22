@@ -1,5 +1,6 @@
 import { useAction, useLoad, useStore } from "../api/hooks";
 import { listSessions, signOutOtherSessions, signOutSession } from "../api/sessions";
+import { NotLoaded } from "../components/NotLoaded";
 import { Card, ConfirmButton, FormError, TableWrap } from "../components/ui";
 import { longDate, relativeTime } from "../lib/format";
 
@@ -56,7 +57,7 @@ export function SessionsCard() {
                 </td>
               </tr>
             ))}
-            {rows.length === 0 && <tr><td colSpan={5} className="muted">{sessions.loading ? "Loading…" : "No sessions."}</td></tr>}
+            {rows.length === 0 && <tr><td colSpan={5} className="muted">{sessions.loading ? "Loading…" : sessions.error ? <NotLoaded /> : "No sessions."}</td></tr>}
           </tbody>
         </table>
       </TableWrap>

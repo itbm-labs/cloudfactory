@@ -9,6 +9,7 @@ import type { Customer, ManagedUser, PluginAction } from "../api/types";
 import { PluginActionDialog, pluginRowActions, usePluginActions } from "../components/PluginActions";
 import { ConfirmIdentityFields, NO_CONFIRMATION } from "../components/ConfirmIdentity";
 import { PLATFORM_PLACEHOLDER, Topbar } from "../components/Layout";
+import { NoRows } from "../components/NotLoaded";
 import { Card, Field, FormError, Modal, PageHeader, RowMenu, Status, TableWrap, Tabs, type RowAction } from "../components/ui";
 import { bytes, shortDate } from "../lib/format";
 import { ROLE_LABEL, TEAM_ROLE_LABEL } from "../lib/roles";
@@ -106,7 +107,7 @@ function Customers() {
                 <td className="cell-actions"><RowMenu label={`Actions for ${c.name}`} actions={actions(c)} /></td>
               </tr>
             ))}
-            {customers.length === 0 && <tr><td colSpan={8} className="muted">No customers yet. Add the first customer.</td></tr>}
+            {customers.length === 0 && <tr><td colSpan={8} className="muted"><NoRows part="customers">No customers yet. Add the first customer.</NoRows></td></tr>}
           </tbody>
         </table>
       </TableWrap>
@@ -280,7 +281,7 @@ function Users() {
                 </td>
               </tr>
             ))}
-            {state.users.length === 0 && <tr><td colSpan={6} className="muted">No users.</td></tr>}
+            {state.users.length === 0 && <tr><td colSpan={6} className="muted"><NoRows part="users">No users.</NoRows></td></tr>}
           </tbody>
         </table>
       </TableWrap>

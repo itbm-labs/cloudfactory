@@ -5,6 +5,7 @@ import { extensionsError, hasExtensions } from "../api/database-extensions";
 import { useAction, useStore } from "../api/hooks";
 import { createDatabase, createDatabaseUser, databaseServersFor, deleteDatabase, deleteDatabaseUser, openInAdminer, partialDetails, setDatabaseUser, type GrantInput } from "../api/store";
 import type { Database, DatabaseEngine, DatabasePrivileges, DatabaseServer, DatabaseUser } from "../api/types";
+import { NoRows } from "../components/NotLoaded";
 import { Card, ConfirmButton, Field, FormError, Modal, RowMenu, TableWrap } from "../components/ui";
 import { bytes, count } from "../lib/format";
 import { engineHost, engineInfo, engineName, jobActive } from "../lib/labels";
@@ -164,7 +165,7 @@ export function DatabasesPanel({ websiteId }: { websiteId?: string }) {
               {pending.map((j) => (
                 <tr key={j.id}><td colSpan={7} className="muted">{j.title}: {j.steps[Math.min(j.step, j.steps.length - 1)]}…</td></tr>
               ))}
-              {dbs.length === 0 && pending.length === 0 && <tr><td colSpan={7} className="muted">No databases.</td></tr>}
+              {dbs.length === 0 && pending.length === 0 && <tr><td colSpan={7} className="muted"><NoRows part="databases" id={websiteId}>No databases.</NoRows></td></tr>}
             </tbody>
           </table>
         </TableWrap>
@@ -220,7 +221,7 @@ export function DatabasesPanel({ websiteId }: { websiteId?: string }) {
                   </td>
                 </tr>
               ))}
-              {users.length === 0 && <tr><td colSpan={5} className="muted">No users.</td></tr>}
+              {users.length === 0 && <tr><td colSpan={5} className="muted"><NoRows part="databases" id={websiteId}>No users.</NoRows></td></tr>}
             </tbody>
           </table>
         </TableWrap>

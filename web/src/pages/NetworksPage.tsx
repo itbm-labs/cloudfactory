@@ -4,6 +4,7 @@ import { contextCustomers, inContext } from "../api/selectors";
 import { createNetwork, deleteNetwork, saveNetwork } from "../api/store";
 import type { PrivateNetwork, State } from "../api/types";
 import { Topbar } from "../components/Layout";
+import { NoRows } from "../components/NotLoaded";
 import { Card, Field, FormError, Modal, PageHeader, RowMenu, Status, TableWrap } from "../components/ui";
 import { engineName, WEBSITE_KIND } from "../lib/labels";
 
@@ -78,7 +79,7 @@ export function NetworksPage() {
                       </td>
                     </tr>
                   ))}
-                  {networks.length === 0 && <tr><td colSpan={4} className="muted">No networks.</td></tr>}
+                  {networks.length === 0 && <tr><td colSpan={4} className="muted"><NoRows part="networks">No networks.</NoRows></td></tr>}
                 </tbody>
               </table>
             </TableWrap>

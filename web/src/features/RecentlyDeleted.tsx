@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { type DeletedMailbox, type DeletedWebsite, listDeletedMailboxes, listDeletedWebsites, restoreDeletedMailbox, restoreDeletedWebsite, type RestoreStep } from "../api/deletedItems";
 import { useAction, useLoad, useStore } from "../api/hooks";
 import { inContext } from "../api/selectors";
+import { LoadError } from "../components/NotLoaded";
 import { Card, FormError, Modal, Status, TableWrap } from "../components/ui";
 import { CopyField } from "../pages/website/AccessTab";
 import { clockTime, longDate, relativeTime, shortDate } from "../lib/format";
@@ -55,7 +56,7 @@ export function DeletedWebsitesCard() {
     reload();
   });
   // The dialog stays open when the restore is complete and the list is empty.
-  if (rows.length === 0 && !open) return null;
+  if (rows.length === 0 && !open) return <LoadError what="the recently deleted websites" error={load.error} />;
   const admin = state.session.user.role !== "owner";
   return (
     <Card title="Recently deleted websites">
@@ -170,7 +171,7 @@ export function DeletedMailboxesCard({ domainId = "" }: { domainId?: string }) {
   const rows = (load.data ?? []).filter((d) => inContext(state, d.customerId) && (domainId === "" || d.domainId === domainId));
   const [open, setOpen] = useState<DeletedMailbox | null>(null);
   // The dialog stays open when the restore is complete and the list is empty.
-  if (rows.length === 0 && !open) return null;
+  if (rows.length === 0 && !open) return <LoadError what="the recently deleted mailboxes" error={load.error} />;
   const admin = state.session.user.role !== "owner";
   return (
     <Card title="Recently deleted mailboxes">

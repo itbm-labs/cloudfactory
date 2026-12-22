@@ -6,6 +6,7 @@ import { contextCustomers, inContext } from "../api/selectors";
 import { deleteCertificate, renewCertificate, replaceCertificate, requestCertificate, showCertificate, uploadCertificate } from "../api/store";
 import type { CustomerCertificate, DnsZone, State } from "../api/types";
 import { Topbar } from "../components/Layout";
+import { NoRows, notLoaded } from "../components/NotLoaded";
 import { Card, Empty, Field, FormError, Modal, PageHeader, RowMenu, Status, TableWrap } from "../components/ui";
 import { daysUntil, longDate, relativeTime } from "../lib/format";
 import { CERTIFICATE_STAGE, CERTIFICATE_STAGES, certificateStatus } from "../lib/labels";
@@ -122,7 +123,7 @@ function CertificateList() {
                       </tr>
                     );
                   })}
-                  {certificates.length === 0 && <tr><td colSpan={6} className="muted">No certificates. Each domain uses a certificate from the edge proxy.</td></tr>}
+                  {certificates.length === 0 && <tr><td colSpan={6} className="muted"><NoRows part="certificates">No certificates. Each domain uses a certificate from the edge proxy.</NoRows></td></tr>}
                 </tbody>
               </table>
             </TableWrap>
@@ -331,7 +332,7 @@ function CertificatePage({ id }: { id: string }) {
     return (
       <>
         <Topbar />
-        <main id="main" className="content"><Empty title="This certificate does not exist"><p><Link to="/certificates">Go to all certificates</Link></p></Empty></main>
+        <main id="main" className="content"><Empty title={notLoaded(state, "certificates") ? "The panel could not load the certificates" : "This certificate does not exist"}><p><Link to="/certificates">Go to all certificates</Link></p></Empty></main>
       </>
     );
   }

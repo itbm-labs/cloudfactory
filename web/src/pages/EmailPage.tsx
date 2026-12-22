@@ -9,6 +9,7 @@ import {
 } from "../api/store";
 import type { MailAlias, MailDomain, MailRecord, MailSending, Mailbox, State } from "../api/types";
 import { Topbar } from "../components/Layout";
+import { NoRows } from "../components/NotLoaded";
 import { Card, Field, FormError, Meter, Modal, PageHeader, RowMenu, Status, TableWrap, Tabs } from "../components/ui";
 import { bytes, count, GB, MB } from "../lib/format";
 import { MAILBOX_CRITICAL_PERCENT, MAILBOX_WARNING_PERCENT, MAIL_STATUS, SENDING_WARNING_PERCENT } from "../lib/labels";
@@ -276,7 +277,7 @@ function DomainsCard({ domains, onShowMailboxes, onShowLogs }: { domains: MailDo
                 </tr>
               );
             })}
-            {domains.length === 0 && <tr><td colSpan={6} className="muted">No mail domains. Add a domain to make the first mailbox.</td></tr>}
+            {domains.length === 0 && <tr><td colSpan={6} className="muted"><NoRows part="mailDomains">No mail domains. Add a domain to make the first mailbox.</NoRows></td></tr>}
             {domains.length > 0 && list.found.length === 0 && <tr><td colSpan={6} className="muted">No domain has “{list.query.trim()}” in its name.</td></tr>}
           </tbody>
         </table>
@@ -600,7 +601,7 @@ function MailboxesCard({ boxes, aliases, domains, domainId, onDomain, search = "
                 </MailboxRows>
               );
             })}
-            {boxes.length === 0 && <tr><td colSpan={4} className="muted">No mailboxes.</td></tr>}
+            {boxes.length === 0 && <tr><td colSpan={4} className="muted"><NoRows part="mailboxes">No mailboxes.</NoRows></td></tr>}
             {boxes.length > 0 && list.found.length === 0 && <tr><td colSpan={4} className="muted">{list.q ? <>No mailbox and no alias has “{list.query.trim()}” in its address.</> : onlyFull ? "No mailbox of this domain is almost full." : "This domain has no mailboxes."}</td></tr>}
           </tbody>
         </table>
@@ -878,7 +879,7 @@ function ForwardersCard({ forwarders, domains, domainId, onDomain }: { forwarder
                 </tr>
               );
             })}
-            {forwarders.length === 0 && <tr><td colSpan={4} className="muted">No forwarders.</td></tr>}
+            {forwarders.length === 0 && <tr><td colSpan={4} className="muted"><NoRows part="mailAliases">No forwarders.</NoRows></td></tr>}
             {forwarders.length > 0 && list.found.length === 0 && <tr><td colSpan={4} className="muted">{list.q ? <>No forwarder has “{list.query.trim()}” in its addresses.</> : "This domain has no forwarders."}</td></tr>}
           </tbody>
         </table>

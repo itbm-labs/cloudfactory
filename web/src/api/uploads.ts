@@ -29,9 +29,9 @@ export async function uploadParts(route: string, file: Blob, from: number, onPro
       if (e instanceof live.LiveError && e.status === 409 && typeof received === "number") {
         offset = received;
       } else if (e instanceof live.LiveError && e.status !== 0 && e.status < 500) {
-        throw new ApiError(e.message, e.fields);
+        throw new ApiError(e.message, e.fields, e.status);
       } else if (++tries > 3) {
-        throw e instanceof live.LiveError ? new ApiError(e.message, e.fields) : e;
+        throw e instanceof live.LiveError ? new ApiError(e.message, e.fields, e.status) : e;
       } else {
         await pause(1000 * tries);
       }

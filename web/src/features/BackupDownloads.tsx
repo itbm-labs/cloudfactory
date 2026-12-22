@@ -31,6 +31,8 @@ export function useBackupDownloads(websiteId: string | null) {
     websiteId,
     /** The newest download of the snapshot. */
     of: (snapshotId: string) => (load.data ?? []).find((d) => d.backup?.snapshotId === snapshotId),
+    /** The error of the list of the downloads. */
+    error: load.error,
     reload,
   };
 }

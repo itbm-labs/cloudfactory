@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useAction, useLoad, useStore } from "../../api/hooks";
 import { listCommands, listTerminalSessions, readCommand, readTerminalRecording, readTerminalSession, runCommand } from "../../api/store";
 import type { TerminalSession, Website, WebsiteCommand } from "../../api/types";
+import { NotLoaded } from "../../components/NotLoaded";
 import { Card, Field, FormError, Modal, Status, TableWrap } from "../../components/ui";
 import { RecordingView, WebTerminal } from "../../features/WebTerminal";
 import { clockTime, relativeTime, shortDate } from "../../lib/format";
@@ -188,7 +189,7 @@ export function CommandsTab({ website }: { website: Website }) {
                   </td>
                 </tr>
               ))}
-              {rows.length === 0 && <tr><td colSpan={5} className="muted">{log.loading ? "Loading…" : search ? "No commands match the search." : "No commands yet."}</td></tr>}
+              {rows.length === 0 && <tr><td colSpan={5} className="muted">{log.loading ? "Loading…" : log.error ? <NotLoaded /> : search ? "No commands match the search." : "No commands yet."}</td></tr>}
             </tbody>
           </table>
         </TableWrap>
@@ -222,7 +223,7 @@ export function CommandsTab({ website }: { website: Website }) {
                   </td>
                 </tr>
               ))}
-              {(sessions.data?.data ?? []).length === 0 && <tr><td colSpan={6} className="muted">{sessions.loading ? "Loading…" : "No one opened the terminal or an SSH session yet."}</td></tr>}
+              {(sessions.data?.data ?? []).length === 0 && <tr><td colSpan={6} className="muted">{sessions.loading ? "Loading…" : sessions.error ? <NotLoaded /> : "No one opened the terminal or an SSH session yet."}</td></tr>}
             </tbody>
           </table>
         </TableWrap>

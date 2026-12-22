@@ -5,6 +5,7 @@ import { addMember, changeMember, listTeam, removeMember, signOutMember, type Te
 import type { TeamRole } from "../api/types";
 import { ConfirmIdentityFields, NO_CONFIRMATION } from "../components/ConfirmIdentity";
 import { Topbar } from "../components/Layout";
+import { NotLoaded } from "../components/NotLoaded";
 import { Card, Field, FormError, Modal, PageHeader, RowMenu, Status, TableWrap } from "../components/ui";
 import { shortDate } from "../lib/format";
 import { TEAM_ROLE_LABEL } from "../lib/roles";
@@ -79,7 +80,7 @@ export function TeamPage() {
                       </td>
                     </tr>
                   ))}
-                  {members.length === 0 && <tr><td colSpan={owner ? 6 : 5} className="muted">{team.loading ? "Loading…" : "No members."}</td></tr>}
+                  {members.length === 0 && <tr><td colSpan={owner ? 6 : 5} className="muted">{team.loading ? "Loading…" : team.error ? <NotLoaded /> : "No members."}</td></tr>}
                 </tbody>
               </table>
             </TableWrap>

@@ -7,6 +7,7 @@ import { setDeploySecretRefs, type SecretRefInput } from "../../api/secrets";
 import { activateRelease, newWebhook, readDeploy, removeDeploySecret, removeGitSource, setDeploySecret, setGitSource, startDeploy, track } from "../../api/store";
 import type { GitSourceInput } from "../../api/store";
 import type { BuildMode, DeployTrigger, GitSource, Release, Website } from "../../api/types";
+import { LoadError } from "../../components/NotLoaded";
 import { Card, ConfirmButton, Field, FormError, JobRow, Status, TableWrap } from "../../components/ui";
 import { GitHubConnectedNotice, GitHubLink, GitHubSourceFields, accountProblem, useGitHubConnected, type GitHubChoice } from "../../features/GitHubApp";
 import { ImageScanCell } from "../../features/ImageScans";
@@ -274,6 +275,7 @@ export function DeploysTab({ website }: { website: Website }) {
                 <form noValidate onSubmit={(e) => { e.preventDefault(); void save.run(inputOf(editing!)); }}>
                   <FormError error={save.error && !Object.keys(save.error.fields).length ? save.error : null} />
                   {!source && <p className="muted" style={{ marginBottom: 14 }}>Connect a Git repository, and the panel gets the code, builds it, and puts it live with no downtime.</p>}
+                  <LoadError what="the GitHub accounts" error={installations.error} />
                   {githubOn && !limited && (
                     <fieldset className="radio-cards" style={{ marginBottom: 14 }}>
                       <legend>Where is the repository?</legend>

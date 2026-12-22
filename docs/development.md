@@ -200,6 +200,20 @@ A failed job shows a short text and a reference to a customer. Only an administr
 error of the server (`web/src/lib/jobFailure.ts`). The API still sends the full error to all
 roles, so the web panel hides it. Do not rely on this to keep a secret.
 
+### Errors of requests
+
+Do not hide the error of a request. An empty list tells the user that there is no data.
+
+- `load` in `web/src/api/live.ts` reads the state of the panel. When one of its requests fails,
+  the panel keeps the data of the earlier load. It adds the failure to `loadFailures`. A message
+  at the top of each page names the data that did not load (`LoadFailures.tsx`).
+- For a new request in `load`, add its name to `LoadPart` and to `LoadFailures.tsx`. Put the
+  text of its empty list in `NoRows` (`NotLoaded.tsx`).
+- When a card loads its own data with `useLoad`, show the error with `FormError` or with
+  `LoadError`.
+- The status 403 is not an error here. The user has no access to the data, so the panel shows
+  no data and no message.
+
 ### Texts of the web panel
 
 The web panel shows its texts in the language of the user. Refer to

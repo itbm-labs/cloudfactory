@@ -93,7 +93,7 @@ import type {
 
 /** An error that the API returns for incorrect input. The UI shows it next to the field. */
 export class ApiError extends Error {
-  constructor(message: string, readonly fields: Record<string, string> = {}) {
+  constructor(message: string, readonly fields: Record<string, string> = {}, /** The status of the answer. 0: the API did not answer, or the error is from the panel. */ readonly status = 0) {
     super(message);
     this.name = "ApiError";
   }
@@ -124,6 +124,7 @@ export function emptyState(): State {
     exports: [],
     images: [],
     jobs: [],
+    loadFailures: [],
     mailAliases: [],
     mailClusters: [],
     mailDomains: [],
@@ -185,7 +186,7 @@ async function call<T>(fn: () => Promise<T>): Promise<T> {
   try {
     return await fn();
   } catch (e) {
-    if (e instanceof live.LiveError) throw new ApiError(e.message, e.fields);
+    if (e instanceof live.LiveError) throw new ApiError(e.message, e.fields, e.status);
     throw e;
   }
 }
@@ -1779,13 +1780,20 @@ async function followProvider(zoneId: string) {
 
 /** Reads the records of a zone. The zone page calls it when it opens. */
 export async function showDnsZone(zoneId: string): Promise<void> {
+  const withoutZone = (d: State) => d.loadFailures.filter((f) => f.part !== "dnsRecords" || f.id !== zoneId);
   try {
     const zone = await live.dnsZone(zoneId);
     update((d) => {
+      d.loadFailures = withoutZone(d);
       d.dnsZones = d.dnsZones.some((x) => x.id === zone.id) ? d.dnsZones.map((x) => (x.id === zone.id ? zone : x)) : [...d.dnsZones, zone];
     });
-  } catch {
-    // The zone is removed, or the API does not answer. The page shows what the panel has.
+  } catch (e) {
+    // The zone is removed: the next load removes it from the list.
+    if (live.noAccess(e) || live.notFound(e)) return;
+    update((d) => {
+      const kept = d.dnsZones.some((x) => x.id === zoneId && x.records !== undefined);
+      d.loadFailures = [...withoutZone(d), { part: "dnsRecords", id: zoneId, message: live.reason(e), kept }];
+    });
   }
 }
 

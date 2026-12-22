@@ -6,6 +6,7 @@ import { listServerGroups } from "../api/serverGroups";
 import { deletePlan, savePlan } from "../api/store";
 import type { Plan } from "../api/types";
 import { PLATFORM_PLACEHOLDER, Topbar } from "../components/Layout";
+import { LoadError, NoRows } from "../components/NotLoaded";
 import { Card, Field, FormError, Modal, PageHeader, TableWrap } from "../components/ui";
 import { limitsText } from "../features/DatabaseServersPanel";
 import { PlanFeatureFields } from "../features/PlanFeatureFields";
@@ -94,6 +95,7 @@ export function PlansPage() {
         <table>
           <thead><tr><th scope="col">Plan</th><th scope="col">Customers</th><th scope="col">Websites</th><th scope="col">Limits of each website</th><th scope="col">Database servers</th><th scope="col">Limits of each database server</th><th scope="col">Email</th><th scope="col">DNS zones</th><th scope="col">Named networks</th>{canWrite && <th scope="col"><span className="visually-hidden">Actions</span></th>}</tr></thead>
           <tbody>
+            {state.plans.length === 0 && <tr><td colSpan={canWrite ? 10 : 9} className="muted"><NoRows part="plans">No plans.</NoRows></td></tr>}
             {state.plans.map((p) => (
               <tr key={p.id}>
                 <td><strong>{p.name}</strong>{madeBy(p) && <span className="cell-sub">{madeBy(p)}</span>}<span className="cell-sub">{p.phpExtensions.length} PHP extensions</span></td>
@@ -166,6 +168,8 @@ function PlanDialog({ plan, fit, serverGroups, onClose, onDelete }: { plan: Plan
         if (r.ok) onClose();
       }}>
         <FormError error={save.error} shown={["name", "serverGroupId", ...websiteFields.map((x) => x[2]), ...databaseFields.map((x) => x[2]), ...mailFields.map((x) => x[2]), "dnsZones", "networks", "phpExtensions", ...(features.data ?? []).map((x) => `features.${x.key}`), ...wordPressDefaultsErrorKeys(save.error?.fields)]} />
+        <LoadError what="the features of the plans" error={features.error} />
+        <LoadError what="the server groups" error={groups.error} />
         {fit && <p className="hint" style={{ marginBottom: 12 }}>{fit}</p>}
         {plan.id && <p className="muted" style={{ marginBottom: 12 }}>The websites of this plan get the new limits and extensions. A website with its own limits keeps them.</p>}
         <Field label="Name" error={save.error?.fields.name}>{(p) => <input {...p} className="input" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} />}</Field>

@@ -6,6 +6,7 @@ import {
   type StorageBucket, type WebsiteStorage,
 } from "../../api/storage";
 import type { Website } from "../../api/types";
+import { LoadError } from "../../components/NotLoaded";
 import { Card, Field, FormError, Modal, Status } from "../../components/ui";
 import { BUCKET_STATUS, storagePlan } from "../../features/StorageBucketsCard";
 import { KEY_STATUS } from "../../features/StorageKeysCard";
@@ -201,6 +202,7 @@ function TurnOnDialog({ website, onClose }: { website: Website; onClose: (made: 
         if (r.ok) onClose(r.value);
       }}>
         <FormError error={turnOn.error} shown={useFree ? ["bucketId"] : ["name"]} />
+        <LoadError what="the buckets that no website uses" error={buckets.error} />
         {free.length > 0 && (
           <fieldset className="radio-cards" style={{ marginBottom: 14 }}>
             <legend>Bucket</legend>

@@ -9,6 +9,7 @@ import { contextCustomers } from "../api/selectors";
 import { listServerGroups } from "../api/serverGroups";
 import type { RuntimeImage, WebsiteKind } from "../api/types";
 import { Topbar } from "../components/Layout";
+import { LoadError } from "../components/NotLoaded";
 import { Card, Field, FormError, PageHeader } from "../components/ui";
 import { AppAdminCredentials, AppInstallCard, PACK_APP } from "../features/AppInstall";
 import { planDefaultsText } from "../features/PlanWordPressFields";
@@ -250,6 +251,7 @@ export function NewWebsitePage() {
                   {(p) => <input {...p} className="input mono" value={command} onChange={(e) => setCommand(e.target.value)} placeholder="php artisan queue:work" autoComplete="off" autoCapitalize="none" spellCheck={false} />}
                 </Field>
               )}
+              <LoadError what="the apps of the packs" error={catalogue.error} />
               <Field label="Application" hint={packApplication ? "An app needs a public website." : undefined} error={err["app.pack"]}>
                 {(p) => (
                   <select {...p} className="select" value={application} onChange={(e) => {

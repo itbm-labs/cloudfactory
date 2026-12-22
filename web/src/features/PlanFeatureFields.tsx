@@ -1,5 +1,6 @@
 import { useLoad } from "../api/hooks";
 import { listPlanFeatures, type PlanFeature, type PlanFeatureValues } from "../api/planFeatures";
+import { LoadError } from "../components/NotLoaded";
 import { Card, Field, Status } from "../components/ui";
 import { bytes, GB } from "../lib/format";
 
@@ -7,6 +8,7 @@ import { bytes, GB } from "../lib/format";
 export function PlanFeatureList({ values }: { values: PlanFeatureValues }) {
   const features = useLoad(listPlanFeatures, []);
   const list = features.data ?? [];
+  if (features.error) return <LoadError what="the features of the plan" error={features.error} />;
   if (list.length === 0) return null;
   const value = (f: PlanFeature) => values[f.key] ?? f.default;
   return (
