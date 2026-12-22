@@ -48,6 +48,6 @@ EXPOSE 8333
 STOPSIGNAL SIGTERM
 ENTRYPOINT ["/usr/local/bin/weed"]
 CMD ["version"]
-LABEL org.opencontainers.image.source="https://github.com/itbm/cloudfactory" \
+LABEL org.opencontainers.image.source="https://github.com/itbm-labs/cloudfactory" \
       org.opencontainers.image.licenses="AGPL-3.0-only AND Apache-2.0" \
       org.opencontainers.image.description="Cloudfactory storage instance (SeaweedFS)"

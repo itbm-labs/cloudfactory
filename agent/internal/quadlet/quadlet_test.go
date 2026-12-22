@@ -324,7 +324,7 @@ func TestEachGvisorUnitIgnoresCgroups(t *testing.T) {
 		"pgsql":   DatabaseUnit(Database{Engine: "postgresql", Gvisor: gv}),
 		"valkey":  DatabaseUnit(Database{Engine: "valkey", Gvisor: gv}),
 	}
-	for name, u := range PanelUnits(Panel{Registry: "ghcr.io/itbm", Version: "0.1.7", DataDir: "/var/lib/cloudfactory/panel", Gvisor: gv}) {
+	for name, u := range PanelUnits(Panel{Registry: "ghcr.io/itbm-labs", Version: "0.1.7", DataDir: "/var/lib/cloudfactory/panel", Gvisor: gv}) {
 		units[name] = u
 	}
 	for name, u := range units {

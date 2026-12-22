@@ -108,7 +108,7 @@ Set these values in `.env`:
 | `CF_AGENT_LATEST`      | `0.1.0`                   | The latest agent version.                              |
 | `CF_AGENT_TIMEOUT`     | `10`                      | The time limit in seconds for a request to an agent.   |
 | `CF_AGENT_CONNECT_TIMEOUT` | `3`                   | The time limit in seconds to connect to an agent.      |
-| `CF_REGISTRY`          | `ghcr.io/itbm`            | The registry of the runtime images.                    |
+| `CF_REGISTRY`          | `ghcr.io/itbm-labs`            | The registry of the runtime images.                    |
 | `CF_PANEL_DOMAIN`      | `panel.cloudfactory.io`   | The domain of the panel.                               |
 | `CF_BACKUP_TARGET`     | (empty)                   | The object storage for backups, for example `s3:host/bucket/path`. Each server uses a repository below this address. |
 | `CF_MANUAL_BACKUPS`    | `10`                      | The number of manual backups that the panel keeps for each website. |

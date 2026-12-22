@@ -312,7 +312,7 @@ const installerPolicy = `{
   "transports": {
     "docker": {
       "docker.io": [{ "type": "insecureAcceptAnything" }],
-      "ghcr.io/itbm": [{ "type": "sigstoreSigned", "keyPath": "/etc/cloudfactory/cosign.pub", "signedIdentity": { "type": "matchRepository" } }]
+      "ghcr.io/itbm-labs": [{ "type": "sigstoreSigned", "keyPath": "/etc/cloudfactory/cosign.pub", "signedIdentity": { "type": "matchRepository" } }]
     },
     "containers-storage": { "": [{ "type": "insecureAcceptAnything" }] }
   }
@@ -323,7 +323,7 @@ func TestThePolicyKeepsTheRulesOfTheInstaller(t *testing.T) {
 	entries := []PolicyEntry{
 		{Scope: "ghcr.io/example/cf-golang", KeyPath: dir + "/golang/publisher.pub", Pack: "golang"},
 		// The release registry asks for the release key: a pack cannot make it weaker.
-		{Scope: "ghcr.io/itbm/cf-ruby", KeyPath: dir + "/ruby/publisher.pub", Pack: "ruby"},
+		{Scope: "ghcr.io/itbm-labs/cf-ruby", KeyPath: dir + "/ruby/publisher.pub", Pack: "ruby"},
 		// A registry that accepts each image gets a stricter rule for the pack.
 		{Scope: "docker.io/example/bun", KeyPath: dir + "/bun/publisher.pub", Pack: "bun"},
 	}
@@ -331,7 +331,7 @@ func TestThePolicyKeepsTheRulesOfTheInstaller(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(skipped) != 1 || skipped[0] != "ghcr.io/itbm/cf-ruby" {
+	if len(skipped) != 1 || skipped[0] != "ghcr.io/itbm-labs/cf-ruby" {
 		t.Errorf("skipped = %v", skipped)
 	}
 	var p struct {
@@ -342,7 +342,7 @@ func TestThePolicyKeepsTheRulesOfTheInstaller(t *testing.T) {
 		t.Fatal(err)
 	}
 	docker := p.Transports["docker"]
-	if p.Default[0]["type"] != "reject" || docker["ghcr.io/itbm"][0]["keyPath"] != "/etc/cloudfactory/cosign.pub" || docker["docker.io"][0]["type"] != "insecureAcceptAnything" {
+	if p.Default[0]["type"] != "reject" || docker["ghcr.io/itbm-labs"][0]["keyPath"] != "/etc/cloudfactory/cosign.pub" || docker["docker.io"][0]["type"] != "insecureAcceptAnything" {
 		t.Errorf("the rules of the installer changed: %s", out)
 	}
 	if len(p.Transports["containers-storage"]) != 1 {
@@ -354,7 +354,7 @@ func TestThePolicyKeepsTheRulesOfTheInstaller(t *testing.T) {
 			t.Errorf("rule of %s = %v", scope, r)
 		}
 	}
-	if _, ok := docker["ghcr.io/itbm/cf-ruby"]; ok {
+	if _, ok := docker["ghcr.io/itbm-labs/cf-ruby"]; ok {
 		t.Error("a pack has a rule below the release registry")
 	}
 

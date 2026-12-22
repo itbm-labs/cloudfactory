@@ -19,5 +19,5 @@
       "supportEndsAt": "2032-04-30"
     }
   ],
-  "x-source": "https://github.com/itbm/cloudfactory/tree/main/plugins/packs/mysql"
+  "x-source": "https://github.com/itbm-labs/cloudfactory/tree/main/plugins/packs/mysql"
 }

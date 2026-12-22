@@ -20,7 +20,7 @@ import (
 	"github.com/itbm/cloudfactory/agent/internal/webmail"
 )
 
-const webmailImage = "ghcr.io/itbm/webmail:0.2.0"
+const webmailImage = "ghcr.io/itbm-labs/webmail:0.2.0"
 
 func webmailDeps(t *testing.T) (*Deps, *fakeEdge) {
 	t.Helper()

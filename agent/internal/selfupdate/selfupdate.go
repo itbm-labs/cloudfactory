@@ -22,7 +22,7 @@ import (
 
 // Updater replaces the agent binary.
 type Updater struct {
-	// ReleaseURL is the base address, for example "https://github.com/itbm/cloudfactory/releases/download".
+	// ReleaseURL is the base address, for example "https://github.com/itbm-labs/cloudfactory/releases/download".
 	ReleaseURL string
 	// Binary is the path of the agent, for example "/usr/local/bin/cf-agent".
 	Binary string

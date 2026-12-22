@@ -49,6 +49,6 @@ RUN chmod 0644 /etc/ssh/sshd_config \
 EXPOSE 2200
 STOPSIGNAL SIGTERM
 CMD ["/usr/local/bin/cf-sftp-start"]
-LABEL org.opencontainers.image.source="https://github.com/itbm/cloudfactory" \
+LABEL org.opencontainers.image.source="https://github.com/itbm-labs/cloudfactory" \
       org.opencontainers.image.licenses="AGPL-3.0-only" \
       org.opencontainers.image.description="Cloudfactory SFTP service"

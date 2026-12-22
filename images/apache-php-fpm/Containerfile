@@ -84,6 +84,6 @@ ENV APACHE_RUN_DIR=/tmp/apache APACHE_PID_FILE=/tmp/apache/apache2.pid APACHE_LO
 
 EXPOSE 8080
 CMD ["/usr/local/bin/cloudfactory-start"]
-LABEL org.opencontainers.image.source="https://github.com/itbm/cloudfactory" \
+LABEL org.opencontainers.image.source="https://github.com/itbm-labs/cloudfactory" \
       org.opencontainers.image.licenses="AGPL-3.0-only" \
       org.opencontainers.image.description="Cloudfactory Apache and PHP-FPM runtime"

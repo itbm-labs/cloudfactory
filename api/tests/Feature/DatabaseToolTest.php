@@ -84,7 +84,7 @@ class DatabaseToolTest extends TestCase
         $this->assertSame(AgentAction::CreateWebsite, $start->action);
         $this->assertSame($this->panel->id, $start->server_id);
         $website = $start->payload['website'];
-        $this->assertSame('ghcr.io/itbm/adminer:0.3.0', $website['image']);
+        $this->assertSame('ghcr.io/itbm-labs/adminer:0.3.0', $website['image']);
         $this->assertSame('custom', $website['runtime']);
         $this->assertSame(8080, $website['containerPort']);
         $this->assertSame([['name' => 'adminer.panel.example.com', 'kind' => 'primary']], $website['domains']);
@@ -222,7 +222,7 @@ class DatabaseToolTest extends TestCase
         $this->panel->update(['agent_version' => '0.4.0']);
         $update = AgentJob::findOrFail($this->open()->assertStatus(202)->json('jobs.0.id'));
         $this->assertSame(AgentAction::SetRuntime, $update->action);
-        $this->assertSame('ghcr.io/itbm/adminer:0.4.0', $update->payload['website']['image']);
+        $this->assertSame('ghcr.io/itbm-labs/adminer:0.4.0', $update->payload['website']['image']);
     }
 
     public function test_the_panel_removes_a_temporary_user_when_it_expires(): void

@@ -15,7 +15,7 @@ import (
 	"github.com/itbm/cloudfactory/agent/internal/quadlet"
 )
 
-const scanImage = "ghcr.io/itbm/scan:0.2.0"
+const scanImage = "ghcr.io/itbm-labs/scan:0.2.0"
 
 // clamscanOutput is the output of clamscan 1.4.4 for a website with the EICAR test file.
 const clamscanOutput = `/scan/public/wp-content/uploads/eicar.php: Eicar-Test-Signature FOUND

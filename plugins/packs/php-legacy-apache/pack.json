@@ -13,16 +13,16 @@
   "images": [
     {
       "version": "8.3",
-      "ref": "ghcr.io/itbm/apache-php8.3:0.0.0",
+      "ref": "ghcr.io/itbm-labs/apache-php8.3:0.0.0",
       "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000083",
       "supportEndsAt": "2027-12-31"
     },
     {
       "version": "8.2",
-      "ref": "ghcr.io/itbm/apache-php8.2:0.0.0",
+      "ref": "ghcr.io/itbm-labs/apache-php8.2:0.0.0",
       "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000082",
       "supportEndsAt": "2026-12-31"
     }
   ],
-  "x-source": "https://github.com/itbm/cloudfactory/tree/main/images/apache-php-fpm"
+  "x-source": "https://github.com/itbm-labs/cloudfactory/tree/main/images/apache-php-fpm"
 }

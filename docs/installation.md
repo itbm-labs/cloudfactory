@@ -16,10 +16,10 @@ Each release has `install.sh`, `install.sh.sha256`, `install.sh.sig` and `cosign
 steps before you run the script:
 
 ```sh
-curl -fsSLO https://github.com/itbm/cloudfactory/releases/latest/download/install.sh
-curl -fsSLO https://github.com/itbm/cloudfactory/releases/latest/download/install.sh.sha256
-curl -fsSLO https://github.com/itbm/cloudfactory/releases/latest/download/install.sh.sig
-curl -fsSLO https://github.com/itbm/cloudfactory/releases/latest/download/cosign.pub
+curl -fsSLO https://github.com/itbm-labs/cloudfactory/releases/latest/download/install.sh
+curl -fsSLO https://github.com/itbm-labs/cloudfactory/releases/latest/download/install.sh.sha256
+curl -fsSLO https://github.com/itbm-labs/cloudfactory/releases/latest/download/install.sh.sig
+curl -fsSLO https://github.com/itbm-labs/cloudfactory/releases/latest/download/cosign.pub
 sha256sum -c install.sh.sha256
 cosign verify-blob --key cosign.pub --insecure-ignore-tlog=true --signature install.sh.sig install.sh
 ```
@@ -30,7 +30,7 @@ of the release comes from the same place as the script. To be sure, compare it w
 `cosign.pub` in the Git repository:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/itbm/cloudfactory/main/cosign.pub | cmp - cosign.pub
+curl -fsSL https://raw.githubusercontent.com/itbm-labs/cloudfactory/main/cosign.pub | cmp - cosign.pub
 ```
 
 If you do not have cosign, OpenSSL can do the same check:
@@ -43,7 +43,7 @@ openssl dgst -sha256 -verify cosign.pub -signature install.sh.sig.der install.sh
 GitHub has the address `releases/latest` only for a release that is not a pre-release. If `curl`
 gives `error: 404`, each release is a pre-release. Then put the version of the release in each
 address: replace `latest/download` with `download/v0.1.9`, for example
-`https://github.com/itbm/cloudfactory/releases/download/v0.1.9/install.sh`.
+`https://github.com/itbm-labs/cloudfactory/releases/download/v0.1.9/install.sh`.
 
 ## Install the panel
 

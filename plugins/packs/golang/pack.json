@@ -26,5 +26,5 @@
       "supportEndsAt": "2027-02-28"
     }
   ],
-  "x-source": "https://github.com/itbm/cloudfactory/tree/main/plugins/packs/golang"
+  "x-source": "https://github.com/itbm-labs/cloudfactory/tree/main/plugins/packs/golang"
 }

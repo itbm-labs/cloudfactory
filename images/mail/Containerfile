@@ -34,5 +34,5 @@ ADD --checksum=sha256:604cc4386b1574e95185d37cb9c194ac20d360cca3865960b6ed0edf70
     /usr/local/share/stalwart/spam-filter-rules.json.gz
 USER stalwart
 EXPOSE 2025 2465 2587 2993 8080
-LABEL org.opencontainers.image.source="https://github.com/itbm/cloudfactory" \
+LABEL org.opencontainers.image.source="https://github.com/itbm-labs/cloudfactory" \
       org.opencontainers.image.description="Cloudfactory mail server"

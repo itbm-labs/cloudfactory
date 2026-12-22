@@ -126,7 +126,7 @@ describe("a PHP pack", () => {
     expect(within(card).getByText("Signed by the Cloudfactory release key")).toBeTruthy();
     expect(card.textContent).toContain("cf-php/1: adds PHP 8.3 and 8.2");
     expect(within(card).queryByText("Commands")).toBeNull();
-    expect(within(card).getByText("ghcr.io/itbm/apache-php8.2:0.1.9")).toBeTruthy();
+    expect(within(card).getByText("ghcr.io/itbm-labs/apache-php8.2:0.1.9")).toBeTruthy();
   });
 
   it("shows what a PHP pack adds before the install", async () => {
@@ -135,7 +135,7 @@ describe("a PHP pack", () => {
       manifest: {
         contract: "cf-pack/1", kind: "runtime", slug: "php-legacy-frankenphp", name: "Older PHP for FrankenPHP", version: "0.2.0", publisher: "Cloudfactory", description: "",
         runtime: { contract: "cf-php/1", type: "", defaultCommand: "", defaultInstall: "", family: "frankenphp" },
-        images: ["8.3", "8.2"].map((v) => ({ version: v, ref: `ghcr.io/itbm/frankenphp-php${v}:0.2.0`, repository: `ghcr.io/itbm/frankenphp-php${v}`, tag: "0.2.0", digest: `sha256:${"b".repeat(64)}`, supportEndsAt: null })),
+        images: ["8.3", "8.2"].map((v) => ({ version: v, ref: `ghcr.io/itbm-labs/frankenphp-php${v}:0.2.0`, repository: `ghcr.io/itbm-labs/frankenphp-php${v}`, tag: "0.2.0", digest: `sha256:${"b".repeat(64)}`, supportEndsAt: null })),
       },
       signedBy: { name: "Cloudfactory release key", fingerprint: null, release: true }, installed: null, developerMode: false,
     }));

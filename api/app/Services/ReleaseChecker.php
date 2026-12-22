@@ -40,7 +40,7 @@ class ReleaseChecker
         return ltrim((string) config('cloudfactory.agent.latest_version'), 'v');
     }
 
-    /** The reference of the image of the check, for example "ghcr.io/itbm/panel-api". */
+    /** The reference of the image of the check, for example "ghcr.io/itbm-labs/panel-api". */
     public static function reference(): string
     {
         return rtrim((string) config('cloudfactory.registry'), '/').'/'.self::IMAGE;

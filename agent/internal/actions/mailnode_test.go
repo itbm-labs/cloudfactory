@@ -17,8 +17,8 @@ import (
 )
 
 const (
-	mailDBImage   = "ghcr.io/itbm/mail-db:0.2.0"
-	mailKeepImage = "ghcr.io/itbm/mail-keep:0.2.0"
+	mailDBImage   = "ghcr.io/itbm-labs/mail-db:0.2.0"
+	mailKeepImage = "ghcr.io/itbm-labs/mail-keep:0.2.0"
 	mailSecret    = "0123456789abcdef0123456789abcdef"
 	// mailPodmanPrefix is the start of each Podman command of the Unix user of the mail server.
 	mailPodmanPrefix = "runuser -u cf-mail -- env XDG_RUNTIME_DIR=/run/user/988 podman "

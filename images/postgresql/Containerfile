@@ -23,5 +23,5 @@ RUN apt-get update \
 # postgres of the base image. The Unix user of the database server on the host owns the data
 # files, and has this ID in the container. A base image with a different ID stops the build.
 RUN test "$(id -u postgres):$(id -g postgres)" = 999:999
-LABEL org.opencontainers.image.source="https://github.com/itbm/cloudfactory" \
+LABEL org.opencontainers.image.source="https://github.com/itbm-labs/cloudfactory" \
       org.opencontainers.image.description="Cloudfactory PostgreSQL service"

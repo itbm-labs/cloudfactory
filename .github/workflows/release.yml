@@ -130,7 +130,7 @@ jobs:
             case "$code" in
             200) echo "ghcr.io/$owner/$p is public." ;;
             404) echo "ghcr.io/$owner/$p does not exist yet. The push makes it." ;;
-            *) echo "::warning::The package ghcr.io/$owner/$p is not public (HTTP $code). Servers cannot pull a private image with no login. Before production, make it public at https://github.com/users/$owner/packages/container/$p/settings (Danger Zone, Change visibility). See docs/releasing.md." ;;
+            *) echo "::warning::The package ghcr.io/$owner/$p is not public (HTTP $code). Servers cannot pull a private image with no login. Before production, make it public at https://github.com/orgs/$owner/packages/container/$p/settings (Danger Zone, Change visibility). See docs/releasing.md." ;;
             esac
           done
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -496,7 +496,7 @@ jobs:
             if [ "$code" = 200 ]; then
               echo "ghcr.io/$owner/$image is public."
             else
-              echo "::error::The package ghcr.io/$owner/$image is not public (HTTP $code). Servers cannot pull it. Make it public at https://github.com/users/$owner/packages/container/$image/settings (Danger Zone, Change visibility), then run this job again. See docs/releasing.md."
+              echo "::error::The package ghcr.io/$owner/$image is not public (HTTP $code). Servers cannot pull it. Make it public at https://github.com/orgs/$owner/packages/container/$image/settings (Danger Zone, Change visibility), then run this job again. See docs/releasing.md."
               private=1
             fi
           done

@@ -27,7 +27,7 @@ const installerPolicy = `{
   "transports": {
     "docker": {
       "docker.io": [{ "type": "insecureAcceptAnything" }],
-      "ghcr.io/itbm": [{ "type": "sigstoreSigned", "keyPath": "/etc/cloudfactory/cosign.pub", "signedIdentity": { "type": "matchRepository" } }]
+      "ghcr.io/itbm-labs": [{ "type": "sigstoreSigned", "keyPath": "/etc/cloudfactory/cosign.pub", "signedIdentity": { "type": "matchRepository" } }]
     },
     "containers-storage": { "": [{ "type": "insecureAcceptAnything" }] }
   }
@@ -129,7 +129,7 @@ func TestSetPacksSavesThePacksAndThePolicy(t *testing.T) {
 	if len(policy.Default) != 1 || policy.Default[0]["type"] != "reject" {
 		t.Errorf("default = %v", policy.Default)
 	}
-	if r := policy.Transports.Docker["ghcr.io/itbm"]; len(r) != 1 || r[0]["keyPath"] != "/etc/cloudfactory/cosign.pub" {
+	if r := policy.Transports.Docker["ghcr.io/itbm-labs"]; len(r) != 1 || r[0]["keyPath"] != "/etc/cloudfactory/cosign.pub" {
 		t.Errorf("the rule of the release registry changed: %v", r)
 	}
 	if r := policy.Transports.Docker["docker.io"]; len(r) != 1 || r[0]["type"] != "insecureAcceptAnything" {
@@ -295,7 +295,7 @@ func TestAPHPPackAddsNoRuntime(t *testing.T) {
 	withPolicy(t, d)
 	before := len(quadlet.Runtimes())
 	// The image is not below the release registry here, so it gets a rule of its own.
-	raw := strings.ReplaceAll(string(phpPack(t)), "ghcr.io/itbm/", "registry.example.com/php/")
+	raw := strings.ReplaceAll(string(phpPack(t)), "ghcr.io/itbm-labs/", "registry.example.com/php/")
 	if err := run(t)(d.SetPacks(&agentv1.SetPacksRequest{JobId: jobID, Packs: []*agentv1.Pack{signedPack(t, []byte(raw))}})); err != nil {
 		t.Fatal(err)
 	}
@@ -321,14 +321,14 @@ func TestSetPacksKeepsThePHPPackOfAWebsite(t *testing.T) {
 	if err := run(t)(d.SetPacks(&agentv1.SetPacksRequest{JobId: jobID, Packs: []*agentv1.Pack{signedPack(t, phpPack(t))}})); err != nil {
 		t.Fatal(err)
 	}
-	w := website("ghcr.io/itbm/apache-php8.2:0.2.0@sha256:" + strings.Repeat("0", 62) + "82")
+	w := website("ghcr.io/itbm-labs/apache-php8.2:0.2.0@sha256:" + strings.Repeat("0", 62) + "82")
 	w.Runtime = "apache-php-fpm"
 	w.PhpVersion = "8.2"
 	if err := d.State.Put(&Site{ID: websiteID, UnixUser: "acme_x7k2", Port: 20000, Website: w}); err != nil {
 		t.Fatal(err)
 	}
 	err := run(t)(d.SetPacks(&agentv1.SetPacksRequest{JobId: jobID2}))
-	if err == nil || !strings.Contains(err.Error(), "uses the image ghcr.io/itbm/apache-php8.2 of the pack php-legacy-apache") {
+	if err == nil || !strings.Contains(err.Error(), "uses the image ghcr.io/itbm-labs/apache-php8.2 of the pack php-legacy-apache") {
 		t.Fatalf("err = %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(d.packsDir(), "php-legacy-apache", packs.ManifestFile)); err != nil {

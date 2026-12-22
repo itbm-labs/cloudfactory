@@ -7,7 +7,7 @@ import (
 
 func storageInstance() StorageInstance {
 	return StorageInstance{
-		ID: "01jbq3z5k8n6t4w2x9y7r5p3s1", Customer: "01jbq3z5k8n6t4w2x9y7r5p3c1", Image: "ghcr.io/itbm/seaweedfs:0.2.0",
+		ID: "01jbq3z5k8n6t4w2x9y7r5p3s1", Customer: "01jbq3z5k8n6t4w2x9y7r5p3c1", Image: "ghcr.io/itbm-labs/seaweedfs:0.2.0",
 		Gvisor:  Runtime{RunscPath: "/usr/local/bin/runsc", Platform: "systrap"},
 		DataDir: "/var/lib/cf-db/storage/01jbq3z5k8n6t4w2x9y7r5p3s1/disk/data", ConfigDir: "/var/lib/cf-db/storage/01jbq3z5k8n6t4w2x9y7r5p3s1/config",
 		Port: 18000, Limits: Limits{VCPUs: 1, MemoryBytes: 512 << 20}, DiskBytes: 10 << 30,

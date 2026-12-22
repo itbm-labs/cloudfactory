@@ -69,6 +69,6 @@ ENV SERVER_NAME=:8080 \
     WP_CLI_DISABLE_AUTO_CHECK_UPDATE=1
 
 EXPOSE 8080
-LABEL org.opencontainers.image.source="https://github.com/itbm/cloudfactory" \
+LABEL org.opencontainers.image.source="https://github.com/itbm-labs/cloudfactory" \
       org.opencontainers.image.licenses="AGPL-3.0-only" \
       org.opencontainers.image.description="Cloudfactory FrankenPHP runtime"

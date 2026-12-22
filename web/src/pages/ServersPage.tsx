@@ -60,7 +60,7 @@ export function ServersTable() {
 }
 
 /** R-14: the signed installation script from GitHub Releases, as in the README. */
-const INSTALL_URL = "https://github.com/itbm/cloudfactory/releases/latest/download/install.sh";
+const INSTALL_URL = "https://github.com/itbm-labs/cloudfactory/releases/latest/download/install.sh";
 
 /**
  * The command that adds a new server to the real panel. The panel gives the installation script

@@ -30,6 +30,6 @@ RUN apt-get update \
 EXPOSE 8053/udp 8053/tcp
 STOPSIGNAL SIGTERM
 CMD ["knotd", "-c", "/etc/knot/knot.conf"]
-LABEL org.opencontainers.image.source="https://github.com/itbm/cloudfactory" \
+LABEL org.opencontainers.image.source="https://github.com/itbm-labs/cloudfactory" \
       org.opencontainers.image.licenses="AGPL-3.0-only" \
       org.opencontainers.image.description="Cloudfactory DNS server"

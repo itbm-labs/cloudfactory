@@ -290,7 +290,7 @@ type Deps struct {
 	SavePanelCA func(fingerprint string) error
 	// EdgeImage is the image of the edge proxy of this agent version.
 	EdgeImage string
-	// Registry is the registry of the images of the release, for example "ghcr.io/itbm". The
+	// Registry is the registry of the images of the release, for example "ghcr.io/itbm-labs". The
 	// update of the panel pulls the panel images from it (panelupdate.go).
 	Registry string
 	// PanelEvent sends a "running" event of a job to the panel. The update of the panel uses

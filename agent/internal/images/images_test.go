@@ -302,7 +302,7 @@ func TestPruneListsAnImageInUseAgain(t *testing.T) {
 // version of the agent as its tag, and no digest. The shared store keeps it while the agent
 // tells Prune that the image is in use.
 func TestEnsureServiceSharesAnImageWithATag(t *testing.T) {
-	const service = "ghcr.io/itbm/cloudfactory/mariadb:0.1.9"
+	const service = "ghcr.io/itbm-labs/cloudfactory/mariadb:0.1.9"
 	s, f := store(t)
 	now := time.Date(2026, 11, 6, 12, 0, 0, 0, time.UTC)
 	s.Now = func() time.Time { return now }

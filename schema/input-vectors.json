@@ -1150,7 +1150,7 @@
     },
     "imageReference": {
       "valid": [
-        "ghcr.io/itbm/frankenphp-php8.4",
+        "ghcr.io/itbm-labs/frankenphp-php8.4",
         "registry.example.com/team/app",
         "registry.example.com:5000/app",
         "localhost:5000/app",
