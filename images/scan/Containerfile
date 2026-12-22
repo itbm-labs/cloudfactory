@@ -8,7 +8,7 @@
 #   (docs/architecture.md#virus-scan-of-incoming-mail).
 #   podman build -t scan images/scan
 # SPDX-License-Identifier: AGPL-3.0-only
-FROM docker.io/library/alpine:3.23
+FROM docker.io/library/alpine:3.25
 
 # clamav-scanner has clamscan, and clamav-daemon has clamd. The start script uses clamdscan
 # (clamav-clamdscan) to find out when clamd is ready. clamav-milter connects the mail server to
