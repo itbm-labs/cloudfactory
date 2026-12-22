@@ -1,4 +1,5 @@
 src/components/CommandPalette.tsx
 src/components/Layout.tsx
+src/components/LoadFailures.tsx
 src/components/UserMenu.tsx
 src/pages/LoginPage.tsx

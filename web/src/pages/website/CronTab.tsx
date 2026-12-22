@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useAction, useLoad, useStore } from "../../api/hooks";
 import { addCronJob, listCronJobs, removeCronJob, runCronJob, setCronJob } from "../../api/store";
 import type { CronJob, Website } from "../../api/types";
+import { NotLoaded } from "../../components/NotLoaded";
 import { Card, ConfirmButton, Field, FormError, Modal, Status, TableWrap, Toggle } from "../../components/ui";
 import { relativeTime } from "../../lib/format";
 import { jobActive } from "../../lib/labels";
@@ -68,7 +69,7 @@ export function CronTab({ website }: { website: Website }) {
                   </td>
                 </tr>
               ))}
-              {jobs.length === 0 && <tr><td colSpan={5} className="muted">{list.loading ? "Loading…" : "No cron jobs."}</td></tr>}
+              {jobs.length === 0 && <tr><td colSpan={5} className="muted">{list.loading ? "Loading…" : list.error ? <NotLoaded /> : "No cron jobs."}</td></tr>}
             </tbody>
           </table>
         </TableWrap>

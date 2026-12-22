@@ -12,6 +12,7 @@ import { HOME, NAVIGATION, ROLE_LABEL, TEAM_ROLE_LABEL, canOpen, pluginPagePath,
 import { BrandMark, useBrand } from "./Brand";
 import { CommandPalette } from "./CommandPalette";
 import { CopyStartedModal } from "./CopyStartedModal";
+import { LoadFailures } from "./LoadFailures";
 import { NAV_ICONS } from "./navIcons";
 import { SecurityNotices } from "./SecurityNotices";
 import { SupportSessionBanner } from "../features/SupportSession";
@@ -270,6 +271,7 @@ export function Layout() {
               <p><strong>{t("The panel could not load new data.")}</strong> <span lang={ENGLISH}>{state.session.loadError}</span> {t("The pages show the data of the last good load. The panel tries again each 15 seconds.")}</p>
             </div>
           )}
+          <LoadFailures />
           {state.session.user.role === "administrator" && <SecurityNotices />}
           <SupportSessionBanner />
           <Outlet />

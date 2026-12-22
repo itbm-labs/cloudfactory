@@ -4,6 +4,7 @@ import { useAction, useStore } from "../api/hooks";
 import { contextCustomers, inContext } from "../api/selectors";
 import { createDatabaseServer, deleteDatabaseServer, moveDatabaseServer, retryDatabaseServer, setDatabaseServer } from "../api/store";
 import type { Customer, DatabaseEngine, DatabaseEngineInfo, DatabaseLimits, DatabaseServer, Plan, State } from "../api/types";
+import { NoRows } from "../components/NotLoaded";
 import { Card, Field, FormError, JobError, Meter, Modal, RowMenu, Status, TableWrap } from "../components/ui";
 import { bytes, GB, longDate, MB } from "../lib/format";
 import { DATABASE_PORT, DATABASE_SERVER_STATUS, engineInfo, engineName, jobActive } from "../lib/labels";
@@ -132,7 +133,7 @@ export function DatabaseServersPanel() {
                 </tr>
               );
             })}
-            {servers.length === 0 && <tr><td colSpan={7} className="muted">No database servers. The panel makes the first database server of an engine when you make a database.</td></tr>}
+            {servers.length === 0 && <tr><td colSpan={7} className="muted"><NoRows part="databaseServers">No database servers. The panel makes the first database server of an engine when you make a database.</NoRows></td></tr>}
           </tbody>
         </table>
       </TableWrap>

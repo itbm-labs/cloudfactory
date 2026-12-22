@@ -39,7 +39,7 @@ export async function transferWebsite(websiteId: string, customerId: string, pla
     await refresh();
     return r.moved;
   } catch (e) {
-    if (e instanceof live.LiveError) throw new ApiError(e.message, e.fields);
+    if (e instanceof live.LiveError) throw new ApiError(e.message, e.fields, e.status);
     throw e;
   }
 }

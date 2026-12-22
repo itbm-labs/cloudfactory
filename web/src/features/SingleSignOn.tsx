@@ -6,6 +6,7 @@ import type { IdentityProvider, IdentityProviderInput, UserIdentity } from "../a
 import { addIdentityProvider, changeIdentityProvider, connectIdentity, disconnectIdentity, listIdentities, listIdentityProviders, removeIdentityProvider } from "../api/store";
 import type { Confirmation } from "../api/types";
 import { ConfirmIdentityFields, NO_CONFIRMATION } from "../components/ConfirmIdentity";
+import { NotLoaded } from "../components/NotLoaded";
 import { Card, Field, FormError, Modal, Status, TableWrap } from "../components/ui";
 import { longDate, relativeTime, shortDate } from "../lib/format";
 import { browser, fragmentValue, signOnError } from "../lib/sso";
@@ -177,7 +178,7 @@ export function IdentityProviders() {
                   </td>
                 </tr>
               ))}
-              {!list.loading && providers.length === 0 && <tr><td colSpan={5} className="muted">No providers.</td></tr>}
+              {!list.loading && providers.length === 0 && <tr><td colSpan={5} className="muted">{list.error ? <NotLoaded /> : "No providers."}</td></tr>}
             </tbody>
           </table>
         </TableWrap>

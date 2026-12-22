@@ -35,6 +35,8 @@ import type {
   DomainVerification,
   Job,
   Limits,
+  LoadFailure,
+  LoadPart,
   ManagedUser,
   Mesh,
   PanelCertificate,
@@ -570,6 +572,30 @@ async function allNamed<T extends object>(promises: T): Promise<{ [K in keyof T]
   return Object.fromEntries(Object.keys(promises).map((key, i) => [key, values[i]])) as { [K in keyof T]: Awaited<T[K]> };
 }
 
+/** The role or the token of the user does not have access: the panel shows no data and no error. */
+export const noAccess = (e: unknown) => e instanceof LiveError && e.status === 403;
+/** The item does not exist now, for example a website that a different user deleted. */
+export const notFound = (e: unknown) => e instanceof LiveError && e.status === 404;
+export const reason = (e: unknown) => (e instanceof Error && e.message ? e.message : "The panel API does not answer.");
+
+/**
+ * Makes the function for a request that can fail while the other data loads. When the user has
+ * no access, it gives "none". For each other error, it adds the failure to the list, and gives
+ * "before": the data of the load before it.
+ */
+function optionalOf(previous: State, failures: LoadFailure[]) {
+  // A user who must first set a password or TOTP is known, but the panel has no data yet.
+  const { user, mustChangePassword, totpSetupRequired } = previous.session;
+  const loaded = user.id !== "" && !mustChangePassword && !totpSetupRequired;
+  return <T>(part: LoadPart, p: Promise<T>, before: T, none: T = before, item?: { id: string; kept: boolean }): Promise<T> =>
+    p.catch((e: unknown) => {
+      if (noAccess(e) || (item && notFound(e))) return none;
+      const kept = item ? item.kept : loaded && !previous.loadFailures.some((f) => f.part === part && !f.kept);
+      failures.push({ part, ...(item ? { id: item.id } : {}), message: reason(e), kept });
+      return before;
+    });
+}
+
 /** Loads the full state for the signed-in user from the API. */
 export async function load(previous: State): Promise<State> {
   const me = await request<ApiMe>("GET", "/me");
@@ -585,7 +611,16 @@ export async function load(previous: State): Promise<State> {
     return { ...previous, brand: me.brand ?? previous.brand, interface: me.interface, session: { signedIn: true, totpSetupRequired: true, user, contextId: previous.session.contextId }, totpEnabled: false };
   }
   const admin = me.role === "administrator";
-  const optional = <T>(p: Promise<T>, fallback: T) => p.catch(() => fallback);
+  const failures: LoadFailure[] = [];
+  const optional = optionalOf(previous, failures);
+
+  // The chain stays from the page of the certificate, while the certificate is the same.
+  const withChain = (c: ApiCertificate): CustomerCertificate => {
+    const next = toCertificate(c);
+    const before = previous.certificates.find((x) => x.id === c.id && x.fingerprint === next.fingerprint);
+    return before?.certificatePem ? { ...next, certificatePem: before.certificatePem } : next;
+  };
+  const withRecords = (z: ApiDnsZone): DnsZone => ({ ...toDnsZone(z), records: previous.dnsZones.find((x) => x.id === z.id && x.serial === z.serial)?.records });
 
   // One request on each line, in alphabetical order of the name, so that two pull requests that
   // add requests do not conflict.
@@ -621,60 +656,61 @@ export async function load(previous: State): Promise<State> {
     users,
     websites,
   } = await allNamed({
-    account: admin ? Promise.resolve(null) : optional(request<ApiAccount>("GET", "/account"), null),
-    alerts: optional(request<{ data: UsageAlert[]; settings: UsageAlertSettings }>("GET", "/usage-alerts"), { data: [], settings: previous.alertSettings }),
-    audit: optional(request<{ data: ApiAudit[] }>("GET", "/audit?perPage=100").then((r) => r.data), []),
-    certificate: admin ? optional(request<ApiPanelCertificate>("GET", "/panel-certificate"), null) : Promise.resolve(null),
+    account: admin ? Promise.resolve(undefined) : optional("account", request<ApiAccount>("GET", "/account").then((a) => (a.customer ? toAccount(a) : undefined)), previous.account, undefined),
+    alerts: optional("usageAlerts", request<{ data: UsageAlert[]; settings: UsageAlertSettings }>("GET", "/usage-alerts"), { data: previous.usageAlerts, settings: previous.alertSettings }, { data: [], settings: previous.alertSettings }),
+    audit: optional("audit", request<{ data: ApiAudit[] }>("GET", "/audit?perPage=100").then((r) => r.data.map(toAudit)), previous.audit, []),
+    certificate: admin ? optional("panelCertificate", request<ApiPanelCertificate>("GET", "/panel-certificate").then(toPanelCertificate), previous.panelCertificate) : Promise.resolve(previous.panelCertificate),
     // The certificates of the customers. A token with no websites scope gives no list.
-    certificates: optional(request<{ data: ApiCertificate[] }>("GET", "/certificates").then((r) => r.data), []),
-    customers: optional(request<{ data: ApiCustomer[] }>("GET", "/customers").then((r) => r.data), []),
+    certificates: optional("certificates", request<{ data: ApiCertificate[] }>("GET", "/certificates").then((r) => r.data.map(withChain)), previous.certificates, []),
+    customers: optional("customers", request<{ data: ApiCustomer[] }>("GET", "/customers").then((r) => r.data.map(toCustomer)), previous.customers, []),
     // The database engines: the built-in engines and the engines of the database packs.
-    databaseEngines: optional(request<{ data: DatabaseEngineInfo[] }>("GET", "/database-engines").then((r) => r.data), previous.databaseEngines),
+    databaseEngines: optional("databaseEngines", request<{ data: DatabaseEngineInfo[] }>("GET", "/database-engines").then((r) => r.data), previous.databaseEngines),
     // The database servers of the customers that the user can see.
-    databaseServers: optional(request<{ data: ApiDatabaseServer[] }>("GET", "/database-servers").then((r) => r.data), []),
+    databaseServers: optional("databaseServers", request<{ data: ApiDatabaseServer[] }>("GET", "/database-servers").then((r) => r.data.map(toDatabaseServer)), previous.databaseServers, []),
     // The DNS zones, and the name servers that a customer gives to the registrar of a domain.
-    dns: optional(request<{ data: ApiDnsZone[]; nameServers?: string[]; templateRecords?: Record<string, number> }>("GET", "/dns-zones"), { data: [], nameServers: [], templateRecords: {} }),
+    dns: optional("dnsZones", request<{ data: ApiDnsZone[]; nameServers?: string[]; templateRecords?: Record<string, number> }>("GET", "/dns-zones").then((r) => ({ zones: r.data.map(withRecords), nameServers: r.nameServers ?? [], templateRecords: r.templateRecords ?? {} })),
+      { zones: previous.dnsZones, nameServers: previous.nameServers, templateRecords: previous.dnsTemplateRecords }, { zones: [], nameServers: [], templateRecords: {} }),
     // The accounts at external DNS providers, and the providers of the plugins.
-    dnsAccounts: optional(request<{ data: ApiDnsAccount[]; providers: DnsProvider[] }>("GET", "/dns-accounts"), { data: [], providers: [] }),
+    dnsAccounts: optional("dnsAccounts", request<{ data: ApiDnsAccount[]; providers: DnsProvider[] }>("GET", "/dns-accounts").then((r) => ({ accounts: r.data.map(toDnsAccount), providers: r.providers })), { accounts: previous.dnsAccounts, providers: previous.dnsProviders }, { accounts: [], providers: [] }),
     // The secondary DNS servers of the panel, which copy all zones.
-    dnsSecondaries: admin ? optional(request<ApiDnsSecondaries>("GET", "/dns-secondaries").then(toDnsSecondaries), undefined) : Promise.resolve(undefined),
+    dnsSecondaries: admin ? optional("dnsSecondaries", request<ApiDnsSecondaries>("GET", "/dns-secondaries").then(toDnsSecondaries), previous.dnsSecondaries, undefined) : Promise.resolve(undefined),
     // The account exports. A token with no exports scope gets none.
-    exports: optional(request<{ data: AccountExport[] }>("GET", "/exports").then((r) => r.data), []),
+    exports: optional("exports", request<{ data: AccountExport[] }>("GET", "/exports").then((r) => r.data), previous.exports, []),
     images: admin ? request<{ data: ApiImage[] }>("GET", "/images").then((r) => r.data) : Promise.resolve([] as ApiImage[]),
     jobs: request<{ data: ApiJob[] }>("GET", "/jobs?perPage=50").then((r) => r.data),
-    mailAliases: optional(request<{ data: MailAlias[] }>("GET", "/mail/aliases").then((r) => r.data), []),
-    mailClusters: admin ? optional(request<{ data: MailCluster[] }>("GET", "/mail-clusters").then((r) => r.data), []) : Promise.resolve([] as MailCluster[]),
+    mailAliases: optional("mailAliases", request<{ data: MailAlias[] }>("GET", "/mail/aliases").then((r) => r.data), previous.mailAliases, []),
+    mailClusters: admin ? optional("mailClusters", request<{ data: MailCluster[] }>("GET", "/mail-clusters").then((r) => r.data), previous.mailClusters, []) : Promise.resolve([] as MailCluster[]),
     // Email. A token with no mail scope gives no lists.
-    mailDomains: optional(request<{ data: ApiMailDomain[] }>("GET", "/mail/domains").then((r) => r.data), []),
-    mailboxes: optional(request<{ data: ApiMailbox[] }>("GET", "/mail/mailboxes").then((r) => r.data), []),
-    mesh: admin ? optional(request<Mesh>("GET", "/mesh"), undefined) : Promise.resolve(undefined),
-    networks: optional(request<{ data: ApiNetwork[] }>("GET", "/networks").then((r) => r.data.map(toNetwork)), []),
-    plans: optional(request<{ data: Plan[] }>("GET", "/plans").then((r) => r.data), []),
-    pluginActions: optional(request<{ data: PluginAction[] }>("GET", "/plugin-actions").then((r) => r.data), []),
+    mailDomains: optional("mailDomains", request<{ data: ApiMailDomain[] }>("GET", "/mail/domains").then((r) => r.data.map(toMailDomain)), previous.mailDomains, []),
+    mailboxes: optional("mailboxes", request<{ data: ApiMailbox[] }>("GET", "/mail/mailboxes").then((r) => r.data.map(toMailbox)), previous.mailboxes, []),
+    mesh: admin ? optional("mesh", request<Mesh>("GET", "/mesh"), previous.mesh, undefined) : Promise.resolve(undefined),
+    networks: optional("networks", request<{ data: ApiNetwork[] }>("GET", "/networks").then((r) => r.data.map(toNetwork)), previous.networks, []),
+    plans: optional("plans", request<{ data: Plan[] }>("GET", "/plans").then((r) => r.data), previous.plans, []),
+    pluginActions: optional("pluginActions", request<{ data: PluginAction[] }>("GET", "/plugin-actions").then((r) => r.data), previous.pluginActions, []),
     // The pages of the plugins for the menu.
-    pluginPages: optional(request<{ data: PluginPage[] }>("GET", "/plugin-pages").then((r) => r.data), []),
-    policy: optional(request<BackupPolicy>("GET", "/backup-policy"), previous.backupPolicy),
+    pluginPages: optional("pluginPages", request<{ data: PluginPage[] }>("GET", "/plugin-pages").then((r) => r.data), previous.pluginPages, []),
+    policy: optional("backupPolicy", request<BackupPolicy>("GET", "/backup-policy"), previous.backupPolicy),
     rollouts: admin ? request<{ data: ApiRollout[] }>("GET", "/rollouts").then((r) => r.data) : Promise.resolve([] as ApiRollout[]),
     servers: admin ? request<{ data: ApiServer[] }>("GET", "/servers").then((r) => r.data) : Promise.resolve([] as ApiServer[]),
-    setup: admin ? optional(request<SetupChecklist>("GET", "/setup"), undefined) : Promise.resolve(undefined),
-    tokens: optional(request<{ data: ApiToken_[] }>("GET", "/tokens").then((r) => r.data), []),
-    users: optional(request<{ data: ApiUser[] }>("GET", "/users").then((r) => r.data), []),
+    setup: admin ? optional("setup", request<SetupChecklist>("GET", "/setup"), previous.setup, undefined) : Promise.resolve(undefined),
+    tokens: optional("tokens", request<{ data: ApiToken_[] }>("GET", "/tokens").then((r) => r.data.map(toToken)), previous.tokens, []),
+    users: optional("users", request<{ data: ApiUser[] }>("GET", "/users").then((r) => r.data.map(toUser)), previous.users, []),
     websites: all<ApiWebsite>("/websites"),
   });
   // The list has no records. The panel reads the records of the zones that the user opened.
   const zoneDetails = new Map<string, DnsZone>();
-  await Promise.all(dns.data.filter((z) => shownZones.has(z.id)).map(async (z) => {
-    const detail = await optional(dnsZone(z.id), null);
+  await Promise.all(dns.zones.filter((z) => shownZones.has(z.id)).map(async (z) => {
+    const detail = await optional("dnsRecords", dnsZone(z.id), null, null, { id: z.id, kept: z.records !== undefined });
     if (detail) zoneDetails.set(z.id, detail);
   }));
   // A customer or a reseller cannot list all images. They get the images for a new website.
   const runtimes = admin ? images.map((i) => toImage(i, rollouts))
-    : (await optional(request<{ data: ApiRuntimeImage[] }>("GET", "/runtime-images").then((r) => r.data), [])).map(toRuntimeImage);
+    : await optional("runtimeImages", request<{ data: ApiRuntimeImage[] }>("GET", "/runtime-images").then((r) => r.data.map(toRuntimeImage)), previous.images, []);
 
   // Databases and snapshots belong to each website.
   const all_ = websites.length <= DETAIL_LIMIT;
   const detailed = websites.filter((w) => all_ || shown.has(w.id));
-  const perSite = await Promise.all(detailed.map((w) => websiteDetails(w)));
+  const perSite = await Promise.all(detailed.map((w) => websiteDetails(w, previous, failures)));
   // Keep the data of the other websites from the previous load.
   const fresh = new Set(all_ ? websites.map((w) => w.id) : [...shown]);
   const exists = new Set(websites.map((w) => w.id));
@@ -701,6 +737,7 @@ export async function load(previous: State): Promise<State> {
     contexts,
     websites: websites.map(toWebsite),
     jobs: mappedJobs,
+    loadFailures: failures,
     activity: done.map((j) => ({ id: `act_${j.id}`, text: j.title, ref: j.ref, at: j.finishedAt ?? j.createdAt })),
     notifications: failed.map((j) => {
       const known = previous.notifications.find((n) => n.id === `ntf_${j.id}`);
@@ -709,28 +746,23 @@ export async function load(previous: State): Promise<State> {
     servers: servers.map(toServer),
     images: runtimes,
     rollout: current ? toRollout(current, servers.length) : undefined,
-    databaseServers: databaseServers.map(toDatabaseServer),
+    databaseServers,
     databaseEngines,
-    dnsZones: dns.data.map((z) => zoneDetails.get(z.id) ?? { ...toDnsZone(z), records: previous.dnsZones.find((x) => x.id === z.id && x.serial === z.serial)?.records }),
-    nameServers: dns.nameServers ?? [],
-    dnsAccounts: dnsAccounts.data.map(toDnsAccount),
+    dnsZones: dns.zones.map((z) => zoneDetails.get(z.id) ?? z),
+    nameServers: dns.nameServers,
+    dnsAccounts: dnsAccounts.accounts,
     dnsProviders: dnsAccounts.providers,
     dnsSecondaries,
-    dnsTemplateRecords: dns.templateRecords ?? {},
-    // The chain stays from the page of the certificate, while the certificate is the same.
-    certificates: certificates.map((c) => {
-      const next = toCertificate(c);
-      const before = previous.certificates.find((x) => x.id === c.id && x.fingerprint === next.fingerprint);
-      return before?.certificatePem ? { ...next, certificatePem: before.certificatePem } : next;
-    }),
+    dnsTemplateRecords: dns.templateRecords,
+    certificates,
     mesh,
     networks,
     pluginPages,
     pluginActions,
     usageAlerts: alerts.data,
     alertSettings: alerts.settings,
-    mailDomains: mailDomains.map(toMailDomain),
-    mailboxes: mailboxes.map(toMailbox),
+    mailDomains,
+    mailboxes,
     mailAliases,
     mailClusters,
     databases: [...kept(previous.databases), ...perSite.flatMap((s) => s.databases)],
@@ -740,33 +772,35 @@ export async function load(previous: State): Promise<State> {
     backupPolicy: policy,
     exports,
     plans,
-    customers: customers.map(toCustomer),
-    users: users.map(toUser),
-    tokens: tokens.map(toToken),
+    customers,
+    users,
+    tokens,
     totpEnabled: me.totpEnabled,
     securityNotices: (me.securityNotices ?? []).map((n) => ({ ...n, at: n.at ?? "" })),
-    audit: audit.map(toAudit),
+    audit,
     panelDomain: location.host,
-    panelCertificate: certificate ? toPanelCertificate(certificate) : previous.panelCertificate,
+    panelCertificate: certificate,
     setup,
-    account: account?.customer ? toAccount(account) : undefined,
+    account,
   };
 }
 
-/** Reads the databases, database users and snapshots of one website. */
-async function websiteDetails(w: { id: string; serverId: string }) {
-  const optional = <T>(p: Promise<T>, fallback: T) => p.catch(() => fallback);
-  const [db, snaps] = await Promise.all([
-    optional(request<{ databases: { id: string; engine: Database["engine"]; name: string; sizeBytes: number; number?: number | null; keys?: number | null; databaseServerId?: string | null; host?: string; port?: number; extensions?: string[] }[]; users: { id: string; engine: Database["engine"]; name: string; grants: DatabaseGrant[]; access: DatabaseUser["access"]; databaseServerId?: string | null }[]; servers?: { id: string; remote?: boolean }[] }>("GET", `/websites/${w.id}/databases`), { databases: [], users: [] }),
-    optional(request<{ data: ApiSnapshot[] }>("GET", `/websites/${w.id}/snapshots`).then((r) => r.data), []),
+/** Reads the databases, database users and snapshots of one website. A failure keeps the data of the previous state. */
+async function websiteDetails(w: { id: string; serverId: string }, previous: State, failures: LoadFailure[]) {
+  const optional = optionalOf(previous, failures);
+  const of = <T extends { websiteId: string }>(rows: T[]) => rows.filter((r) => r.websiteId === w.id);
+  // The state has an entry in "remoteDatabaseServers" only after it had the databases of the website.
+  const item = (part: LoadPart) => ({ id: w.id, kept: previous.remoteDatabaseServers[w.id] !== undefined && !previous.loadFailures.some((f) => f.part === part && f.id === w.id && !f.kept) });
+  const [db, snapshots] = await Promise.all([
+    optional("databases", request<{ databases: { id: string; engine: Database["engine"]; name: string; sizeBytes: number; number?: number | null; keys?: number | null; databaseServerId?: string | null; host?: string; port?: number; extensions?: string[] }[]; users: { id: string; engine: Database["engine"]; name: string; grants: DatabaseGrant[]; access: DatabaseUser["access"]; databaseServerId?: string | null }[]; servers?: { id: string; remote?: boolean }[] }>("GET", `/websites/${w.id}/databases`).then((db) => ({
+      // The database servers on a different server that the website can use.
+      remote: (db.servers ?? []).filter((x) => x.remote).map((x) => x.id),
+      databases: db.databases.map((d): Database => ({ id: d.id, name: d.name, engine: d.engine, websiteId: w.id, sizeBytes: d.sizeBytes ?? 0, serverId: w.serverId, number: d.number ?? undefined, keys: d.keys ?? undefined, databaseServerId: d.databaseServerId ?? undefined, host: d.host, port: d.port, extensions: d.extensions ?? [] })),
+      users: db.users.map((u): DatabaseUser => ({ id: u.id, name: u.name, engine: u.engine, websiteId: w.id, databaseServerId: u.databaseServerId ?? undefined, grants: u.grants ?? [], access: u.access })),
+    })), { remote: previous.remoteDatabaseServers[w.id] ?? [], databases: of(previous.databases), users: of(previous.databaseUsers) }, { remote: [], databases: [], users: [] }, item("databases")),
+    optional("snapshots", request<{ data: ApiSnapshot[] }>("GET", `/websites/${w.id}/snapshots`).then((r) => r.data.map((s): Snapshot => ({ id: s.id, at: s.createdAt, kind: s.kind === "manual" ? "manual" : "nightly", sizeBytes: s.sizeBytes ?? 0, websiteId: w.id, databases: s.databases ?? [], part: s.part ?? "website", serverId: s.serverId }))), of(previous.snapshots), [], item("snapshots")),
   ]);
-  return {
-    // The database servers on a different server that the website can use.
-    remote: (db.servers ?? []).filter((x) => x.remote).map((x) => x.id),
-    databases: db.databases.map((d): Database => ({ id: d.id, name: d.name, engine: d.engine, websiteId: w.id, sizeBytes: d.sizeBytes ?? 0, serverId: w.serverId, number: d.number ?? undefined, keys: d.keys ?? undefined, databaseServerId: d.databaseServerId ?? undefined, host: d.host, port: d.port, extensions: d.extensions ?? [] })),
-    users: db.users.map((u): DatabaseUser => ({ id: u.id, name: u.name, engine: u.engine, websiteId: w.id, databaseServerId: u.databaseServerId ?? undefined, grants: u.grants ?? [], access: u.access })),
-    snapshots: snaps.map((s): Snapshot => ({ id: s.id, at: s.createdAt, kind: s.kind === "manual" ? "manual" : "nightly", sizeBytes: s.sizeBytes ?? 0, websiteId: w.id, databases: s.databases ?? [], part: s.part ?? "website", serverId: s.serverId })),
-  };
+  return { ...db, snapshots };
 }
 
 /**
@@ -778,9 +812,11 @@ export async function showWebsite(previous: State, websiteId: string): Promise<(
   const w = previous.websites.find((x) => x.id === websiteId);
   if (!w || previous.websites.length <= DETAIL_LIMIT || shown.has(websiteId)) return null;
   shown.add(websiteId);
-  const d = await websiteDetails(w);
+  const failures: LoadFailure[] = [];
+  const d = await websiteDetails(w, previous, failures);
   return (s) => ({
     ...s,
+    loadFailures: [...s.loadFailures.filter((f) => f.id !== websiteId), ...failures],
     databases: [...s.databases.filter((x) => x.websiteId !== websiteId), ...d.databases],
     databaseUsers: [...s.databaseUsers.filter((x) => x.websiteId !== websiteId), ...d.users],
     remoteDatabaseServers: { ...s.remoteDatabaseServers, [websiteId]: d.remote },

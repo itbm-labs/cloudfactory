@@ -141,7 +141,7 @@ async function call<T>(fn: () => Promise<T>): Promise<T> {
   try {
     return await fn();
   } catch (e) {
-    if (e instanceof live.LiveError) throw new ApiError(e.message, e.fields);
+    if (e instanceof live.LiveError) throw new ApiError(e.message, e.fields, e.status);
     throw e;
   }
 }
@@ -183,7 +183,7 @@ export async function readGitHubInstallations(): Promise<GitHubInstallations | n
     return await live.request<GitHubInstallations>("GET", "/github/installations");
   } catch (e) {
     if (e instanceof live.LiveError && e.status === 403) return null;
-    if (e instanceof live.LiveError) throw new ApiError(e.message, e.fields);
+    if (e instanceof live.LiveError) throw new ApiError(e.message, e.fields, e.status);
     throw e;
   }
 }

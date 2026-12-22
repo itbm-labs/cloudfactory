@@ -19,6 +19,7 @@ import {
 } from "../api/serverProviders";
 import { loopbackName, refresh, removeServer } from "../api/store";
 import type { Server, ServerRole } from "../api/types";
+import { LoadError } from "../components/NotLoaded";
 import { Card, Empty, Field, FormError, Modal, Status, TableWrap } from "../components/ui";
 import { relativeTime } from "../lib/format";
 import { roleList, SERVER_ROLE } from "../lib/labels";
@@ -186,6 +187,7 @@ export function CreateServerDialog({ onClose, onCreated }: { onClose: () => void
                   ))}
                 </fieldset>
                 {fieldError(errors, "roles") && <p className="text-danger small" role="alert">{fieldError(errors, "roles")}</p>}
+                <LoadError what="the server groups" error={groups.error} />
                 <Field label="Server group" hint="Optional. Refer to Server groups." error={errors?.serverGroupId}>
                   {(f) => (
                     <select {...f} className="select" value={groupId} onChange={(e) => setGroupId(e.target.value)}>

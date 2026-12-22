@@ -6,6 +6,7 @@ import { listUsageAlerts, setAlertSettings } from "../api/store";
 import type { UsageAlert } from "../api/types";
 import { Topbar } from "../components/Layout";
 import { ALERT_ADVICE, RESOURCE_LABEL } from "../components/UsageCharts";
+import { NotLoaded, notLoaded } from "../components/NotLoaded";
 import { Card, Empty, Field, FormError, PageHeader, TableWrap, Tabs } from "../components/ui";
 import { longDate, relativeTime } from "../lib/format";
 import { MAILBOX_CRITICAL_PERCENT, MAILBOX_WARNING_PERCENT, SENDING_WARNING_PERCENT } from "../lib/labels";
@@ -138,9 +139,9 @@ export function AlertsPage() {
             {tab === "resolved" && <div className="card-body"><FormError error={closed.error} /></div>}
             {shown.length ? <AlertTable alerts={shown} closed={tab === "resolved"} /> : (
               <div className="card-body">
-                <Empty title={tab === "open" ? "No open alerts" : closed.loading ? "Loading…" : "No closed alerts"}>
+                {tab === "open" && notLoaded(state, "usageAlerts") ? <NotLoaded /> : tab === "resolved" && closed.error ? <NotLoaded /> : <Empty title={tab === "open" ? "No open alerts" : closed.loading ? "Loading…" : "No closed alerts"}>
                   <p>{tab === "open" ? "Each website is well below its limits." : "The panel keeps closed alerts for 90 days."}</p>
-                </Empty>
+                </Empty>}
               </div>
             )}
           </Card>

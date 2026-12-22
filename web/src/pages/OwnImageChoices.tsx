@@ -1,5 +1,6 @@
 import { listContainerImages } from "../api/containerImages";
 import { useLoad } from "../api/hooks";
+import { LoadError } from "../components/NotLoaded";
 
 /**
  * The container images of the customer of a new website (docs/container-images.md), as more
@@ -8,7 +9,7 @@ import { useLoad } from "../api/hooks";
 export function OwnImageChoices({ customerId, imageId, onSelect }: { customerId: string; imageId: string; onSelect: (imageId: string) => void }) {
   const list = useLoad(listContainerImages, []);
   const own = (list.data?.images ?? []).filter((i) => i.customerId === customerId);
-  if (own.length === 0) return null;
+  if (own.length === 0) return <LoadError what="your container images" error={list.error} />;
   return (
     <fieldset className="radio-cards radio-cards-compact" style={{ marginTop: 12 }}>
       <legend>Own container images</legend>

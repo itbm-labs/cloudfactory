@@ -4,6 +4,7 @@ import { useAction, useStore } from "../api/hooks";
 import { backupsReady } from "../api/selectors";
 import { backupNow, partialDetails, restore, showWebsite, type RestoreScope, type SkippedDatabase } from "../api/store";
 import type { Snapshot } from "../api/types";
+import { LoadError, NoRows } from "../components/NotLoaded";
 import { Card, Field, FormError, JobRow, Modal, TableWrap } from "../components/ui";
 import { bytes, clockTime, longDate } from "../lib/format";
 import { DownloadDialog, DownloadState, useBackupDownloads } from "./BackupDownloads";
@@ -41,6 +42,7 @@ export function BackupsPanel({ websiteId }: { websiteId?: string }) {
           <div className="card-body"><ul className="job-list">{jobs.map((j) => <JobRow key={j.id} job={j} />)}</ul></div>
         </Card>
       )}
+      <LoadError what="the downloads of the backups" error={downloads?.error ?? null} />
       <Card
         title="Snapshots"
         actions={
@@ -78,7 +80,7 @@ export function BackupsPanel({ websiteId }: { websiteId?: string }) {
                   </td>
                 </tr>
               ))}
-              {snaps.length === 0 && <tr><td colSpan={6} className="muted">No snapshots.</td></tr>}
+              {snaps.length === 0 && <tr><td colSpan={6} className="muted"><NoRows part="snapshots" id={shownSite === "all" ? undefined : shownSite}>No snapshots.</NoRows></td></tr>}
             </tbody>
           </table>
         </TableWrap>

@@ -7,6 +7,7 @@ import { cancelDnssecRollover, checkDnsZone, createDnsZone, deleteDnsRecord, del
 import type { DnsTemplateResult } from "../api/dnsTemplates";
 import type { DnsRecord, DnsRecordType, DnssecParent, DnssecRolloverStep, DnsZone, State } from "../api/types";
 import { Topbar } from "../components/Layout";
+import { NoRows, notLoaded } from "../components/NotLoaded";
 import { Card, Empty, Field, FormError, JobError, Modal, PageHeader, RowMenu, Status, TableWrap, Toggle } from "../components/ui";
 import { relativeTime } from "../lib/format";
 import { DNS_DELEGATION, DNS_PRIORITY_TYPES, DNS_RECORD_TYPES, DNS_ZONE_STATUS, jobActive, ttlText } from "../lib/labels";
@@ -182,7 +183,7 @@ function ZoneList() {
                       </tr>
                     );
                   })}
-                  {zones.length === 0 && <tr><td colSpan={7} className="muted">No DNS zones.{canCreate && " Make a zone for a domain that you own."}</td></tr>}
+                  {zones.length === 0 && <tr><td colSpan={7} className="muted"><NoRows part="dnsZones">No DNS zones.{canCreate && " Make a zone for a domain that you own."}</NoRows></td></tr>}
                 </tbody>
               </table>
             </TableWrap>
@@ -422,7 +423,7 @@ function ZonePage({ id }: { id: string }) {
     return (
       <>
         <Topbar />
-        <main id="main" className="content"><Empty title="This DNS zone does not exist"><p><Link to="/dns">Go to all DNS zones</Link></p></Empty></main>
+        <main id="main" className="content"><Empty title={notLoaded(state, "dnsZones") ? "The panel could not load the DNS zones" : "This DNS zone does not exist"}><p><Link to="/dns">Go to all DNS zones</Link></p></Empty></main>
       </>
     );
   }
@@ -651,7 +652,7 @@ function ZonePage({ id }: { id: string }) {
                     </td>
                   </tr>
                 ))}
-                {zone.records === undefined && <tr><td colSpan={6} className="muted" role="status">Loading the records…</td></tr>}
+                {zone.records === undefined && <tr><td colSpan={6} className="muted" role="status"><NoRows part="dnsRecords" id={zone.id}>Loading the records…</NoRows></td></tr>}
                 {zone.records !== undefined && records.length === 0 && <tr><td colSpan={6} className="muted">No records.</td></tr>}
               </tbody>
             </table>

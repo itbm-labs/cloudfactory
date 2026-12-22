@@ -5,6 +5,7 @@ import {
   saveMailServer, saveTemplate, sendTestEmail, setPreferences,
 } from "../api/notifications";
 import type { DeliveryState, MailEncryption, MailServer, MailServerInput, NotificationDelivery, NotificationEvent, NotificationPreference, NotificationTemplate, TemplatePreview } from "../api/notifications";
+import { NotLoaded } from "../components/NotLoaded";
 import { Card, ConfirmButton, Empty, Field, FormError, Modal, Status, TableWrap, Toggle } from "../components/ui";
 import type { Tone } from "../api/types";
 import { longDate, relativeTime } from "../lib/format";
@@ -125,7 +126,7 @@ function SentNotifications({ canRetry, everyone }: { canRetry: boolean; everyone
                 </td>
               </tr>
             ))}
-            {!list.loading && rows.length === 0 && <tr><td colSpan={6} className="muted">No messages.</td></tr>}
+            {!list.loading && rows.length === 0 && <tr><td colSpan={6} className="muted">{list.error ? <NotLoaded /> : "No messages."}</td></tr>}
           </tbody>
         </table>
       </TableWrap>

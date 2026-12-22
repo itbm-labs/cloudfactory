@@ -98,7 +98,7 @@ export async function listApps(customerId?: string): Promise<AppCatalogue> {
     const r = await live.request<{ data: AppEntry[]; meta: { appsLimit: number | null; appsUsed: number | null } }>("GET", path);
     return { apps: r.data, limit: r.meta.appsLimit, used: r.meta.appsUsed };
   } catch (e) {
-    if (e instanceof live.LiveError) throw new ApiError(e.message, e.fields);
+    if (e instanceof live.LiveError) throw new ApiError(e.message, e.fields, e.status);
     throw e;
   }
 }

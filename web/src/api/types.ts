@@ -1450,6 +1450,48 @@ export interface Mesh {
   tunnels: MeshTunnel[];
 }
 
+/** A part of the state that the panel reads with its own request (load in live.ts). */
+export type LoadPart =
+  | "account"
+  | "audit"
+  | "backupPolicy"
+  | "certificates"
+  | "customers"
+  | "databaseEngines"
+  | "databaseServers"
+  | "databases"
+  | "dnsAccounts"
+  | "dnsRecords"
+  | "dnsSecondaries"
+  | "dnsZones"
+  | "exports"
+  | "mailAliases"
+  | "mailClusters"
+  | "mailDomains"
+  | "mailboxes"
+  | "mesh"
+  | "networks"
+  | "panelCertificate"
+  | "plans"
+  | "pluginActions"
+  | "pluginPages"
+  | "runtimeImages"
+  | "setup"
+  | "snapshots"
+  | "tokens"
+  | "usageAlerts"
+  | "users";
+
+/** A request of the last load that failed. The other parts of the state are up to date. */
+export interface LoadFailure {
+  part: LoadPart;
+  /** The website of the databases or the snapshots, or the DNS zone of the records. */
+  id?: string;
+  message: string;
+  /** True when the state keeps the data of an earlier load. False when the panel has no data. */
+  kept: boolean;
+}
+
 export interface State {
   // One field on each line, in alphabetical order, so that two pull requests that add fields do not conflict.
   /** The account of the user. An administrator has none. */
@@ -1486,6 +1528,8 @@ export interface State {
   /** The theme and the language that the user chose (api/interface.ts). */
   interface?: InterfacePreferences;
   jobs: Job[];
+  /** The requests of the last load that failed. */
+  loadFailures: LoadFailure[];
   mailAliases: MailAlias[];
   mailClusters: MailCluster[];
   mailDomains: MailDomain[];

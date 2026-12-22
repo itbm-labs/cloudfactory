@@ -19,6 +19,7 @@ import type { GitHubAppAnswer, GitHubAppKeys, GitHubInstallation, GitHubInstalla
 import { useAction, useLoad, useStore } from "../api/hooks";
 import { ApiError } from "../api/store";
 import { Topbar } from "../components/Layout";
+import { LoadError, NotLoaded } from "../components/NotLoaded";
 import { Card, ConfirmButton, Field, FormError, Modal, PageHeader, Status, TableWrap } from "../components/ui";
 import { HOME, canOpen } from "../lib/roles";
 import { CopyField } from "../pages/website/AccessTab";
@@ -368,7 +369,7 @@ function GitHubAppCard({ answer, saved, onChange }: { answer: GitHubAppAnswer; s
                   <td>{i.websites}</td>
                 </tr>
               ))}
-              {rows.length === 0 && <tr><td colSpan={4} className="muted">{accounts.data ? "No customer has connected a GitHub account." : "Loading…"}</td></tr>}
+              {rows.length === 0 && <tr><td colSpan={4} className="muted">{accounts.data ? "No customer has connected a GitHub account." : accounts.error ? <NotLoaded /> : "Loading…"}</td></tr>}
             </tbody>
           </table>
         </TableWrap>
@@ -586,6 +587,7 @@ function GitHubPicker({ accounts, choice, onChange, errors, customerId, returnTo
           )}
         </div>
       )}
+      <LoadError what="the branches of the repository" error={branches.error} />
       <datalist id={branchList}>
         {(branches.data?.data ?? []).map((b) => <option key={b.name} value={b.name} />)}
       </datalist>
@@ -606,6 +608,7 @@ export function GitHubAccountsCard({ customerId }: { customerId: string }) {
     await removeGitHubInstallation(id);
     list.reload();
   });
+  if (list.error) return <LoadError what="the GitHub accounts" error={list.error} />;
   if (!list.data?.app) return null;
   const accounts = list.data.data.filter((i) => i.customerId === customerId);
 

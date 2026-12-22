@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { useLoad } from "../api/hooks";
 import { duration, listAllUptimeChecks, listUptimeIncidents, type UptimeState } from "../api/uptime";
 import { Topbar } from "../components/Layout";
+import { NotLoaded } from "../components/NotLoaded";
 import { Card, Empty, FormError, PageHeader, Status, TableWrap, Tabs } from "../components/ui";
 import { clockTime, longDate } from "../lib/format";
 import { LastResult, UPTIME_STATE, UptimeCell, UptimeStateText } from "./website/UptimeTab";
@@ -78,7 +79,7 @@ export function UptimePage() {
                           <td className="nowrap"><UptimeCell check={c} /></td>
                         </tr>
                       ))}
-                      {shown.length === 0 && <tr><td colSpan={4} className="muted">{checks.loading ? "Loading…" : "No checks in this state."}</td></tr>}
+                      {shown.length === 0 && <tr><td colSpan={4} className="muted">{checks.loading ? "Loading…" : checks.error ? <NotLoaded /> : "No checks in this state."}</td></tr>}
                     </tbody>
                   </table>
                 </TableWrap>

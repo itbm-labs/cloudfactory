@@ -24,7 +24,7 @@ export async function listPlanFeatures(): Promise<PlanFeature[]> {
   try {
     return (await live.request<{ data: PlanFeature[] }>("GET", "/plan-features")).data;
   } catch (e) {
-    if (e instanceof live.LiveError) throw new ApiError(e.message, e.fields);
+    if (e instanceof live.LiveError) throw new ApiError(e.message, e.fields, e.status);
     throw e;
   }
 }

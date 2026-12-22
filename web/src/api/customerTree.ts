@@ -114,7 +114,7 @@ export async function setAllowedPlans(customerId: string, planIds: string[]): Pr
     await live.request("PATCH", `/customers/${encodeURIComponent(customerId)}`, { allowedPlanIds: planIds });
     await refresh();
   } catch (e) {
-    if (e instanceof live.LiveError) throw new ApiError(e.message, e.fields);
+    if (e instanceof live.LiveError) throw new ApiError(e.message, e.fields, e.status);
     throw e;
   }
 }

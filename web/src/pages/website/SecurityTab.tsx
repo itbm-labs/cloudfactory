@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useAction, useLoad, useStore } from "../../api/hooks";
 import { type ApiError, listFirewallEvents, readSecurity, setSecurity } from "../../api/store";
 import type { FirewallEvent, FirewallMode, Website, WebsiteSecurity, WebsiteSecurityChange } from "../../api/types";
+import { NotLoaded } from "../../components/NotLoaded";
 import { Card, ConfirmButton, Field, FormError, JobRow, Modal, Status, TableWrap } from "../../components/ui";
 import { relativeTime } from "../../lib/format";
 import { jobActive } from "../../lib/labels";
@@ -202,7 +203,7 @@ function FirewallEventsCard({ website, security, save }: { website: Website; sec
                 </td>
               </tr>
             ))}
-            {list.length === 0 && <tr><td colSpan={5} className="muted">{events.loading ? "Loading…" : "The firewall found no attacks."}</td></tr>}
+            {list.length === 0 && <tr><td colSpan={5} className="muted">{events.loading ? "Loading…" : events.error ? <NotLoaded /> : "The firewall found no attacks."}</td></tr>}
           </tbody>
         </table>
       </TableWrap>
