@@ -7,7 +7,7 @@ import { LiveLogBar, LiveSwitch } from "./LiveLogControls";
 import { entryKey, useLiveLogs } from "./useLiveLogs";
 
 /** The number of entries on each page. The web fixtures have the first page of each website. */
-export const LOG_PAGE = 50;
+const LOG_PAGE = 50;
 
 const RANGES = [
   { id: "all", label: "Any time", minutes: 0 },

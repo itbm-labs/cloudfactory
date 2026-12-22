@@ -258,9 +258,9 @@ type Deps struct {
 	// FirewallDir holds the nftables files of the agent, which FirewallFile includes. The
 	// default is "/etc/cloudfactory/firewall".
 	FirewallDir string
-	// AddressUnit is the systemd unit of the installer that adds the private addresses to
-	// "lo". The default is "/etc/systemd/system/cloudfactory-address.service".
-	AddressUnit string
+	// SystemdDir holds the units of the system manager that the agent writes, for example the
+	// mounts of the disk images. The default is "/etc/systemd/system".
+	SystemdDir string
 	// MeshDir holds the tunnel key and the mesh state of this server. Only root can read
 	// it. The default is "/etc/cloudfactory/mesh".
 	MeshDir string
@@ -270,9 +270,6 @@ type Deps struct {
 	// MeshWait is the maximum time that SetMesh waits for the answers of the peers. The
 	// default is 10 seconds.
 	MeshWait time.Duration
-	// HostSftpConfig is the SSH configuration of the host from release 0.1. The default is
-	// "/etc/ssh/sshd_config.d/50-cloudfactory-sftp.conf".
-	HostSftpConfig string
 
 	// PanelDownload writes the content of a GET route of the panel to a writer, for example
 	// the archive of an import (imports.go). Nil means that the agent cannot download from the
@@ -357,8 +354,8 @@ type Deps struct {
 	dbStart map[string]*sync.Mutex
 	// netMu protects netReady, and makes each change of the firewall one step.
 	netMu sync.Mutex
-	// netReady is true when this agent process made sure that "lo" has the database network,
-	// that the firewall has its rules, and that the user services have the time to stop.
+	// netReady is true when this agent process made sure that the firewall has the rules of the
+	// database servers.
 	netReady bool
 	// accessMu protects accessLoaded: the content of the database access file that the
 	// kernel has.

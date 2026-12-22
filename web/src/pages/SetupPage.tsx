@@ -2,7 +2,7 @@ import { Check, CircleDashed, Minus } from "lucide-react";
 import { Link } from "react-router-dom";
 import { useStore } from "../api/hooks";
 import type { SetupItem } from "../api/types";
-import { Topbar } from "../components/Layout";
+import { PLATFORM_PLACEHOLDER, Topbar } from "../components/Layout";
 import { Empty, Meter, PageHeader } from "../components/ui";
 
 const STATE: Record<SetupItem["state"], { label: string; badge: string }> = {
@@ -41,7 +41,7 @@ export function SetupPage() {
   const done = counted.filter((i) => i.state === "done").length;
   return (
     <>
-      <Topbar placeholder="Search servers, images, customers and jobs" />
+      <Topbar placeholder={PLATFORM_PLACEHOLDER} />
       <main id="main" className="content" style={{ maxWidth: 920 }}>
         <PageHeader title="Finish setup" description="The panel operates now. These items make it safe to use for customers. Each open item shows what can go wrong until you complete it." />
         {!setup ? (

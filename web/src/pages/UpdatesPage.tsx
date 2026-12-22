@@ -5,7 +5,7 @@ import { useAction, useLoad, useStore } from "../api/hooks";
 import { readImageScan, readImageScanSettings, scanImage, setImageScanSettings } from "../api/imageScans";
 import { checkImage, pauseRollout, rollBackAll, setImagePolicy, startRollout, track } from "../api/store";
 import type { Rollout, UpdatePolicy } from "../api/types";
-import { Topbar } from "../components/Layout";
+import { PLATFORM_PLACEHOLDER, Topbar } from "../components/Layout";
 import { Card, ConfirmButton, FormError, PageHeader, Status, TableWrap } from "../components/ui";
 import { AgentRolloutCard } from "../features/AgentRolloutCard";
 import { ImageScanCell } from "../features/ImageScans";
@@ -133,7 +133,7 @@ export function UpdatesPage() {
   const serverScope = scopes.includes("servers:read") || scopes.includes("servers:write");
   return (
     <>
-      <Topbar placeholder="Search servers, images, customers and jobs">
+      <Topbar placeholder={PLATFORM_PLACEHOLDER}>
         {active && <Link to="/updates" className="pill pill-warning"><Status tone="warning">1 rollout in progress</Status></Link>}
       </Topbar>
       <main id="main" className="content content-wide">

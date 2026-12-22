@@ -10,9 +10,9 @@ import (
 // user quotas.
 //
 // A website gets its limit when the agent makes it, and when its limits change. This function
-// is for the websites that were there before the quotas were on: the installation script
-// turns on the quotas of a server of an earlier release, and starts the agent again. Without
-// this function, such a website would have no limit until a change of its limits, and the
+// is for the websites that were there before the quotas were on: an administrator can turn on
+// the quotas later, with the installation script, which starts the agent again. Without this
+// function, such a website would have no limit until a change of its limits, and the
 // panel would show a limit that the server does not apply.
 func (d *Deps) ApplyDiskQuotas(ctx context.Context) error {
 	if d.QuotaMount == "" {

@@ -30,14 +30,9 @@ class Totp
         return str_pad((string) ($value % 1_000_000), 6, '0', STR_PAD_LEFT);
     }
 
-    /** Accepts the current code and the codes of one step before and after, for clock drift. */
-    public static function verify(string $secret, string $code, ?int $time = null): bool
-    {
-        return self::step($secret, $code, $time) !== null;
-    }
-
     /**
-     * Gives the time step of the code, or null when the code is not correct. A caller that
+     * Gives the time step of the code, or null when the code is not correct. It accepts the
+     * current code and the codes of one step before and after, for clock drift. A caller that
      * records the step can refuse the same code a second time (CF-12).
      */
     public static function step(string $secret, string $code, ?int $time = null): ?int

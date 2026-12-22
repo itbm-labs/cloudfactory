@@ -252,7 +252,7 @@ func (d *Deps) loadNetworkFirewall(ctx context.Context, rules mesh.Rules) error 
 		return nil
 	}
 	content := rules.Firewall(quadlet.Header)
-	managed, err := d.addMeshRules(ctx, map[string]string{networkFirewallFile: content})
+	managed, err := d.writeFirewallFile(networkFirewallFile, content)
 	if err != nil {
 		return err
 	}

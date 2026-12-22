@@ -41,7 +41,7 @@ type BrandChange = { [K in keyof BrandFields]?: BrandFields[K] | null };
  * The name, colour, logo, support email, default theme and default language of a brand, with a
  * preview in the two themes. "fallback" gives the values that the panel shows for an empty field.
  */
-export function BrandForm({ saved, fallback, onSave, description }: {
+function BrandForm({ saved, fallback, onSave, description }: {
   saved: BrandFields;
   fallback: { name: string; colour: string; supportEmail: string | null };
   onSave: (change: BrandChange) => Promise<{ ok: boolean }>;

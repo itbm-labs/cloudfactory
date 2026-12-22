@@ -3,7 +3,7 @@ import type { Mailbox } from "../api/types";
 import { Modal } from "../components/ui";
 
 /** The page of the filter rules in the webmail (Bulwark). */
-export const filterRulesUrl = (mailHost: string) => `https://${mailHost}/settings/filters`;
+const filterRulesUrl = (mailHost: string) => `https://${mailHost}/settings/filters`;
 
 /**
  * The filter rules of a mailbox. The user of the mailbox makes them in the webmail, because the

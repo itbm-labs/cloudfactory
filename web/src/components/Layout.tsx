@@ -30,9 +30,6 @@ const DEFAULT_PLACEHOLDER = "Search websites, domains and jobs";
 /** The placeholder that the pages of the administrator give to Topbar. */
 export const PLATFORM_PLACEHOLDER = "Search servers, images, customers and jobs";
 
-// The built-in logo is in Brand.tsx, with the brand of the reseller or the administrator.
-export { Logo } from "./Brand";
-
 function ContextSwitcher() {
   const state = useStore();
   const t = useT("Layout");

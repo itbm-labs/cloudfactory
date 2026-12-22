@@ -166,7 +166,7 @@ func settings(dir string, run *execx.Fake, edge *fakeEdge) *Deps {
 		// firewall file, the agent does not run nft.
 		FirewallFile: filepath.Join(dir, "cloudfactory.nft"),
 		FirewallDir:  filepath.Join(dir, "firewall"),
-		AddressUnit:  filepath.Join(dir, "cloudfactory-address.service"),
+		SystemdDir:   dir,
 		// A server with no loop devices: the disk of a database server is a directory, and
 		// the tests mount nothing.
 		LoopControl: filepath.Join(dir, "no-loop-control"),

@@ -18,8 +18,6 @@ use App\Models\NotificationDelivery;
 use App\Models\Plan;
 use App\Models\Server;
 use App\Models\UsageAlert;
-use App\Plans\Features\MailDomainSendsPerHour;
-use App\Plans\Features\MailSendsPerHour;
 use App\Plans\ResellerPlanFit;
 use App\Services\JobDispatcher;
 use App\Services\JobOutcome;
@@ -138,9 +136,6 @@ class MailLimitsTest extends TestCase
         $reseller = $this->customer($this->plan(['name' => 'Middle', 'features' => ['mail_sends_per_hour' => 0, 'mail_domain_sends_per_hour' => 300]]), ['role' => 'reseller', 'email' => 'middle@example.net', 'reseller_id' => $top->id]);
         $customer = $this->customer($this->plan(['name' => 'Small', 'features' => ['mail_sends_per_hour' => 80]]), ['reseller_id' => $reseller->id]);
         $alone = $this->customer($this->plan(['name' => 'Alone']), ['email' => 'alone@example.net']);
-        $this->assertSame([50, 300], [MailSendsPerHour::limitOf($customer), MailDomainSendsPerHour::limitOf($customer)]);
-        $this->assertSame([0, 0], [MailSendsPerHour::limitOf($alone), MailDomainSendsPerHour::limitOf($alone)]);
-        $this->assertSame(0, MailSendsPerHour::limitOf(null));
         $this->assertSame([
             $customer->id => ['mailbox' => 50, 'domain' => 300],
             $alone->id => ['mailbox' => 0, 'domain' => 0],

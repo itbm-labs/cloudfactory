@@ -35,7 +35,7 @@ type Credential = { name: string; label: string; secret?: boolean; optional?: bo
  * The types of backup storage, with the credentials of each one
  * (BackupController::CREDENTIAL_NAMES). The repository of restic is "type:location".
  */
-export const STORAGE: Record<StorageType, { label: string; location: string; placeholder: string; hint: string; credentials: Credential[] }> = {
+const STORAGE: Record<StorageType, { label: string; location: string; placeholder: string; hint: string; credentials: Credential[] }> = {
   s3: {
     label: "Amazon S3 or S3-compatible storage",
     location: "Endpoint, bucket and path",

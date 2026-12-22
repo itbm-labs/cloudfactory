@@ -70,7 +70,6 @@ const (
 	opSftpRemove = "sftp.remove"
 	opSftpSync   = "sftp.sync"
 	opSftpStart  = "sftp.start"
-	opSftpRetire = "sftp.retire"
 
 	opDnsStart  = "dns.start"
 	opDnsWrite  = "dns.write"
@@ -560,9 +559,8 @@ func (d *Deps) RootOps() map[string]gate.Handler {
 			}
 			return d.removeSftpKeys(ctx, in.User)
 		}),
-		opSftpSync:   none(func(context.Context, gate.None) error { return d.SyncSftpUsers() }),
-		opSftpStart:  none(func(ctx context.Context, _ gate.None) error { return d.startSftp(ctx) }),
-		opSftpRetire: none(func(ctx context.Context, _ gate.None) error { return d.retireHostSftp(ctx) }),
+		opSftpSync:  none(func(context.Context, gate.None) error { return d.SyncSftpUsers() }),
+		opSftpStart: none(func(ctx context.Context, _ gate.None) error { return d.startSftp(ctx) }),
 
 		// The DNS server. The helper checks each zone again, writes the zone files and the
 		// configuration itself, and runs the tools of Knot as the DNS user.
@@ -780,8 +778,7 @@ func (d *Deps) RootOps() map[string]gate.Handler {
 		// Root loads the packs too: it makes the units of the database servers of pack engines.
 		opPacksSet: none(func(ctx context.Context, in packsIn) error { return d.savePacks(ctx, in.Packs) }),
 
-		// The mark of a reboot job, and the state of the worker. The files stay where an
-		// earlier release has them, so that "cf-agent rollback" finds them.
+		// The mark of a reboot job, and the state of the worker.
 		opRebootMark: none(func(ctx context.Context, in jobIn) error {
 			if err := validate.ID(in.Job); err != nil {
 				return err

@@ -115,7 +115,7 @@ describe("a server from the panel API", () => {
   const api = (over: object) => toServer({
     id: "s1", name: "web-01", location: "", serverGroupId: null, acceptsWebsites: true, roles: ["web"], state: "healthy", agentVersion: "0.1.9", os: null, kernel: null, arch: null,
     podmanVersion: null, gvisorVersion: null, gvisorPlatform: "systrap", bareMetal: false, updatePolicy: "security", maintenanceWindow: "02:00-05:00",
-    pendingUpdates: [], lastUpdateAt: null, rebootRequired: false, services: [], usage: null, ...over,
+    pendingUpdates: [], lastUpdateAt: null, rebootRequired: false, services: [], usage: null, agentUpdateAvailable: false, sftpPort: 2200, ...over,
   });
 
   it("has no date of the last update before the first update", () => {
@@ -126,9 +126,6 @@ describe("a server from the panel API", () => {
   it("tells when the panel has a newer agent", () => {
     expect(api({ agentUpdateAvailable: false }).agentUpdateAvailable).toBe(false);
     expect(api({ state: "degraded", agentUpdateAvailable: true }).agentUpdateAvailable).toBe(true);
-    // A panel of an earlier release does not send the field.
-    expect(api({ state: "agent_update" }).agentUpdateAvailable).toBe(true);
-    expect(api({}).agentUpdateAvailable).toBe(false);
   });
 
   it("tells when the panel cannot connect to the agent", () => {

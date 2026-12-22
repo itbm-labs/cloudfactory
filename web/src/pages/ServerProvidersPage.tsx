@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useAction, useLoad } from "../api/hooks";
 import { addServerProviderAccount, changeServerProviderAccount, listServerProviderAccounts, removeServerProviderAccount, type ServerProvider, type ServerProviderAccount } from "../api/serverProviders";
-import { Topbar } from "../components/Layout";
+import { PLATFORM_PLACEHOLDER, Topbar } from "../components/Layout";
 import { Card, Empty, Field, FormError, Modal, PageHeader, RowMenu, Status, TableWrap } from "../components/ui";
 import { relativeTime } from "../lib/format";
 
@@ -29,7 +29,7 @@ export function ServerProvidersPage() {
   const definition = (a: ServerProviderAccount) => providers.find((p) => p.pluginId === a.pluginId && p.id === a.provider);
   return (
     <>
-      <Topbar placeholder="Search servers, images, customers and jobs" />
+      <Topbar placeholder={PLATFORM_PLACEHOLDER} />
       <main id="main" className="content content-wide">
         <PageHeader
           title="Server providers"

@@ -89,15 +89,4 @@ class PanelCertificate
             'reportedAt' => $saved['reportedAt'] ?? null,
         ];
     }
-
-    /**
-     * The fingerprint of the root certificate of the panel CA, for the join command of a new
-     * server. Null when the panel has a public certificate.
-     */
-    public static function joinPin(): ?string
-    {
-        $current = self::current();
-
-        return $current['method'] === self::INTERNAL ? $current['caSha256'] : null;
-    }
 }

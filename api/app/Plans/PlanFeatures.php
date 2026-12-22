@@ -172,14 +172,6 @@ final class PlanFeatures
         }
     }
 
-    /** Refuses a request when the switch of the plan is off. */
-    public static function require(?Plan $plan, string $key, string $message): void
-    {
-        if ($plan === null || ! $plan->allows($key)) {
-            throw ValidationException::withMessages(['plan' => $message]);
-        }
-    }
-
     /**
      * @param  list<PlanFeature>  $features
      * @return array<string, PlanFeature>

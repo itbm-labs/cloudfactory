@@ -1,7 +1,6 @@
 package mesh
 
 import (
-	"os"
 	"strings"
 	"testing"
 
@@ -205,89 +204,5 @@ func TestStateWithMembers(t *testing.T) {
 	}
 	if err := (State{Range: "8.8.8.0/24"}).Check(); err == nil {
 		t.Error("Check accepts a public range for a server with no tunnel")
-	}
-}
-
-func TestAddNetworkRules(t *testing.T) {
-	b, err := os.ReadFile("../actions/testdata/firewall-0.1.9.nft")
-	if err != nil {
-		t.Fatal(err)
-	}
-	// A server that has the rules of the mesh from before the networks.
-	withMesh, err := addMeshRules(string(b))
-	if err != nil {
-		t.Fatal(err)
-	}
-	next, err := AddRules(withMesh)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if direct, _ := AddRules(string(b)); direct != next {
-		t.Error("the two paths give different files")
-	}
-	inOrder(t, next, []string{"table inet cloudfactory {"}, networkTableRules)
-	inOrder(t, next, []string{"chain mesh_input {"}, networkMeshInputRules, []string{"drop", "}"})
-	inOrder(t, next, []string{"chain output {", "type filter hook output priority filter; policy accept;"}, networkOutputFirstRules, []string{"# FR-1703: only root (the agent) and the edge proxy can connect to the website and panel"})
-	inOrder(t, next, []string{"chain output {"}, networkOutputRules, outputRules[len(outputRules)-1:])
-	inOrder(t, next, []string{"chain prerouting {", "type nat hook prerouting priority dstnat;"}, networkPreroutingRules, []string{"tcp dport 80 redirect to :8080"})
-	inOrder(t, next, []string{"chain output_nat {", "type nat hook output priority -100;"}, networkOutputNATRules, []string{"fib daddr type local tcp dport 80 redirect to :8080"})
-	inOrder(t, next, []string{"chain postrouting_nat {", "type nat hook postrouting priority 100;"}, networkPostroutingRules)
-	inOrder(t, next, lines(withMesh))
-	if again, err := AddRules(next); err != nil || again != next {
-		t.Errorf("a second call changes the file: %v", err)
-	}
-	if _, err := addNetworkRules("table inet cloudfactory {\n  set mesh_port {\n  }\n}\n"); err == nil {
-		t.Error("addNetworkRules accepts a file with no chains")
-	}
-}
-
-// The installer of this release writes the same rules of the networks as AddRules.
-func TestTheInstallerHasTheNetworkRules(t *testing.T) {
-	b, err := os.ReadFile("../../../install/install.sh")
-	if err != nil {
-		t.Fatal(err)
-	}
-	// The installer has the address as a variable.
-	text := strings.ReplaceAll(string(b), "$DATABASE_CLIENT_ADDRESS", quadlet.DatabaseClientAddress)
-	// The rule of the DNS server follows the redirect of port 80 only on a DNS server.
-	text = strings.ReplaceAll(text, "$dns_redirect", "")
-	inOrder(t, text, []string{"table inet cloudfactory {"}, networkTableRules)
-	inOrder(t, text, []string{"chain mesh_input {"}, networkMeshInputRules, []string{"drop", "}"})
-	inOrder(t, text, []string{"chain output {", "type filter hook output priority filter; policy accept;"}, networkOutputFirstRules, []string{"# FR-1703: only root (the agent) and the edge proxy can connect to the website and panel"})
-	inOrder(t, text, []string{"chain output {"}, networkOutputRules, outputRules[len(outputRules)-1:])
-	inOrder(t, text, []string{"chain prerouting {", "type nat hook prerouting priority dstnat;"}, networkPreroutingRules, []string{"tcp dport 80 redirect to :8080"})
-	inOrder(t, text, []string{"chain output_nat {", "type nat hook output priority -100;"}, networkOutputNATRules, []string{"fib daddr type local tcp dport 80 redirect to :8080"})
-	inOrder(t, text, []string{"chain postrouting_nat {", "type nat hook postrouting priority 100;"}, networkPostroutingRules)
-}
-
-// A file with the rules of the networks gets the rules of the transfers, and the installer of
-// this release has the same rules.
-func TestTransferRules(t *testing.T) {
-	b, err := os.ReadFile("../../../install/install.sh")
-	if err != nil {
-		t.Fatal(err)
-	}
-	text := strings.ReplaceAll(string(b), "$DATABASE_CLIENT_ADDRESS", quadlet.DatabaseClientAddress)
-	text = strings.ReplaceAll(text, "$dns_redirect", "")
-	inOrder(t, text, []string{"table inet cloudfactory {"}, transferTableRules)
-	inOrder(t, text, []string{"chain mesh_input {"}, networkMeshInputRules, transferMeshInputRules, []string{"drop", "}"})
-
-	// The file of the release before the moves: the rules of the networks, with no transfers.
-	earlier := strings.Replace(text, strings.Join(add(nil, "  ", transferTableRules), "\n")+"\n", "", 1)
-	earlier = strings.Replace(earlier, strings.Join(add(nil, "    ", transferMeshInputRules), "\n")+"\n", "", 1)
-	if strings.Contains(earlier, SetTransfers) {
-		t.Fatal("the test did not remove the rules of the transfers")
-	}
-	next, err := AddRules(earlier)
-	if err != nil {
-		t.Fatal(err)
-	}
-	inOrder(t, next, []string{"table inet cloudfactory {"}, transferTableRules)
-	inOrder(t, next, []string{"chain mesh_input {"}, networkMeshInputRules, transferMeshInputRules, []string{"drop", "}"})
-	if again, err := AddRules(next); err != nil || again != next {
-		t.Errorf("a second call changes the file: %v", err)
-	}
-	if _, err := addTransferRules("table inet cloudfactory {\n}\n"); err == nil {
-		t.Error("addTransferRules accepts a file with no chain mesh_input")
 	}
 }

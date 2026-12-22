@@ -31,9 +31,6 @@ export interface SenderRulesInput {
   mailboxId: string | null;
 }
 
-/** A mail domain has at most this number of sender rules (MailSenderRule::MAX_PER_DOMAIN). */
-export const MAX_SENDER_RULES = 500;
-
 /** One request adds rules for at most this number of senders (MailSenderRule::MAX_PER_REQUEST). */
 export const MAX_SENDERS_PER_REQUEST = 100;
 

@@ -52,7 +52,7 @@ function SeverityBadge({ severity }: { severity: ImageScanSeverity }) {
 }
 
 /** The result of the last scan of a version, for a cell of a table. */
-export function ImageScanResult({ scan }: { scan: ImageScanSummary | null | undefined }) {
+function ImageScanResult({ scan }: { scan: ImageScanSummary | null | undefined }) {
   if (!scan) return <span className="muted">Not scanned</span>;
   const running = scan.state === "running";
   if (!scan.counts) {
@@ -113,7 +113,7 @@ const keep: Record<Filter, (f: ImageScanFinding) => boolean> = {
 };
 
 /** The result of a scan with its vulnerabilities, the most severe first. */
-export function ImageScanDialog({ title, load, onClose }: { title: string; load: () => Promise<ImageScan>; onClose: () => void }) {
+function ImageScanDialog({ title, load, onClose }: { title: string; load: () => Promise<ImageScan>; onClose: () => void }) {
   const scan = useLoad(load, []);
   const [filter, setFilter] = useState<Filter>("all");
   const s = scan.data;

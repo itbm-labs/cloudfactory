@@ -80,7 +80,7 @@ func TestOnlyThePanelCertificateIsAccepted(t *testing.T) {
 		DataDir: filepath.Join(dir, "data"), SecretsDir: filepath.Join(dir, "secrets"), DBHome: filepath.Join(dir, "cf-db"),
 		SftpKeysDir: filepath.Join(dir, "sftp"), SftpUsersDir: filepath.Join(dir, "sftp-users"), SystemUnitDir: filepath.Join(dir, "system-units"),
 		FirewallFile: filepath.Join(dir, "cloudfactory.nft"), FirewallDir: filepath.Join(dir, "firewall"),
-		AddressUnit: filepath.Join(dir, "cloudfactory-address.service"), LoopControl: filepath.Join(dir, "no-loop-control")}
+		SystemdDir: dir, LoopControl: filepath.Join(dir, "no-loop-control")}
 	svc := &Service{Deps: deps, Runner: runner, Status: status.Collector{Run: run}}
 
 	ln, err := tls.Listen("tcp", "127.0.0.1:0", TLSConfig(agentCert, panelFP))

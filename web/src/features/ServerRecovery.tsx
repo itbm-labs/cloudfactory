@@ -7,7 +7,7 @@ import { CopyField } from "../pages/website/AccessTab";
 import { clockTime, shortDate } from "../lib/format";
 
 /** The time between two reads of the recovery while it runs. */
-export const RECOVERY_POLL_MS = 5000;
+const RECOVERY_POLL_MS = 5000;
 
 const STEP: Record<RecoveryStep, string> = {
   databaseServers: "Making the database servers",

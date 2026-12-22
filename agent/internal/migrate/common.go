@@ -14,8 +14,8 @@ import (
 	"github.com/itbm/cloudfactory/agent/internal/validate"
 )
 
-// keyValues reads lines of "key=value". sep is the separator, for example "=" or ":".
-func keyValues(b []byte, sep string) map[string]string {
+// keyValues reads lines of "key=value".
+func keyValues(b []byte) map[string]string {
 	out := map[string]string{}
 	sc := bufio.NewScanner(bytes.NewReader(b))
 	sc.Buffer(make([]byte, 64<<10), 1<<20)
@@ -24,7 +24,7 @@ func keyValues(b []byte, sep string) map[string]string {
 		if line == "" || strings.HasPrefix(line, "#") {
 			continue
 		}
-		k, v, ok := strings.Cut(line, sep)
+		k, v, ok := strings.Cut(line, "=")
 		if !ok {
 			continue
 		}
@@ -178,8 +178,8 @@ func cronLine(line string) (schedule, command string, ok bool, reason string) {
 	return schedule, command, true, ""
 }
 
-// grant is a line of "GRANT ... ON ... TO ..." of a MySQL dump of grants.
-var grantLine = regexp.MustCompile("(?i)^GRANT\\s+(.+?)\\s+ON\\s+(\\S+)\\s+TO\\s+'([^']+)'@'([^']*)'")
+// grantLine is a line of "GRANT ... ON ... TO ..." of a MySQL dump of grants.
+var grantLine = regexp.MustCompile(`(?i)^GRANT\s+(.+?)\s+ON\s+(\S+)\s+TO\s+'([^']+)'@'([^']*)'`)
 
 // mysqlGrants reads the grants of the database users: the privileges of each user on each
 // database. The names of a database in a grant can have "\_" for "_".

@@ -159,6 +159,5 @@ class PanelCertificateTest extends TestCase
         PanelCertificate::record(['caCertificate' => 'not a certificate'] + $this->report()['panelCertificate']);
 
         $this->assertNull(PanelCertificate::current()['caCertificate']);
-        $this->assertNull(PanelCertificate::joinPin());
     }
 }

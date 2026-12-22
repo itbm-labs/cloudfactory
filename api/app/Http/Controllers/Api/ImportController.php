@@ -15,7 +15,6 @@ use App\Services\Imports\Description;
 use App\Services\Imports\PartUpload;
 use App\Services\Imports\Planner;
 use App\Services\Imports\Runner;
-use App\Services\JobDispatcher;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -35,7 +34,7 @@ use Illuminate\Validation\ValidationException;
  */
 class ImportController extends Controller
 {
-    public function __construct(private Runner $runner, private JobDispatcher $jobs) {}
+    public function __construct(private Runner $runner) {}
 
     public function index(Request $request): JsonResponse
     {

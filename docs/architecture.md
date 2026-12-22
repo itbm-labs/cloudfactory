@@ -868,9 +868,6 @@ the administrators. The image `sftp` has OpenSSH, `libnss-extrausers` and the re
   (`--userns=keep-id`). The umask is `0027`.
 - The agent starts the container when it starts, and checks that port 2200 answers on
   `169.254.77.1`. A new agent version brings a new image and restarts the container.
-- On a server from release 0.1, the agent then removes the SFTP configuration from the SSH
-  service of the host. Until this step is complete, the agent reports port 22 to the panel.
-  Refer to [installation.md](installation.md#servers-that-you-installed-with-release-01).
 
 ### The SSH shell
 
@@ -3087,35 +3084,9 @@ before that, it repairs its data at the next start, and the start is slower.
   all containers of the user with `SIGKILL`. systemd reads the drop-in files of a unit in the
   sequence of their names, and the last value applies. Thus the file of Cloudfactory has a
   name that comes after `timeout.conf`.
-- The installer writes the file. On a server of an earlier release, the agent writes it
-  when it adds the database network.
+- The installer writes the file.
 - The 120 seconds are also for the website containers and for the other containers of the
   server.
-
-### A server from release 0.1.9
-
-In release 0.1.9 and earlier, all websites of a server used one MariaDB container
-(`cf-mariadb`) and one PostgreSQL container (`cf-postgresql`) on the private service address
-`169.254.77.1`. The containers ran as the Unix user `cf-db`, and their data is in
-`/var/lib/cf-db/mariadb` and `/var/lib/cf-db/postgresql`.
-
-This release does not have these containers:
-
-- The panel sends the customer of a website with each website, and a database server with
-  each request for a database or a database user. The agent refuses a request for a database
-  that has no database server.
-- The agent does not start, stop or change the shared containers, and it has no action that
-  moves their databases.
-- The update of the panel removes the records of the databases and the database users that
-  have no database server.
-
-An administrator removes the shared containers and the user `cf-db` by hand. Refer to
-[installation.md](installation.md#a-server-from-release-019).
-
-An agent of this release adds the database network, the firewall rules and the stop time of
-the user services to a server that the installer of an earlier release prepared. If the
-firewall file does not have the rules of the installer, the job stops and tells you to run
-the installer again.
 
 ### Valkey
 
@@ -3569,9 +3540,7 @@ The agent does this with the networks:
 
 The container of a website and its build containers have the hosts file of the website as their
 `/etc/hosts`. The agent changes the file in place, so a container that operates gets a new name
-with no restart. A website from an earlier release has the three names of the engines in its
-unit. It gets the hosts file, and thus the network names, when the agent writes its unit again:
-at the next restart, deploy or change of the runtime.
+with no restart.
 
 ### The path of a connection
 

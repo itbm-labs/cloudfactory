@@ -64,7 +64,7 @@ func TestANewDatabaseServerGetsADisk(t *testing.T) {
 		t.Errorf("mount unit = %q, want %q", got, unit)
 	}
 	unit = mountUnit(dir)
-	content, err := os.ReadFile(filepath.Join(filepath.Dir(d.AddressUnit), unit))
+	content, err := os.ReadFile(filepath.Join(d.SystemdDir, unit))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -275,7 +275,7 @@ func TestADiskLimitThatFailsChangesNothing(t *testing.T) {
 	if !(stop >= 0 && stop < unmount) {
 		t.Errorf("stop %d, unmount %d in %q", stop, unmount, f.Calls)
 	}
-	if _, err := os.Stat(filepath.Join(filepath.Dir(d.AddressUnit), unit)); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(d.SystemdDir, unit)); !os.IsNotExist(err) {
 		t.Errorf("the mount unit stays: %v", err)
 	}
 	if _, err := os.Stat(d.dbDir(s)); !os.IsNotExist(err) {

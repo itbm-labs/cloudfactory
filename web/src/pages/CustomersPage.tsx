@@ -8,7 +8,7 @@ import { addCustomer, addUser, deleteUser, resetUserPassword, setCustomer, type 
 import type { Customer, ManagedUser, PluginAction } from "../api/types";
 import { PluginActionDialog, pluginRowActions, usePluginActions } from "../components/PluginActions";
 import { ConfirmIdentityFields, NO_CONFIRMATION } from "../components/ConfirmIdentity";
-import { Topbar } from "../components/Layout";
+import { PLATFORM_PLACEHOLDER, Topbar } from "../components/Layout";
 import { Card, Field, FormError, Modal, PageHeader, RowMenu, Status, TableWrap, Tabs, type RowAction } from "../components/ui";
 import { bytes, shortDate } from "../lib/format";
 import { ROLE_LABEL, TEAM_ROLE_LABEL } from "../lib/roles";
@@ -25,7 +25,7 @@ export function CustomersPage() {
   const tab = asked === "users" ? "users" : "customers";
   return (
     <>
-      <Topbar placeholder={admin ? "Search servers, images, customers and jobs" : undefined} />
+      <Topbar placeholder={admin ? PLATFORM_PLACEHOLDER : undefined} />
       <main id="main" className="content content-wide">
         <PageHeader
           title="Customers"

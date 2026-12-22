@@ -668,17 +668,6 @@ class GitHubApp
     }
 
     /**
-     * A token that can only write the deployments of the repository of a Git source. The panel
-     * keeps it encrypted in the cache, as the token of the commit statuses.
-     *
-     * @throws GitHubException
-     */
-    public function deploymentToken(GitSource $source): string
-    {
-        return $this->installationToken($this->installationOf($source), [(int) $source->github_repository_id], self::DEPLOYMENTS, true, $source->github_repository);
-    }
-
-    /**
      * Makes a GitHub deployment of a commit of the repository of a Git source, and gives its
      * ID. GitHub does not merge the default branch into the commit, and does not wait for the
      * commit statuses: the deploy of the panel already started.

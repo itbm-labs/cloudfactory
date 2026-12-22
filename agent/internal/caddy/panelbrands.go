@@ -100,7 +100,7 @@ func (c *Client) SetPanelBrands(ctx context.Context, domain string, brands []str
 		}
 		// Each policy has its own subjects, so the sequence of the policies is not important.
 		// A POST on a list adds the value at the end.
-		if err := c.expect(ctx, http.MethodPost, path, policy, http.StatusOK); err != nil {
+		if err := c.expect(ctx, http.MethodPost, path, policy); err != nil {
 			return err
 		}
 	}

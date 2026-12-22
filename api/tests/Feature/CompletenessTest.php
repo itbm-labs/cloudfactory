@@ -190,15 +190,15 @@ class CompletenessTest extends TestCase
         $server = $this->server(['agent_token_hash' => hash('sha256', 'cfa_secret'), 'certificate_fingerprint' => self::LOCAL_FINGERPRINT, 'local' => true]);
         $website = $this->website($this->customer(), $server, $this->image());
         $this->actingWith($this->user());
-        // An agent of release 0.1 uses the SSH service of the host.
-        $this->getJson("/api/v1/websites/{$website->id}")->assertJsonPath('data.sftp.port', 22);
-
-        $this->asLocalAgent('cfa_secret')->postJson('/api/agent/v1/report', ['agentVersion' => '0.2.0', 'sftpPort' => 2200])->assertOk();
+        // The default port, before the first report.
         $this->getJson("/api/v1/websites/{$website->id}")->assertJsonPath('data.sftp.port', 2200);
-        $this->getJson("/api/v1/servers/{$server->id}")->assertJsonPath('sftpPort', 2200);
+
+        $this->asLocalAgent('cfa_secret')->postJson('/api/agent/v1/report', ['agentVersion' => '0.2.0', 'sftpPort' => 2222])->assertOk();
+        $this->getJson("/api/v1/websites/{$website->id}")->assertJsonPath('data.sftp.port', 2222);
+        $this->getJson("/api/v1/servers/{$server->id}")->assertJsonPath('sftpPort', 2222);
         // A report with no port keeps the last port.
         $this->asLocalAgent('cfa_secret')->postJson('/api/agent/v1/report', ['agentVersion' => '0.2.0'])->assertOk();
-        $this->assertSame(2200, $server->fresh()->sftp_port);
+        $this->assertSame(2222, $server->fresh()->sftp_port);
         $this->asLocalAgent('cfa_secret')->postJson('/api/agent/v1/report', ['agentVersion' => '0.2.0', 'sftpPort' => 70000])->assertJsonValidationErrors('sftpPort');
     }
 

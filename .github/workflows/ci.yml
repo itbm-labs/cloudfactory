@@ -61,7 +61,8 @@ jobs:
           want agent 'agent/' 'schema/' 'api/app/Validation/InputRules\.php$' 'install/install\.sh$' 'plugins/packs/'
           want cli 'cli/'
           want audit 'agent/' 'cli/' 'api/composer\.' 'web/package'
-          want install 'install/' 'images/' 'plugins/packs/'
+          # install/test.sh compares the values of the installer with the values of the agent.
+          want install 'install/' 'images/' 'plugins/packs/' 'agent/(cmd/cf-agent|internal/(actions|host|hostupdate|images|quadlet))/'
 
   web:
     name: Web panel

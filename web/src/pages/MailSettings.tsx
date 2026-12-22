@@ -19,22 +19,22 @@ const score = (n: number) => String(+n.toFixed(1));
 const MAX_SENDS = 1000000;
 
 /** The spam filter and the outgoing mail of a mail server, as text. */
-export function spamText(s: MailSettings): string {
+function spamText(s: MailSettings): string {
   if (!s.spamFilter) return "Off. The mail server delivers all mail to the inbox.";
   return `On. Junk folder at score ${score(s.spamScore)}.${s.rejectScore === null ? "" : ` Refused at score ${score(s.rejectScore)}.`}`;
 }
 
-export function relayText(s: MailSettings): string {
+function relayText(s: MailSettings): string {
   if (!s.relay) return "Directly to the mail server of each recipient (port 25).";
   return `Through the relay ${s.relay.host}:${s.relay.port}${s.relay.username ? `, as ${s.relay.username}` : ", with no sign-in"}.`;
 }
 
-export function virusText(s: MailSettings): string {
+function virusText(s: MailSettings): string {
   if (!s.virusScan) return "Off. The mail server does not scan mail for malware.";
   return "On. The mail server refuses a message from the internet with malware.";
 }
 
-export function sendsText(s: MailSettings): string {
+function sendsText(s: MailSettings): string {
   if (s.sendsPerHour <= 0) return "No limit for the server. The plans of the customers give the limits of the mailboxes and the mail domains.";
   return `${count(s.sendsPerHour)} emails each hour from all the mailboxes of the server.`;
 }

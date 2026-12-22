@@ -39,9 +39,6 @@ import (
 // a user in a different chroot, and starts the SSH relay there (ssh.go). Each session of that
 // user, SFTP too, then runs in the container of the website.
 
-// hostSftpHeader is the first line of the SSH configuration that release 0.1 added to the host.
-const hostSftpHeader = "# Managed by the Cloudfactory installer."
-
 // sftpRuleMarker marks the firewall rule of the SFTP port in the file of the installer.
 const sftpRuleMarker = "# cloudfactory-sftp"
 
@@ -104,28 +101,11 @@ func (d *Deps) firewallFile() string {
 	return "/etc/nftables.d-cloudfactory.nft"
 }
 
-func (d *Deps) hostSftpConfig() string {
-	if d.HostSftpConfig != "" {
-		return d.HostSftpConfig
-	}
-	return "/etc/ssh/sshd_config.d/50-cloudfactory-sftp.conf"
-}
-
 func (d *Deps) sftpPort() int {
 	if d.SftpPort > 0 {
 		return d.SftpPort
 	}
 	return quadlet.DefaultSftpPort
-}
-
-// SftpPortInUse is the port that the website owners use now. It is 22 while the SSH service
-// of the host still has the SFTP configuration of release 0.1, because the move to the
-// container is not complete.
-func (d *Deps) SftpPortInUse() int {
-	if b, err := os.ReadFile(d.hostSftpConfig()); err == nil && strings.HasPrefix(string(b), hostSftpHeader) {
-		return 22
-	}
-	return d.sftpPort()
 }
 
 // SetSftp sets the SFTP access of a website: on or off, the SSH shell, and the SSH keys.
@@ -338,10 +318,8 @@ func firstKey(path string) (key, shell bool) {
 	return false, false
 }
 
-// EnsureSftp starts the SFTP container, opens its port in the firewall, and then removes the
-// SFTP configuration of release 0.1 from the SSH service of the host. Each step is idempotent,
-// so the agent does this at each start. If the container does not answer, the agent keeps the
-// configuration of release 0.1, so that SFTP continues to operate on port 22.
+// EnsureSftp starts the SFTP container, opens its port in the firewall, and checks that it
+// answers. Each step is idempotent, so the agent does this at each start.
 func (d *Deps) EnsureSftp(ctx context.Context) error {
 	if d.SftpImage == "" {
 		return errors.New("SFTP: no image")
@@ -358,9 +336,9 @@ func (d *Deps) EnsureSftp(ctx context.Context) error {
 		ready = d.sshBanner
 	}
 	if err := d.waitSftp(ctx, ready, port); err != nil {
-		return fmt.Errorf("SFTP: the container does not answer on port %d, so SFTP stays on the SSH service of the host: %w", port, err)
+		return fmt.Errorf("SFTP: the container does not answer on port %d: %w", port, err)
 	}
-	return d.retireHostSftp(ctx)
+	return nil
 }
 
 // startSftp makes the directories and the unit of the SFTP container, starts the container,
@@ -460,9 +438,8 @@ func (d *Deps) sshBanner(ctx context.Context, port int) error {
 	return nil
 }
 
-// openSftpPort opens the SFTP port in the firewall of the installer. A file from release 0.1
-// has no rule for it: the agent adds the rule after the rule of port 22. If the port changes,
-// the agent changes the rule. With no file, the administrator manages the firewall.
+// openSftpPort sets the SFTP port in the firewall of the installer. With no file, the
+// administrator manages the firewall.
 func (d *Deps) openSftpPort(ctx context.Context, port int) error {
 	d.firewallMu.Lock()
 	defer d.firewallMu.Unlock()
@@ -504,56 +481,18 @@ func (d *Deps) replaceFirewall(ctx context.Context, path, next string) error {
 	return err
 }
 
-// setSftpRule gives the firewall file with one accept rule for the SFTP port.
+// setSftpRule gives the firewall file with the SFTP port in the rule of the installer.
 func setSftpRule(content string, port int) (string, error) {
-	rule := fmt.Sprintf("tcp dport %d accept %s", port, sftpRuleMarker)
 	lines := strings.Split(content, "\n")
 	for i, l := range lines {
 		if strings.Contains(l, sftpRuleMarker) {
-			lines[i] = indent(l) + rule
+			lines[i] = fmt.Sprintf("%stcp dport %d accept %s", indent(l), port, sftpRuleMarker)
 			return strings.Join(lines, "\n"), nil
 		}
 	}
-	for i, l := range lines {
-		if strings.TrimSpace(l) == "tcp dport 22 accept" {
-			lines = slices.Insert(lines, i+1, indent(l)+rule)
-			return strings.Join(lines, "\n"), nil
-		}
-	}
-	return "", errors.New("the file has no rule for port 22, so the agent cannot add the SFTP port")
+	return "", errors.New("the file does not have the SFTP rule of the installer; run the installer again on this server")
 }
 
 func indent(line string) string {
 	return line[:len(line)-len(strings.TrimLeft(line, " \t"))]
-}
-
-// retireHostSftp removes the SFTP configuration of release 0.1 from the SSH service of the
-// host. The agent removes only the file of the installer. If an administrator changed the
-// file (the first line is different), the agent keeps it.
-func (d *Deps) retireHostSftp(ctx context.Context) error {
-	if d.Gate != nil {
-		return d.Gate.Call(ctx, opSftpRetire, nil, nil)
-	}
-	path := d.hostSftpConfig()
-	b, err := os.ReadFile(path)
-	if os.IsNotExist(err) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	if !strings.HasPrefix(string(b), hostSftpHeader) {
-		slog.Warn("SFTP: the SSH configuration of release 0.1 was changed; remove it yourself", "file", path)
-		return nil
-	}
-	if err := os.Remove(path); err != nil {
-		return err
-	}
-	// If ssh.service does not operate (for example ssh.socket on Ubuntu), it reads the new
-	// configuration when it starts. A reload does not stop the open SSH sessions.
-	if _, err := d.Run.Run(ctx, "systemctl", "try-reload-or-restart", "ssh.service"); err != nil {
-		return fmt.Errorf("SFTP: removed %s, but the SSH service did not reload: %w", path, err)
-	}
-	slog.Info("SFTP: moved from the SSH service of the host to the SFTP container", "port", d.sftpPort())
-	return nil
 }

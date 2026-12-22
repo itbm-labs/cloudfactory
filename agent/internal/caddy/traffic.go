@@ -23,25 +23,9 @@ func MetricsConfig() map[string]any {
 	return map[string]any{"per_host": true}
 }
 
-// EnsureMetrics turns on the metrics of each host. An edge proxy of an earlier release has no
-// metrics. Caddy loads the configuration again only when it changes.
-func (c *Client) EnsureMetrics(ctx context.Context) error {
-	status, body, err := c.do(ctx, http.MethodGet, "/config/apps/http/metrics", nil)
-	if err != nil {
-		return err
-	}
-	if status == http.StatusOK && strings.Contains(string(body), `"per_host":true`) {
-		return nil
-	}
-	return c.expect(ctx, http.MethodPost, "/config/apps/http/metrics", MetricsConfig(), http.StatusOK)
-}
-
 // Traffic gives the traffic of each host from the metrics of the edge proxy. The keys are the
 // host names in lower case.
 func (c *Client) Traffic(ctx context.Context) (map[string]Traffic, error) {
-	if err := c.EnsureMetrics(ctx); err != nil {
-		return nil, err
-	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.Admin+"/metrics", nil)
 	if err != nil {
 		return nil, err

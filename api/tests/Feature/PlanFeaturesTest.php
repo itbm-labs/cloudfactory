@@ -8,7 +8,6 @@ use App\Models\Plan;
 use App\Plans\PlanFeatures;
 use App\Plans\PlanLimit;
 use App\Plans\PlanSwitch;
-use Illuminate\Validation\ValidationException;
 use Tests\TestCase;
 
 /** The switches and the limits of a plan (app/Plans, docs/development.md#plan-features). */
@@ -127,22 +126,6 @@ class PlanFeaturesTest extends TestCase
         $this->actingWith($this->user(Role::Reseller, $this->customer($plan, ['role' => 'reseller'])));
 
         $this->patchJson("/api/v1/plans/{$plan->id}", $this->body($plan, ['example_switch' => true]))->assertForbidden();
-    }
-
-    public function test_require_refuses_a_customer_whose_plan_does_not_allow_the_feature(): void
-    {
-        $plan = $this->plan(['features' => ['example_switch' => false]]);
-
-        try {
-            PlanFeatures::require($plan, 'example_switch', 'The plan has no example switch.');
-            $this->fail('require() accepted a plan without the feature.');
-        } catch (ValidationException $e) {
-            $this->assertSame(['plan' => ['The plan has no example switch.']], $e->errors());
-        }
-        $plan->update(['features' => ['example_switch' => true]]);
-        PlanFeatures::require($plan, 'example_switch', 'The plan has no example switch.');
-        $this->expectException(ValidationException::class);
-        PlanFeatures::require(null, 'example_switch', 'The plan has no example switch.');
     }
 
     /**

@@ -771,7 +771,7 @@ one feature. In the list **Where**, put one path on each line.
 
   Where: `api/app/Services/RolloutEngine.php`
 
-- SFTP for each website in its own gVisor container on port 2200: SSH keys only (no passwords), locked in the directory of the website. The agent moves servers of release 0.1 from the SSH service of the host
+- SFTP for each website in its own gVisor container on port 2200: SSH keys only (no passwords), locked in the directory of the website
 
   Where: `images/sftp`, `agent/internal/actions/sftp.go`, `api/app/Http/Controllers/Api/SftpController.php`
 

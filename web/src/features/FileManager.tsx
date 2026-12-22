@@ -13,7 +13,7 @@ const join = (dir: string, name: string) => `${dir === "/" ? "" : dir}/${name}`;
 const parentOf = (path: string) => path.slice(0, path.lastIndexOf("/")) || "/";
 
 /** The archives that the server extracts (FileController::ARCHIVE). */
-export const isArchive = (name: string) => /\.(zip|tar|tar\.gz|tgz|tar\.bz2|tbz2)$/i.test(name);
+const isArchive = (name: string) => /\.(zip|tar|tar\.gz|tgz|tar\.bz2|tbz2)$/i.test(name);
 
 /** The formats of a new archive. */
 const FORMATS = [
@@ -50,7 +50,7 @@ function contents(s: NonNullable<Job["result"]>): string {
 }
 
 /** The permission bits as text, for example "rwxr-xr-x" for 0755. */
-export function symbolic(mode: number): string {
+function symbolic(mode: number): string {
   return [6, 3, 0].map((shift) => {
     const bits = (mode >> shift) & 7;
     return `${bits & 4 ? "r" : "-"}${bits & 2 ? "w" : "-"}${bits & 1 ? "x" : "-"}`;

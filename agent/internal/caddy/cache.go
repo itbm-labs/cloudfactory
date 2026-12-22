@@ -178,7 +178,7 @@ func (c *Client) ensureCache(ctx context.Context) error {
 	if status == http.StatusOK && sameJSON(body, b) {
 		return nil
 	}
-	return c.expect(ctx, http.MethodPost, "/config/apps/cache", want, http.StatusOK)
+	return c.expect(ctx, http.MethodPost, "/config/apps/cache", want)
 }
 
 // cacheHandler puts the page cache in front of the handler of a website. A request that can

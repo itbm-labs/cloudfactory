@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { useAction, useStore } from "../api/hooks";
 import { makeTunnel, removeTunnel, repairTunnel, rotateTunnelKey, setMesh, setTunnelAddress } from "../api/store";
 import type { Mesh, MeshServer, MeshTunnel, Tone } from "../api/types";
-import { Topbar } from "../components/Layout";
+import { PLATFORM_PLACEHOLDER, Topbar } from "../components/Layout";
 import { Card, Empty, Field, FormError, JobRow, Modal, PageHeader, RowMenu, Status, TableWrap } from "../components/ui";
 import { relativeTime } from "../lib/format";
 import { jobActive } from "../lib/labels";
@@ -18,7 +18,7 @@ const TUNNEL_STATE: Record<MeshTunnel["state"], { label: string; tone: Tone }> =
 };
 
 /** The names of the two servers of a tunnel, for example "web-1 and web-2". */
-export const tunnelName = (t: MeshTunnel) => t.sides.map((s) => s.server ?? "a removed server").join(" and ");
+const tunnelName = (t: MeshTunnel) => t.sides.map((s) => s.server ?? "a removed server").join(" and ");
 
 /** Why the mesh has the tunnel, as a sentence. */
 function tunnelUse(t: MeshTunnel): string {
@@ -158,7 +158,7 @@ export function NetworkPage() {
   if (!mesh) {
     return (
       <>
-        <Topbar placeholder="Search servers, images, customers and jobs" />
+        <Topbar placeholder={PLATFORM_PLACEHOLDER} />
         <main id="main" className="content content-wide">
           <PageHeader title="Network" />
           <Empty title="The panel did not give the network"><p>Load the page again. If the network does not show, update the panel.</p></Empty>
@@ -176,7 +176,7 @@ export function NetworkPage() {
 
   return (
     <>
-      <Topbar placeholder="Search servers, images, customers and jobs" />
+      <Topbar placeholder={PLATFORM_PLACEHOLDER} />
       <main id="main" className="content content-wide">
         <PageHeader
           title="Network"

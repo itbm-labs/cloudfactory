@@ -8,7 +8,7 @@ import type { Website } from "../api/types";
 import { Card, Empty, Field, FormError, Modal, RowMenu, Status, TableWrap, Toggle } from "../components/ui";
 import { count, relativeTime } from "../lib/format";
 
-export const KIND: Record<LogForwarderKind, { label: string; help: string; placeholder: string }> = {
+const KIND: Record<LogForwarderKind, { label: string; help: string; placeholder: string }> = {
   syslog: {
     label: "Syslog over TLS",
     help: "A syslog server that receives RFC 5424 messages over TLS (RFC 5425), for example Papertrail. Enter the host and the port. The agent uses no client certificate.",
@@ -26,7 +26,7 @@ export const KIND: Record<LogForwarderKind, { label: string; help: string; place
   },
 };
 
-export const SOURCE: Record<LogSource, string> = {
+const SOURCE: Record<LogSource, string> = {
   access: "Requests",
   output: "Output",
   error: "Errors",

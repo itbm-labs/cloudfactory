@@ -60,7 +60,7 @@ final class Webhook
         [$provider, $event] = self::provider($request);
         // A pull request event of GitHub, GitLab, Gitea, Forgejo, Gogs or Bitbucket.
         if (PullRequest::provider($request) !== null) {
-            return new WebhookEvent($provider, WebhookEvent::PULL_REQUEST, $event);
+            return new WebhookEvent(WebhookEvent::PULL_REQUEST);
         }
         $kind = match ($provider) {
             'github' => ['push' => WebhookEvent::PUSH, 'ping' => WebhookEvent::PING][$event] ?? WebhookEvent::OTHER,
@@ -73,12 +73,12 @@ final class Webhook
             default => WebhookEvent::PUSH,
         };
         if ($kind !== WebhookEvent::PUSH) {
-            return new WebhookEvent($provider, $kind, $event);
+            return new WebhookEvent($kind);
         }
         $payload = self::payload($request);
-        [$heads, $removed] = $provider === 'bitbucket' ? self::bitbucketChanges($payload) : self::refChange($payload);
+        $heads = $provider === 'bitbucket' ? self::bitbucketChanges($payload) : self::refChange($payload);
 
-        return new WebhookEvent($provider, $kind, $event, $heads, $removed);
+        return new WebhookEvent($kind, $heads);
     }
 
     /**
@@ -120,47 +120,43 @@ final class Webhook
      * and "after" is the new commit. A removed branch has "after" with only zeros.
      *
      * @param  array<string, mixed>  $payload
-     * @return array{array<string, string|null>, list<string>}
+     * @return array<string, string|null>
      */
     private static function refChange(array $payload): array
     {
         $ref = $payload['ref'] ?? null;
         if (! is_string($ref) || $ref === '') {
-            return [[], []];
+            return [];
         }
         if (str_starts_with($ref, 'refs/')) {
             if (! str_starts_with($ref, 'refs/heads/')) {
                 // For example a tag.
-                return [[], []];
+                return [];
             }
             $ref = substr($ref, strlen('refs/heads/'));
         }
         $after = $payload['after'] ?? $payload['checkout_sha'] ?? null;
         if (($payload['deleted'] ?? false) === true || (is_string($after) && preg_match('/^0+$/', $after))) {
-            return [[], [$ref]];
+            return [];
         }
 
-        return [[$ref => self::commit($after)], []];
+        return [$ref => self::commit($after)];
     }
 
     /**
-     * The branches of a push of Bitbucket Cloud ("push.changes" with "new" and "old") or of
+     * The branches of a push of Bitbucket Cloud ("push.changes" with "new") or of
      * Bitbucket Data Center ("changes" with "ref", "toHash" and "type").
      *
      * @param  array<string, mixed>  $payload
-     * @return array{array<string, string|null>, list<string>}
+     * @return array<string, string|null>
      */
     private static function bitbucketChanges(array $payload): array
     {
         $heads = [];
-        $removed = [];
         foreach ((array) ($payload['push']['changes'] ?? []) as $change) {
             $new = is_array($change) ? ($change['new'] ?? null) : null;
-            $old = is_array($change) ? ($change['old'] ?? null) : null;
             if (is_array($new) && ($new['type'] ?? '') === 'branch' && is_string($new['name'] ?? null)) {
                 $heads[$new['name']] = self::commit($new['target']['hash'] ?? null);
-            } elseif ($new === null && is_array($old) && ($old['type'] ?? '') === 'branch' && is_string($old['name'] ?? null)) {
-                $removed[] = $old['name'];
             }
         }
         foreach ((array) ($payload['changes'] ?? []) as $change) {
@@ -168,14 +164,12 @@ final class Webhook
             if (! is_array($ref) || ($ref['type'] ?? '') !== 'BRANCH' || ! is_string($ref['displayId'] ?? null)) {
                 continue;
             }
-            if (($change['type'] ?? '') === 'DELETE') {
-                $removed[] = $ref['displayId'];
-            } else {
+            if (($change['type'] ?? '') !== 'DELETE') {
                 $heads[$ref['displayId']] = self::commit($change['toHash'] ?? null);
             }
         }
 
-        return [$heads, $removed];
+        return $heads;
     }
 
     private static function commit(mixed $value): ?string

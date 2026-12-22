@@ -301,7 +301,3 @@ path: $DIR/cf-db/servers/01jbq3z5k8n6t4w2x9y7r5p3d1/mariadb.env
   
   [Install]
   WantedBy=default.target
---- $DIR/user@.service.d/zz-cloudfactory-stop.conf (-rw-r--r--)
-  # Managed by the Cloudfactory agent. The agent replaces changes to this file.
-  [Service]
-  TimeoutStopSec=120

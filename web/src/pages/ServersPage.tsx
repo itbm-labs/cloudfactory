@@ -7,7 +7,7 @@ import { listServerGroups } from "../api/serverGroups";
 import { useProviderServer } from "../api/serverProviders";
 import { checkConnection, installUpdates, loopbackName, newJoinToken, rebootServer, refresh, removeServer, setServer, setServerMail, updateAgent } from "../api/store";
 import type { HostUpdatePolicy, Server, ServerRole } from "../api/types";
-import { Topbar } from "../components/Layout";
+import { PLATFORM_PLACEHOLDER, Topbar } from "../components/Layout";
 import { CopyField } from "./website/AccessTab";
 import { MailClustersCard } from "./MailClusters";
 import { ServerMailLog } from "./MailLogs";
@@ -175,7 +175,7 @@ export function ServersPage() {
   const reboots = state.servers.filter((s) => s.rebootRequired).length;
   return (
     <>
-      <Topbar placeholder="Search servers, images, customers and jobs" />
+      <Topbar placeholder={PLATFORM_PLACEHOLDER} />
       <main id="main" className="content content-wide">
         <PageHeader
           title="Servers"
@@ -375,7 +375,7 @@ function ServerDetail({ id }: { id: string }) {
   const lost = server.state === "lost";
   return (
     <>
-      <Topbar placeholder="Search servers, images, customers and jobs" />
+      <Topbar placeholder={PLATFORM_PLACEHOLDER} />
       <main id="main" className="content content-wide">
         <ol className="breadcrumbs"><li><Link to="/servers">Servers</Link></li><li aria-current="page">{server.name}</li></ol>
         <div className="detail-header">

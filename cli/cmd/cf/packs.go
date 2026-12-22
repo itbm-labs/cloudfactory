@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"errors"
 	"flag"
 	"fmt"
 	"net/http"
@@ -250,29 +249,7 @@ func (a *app) packs(ctx context.Context, sub string, args []string) error {
 		// The panel has one list of trusted keys for the plugins and the packs.
 		return a.pluginKeys(ctx, args)
 	case "developer-mode":
-		if err := need(args, 1, "on or off"); err != nil {
-			return err
-		}
-		fs := flag.NewFlagSet("developer-mode", flag.ContinueOnError)
-		fs.SetOutput(a.err)
-		totp := fs.String("totp", "", "the code from your authenticator app")
-		if err := fs.Parse(args[1:]); err != nil {
-			return err
-		}
-		if args[0] != "on" && args[0] != "off" {
-			return errors.New("give on or off")
-		}
-		body := map[string]any{"developerMode": args[0] == "on"}
-		if args[0] == "on" {
-			if err := a.confirmPlugin(body, *totp); err != nil {
-				return err
-			}
-		}
-		if err := a.api.Do(ctx, http.MethodPut, "/pack-settings", nil, body, nil); err != nil {
-			return err
-		}
-		fmt.Fprintf(a.out, "The developer mode for packs is %s.\n", args[0])
-		return nil
+		return a.developerMode(ctx, args, "/pack-settings", "packs")
 	}
 
 	if err := need(args, 1, "a pack"); err != nil {

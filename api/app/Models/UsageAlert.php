@@ -62,17 +62,4 @@ class UsageAlert extends Model
     {
         return $this->resolved_at === null;
     }
-
-    /** The subject of the alert, or null when it was removed. */
-    public function subject(): ?Model
-    {
-        return match ($this->subject_type) {
-            self::WEBSITE => Website::find($this->subject_id),
-            self::SERVER => Server::find($this->subject_id),
-            self::DATABASE_SERVER => DatabaseServer::find($this->subject_id),
-            self::MAILBOX => Mailbox::find($this->subject_id),
-            self::MAIL_DOMAIN => MailDomain::find($this->subject_id),
-            default => null,
-        };
-    }
 }

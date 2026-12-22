@@ -62,7 +62,7 @@ func (c *Client) SetKeyFile(ctx context.Context, domain, localPart, privateKeys 
 		return nil
 	}
 	create := object{}
-	parent := ""
+	var parent string
 	if folder == nil {
 		create["folder"] = object{"@type": "Directory", "name": KeyFolder}
 		parent = "#folder"

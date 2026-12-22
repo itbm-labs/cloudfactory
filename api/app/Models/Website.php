@@ -209,11 +209,6 @@ class Website extends Model
         return $this->belongsTo(Image::class);
     }
 
-    public function previousImage(): BelongsTo
-    {
-        return $this->belongsTo(Image::class, 'previous_image_id');
-    }
-
     public function domains(): HasMany
     {
         return $this->hasMany(Domain::class);

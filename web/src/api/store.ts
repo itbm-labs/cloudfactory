@@ -310,12 +310,6 @@ export function start() {
   poll();
 }
 
-function site(websiteId: string): Website {
-  const w = state.websites.find((x) => x.id === websiteId);
-  if (!w) throw new ApiError("The website does not exist.");
-  return w;
-}
-
 // Session
 
 export function signIn(email: string, password: string, totp = "") {
@@ -1153,11 +1147,6 @@ export function setServerStorageKey(serverId: string, credentials: Record<string
 
 // Databases (FR-501, FR-502)
 
-/** CF-01: each database and database user name starts with the Unix user of the website. */
-export function databasePrefix(websiteId: string) {
-  return `${site(websiteId).unixUser}_`;
-}
-
 export type GrantInput = { databaseId: string; privileges: DatabasePrivileges };
 
 // Database servers
@@ -1524,7 +1513,7 @@ export interface AdminerForm {
 }
 
 /** The time between two checks of a sign-in, and the longest wait for a new Adminer container. */
-export const ADMINER_POLL_MS = 1500;
+const ADMINER_POLL_MS = 1500;
 const ADMINER_WAIT_MS = 4 * 60 * 1000;
 
 /**
@@ -1553,7 +1542,7 @@ export async function openInAdminer(databaseId: string, target: Window, privileg
  * Sends the sign-in form to Adminer in a window of the panel. The form is a POST request, so
  * the password is not in an address or in the history of the browser.
  */
-export function postAdminerForm(target: Window, url: string, form: AdminerForm) {
+function postAdminerForm(target: Window, url: string, form: AdminerForm) {
   const doc = target.document;
   const el = doc.createElement("form");
   el.method = "post";
@@ -1772,7 +1761,7 @@ function trackZone(zoneId: string, jobs: live.ApiJob[]) {
 }
 
 /** The time between two reads of a zone that waits for its external DNS provider. */
-export const PROVIDER_POLL_MS = 2000;
+const PROVIDER_POLL_MS = 2000;
 
 /**
  * A zone at an external DNS provider has no job of an agent. A queue worker of the panel sends
@@ -2496,14 +2485,6 @@ export function upgradePlugin(pluginId: string, manifest: string, signature: str
 export function setPluginEnabled(pluginId: string, enabled: boolean): Promise<Plugin> {
   return call(async () => {
     const r = await live.request<Plugin>("PATCH", `/plugins/${pluginId}`, { enabled });
-    await refresh();
-    return r;
-  });
-}
-
-export function setPluginAddress(pluginId: string, baseUrl: string, confirm: Confirmation): Promise<Plugin> {
-  return call(async () => {
-    const r = await live.request<Plugin>("PATCH", `/plugins/${pluginId}`, { baseUrl: baseUrl.trim(), ...confirmation(confirm) });
     await refresh();
     return r;
   });

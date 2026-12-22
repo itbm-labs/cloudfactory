@@ -141,7 +141,7 @@ func TestABandwidthBlockGivesTheBandwidthPage(t *testing.T) {
 		}
 	}
 	page, _ := json.Marshal(route["handle"].([]any)[1])
-	if want, _ := json.Marshal(pageResponse(503, BandwidthPage, nil)); string(page) != string(want) {
+	if want, _ := json.Marshal(pageResponse(BandwidthPage, nil)); string(page) != string(want) {
 		t.Errorf("handler = %s, want %s", page, want)
 	}
 	// The access log has the requests of the website.

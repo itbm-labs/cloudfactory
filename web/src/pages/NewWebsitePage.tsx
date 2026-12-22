@@ -65,7 +65,7 @@ const GROUP_TITLE: Partial<Record<RuntimeImage["family"], string>> = {
 const versionOf = (i: RuntimeImage) => (i.phpVersion ? `PHP ${i.phpVersion}` : i.version ?? i.name);
 
 /** Puts the images in groups, so that the page shows one option for each runtime and then its versions. */
-export function runtimeGroups(images: RuntimeImage[]): RuntimeGroup[] {
+function runtimeGroups(images: RuntimeImage[]): RuntimeGroup[] {
   const groups: RuntimeGroup[] = [];
   for (const i of images) {
     const key = i.custom || !(GROUP_TITLE[i.family] || i.pack) ? i.id : i.family;
@@ -88,7 +88,7 @@ const runtimeTitle = (i: RuntimeImage) => i.name.replace(/\s+v?\d[\w.-]*$/, "") 
  * True for an image that runs the start command of the website: Node.js, Python, or a runtime
  * from a pack. An image of a PHP pack is a PHP image: it serves the PHP files of the website.
  */
-export const isAppImage = (i: RuntimeImage | undefined) => !!i && !i.custom && (i.family === "node" || i.family === "python" || (!!i.pack && !PHP_FAMILIES.includes(i.family)));
+const isAppImage = (i: RuntimeImage | undefined) => !!i && !i.custom && (i.family === "node" || i.family === "python" || (!!i.pack && !PHP_FAMILIES.includes(i.family)));
 
 /** The image of a family with the newest PHP version that still has support, or the first image. */
 export function defaultImage(images: RuntimeImage[], family: RuntimeImage["family"]): string {

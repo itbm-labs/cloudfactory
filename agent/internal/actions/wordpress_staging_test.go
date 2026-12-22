@@ -74,7 +74,7 @@ func TestSetWPConfigDatabase(t *testing.T) {
 
 func TestStagingCopyConnectsWordPressToItsDatabaseCopy(t *testing.T) {
 	d, f, _ := deps(t)
-	if _, err := d.useDatabases(customerKey, "01JBQ3Z5K8N6T4W2X9Y7R5P3M9"); err != nil {
+	if err := d.useDatabases(customerKey, "01JBQ3Z5K8N6T4W2X9Y7R5P3M9"); err != nil {
 		t.Fatal(err)
 	}
 	w := website("ghcr.io/cloudfactory/frankenphp-php8.4:8.4.0-1")
@@ -101,7 +101,7 @@ func TestStagingCopyConnectsWordPressToItsDatabaseCopy(t *testing.T) {
 	// With no wp-config.php, the job stops before the container of the copy starts: the copy
 	// would not use its database copy.
 	d, f, _ = deps(t)
-	if _, err := d.useDatabases(customerKey, "01JBQ3Z5K8N6T4W2X9Y7R5P3M9"); err != nil {
+	if err := d.useDatabases(customerKey, "01JBQ3Z5K8N6T4W2X9Y7R5P3M9"); err != nil {
 		t.Fatal(err)
 	}
 	f.Rules = append([]execx.Rule{{Prefix: asCopy + "sh -c for f do", Err: errors.New("exit status 3")}}, f.Rules...)

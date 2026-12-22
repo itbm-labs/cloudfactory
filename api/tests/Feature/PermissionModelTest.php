@@ -102,7 +102,6 @@ class PermissionModelTest extends TestCase
         $this->assertSame([TeamRole::Manager, TeamRole::Support, TeamRole::Operator, TeamRole::Viewer], TeamRole::for(Role::Administrator));
         $this->assertSame([TeamRole::Manager, TeamRole::Support, TeamRole::Viewer], TeamRole::for(Role::Reseller));
         $this->assertSame([TeamRole::Manager, TeamRole::Collaborator, TeamRole::Viewer], TeamRole::for(Role::Owner));
-        $this->assertFalse(TeamRole::Operator->allowedFor(Role::Owner));
 
         // Support staff help the customers, but do not change the panel, the staff or the plugins.
         $support = TeamRole::Support->scopes(Role::Administrator);

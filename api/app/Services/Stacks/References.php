@@ -12,8 +12,6 @@ use LogicException;
  */
 final class References
 {
-    public const PATTERN = '/\$\{([a-z](?:[a-z0-9-]{0,38}[a-z0-9])?)\.(host|port)\}/';
-
     /** A reference at the position of the scan. */
     private const AT = '/\G\$\{([a-z](?:[a-z0-9-]{0,38}[a-z0-9])?)\.(host|port)\}/';
 

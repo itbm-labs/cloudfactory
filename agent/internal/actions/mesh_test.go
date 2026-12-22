@@ -34,18 +34,12 @@ func meshRequest(version int64) *agentv1.SetMeshRequest {
 	}}
 }
 
-// meshServer gives a worker on a server with the firewall file of the installer of an
-// earlier release, with no WireGuard interface, and with one peer that answers.
+// meshServer gives a worker on a server with the firewall file of the installer, with no
+// WireGuard interface, and with one peer that answers.
 func meshServer(t *testing.T) (*Deps, *execx.Fake) {
 	t.Helper()
 	d, f, _ := deps(t)
-	b, err := os.ReadFile("testdata/firewall-0.1.9.nft")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(d.FirewallFile, b, 0o644); err != nil {
-		t.Fatal(err)
-	}
+	newFirewall(t, d)
 	link := false
 	f.Rules = append(f.Rules,
 		execx.Rule{Prefix: "ip link show dev cf-mesh", Do: func() error {
@@ -91,8 +85,7 @@ func TestSetMesh(t *testing.T) {
 	conf := filepath.Join(root.MeshDir, "cf-mesh.conf")
 	// The firewall opens the tunnel port before the interface starts.
 	sequence := []string{
-		"nft -c -f " + root.FirewallFile + ".new",
-		"nft -f " + root.FirewallFile,
+		"nft -f " + filepath.Join(root.FirewallDir, "mesh.nft"),
 		"ip link add dev cf-mesh type wireguard",
 		"wg syncconf cf-mesh " + conf,
 		"ip address replace 10.207.0.1/32 dev cf-mesh",
@@ -104,15 +97,6 @@ func TestSetMesh(t *testing.T) {
 		i := callIndex(f.Calls, command)
 		if i < 0 {
 			t.Fatalf("no command %q in:\n%s", command, strings.Join(f.Calls, "\n"))
-		}
-		// The rules of the database servers also load the firewall file, before.
-		if command == "nft -f "+root.FirewallFile {
-			for j := len(f.Calls) - 1; j >= 0; j-- {
-				if f.Calls[j] == command {
-					i = j
-					break
-				}
-			}
 		}
 		if i < last {
 			t.Errorf("the command %q is too early:\n%s", command, strings.Join(f.Calls, "\n"))
@@ -143,10 +127,6 @@ func TestSetMesh(t *testing.T) {
 		if !strings.Contains(string(b), text) {
 			t.Errorf("no %q in the configuration:\n%s", text, b)
 		}
-	}
-	rules, _ := os.ReadFile(root.FirewallFile)
-	if !strings.Contains(string(rules), `iifname "cf-mesh" jump mesh_input`) || !strings.Contains(string(rules), "set database_access {") {
-		t.Errorf("the firewall file has no rules of the mesh:\n%s", rules)
 	}
 	elements, _ := os.ReadFile(filepath.Join(root.FirewallDir, "mesh.nft"))
 	for _, text := range []string{"mesh_port { 51820 }", "mesh_range { 10.207.0.0/16 }", "mesh_endpoints4 { 203.0.113.2 }", "mesh_endpoints6 { 2001:db8::3 }"} {
@@ -330,22 +310,18 @@ func TestRestoreMeshAfterARestart(t *testing.T) {
 			t.Errorf("no command %q:\n%s", command, strings.Join(f.Calls, "\n"))
 		}
 	}
-	if f.Called("apt-get") {
-		t.Error("the start of the helper installs a package")
-	}
 	if err := d.RestoreMesh(context.Background()); err == nil {
 		t.Error("the worker can call RestoreMesh")
 	}
 }
 
-func TestSetMeshInstallsTheToolsOfAnEarlierRelease(t *testing.T) {
+// The installer installs the WireGuard tools. With no tools, the agent changes nothing on the
+// interface.
+func TestSetMeshNeedsTheWireGuardTools(t *testing.T) {
 	d, f := meshServer(t)
 	f.Rules = append(f.Rules, execx.Rule{Prefix: "wg --version", Err: errors.New("executable file not found")})
-	if err := run(t)(d.SetMesh(meshRequest(1))); err != nil {
-		t.Fatal(err)
-	}
-	if !f.Called("apt-get install -y -q --no-install-recommends wireguard-tools") {
-		t.Errorf("no installation:\n%s", strings.Join(f.Calls, "\n"))
+	if err := run(t)(d.SetMesh(meshRequest(1))); err == nil || !strings.Contains(err.Error(), "run the installer again") || f.Called("ip link add") {
+		t.Errorf("err = %v, calls:\n%s", err, strings.Join(f.Calls, "\n"))
 	}
 }
 

@@ -479,7 +479,7 @@ export interface Server {
   lastUpdateAt: string;
   rebootRequired: boolean;
   /** The panel has a newer agent for this server. */
-  agentUpdateAvailable?: boolean;
+  agentUpdateAvailable: boolean;
   /** The mail server of this server. Undefined when email is off. */
   mail?: ServerMail;
   /** S3-compatible storage on this server (docs/storage.md). Undefined until an administrator sets it up. */
@@ -492,10 +492,8 @@ export interface Server {
   panel?: boolean;
   /** The database engines that the agent of the server can operate. An agent of an earlier release has no Valkey. */
   databaseEngines?: DatabaseEngine[];
-  /** True when the agent of the server can operate the database servers of customers. */
-  databaseInstances?: boolean;
   services: ServerService[];
-  /** The port of the SFTP container of the websites (spec section 10). 22 for an agent of release 0.1. */
+  /** The port of the SFTP container of the websites (spec section 10). */
   sftpPort: number;
   /** The host name of the server as a name server, for example ns1.example.com. */
   dnsName?: string;

@@ -110,7 +110,7 @@ func TestConfigureWordPressWritesTheSignInLink(t *testing.T) {
 		t.Errorf("call %q, plugin %q", call, in)
 	}
 	write := callIndex(f.Calls, asSite+"sh -c m=\"$1\"")
-	call, in = called(f, wpInput+"option update cloudfactory_sign_in --format=json --autoload=no --skip-plugins --skip-themes")
+	_, in = called(f, wpInput+"option update cloudfactory_sign_in --format=json --autoload=no --skip-plugins --skip-themes")
 	option := callIndex(f.Calls, wpInput+"option update cloudfactory_sign_in")
 	if write < 0 || option < write {
 		t.Errorf("write %d, option %d", write, option)

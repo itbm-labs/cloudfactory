@@ -313,7 +313,7 @@ export async function turnOnStorage(server: Server, hostname: string) {
 }
 
 /** Sets up storage on a server with the storage role: the host name of its S3 endpoint. */
-export const setServerStorage = (serverId: string, hostname: string) =>
+const setServerStorage = (serverId: string, hostname: string) =>
   call(() => live.request<{ job: live.ApiJob }>("PUT", `/servers/${encodeURIComponent(serverId)}/storage`, { hostname: hostname.trim().toLowerCase() }))
     .then((r) => track(r.job))
     .then(() => refresh());

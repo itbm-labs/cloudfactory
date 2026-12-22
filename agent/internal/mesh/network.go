@@ -122,14 +122,14 @@ func checkMemberPort(port int) error {
 	return nil
 }
 
-// privateAddress checks an address of a mesh range that the caller does not know: a private
+// checkPrivateAddress checks an address of a mesh range that the caller does not know: a private
 // IPv4 address.
-func privateAddress(text string) (netip.Addr, error) {
+func checkPrivateAddress(text string) error {
 	a, err := netip.ParseAddr(text)
 	if err != nil || !a.Is4() || a.String() != text || !a.IsPrivate() {
-		return netip.Addr{}, fmt.Errorf("%q is not a private IPv4 address", text)
+		return fmt.Errorf("%q is not a private IPv4 address", text)
 	}
-	return a, nil
+	return nil
 }
 
 // Check checks each value of the networks. The worker of the agent keeps only networks that
@@ -143,7 +143,7 @@ func (n Network) Check() error {
 		if err := validate.ID(m.ID); err != nil {
 			return fmt.Errorf("the ID of a member: %w", err)
 		}
-		if _, err := privateAddress(m.Address); err != nil {
+		if err := checkPrivateAddress(m.Address); err != nil {
 			return fmt.Errorf("the member %s: %w", m.ID, err)
 		}
 		if err := checkMemberPort(m.Port); err != nil {
@@ -157,7 +157,7 @@ func (n Network) Check() error {
 			return fmt.Errorf("the member %s has too many servers", m.ID)
 		}
 		for _, s := range m.Servers {
-			if _, err := privateAddress(s); err != nil {
+			if err := checkPrivateAddress(s); err != nil {
 				return fmt.Errorf("a server of the member %s: %w", m.ID, err)
 			}
 		}
@@ -183,7 +183,7 @@ func (n Network) Check() error {
 				return fmt.Errorf("the website %s has the name %s two times", w.ID, name.Name)
 			}
 			names[name.Name] = true
-			if _, err := privateAddress(name.Address); err != nil {
+			if err := checkPrivateAddress(name.Address); err != nil {
 				return fmt.Errorf("the name %s: %w", name.Name, err)
 			}
 			if err := checkMemberPort(name.Port); err != nil {

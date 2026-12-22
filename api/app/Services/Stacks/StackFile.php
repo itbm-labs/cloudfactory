@@ -168,12 +168,6 @@ final class StackFile
         return $file;
     }
 
-    /** @return list<string> the keys of the websites and of the database servers */
-    public function memberNames(): array
-    {
-        return [...array_map('strval', array_keys($this->websites)), ...array_map('strval', array_keys($this->databaseServers))];
-    }
-
     /**
      * A section of members: a JSON object with the member names as keys.
      *

@@ -27,9 +27,6 @@ import (
 // manageProgram is the path of the management program in an engine image.
 const manageProgram = "/cf/manage"
 
-// manageContract is the contract version that this agent version knows.
-const manageContract = "cf-database/1"
-
 // manage runs one operation of /cf/manage in the container of a database server.
 func (d *Deps) manage(ctx context.Context, s dbServer, op string, in, out any) error {
 	input := "{}"

@@ -127,7 +127,7 @@ function RuntimeCard({ website }: { website: Website }) {
   );
 }
 
-export function ResourcesCard({ website }: { website: Website }) {
+function ResourcesCard({ website }: { website: Website }) {
   const state = useStore();
   const plan = state.plans.find((p) => p.id === website.planId);
   const customer = state.customers.find((c) => c.id === website.customerId);

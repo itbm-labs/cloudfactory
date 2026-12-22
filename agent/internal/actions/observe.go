@@ -97,7 +97,7 @@ const (
 // the size of each database, the state of the disk quotas and, on the panel server, the
 // certificate of the panel to a status report.
 func (d *Deps) FillReport(ctx context.Context, r *panel.Report) {
-	r.SftpPort = d.SftpPortInUse()
+	r.SftpPort = d.sftpPort()
 	r.DNS = true
 	r.Addresses = d.ReportAddresses()
 	dns := d.dnsStatus(ctx)

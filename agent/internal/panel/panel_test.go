@@ -171,7 +171,7 @@ func TestTheClientTrustsThePanelCAWithItsFingerprint(t *testing.T) {
 	}
 }
 
-// A panel from an earlier release answers a report with no fingerprint.
+// An empty answer to a report has no fingerprint.
 func TestAnEmptyAnswerToAReport(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
 	defer srv.Close()

@@ -24,20 +24,14 @@ final readonly class WebhookEvent
     public const OTHER = 'other';
 
     /**
-     * @param  string  $provider  github, gitlab, gitea (also Forgejo and Gogs), bitbucket or generic
      * @param  string  $kind  PUSH, PING, PULL_REQUEST or OTHER
-     * @param  string  $event  the name of the event from the Git host, for example "push" or "Push Hook"
      * @param  array<string, string|null>  $heads  the branches that a push changed, with the ID of the new
      *                                             commit of each branch, or null when the request does
      *                                             not give it
-     * @param  list<string>  $removed  the branches that a push removed
      */
     public function __construct(
-        public string $provider,
         public string $kind,
-        public string $event,
         public array $heads = [],
-        public array $removed = [],
     ) {}
 
     /** True when the event is a push that changed the branch. */

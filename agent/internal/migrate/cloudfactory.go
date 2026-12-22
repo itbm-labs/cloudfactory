@@ -221,7 +221,7 @@ func (c *cfExport) account() (Account, error) {
 			warn("website:"+name, "The import makes public websites only. Make this %s website again, and copy its files from the export.", short(w.Kind))
 			continue
 		}
-		family := ""
+		var family string
 		switch {
 		case slices.Contains(cfPHP, w.Runtime.Family) || w.Runtime.PHPVersion != "":
 			family = "php"

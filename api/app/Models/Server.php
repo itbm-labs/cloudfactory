@@ -80,6 +80,9 @@ class Server extends Model
 {
     use HasFactory, HasUlids;
 
+    /** The port of the SFTP container, until the agent reports the port of its server. */
+    public const SFTP_PORT = 2200;
+
     /**
      * The parts of a server that it can operate without. An agent of an earlier release does
      * not send "optional", so the panel also knows them by name.

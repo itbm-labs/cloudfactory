@@ -45,11 +45,11 @@ final class OpenPgpKey
         $created = pack('N', $time);
 
         $sign = $seed === null ? sodium_crypto_sign_keypair() : sodium_crypto_sign_seed_keypair($seed);
+        $scalar = $seed === null ? random_bytes(32) : hash('sha256', "encryption {$seed}", true);
         $signSecret = sodium_crypto_sign_secretkey($sign);
         $signPublic = sodium_crypto_sign_publickey($sign);
-        $seed = substr($signSecret, 0, 32);
+        $signSeed = substr($signSecret, 0, 32);
 
-        $scalar = $seed === null ? random_bytes(32) : hash('sha256', "encryption {$seed}", true);
         // The form of a Curve25519 private key.
         $scalar[0] = chr(ord($scalar[0]) & 248);
         $scalar[31] = chr((ord($scalar[31]) & 127) | 64);
@@ -69,10 +69,10 @@ final class OpenPgpKey
 
         $public = self::packet(6, $primary).self::packet(13, $userId).self::packet(2, $certification).self::packet(14, $sub).self::packet(2, $binding);
         // The private number of Curve25519 is in the opposite octet order in OpenPGP.
-        $private = self::packet(5, $primary.self::protect(self::mpi($seed), $password)).self::packet(13, $userId).self::packet(2, $certification)
+        $private = self::packet(5, $primary.self::protect(self::mpi($signSeed), $password)).self::packet(13, $userId).self::packet(2, $certification)
             .self::packet(7, $sub.self::protect(self::mpi(strrev($scalar)), $password)).self::packet(2, $binding);
         sodium_memzero($signSecret);
-        sodium_memzero($seed);
+        sodium_memzero($signSeed);
         sodium_memzero($scalar);
 
         return [

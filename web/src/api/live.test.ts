@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { DETAIL_LIMIT, LiveError, beginSupportSession, endSupportSession, hasSession, load, request, setUnauthorisedHandler, toDatabaseServer, toJob, toPanelCertificate, toRuntimeImage, toServer, toWebsite, waitForJob } from "./live";
+import { DETAIL_LIMIT, LiveError, beginSupportSession, endSupportSession, hasSession, load, request, setUnauthorisedHandler, toDatabaseServer, toJob, toPanelCertificate, toRuntimeImage, toWebsite, waitForJob } from "./live";
 import { emptyState } from "./store";
 import { defaultImage } from "../pages/NewWebsitePage";
 
@@ -140,17 +140,6 @@ describe("mappers", () => {
     expect(toWebsite({ ...api, limitsNotApplied: null }).limitsNotApplied).toBeUndefined();
   });
 
-  it("maps whether the agent of a server can operate database servers", () => {
-    const server = { id: "s1", name: "web-1", location: "", serverGroupId: null, acceptsWebsites: true, roles: ["web" as const], state: "healthy" as const, agentVersion: "0.2.0", os: null, kernel: null, arch: null,
-      podmanVersion: null, gvisorVersion: null, gvisorPlatform: "systrap" as const, bareMetal: false, updatePolicy: "security" as const, maintenanceWindow: "02:00-05:00",
-      pendingUpdates: [], lastUpdateAt: null, rebootRequired: false, services: [], usage: null };
-    expect(toServer({ ...server, databaseInstances: true }).databaseInstances).toBe(true);
-    // An agent of an earlier release cannot operate database servers.
-    expect(toServer({ ...server, databaseInstances: false }).databaseInstances).toBe(false);
-    // A panel of an earlier release does not send the field.
-    expect(toServer(server).databaseInstances).toBe(false);
-  });
-
   it("maps a database server, and the database server of a job", () => {
     const api = { id: "ds1", name: "mariadb-1", engine: "mariadb" as const, customerId: "c1", serverId: "s1", planId: "p1", status: "starting" as const, host: "mariadb.internal", port: 3306, networkHost: "mariadb-1.internal", networkPort: 3306,
       limits: { vcpus: 1, memoryBytes: 536870912, diskBytes: 5368709120 }, usage: null, databases: 0, maxDatabases: 10, createdAt: null };
@@ -163,8 +152,6 @@ describe("mappers", () => {
     const job = { id: "j1", title: "Create database server mariadb-1", ref: null, state: "running" as const, steps: ["Start database server"], step: 0, error: null, websiteId: null, serverId: "s1", createdAt: "2026-11-14T10:00:00Z", finishedAt: null };
     expect(toJob({ ...job, databaseServerId: "ds1" }).databaseServerId).toBe("ds1");
     expect(toJob({ ...job, databaseServerId: null }).databaseServerId).toBeUndefined();
-    // A panel of an earlier release does not send the field.
-    expect(toJob(job).databaseServerId).toBeUndefined();
   });
 
   it("keeps the TXT record of a domain that is not verified (CF-03)", () => {

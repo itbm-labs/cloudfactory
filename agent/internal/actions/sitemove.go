@@ -201,7 +201,7 @@ func (d *Deps) ReceiveWebsite(req *agentv1.ReceiveWebsiteRequest) (jobs.Job, err
 	return jobs.Job{ID: req.GetJobId(), Key: w.GetId(), Long: true, Steps: []jobs.Step{
 		{Name: "Create Unix user", Do: func(ctx context.Context) error {
 			// The website can use the database servers of its customer on this server.
-			if _, err := d.useDatabases(instance, w.GetId()); err != nil {
+			if err := d.useDatabases(instance, w.GetId()); err != nil {
 				return err
 			}
 			// The disk of the website has the disk limit before the files arrive, as for a

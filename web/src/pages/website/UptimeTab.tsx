@@ -61,7 +61,7 @@ export function UptimeCell({ check }: { check: UptimeCheck }) {
 }
 
 /** What the check expects: "Status 200 to 399", and the text. */
-export function expectation(check: Pick<UptimeCheck, "expectedStatus" | "keyword">): string {
+function expectation(check: Pick<UptimeCheck, "expectedStatus" | "keyword">): string {
   const status = check.expectedStatus === null ? "Status 200 to 399" : `Status ${check.expectedStatus}`;
   return check.keyword ? `${status} and the text "${check.keyword}"` : status;
 }

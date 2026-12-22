@@ -39,7 +39,7 @@ const ROLES = Object.keys(SERVER_ROLE) as ServerRole[];
 const roleLabel = (r: ServerRole) => SERVER_ROLE[r].charAt(0).toUpperCase() + SERVER_ROLE[r].slice(1);
 
 /** True while the panel waits for the first answer of the provider, so it cannot remove the server yet. */
-export function waitsForProvider(p: ProviderServer, now = Date.now()): boolean {
+function waitsForProvider(p: ProviderServer, now = Date.now()): boolean {
   return p.state === "creating" && !p.providerId && p.createdAt !== null && now - Date.parse(p.createdAt) < GRACE_MS;
 }
 

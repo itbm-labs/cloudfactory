@@ -111,37 +111,9 @@ func (d *Deps) setUserHash(ctx context.Context, s dbServer, user, host, hash str
 		_, err := d.sql(ctx, s, fmt.Sprintf("ALTER ROLE \"%s\" PASSWORD '%s';\n", user, hash))
 		return err
 	case "valkey":
-		return d.valkeySetHash(ctx, s, user, hash)
+		return d.valkeySetUser(ctx, s, user, "#"+hash)
 	}
 	return fmt.Errorf("%s has no password hash", engineLabel(s.Engine))
-}
-
-// valkeySetHash gives a Valkey user the password of a hash, and closes its connections.
-func (d *Deps) valkeySetHash(ctx context.Context, s dbServer, name, hash string) error {
-	d.valkeyMu.Lock()
-	defer d.valkeyMu.Unlock()
-	v, err := d.valkeyService(ctx, s)
-	if err != nil {
-		return err
-	}
-	defer v.Close()
-	users, err := valkeyUsers(v)
-	if err != nil {
-		return err
-	}
-	if _, found := users[name]; !found {
-		return fmt.Errorf("the Valkey database %s does not exist", name)
-	}
-	if _, err := v.do("ACL", "SETUSER", name, "resetpass", "#"+hash); err != nil {
-		return err
-	}
-	if _, err := v.do("ACL", "SAVE"); err != nil {
-		return err
-	}
-	if _, err := v.do("CLIENT", "KILL", "USER", name); err != nil {
-		slog.Warn("Valkey: close the connections of a user", "user", name, "err", err)
-	}
-	return nil
 }
 
 // checkBackupUsers checks the database users of a backup request.
