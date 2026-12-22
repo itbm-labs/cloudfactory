@@ -20,7 +20,7 @@ return [
 
     // Audit finding S12: the default is the registry of the project. The panel unit sets
     // CF_REGISTRY to the registry of the installation.
-    'registry' => env('CF_REGISTRY', 'ghcr.io/itbm'),
+    'registry' => env('CF_REGISTRY', 'ghcr.io/itbm-labs'),
 
     // FR-1101 and FR-1110: the release public key. The panel accepts a new tag of an official
     // image only when the tag has a good signature from this key.
@@ -66,7 +66,7 @@ return [
     // The address "releases/latest" is not sufficient: GitHub gives 404 for it when each
     // release is a pre-release.
     'install_url' => env('CF_INSTALL_URL'),
-    'repository' => env('CF_REPOSITORY', 'itbm/cloudfactory'),
+    'repository' => env('CF_REPOSITORY', 'itbm-labs/cloudfactory'),
 
     // Audit finding S5: the maximum number of domains of one website. Each domain starts a
     // certificate order, and Let's Encrypt limits the orders of a server.

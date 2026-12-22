@@ -31,6 +31,6 @@ USER 999:999
 EXPOSE 3306
 ENTRYPOINT ["/usr/local/bin/cf-start"]
 CMD ["mysqld"]
-LABEL org.opencontainers.image.source="https://github.com/itbm/cloudfactory" \
+LABEL org.opencontainers.image.source="https://github.com/itbm-labs/cloudfactory" \
       org.opencontainers.image.licenses="AGPL-3.0-only" \
       org.opencontainers.image.description="MySQL for Cloudfactory (example database pack)"

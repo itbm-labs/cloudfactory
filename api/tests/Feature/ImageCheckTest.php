@@ -270,7 +270,7 @@ class ImageCheckTest extends TestCase
     public function test_the_registry_reference_is_parsed(): void
     {
         $parse = [RegistryClient::class, 'parse'];
-        $this->assertSame(['ghcr.io', 'itbm/edge'], $parse('ghcr.io/itbm/edge'));
+        $this->assertSame(['ghcr.io', 'itbm-labs/edge'], $parse('ghcr.io/itbm-labs/edge'));
         $this->assertSame(['registry-1.docker.io', 'library/nginx'], $parse('nginx'));
         $this->assertSame(['registry-1.docker.io', 'bitnami/nginx'], $parse('docker.io/bitnami/nginx'));
         $this->assertSame(['localhost:5000', 'app'], $parse('localhost:5000/app'));

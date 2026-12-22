@@ -50,6 +50,6 @@ ENV XDG_CONFIG_HOME=/tmp/config \
     XDG_DATA_HOME=/tmp/data
 
 EXPOSE 8080
-LABEL org.opencontainers.image.source="https://github.com/itbm/cloudfactory" \
+LABEL org.opencontainers.image.source="https://github.com/itbm-labs/cloudfactory" \
       org.opencontainers.image.licenses="AGPL-3.0-only" \
       org.opencontainers.image.description="Cloudfactory database tool (Adminer)"

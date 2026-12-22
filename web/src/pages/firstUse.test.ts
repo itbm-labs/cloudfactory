@@ -143,7 +143,7 @@ describe("the command that adds a server", () => {
 
   it("uses the installation script of the release of the panel", () => {
     // Before, the address was "releases/latest", which GitHub does not have while each release is a pre-release.
-    const url = "https://github.com/itbm/cloudfactory/releases/download/v0.1.9/install.sh";
+    const url = "https://github.com/itbm-labs/cloudfactory/releases/download/v0.1.9/install.sh";
     expect(joinCommand({ ...base, installUrl: url, caSha256: "ab12" }))
       .toBe(`curl -fsSL ${url} | sh -s -- --join cfj_abc --panel https://panel.example.com --panel-ca-sha256 ab12 --name web-02 --roles web,database`);
   });

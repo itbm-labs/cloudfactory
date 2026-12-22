@@ -251,7 +251,7 @@ class PackTest extends TestCase
         config(['cloudfactory.cosign_public_key' => $path]);
         $this->server();
         $this->admin();
-        $manifest = $this->manifest(['slug' => 'zig', 'name' => 'Zig'], [['ref' => 'ghcr.io/itbm/cf-zig:1.27'], ['ref' => 'ghcr.io/itbm/cf-zig:1.26']]);
+        $manifest = $this->manifest(['slug' => 'zig', 'name' => 'Zig'], [['ref' => 'ghcr.io/itbm-labs/cf-zig:1.27'], ['ref' => 'ghcr.io/itbm-labs/cf-zig:1.26']]);
 
         $this->postJson('/api/v1/packs', ['manifest' => $manifest, 'signature' => $this->sign($manifest, $release), 'password' => 'password'])->assertCreated()
             ->assertJsonPath('signedBy', ['name' => Pack::RELEASE_KEY, 'fingerprint' => null, 'release' => true]);
@@ -477,7 +477,7 @@ class PackTest extends TestCase
         // Each version is one more image of the built-in runtime, with the name of its PHP
         // version. It is not a runtime that runs a start command.
         $image = Image::where('php_version', '8.2')->firstOrFail();
-        $this->assertSame(['Apache + PHP-FPM · PHP 8.2', 'apache-php-fpm', 'ghcr.io/itbm/apache-php8.2', '0.0.0', '2026-12-31', null, null],
+        $this->assertSame(['Apache + PHP-FPM · PHP 8.2', 'apache-php-fpm', 'ghcr.io/itbm-labs/apache-php8.2', '0.0.0', '2026-12-31', null, null],
             [$image->name, $image->family, $image->reference, $image->tag, $image->support_ends_at->toDateString(), $image->default_command, $image->default_install]);
         $this->assertTrue($image->isPhp());
         $this->assertFalse($image->isApp());
@@ -492,7 +492,7 @@ class PackTest extends TestCase
         $this->server();
         $this->admin();
         $this->trustKey();
-        $this->image(['name' => 'Apache + PHP-FPM · PHP 8.4', 'family' => 'apache-php-fpm', 'php_version' => '8.4', 'reference' => 'ghcr.io/itbm/apache-php8.4']);
+        $this->image(['name' => 'Apache + PHP-FPM · PHP 8.4', 'family' => 'apache-php-fpm', 'php_version' => '8.4', 'reference' => 'ghcr.io/itbm-labs/apache-php8.4']);
         $twice = $this->phpManifest([], [['version' => '8.4', 'ref' => 'ghcr.io/example/apache-php8.4:1.0']]);
         $this->postJson('/api/v1/packs', ['manifest' => $twice, 'signature' => $this->sign($twice), 'password' => 'password'])
             ->assertJsonValidationErrors(['manifest' => 'The panel has the image Apache + PHP-FPM · PHP 8.4 already. A PHP pack can add only a version of PHP that the runtime does not have.']);
@@ -533,7 +533,7 @@ class PackTest extends TestCase
         $job = AgentJob::where('action', AgentAction::CreateWebsite->value)->latest('id')->firstOrFail();
         $this->assertSame($new->id, $job->server_id);
         $p = $job->payload['website'];
-        $this->assertSame(['apache-php-fpm', '8.2', 'ghcr.io/itbm/apache-php8.2:0.0.0'], [$p['runtime'], $p['phpVersion'], $p['image']]);
+        $this->assertSame(['apache-php-fpm', '8.2', 'ghcr.io/itbm-labs/apache-php8.2:0.0.0'], [$p['runtime'], $p['phpVersion'], $p['image']]);
 
         // An administrator who selects a server without the pack gets an error.
         $this->actingWith($this->user(Role::Administrator));
@@ -541,7 +541,7 @@ class PackTest extends TestCase
             ->assertJsonValidationErrors(['serverId' => 'The agent on the server web-old does not have the pack Older PHP for Apache + PHP-FPM yet. The panel sends the packs to each web server: wait for the server to load the pack, or select a different server.']);
 
         // A website on PHP 8.4 changes to PHP 8.2 only on a server that loaded the pack.
-        $php84 = $this->image(['name' => 'Apache + PHP-FPM · PHP 8.4', 'family' => 'apache-php-fpm', 'php_version' => '8.4', 'reference' => 'ghcr.io/itbm/apache-php8.4']);
+        $php84 = $this->image(['name' => 'Apache + PHP-FPM · PHP 8.4', 'family' => 'apache-php-fpm', 'php_version' => '8.4', 'reference' => 'ghcr.io/itbm-labs/apache-php8.4']);
         $there = $this->website($customer, $old, $php84, 'there.acme.example');
         $this->putJson("/api/v1/websites/{$there->id}/runtime", ['imageId' => $php82->id])->assertJsonValidationErrors('imageId');
         $here = $this->website($customer, $new, $php84, 'here.acme.example');

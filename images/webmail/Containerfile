@@ -43,5 +43,5 @@ ENV CF_PGP_PLUGIN_VERSION=${PGP_PLUGIN_VERSION}
 USER nextjs
 EXPOSE 3000
 CMD ["node", "/opt/cf-webmail/start.mjs"]
-LABEL org.opencontainers.image.source="https://github.com/itbm/cloudfactory" \
+LABEL org.opencontainers.image.source="https://github.com/itbm-labs/cloudfactory" \
       org.opencontainers.image.description="Cloudfactory webmail"

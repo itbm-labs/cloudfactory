@@ -44,7 +44,7 @@ class ProviderServerTest extends TestCase
     {
         parent::setUp();
         $this->fakeServerProvider();
-        config(['cloudfactory.panel_domain' => 'panel.example.com', 'cloudfactory.install_url' => 'https://github.com/itbm/cloudfactory/releases/download/v0.9.0/install.sh']);
+        config(['cloudfactory.panel_domain' => 'panel.example.com', 'cloudfactory.install_url' => 'https://github.com/itbm-labs/cloudfactory/releases/download/v0.9.0/install.sh']);
         $key = openssl_pkey_new(['private_key_type' => OPENSSL_KEYTYPE_EC, 'curve_name' => 'prime256v1']);
         openssl_x509_export(openssl_csr_sign(openssl_csr_new(['commonName' => 'Cloudfactory panel CA'], $key), null, $key, 3650), $pem);
         $this->caPem = $pem;
@@ -174,7 +174,7 @@ class ProviderServerTest extends TestCase
             "\tapt-get update -q",
             "\tapt-get install -y -q curl ca-certificates openssl",
             'fi',
-            "curl -fsSL --proto '=https' --tlsv1.2 --retry 5 --retry-delay 10 --retry-all-errors -o /root/cloudfactory-install.sh 'https://github.com/itbm/cloudfactory/releases/download/v0.9.0/install.sh'",
+            "curl -fsSL --proto '=https' --tlsv1.2 --retry 5 --retry-delay 10 --retry-all-errors -o /root/cloudfactory-install.sh 'https://github.com/itbm-labs/cloudfactory/releases/download/v0.9.0/install.sh'",
             "CF_JOIN_TOKEN='{$token}' sh /root/cloudfactory-install.sh --join - --panel 'https://panel.example.com' --panel-ca-sha256 '{$pin}' --name 'web-04' --roles 'web,database'",
             'rm -f /root/cloudfactory-install.sh /etc/apt/apt.conf.d/50cloudfactory-lock',
         ])."\n", $server['userData']);

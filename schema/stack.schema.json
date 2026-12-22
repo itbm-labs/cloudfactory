@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/itbm/cloudfactory/blob/main/schema/stack.schema.json",
+  "$id": "https://github.com/itbm-labs/cloudfactory/blob/main/schema/stack.schema.json",
   "title": "Cloudfactory stack file",
   "description": "The websites, the database servers and the network of one project, made or changed in one step. Refer to docs/stacks.md. The panel is the authority: it also checks the parts of the input rules that this schema does not have, the plan limits and the references.",
   "type": "object",

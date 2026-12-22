@@ -29,7 +29,7 @@ var installerFirewallContent = sync.OnceValues(func() (string, error) {
 		"install.sh": strings.NewReplacer(
 			"__CF_VERSION__", "0.1.0",
 			"__GVISOR_VERSION__", "20261019.0",
-			"__CF_REGISTRY__", "ghcr.io/itbm",
+			"__CF_REGISTRY__", "ghcr.io/itbm-labs",
 			"__GVISOR_SHA512_X86_64__", strings.Repeat("1", 128),
 			"__GVISOR_SHA512_AARCH64__", strings.Repeat("2", 128),
 			"__COSIGN_PUBLIC_KEY__", "-----BEGIN PUBLIC KEY-----",

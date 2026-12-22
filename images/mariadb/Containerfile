@@ -17,5 +17,5 @@ RUN test "$(id -u mysql):$(id -g mysql)" = 999:999
 # /cf/manage is the management contract cf-database/1 (trial). The agent uses it only when the
 # switch manageTrial in agent.json is on.
 COPY --chmod=0755 cf-manage /cf/manage
-LABEL org.opencontainers.image.source="https://github.com/itbm/cloudfactory" \
+LABEL org.opencontainers.image.source="https://github.com/itbm-labs/cloudfactory" \
       org.opencontainers.image.description="Cloudfactory MariaDB service"

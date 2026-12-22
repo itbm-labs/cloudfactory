@@ -39,6 +39,6 @@ RUN chmod 0644 /etc/clamav/clamd.conf /etc/clamav/clamav-milter.conf \
 VOLUME /var/lib/clamav
 EXPOSE 19028
 CMD ["clamscan", "--version"]
-LABEL org.opencontainers.image.source="https://github.com/itbm/cloudfactory" \
+LABEL org.opencontainers.image.source="https://github.com/itbm-labs/cloudfactory" \
       org.opencontainers.image.licenses="AGPL-3.0-only" \
       org.opencontainers.image.description="Cloudfactory malware scanner (ClamAV)"

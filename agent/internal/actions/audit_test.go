@@ -782,17 +782,17 @@ func TestTheEdgeProxyRestartsWhenItsUnitChanged(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	ensure("ghcr.io/itbm/edge:0.1.0")
+	ensure("ghcr.io/itbm-labs/edge:0.1.0")
 	if !f.Called("systemctl --user --machine=cf-edge@ restart cf-edge.service") {
 		t.Errorf("the first start: %v", f.Calls)
 	}
 	f.Calls = nil
-	ensure("ghcr.io/itbm/edge:0.1.0")
+	ensure("ghcr.io/itbm-labs/edge:0.1.0")
 	if f.Called("systemctl --user --machine=cf-edge@ restart") || !f.Called("systemctl --user --machine=cf-edge@ start cf-edge.service") {
 		t.Errorf("with no change: %v", f.Calls)
 	}
 	f.Calls = nil
-	ensure("ghcr.io/itbm/edge:0.2.0")
+	ensure("ghcr.io/itbm-labs/edge:0.2.0")
 	if !f.Called("systemctl --user --machine=cf-edge@ daemon-reload") || !f.Called("systemctl --user --machine=cf-edge@ restart cf-edge.service") {
 		t.Errorf("with a new image: %v", f.Calls)
 	}

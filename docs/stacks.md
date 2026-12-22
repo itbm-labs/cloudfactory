@@ -39,7 +39,7 @@ This file makes the network `shop` with five members:
 
 ```json
 {
-  "$schema": "https://github.com/itbm/cloudfactory/blob/main/schema/stack.schema.json",
+  "$schema": "https://github.com/itbm-labs/cloudfactory/blob/main/schema/stack.schema.json",
   "network": "shop",
   "websites": {
     "storefront": {

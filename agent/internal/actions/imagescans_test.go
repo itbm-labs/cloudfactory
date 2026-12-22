@@ -16,7 +16,7 @@ import (
 	"github.com/itbm/cloudfactory/agent/internal/quadlet"
 )
 
-const vulnScanImage = "ghcr.io/itbm/vulnscan:0.2.0"
+const vulnScanImage = "ghcr.io/itbm-labs/vulnscan:0.2.0"
 
 // grypeOutput is the output of Grype 0.104.1 with the template of the scanner image, for an
 // Alpine 3.14 image with log4j-core 2.14.1 in a JAR file.

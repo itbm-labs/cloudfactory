@@ -25,6 +25,6 @@ RUN chmod 0644 /etc/cf-vulnscan/result.tmpl \
  && chmod 0755 /usr/local/bin/cf-vulnscan-update
 VOLUME /var/lib/grype
 CMD ["grype", "version"]
-LABEL org.opencontainers.image.source="https://github.com/itbm/cloudfactory" \
+LABEL org.opencontainers.image.source="https://github.com/itbm-labs/cloudfactory" \
       org.opencontainers.image.licenses="AGPL-3.0-only" \
       org.opencontainers.image.description="Cloudfactory vulnerability scanner (Grype)"

@@ -81,7 +81,7 @@ class StackTest extends TestCase
     private static function shop(): array
     {
         return [
-            '$schema' => 'https://github.com/itbm/cloudfactory/blob/main/schema/stack.schema.json',
+            '$schema' => 'https://github.com/itbm-labs/cloudfactory/blob/main/schema/stack.schema.json',
             'network' => 'shop',
             'websites' => [
                 'storefront' => [

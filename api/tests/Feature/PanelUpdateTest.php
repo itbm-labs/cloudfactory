@@ -26,7 +26,7 @@ class PanelUpdateTest extends TestCase
 {
     private const TARGET = 's3:s3.example.com/bucket/backups';
 
-    private const REPO = 'itbm/panel-api';
+    private const REPO = 'itbm-labs/panel-api';
 
     private Server $panel;
 
@@ -35,7 +35,7 @@ class PanelUpdateTest extends TestCase
         parent::setUp();
         // The tests compare the times that the panel writes with now().
         $this->freezeSecond();
-        config(['cloudfactory.agent.latest_version' => '0.4.0', 'cloudfactory.registry' => 'ghcr.io/itbm']);
+        config(['cloudfactory.agent.latest_version' => '0.4.0', 'cloudfactory.registry' => 'ghcr.io/itbm-labs']);
         Setting::put('backup_policy', ['daily' => 7, 'weekly' => 4, 'monthly' => 6, 'time' => '03:00', 'target' => self::TARGET]);
         Setting::put('backup_credentials', Crypt::encryptString(json_encode(['AWS_ACCESS_KEY_ID' => 'shared', 'AWS_SECRET_ACCESS_KEY' => 'secret'])));
         Setting::put(ReleaseChecker::SETTING, ['version' => '0.5.0', 'checkedAt' => now()->subHour()->toIso8601String(), 'error' => null]);

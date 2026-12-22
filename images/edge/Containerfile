@@ -57,6 +57,6 @@ ENV XDG_CONFIG_HOME=/data/config XDG_DATA_HOME=/data
 # The admin API is a Unix socket in /run/caddy-admin, not a port.
 EXPOSE 8080 8443 8443/udp
 CMD ["caddy", "run", "--config", "/etc/caddy/base.json", "--resume"]
-LABEL org.opencontainers.image.source="https://github.com/itbm/cloudfactory" \
+LABEL org.opencontainers.image.source="https://github.com/itbm-labs/cloudfactory" \
       org.opencontainers.image.licenses="AGPL-3.0-only" \
       org.opencontainers.image.description="Cloudfactory edge proxy"

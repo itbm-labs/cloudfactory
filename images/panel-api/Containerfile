@@ -56,6 +56,6 @@ ENV APP_ENV=production APP_DEBUG=false LOG_CHANNEL=stderr \
 # server (images/panel-api/Caddyfile.tls).
 EXPOSE 8080 8443
 CMD ["/usr/local/bin/panel-start"]
-LABEL org.opencontainers.image.source="https://github.com/itbm/cloudfactory" \
+LABEL org.opencontainers.image.source="https://github.com/itbm-labs/cloudfactory" \
       org.opencontainers.image.licenses="AGPL-3.0-only" \
       org.opencontainers.image.description="Cloudfactory panel API"

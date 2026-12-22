@@ -752,7 +752,7 @@ func TestTheScannerGetsANewImageWithTheFirewallOpenOnlyForThePull(t *testing.T) 
 			return nil
 		}},
 	}, f.Rules...)
-	newImage := "ghcr.io/itbm/scan:0.3.0"
+	newImage := "ghcr.io/itbm-labs/scan:0.3.0"
 	both(d, func(d *Deps) { d.ScanImage = newImage })
 	if err := d.startMailScan(ctx); err != nil {
 		t.Fatal(err)
@@ -772,7 +772,7 @@ func TestTheScannerGetsANewImageWithTheFirewallOpenOnlyForThePull(t *testing.T) 
 	}
 
 	missing, pullFails = true, true
-	both(d, func(d *Deps) { d.ScanImage = "ghcr.io/itbm/scan:0.4.0" })
+	both(d, func(d *Deps) { d.ScanImage = "ghcr.io/itbm-labs/scan:0.4.0" })
 	if err := d.startMailScan(ctx); err == nil {
 		t.Fatal("no error")
 	}

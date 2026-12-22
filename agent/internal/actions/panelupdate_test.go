@@ -24,7 +24,7 @@ const (
 	panelPodman    = "runuser -u cf-panel -- env XDG_RUNTIME_DIR=/run/user/988 podman "
 	panelSystemctl = "systemctl --user --machine=cf-panel@ "
 	panelDB988     = panelPodman + "exec -i cf-panel-db "
-	panelRegistry  = "ghcr.io/itbm"
+	panelRegistry  = "ghcr.io/itbm-labs"
 )
 
 // panelUpdateServer gives the worker of the agent 0.5.0 on a panel server with the panel 0.4.0.
@@ -147,15 +147,15 @@ func TestCheckPanelUpdatePullsTheImagesAndComparesTheMigrations(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertOrder(t, f.Calls,
-		panelPodman+"pull --quiet ghcr.io/itbm/postgresql:0.5.0",
-		panelPodman+"pull --quiet ghcr.io/itbm/panel-api:0.5.0",
-		panelPodman+"pull --quiet ghcr.io/itbm/panel-web:0.5.0",
+		panelPodman+"pull --quiet ghcr.io/itbm-labs/postgresql:0.5.0",
+		panelPodman+"pull --quiet ghcr.io/itbm-labs/panel-api:0.5.0",
+		panelPodman+"pull --quiet ghcr.io/itbm-labs/panel-web:0.5.0",
 		panelPodman+"create --pull=never --name cf-panel-check-0.4.0-",
 		panelPodman+"cp cf-panel-check-0.4.0-",
 		panelPodman+"rm --force --volumes cf-panel-check-0.4.0-",
 		panelPodman+"create --pull=never --name cf-panel-check-0.5.0-",
-		panelPodman+"image inspect --format {{json .Config.Env}} ghcr.io/itbm/postgresql:0.4.0",
-		panelPodman+"image inspect --format {{json .Config.Env}} ghcr.io/itbm/postgresql:0.5.0",
+		panelPodman+"image inspect --format {{json .Config.Env}} ghcr.io/itbm-labs/postgresql:0.4.0",
+		panelPodman+"image inspect --format {{json .Config.Env}} ghcr.io/itbm-labs/postgresql:0.5.0",
 	)
 	if job.Result()["from"] != "0.4.0" {
 		t.Errorf("result = %v", job.Result())
@@ -178,11 +178,11 @@ func TestCheckPanelUpdateRefusesAReleaseThatTheUpdateCannotKeep(t *testing.T) {
 			return []execx.Rule{{Prefix: panelPodman + "cp cf-panel-check-0.5.0-", Output: string(migrationsTar(t, map[string]string{"2026_01_01_000000_create_users.php": "<?php // changed"}))}}
 		}, want: "release 0.5.0 changes 1 migrations of release 0.4.0"},
 		"a new major version of PostgreSQL": {version: "0.5.0", rules: func(*testing.T) []execx.Rule {
-			return []execx.Rule{{Prefix: panelPodman + "image inspect --format {{json .Config.Env}} ghcr.io/itbm/postgresql:0.5.0", Output: `["PG_MAJOR=19"]`}}
+			return []execx.Rule{{Prefix: panelPodman + "image inspect --format {{json .Config.Env}} ghcr.io/itbm-labs/postgresql:0.5.0", Output: `["PG_MAJOR=19"]`}}
 		}, want: "major version of PostgreSQL of the panel database (18 to 19)"},
 		"an older release": {version: "0.3.0", want: "cannot go back to the older version 0.3.0"},
 		"an image with no signature": {version: "0.5.0", rules: func(*testing.T) []execx.Rule {
-			return []execx.Rule{{Prefix: panelPodman + "pull --quiet ghcr.io/itbm/panel-api:0.5.0", Err: errors.New("Source image rejected: A signature was required, but no signature exists")}}
+			return []execx.Rule{{Prefix: panelPodman + "pull --quiet ghcr.io/itbm-labs/panel-api:0.5.0", Err: errors.New("Source image rejected: A signature was required, but no signature exists")}}
 		}, want: "no signature exists"},
 	} {
 		d, f, _ := panelUpdateServer(t)
@@ -246,7 +246,7 @@ func TestUpdatePanelCopiesTheDatabaseAndStartsTheNewRelease(t *testing.T) {
 		panelSystemctl+"stop cf-panel-api.service",
 		panelDB988+"pg_dump --format=custom",
 		// The images are on the server after the check: the update does not pull them again.
-		panelPodman+"image exists ghcr.io/itbm/panel-api:0.5.0",
+		panelPodman+"image exists ghcr.io/itbm-labs/panel-api:0.5.0",
 		panelSystemctl+"daemon-reload",
 		panelSystemctl+"restart cf-panel-db.service",
 		panelSystemctl+"restart cf-panel-api.service",
@@ -256,7 +256,7 @@ func TestUpdatePanelCopiesTheDatabaseAndStartsTheNewRelease(t *testing.T) {
 	if slices.ContainsFunc(f.Calls, func(c string) bool { return strings.HasPrefix(c, panelPodman+"pull ") }) {
 		t.Errorf("the update pulls an image: %q", f.Calls)
 	}
-	if !strings.Contains(panelUnits(t, root)["cf-panel-api.container"], "Image=ghcr.io/itbm/panel-api:0.5.0\n") {
+	if !strings.Contains(panelUnits(t, root)["cf-panel-api.container"], "Image=ghcr.io/itbm-labs/panel-api:0.5.0\n") {
 		t.Error("the units do not have the new release")
 	}
 	if b, _ := os.ReadFile(PanelEnvFile(root.DataDir)); !strings.Contains(string(b), "CF_AGENT_LATEST=0.5.0\n") {

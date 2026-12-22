@@ -50,8 +50,8 @@ func boundary(t *testing.T) (*Deps, *execx.Fake) {
 			}
 			return 0, user.UnknownUserError(name)
 		}
-		d.EdgeImage = "ghcr.io/itbm/edge:0.2.0"
-		d.MailImage = "ghcr.io/itbm/mail:0.2.0"
+		d.EdgeImage = "ghcr.io/itbm-labs/edge:0.2.0"
+		d.MailImage = "ghcr.io/itbm-labs/mail:0.2.0"
 		d.MailDBImage, d.MailKeepImage = mailDBImage, mailKeepImage
 		d.WebmailImage = webmailImage
 		d.ScanImage = scanImage
@@ -104,10 +104,10 @@ func TestTheRootHelperRunsTheCommandsOfThePolicy(t *testing.T) {
 		serverPodman + "image exists " + root.serviceImage("mariadb"),
 		serverPodman + "pull --quiet " + root.serviceImage("mariadb"),
 		// The service user of the edge proxy: the image of this agent version.
-		edgePodman + "image exists ghcr.io/itbm/edge:0.2.0",
+		edgePodman + "image exists ghcr.io/itbm-labs/edge:0.2.0",
 		// The service user of the mail server: the image of this agent version.
-		mailPodman + "image exists ghcr.io/itbm/mail:0.2.0",
-		mailPodman + "pull --quiet ghcr.io/itbm/mail:0.2.0",
+		mailPodman + "image exists ghcr.io/itbm-labs/mail:0.2.0",
+		mailPodman + "pull --quiet ghcr.io/itbm-labs/mail:0.2.0",
 		// A member of a mail cluster: the images of the database node and of the cluster store.
 		mailPodman + "image exists " + mailDBImage,
 		mailPodman + "pull --quiet " + mailKeepImage,
@@ -302,21 +302,21 @@ func TestTheRootHelperRefusesCommandsOutsideThePolicy(t *testing.T) {
 		"runuser -u cf-mail -- sh -c id",
 		"runuser -u cf-mail -- cat /var/lib/cf-mail/data/data.db",
 		mailPodman + "pull --quiet docker.io/library/alpine",
-		mailPodman + "pull --quiet ghcr.io/itbm/edge:0.2.0",
+		mailPodman + "pull --quiet ghcr.io/itbm-labs/edge:0.2.0",
 		mailPodman + "exec cf-mail sh",
 		// The webmail keeps the settings of the users. The worker cannot run a program as its
 		// user or in its container, or use a different image.
 		"runuser -u cf-webmail -- sh -c id",
 		webPodman + "exec cf-webmail sh",
 		webPodman + "pull --quiet docker.io/library/alpine",
-		webPodman + "pull --quiet ghcr.io/itbm/mail:0.2.0",
+		webPodman + "pull --quiet ghcr.io/itbm-labs/mail:0.2.0",
 		webPodman + "run --rm " + webmailImage,
 		// cf-scan writes the signatures that each scan reads. The worker cannot run a program
 		// as cf-scan, or start a different image.
 		"runuser -u cf-scan -- sh -c id",
 		scanPodman + "run --rm -v /:/host " + scanImage + " sh",
 		scanPodman + "pull --quiet docker.io/library/alpine",
-		scanPodman + "pull --quiet ghcr.io/itbm/mail:0.2.0",
+		scanPodman + "pull --quiet ghcr.io/itbm-labs/mail:0.2.0",
 		"systemctl --user --machine=cf-scan@ set-property --runtime cf-scan-update.service MemoryMax=1",
 		// cf-vulnscan writes the database that each image scan reads. The worker cannot run a
 		// program as cf-vulnscan, or start a different image.
@@ -331,7 +331,7 @@ func TestTheRootHelperRefusesCommandsOutsideThePolicy(t *testing.T) {
 		mailScanPodman + "exec cf-mail-scan sh",
 		mailScanPodman + "run --rm -v /:/host " + scanImage + " sh",
 		mailScanPodman + "pull --quiet docker.io/library/alpine",
-		mailScanPodman + "pull --quiet ghcr.io/itbm/mail:0.2.0",
+		mailScanPodman + "pull --quiet ghcr.io/itbm-labs/mail:0.2.0",
 		mailScanPodman + "image exists " + webmailImage,
 		"systemctl --user --machine=cf-mail-scan@ set-property --runtime cf-mail-scan.service MemoryMax=1",
 		// Only the root helper asks the database node of a mail cluster for its state.
@@ -339,7 +339,7 @@ func TestTheRootHelperRefusesCommandsOutsideThePolicy(t *testing.T) {
 		mailPodman + "exec cf-mail-db sh -c id",
 		"systemctl restart wg-quick@cf-mail.service",
 		"wg show cf-mail private-key",
-		mailPodman + "run --rm ghcr.io/itbm/mail:0.2.0",
+		mailPodman + "run --rm ghcr.io/itbm-labs/mail:0.2.0",
 		mailPodman + "cp cf-mail:/var/lib/stalwart /tmp/mail",
 		"systemctl --user --machine=cf-mail@ set-property --runtime cf-mail.service MemoryMax=1",
 

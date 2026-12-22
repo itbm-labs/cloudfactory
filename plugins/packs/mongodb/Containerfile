@@ -40,6 +40,6 @@ EXPOSE 27017
 # cluster uses it, so the standalone server of the pack writes nothing there.
 ENTRYPOINT ["/usr/local/bin/cf-start"]
 CMD []
-LABEL org.opencontainers.image.source="https://github.com/itbm/cloudfactory" \
+LABEL org.opencontainers.image.source="https://github.com/itbm-labs/cloudfactory" \
       org.opencontainers.image.licenses="AGPL-3.0-only AND SSPL-1.0" \
       org.opencontainers.image.description="MongoDB for Cloudfactory (example database pack)"

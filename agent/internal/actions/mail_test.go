@@ -15,7 +15,7 @@ import (
 
 const (
 	mailHost  = "mail.example.net"
-	mailImage = "ghcr.io/itbm/mail:0.2.0"
+	mailImage = "ghcr.io/itbm-labs/mail:0.2.0"
 	// mailHash is a bcrypt hash in the form that the panel sends.
 	mailHash = "$2y$12$" + "abcdefghijklmnopqrstuuJ0b1c2d3e4f5g6h7i8j9k0l1m2n3o4p"
 )

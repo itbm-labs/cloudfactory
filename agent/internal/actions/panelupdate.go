@@ -110,7 +110,7 @@ var panelImageNames = []string{"postgresql", "panel-api", "panel-web"}
 var panelUnitName = regexp.MustCompile(`^cf-panel(-[a-z]+)*\.container$`)
 
 // panelAPIImage finds the image of the API in its unit, for example
-// "Image=ghcr.io/itbm/panel-api:0.4.0".
+// "Image=ghcr.io/itbm-labs/panel-api:0.4.0".
 var panelAPIImage = regexp.MustCompile(`(?m)^Image=(\S+)/panel-api:(\S+)$`)
 
 // The steps of UpdatePanel. The panel shows their names (App\Enums\AgentAction).

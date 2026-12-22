@@ -2,14 +2,14 @@
 # Cloudfactory installation script (spec section 7.18).
 #
 # Install a new panel (FR-1802):
-#   curl -fsSL https://github.com/itbm/cloudfactory/releases/latest/download/install.sh | sh
-#   curl -fsSL https://github.com/itbm/cloudfactory/releases/latest/download/install.sh | sh -s -- --domain panel.example.com --email you@example.com
+#   curl -fsSL https://github.com/itbm-labs/cloudfactory/releases/latest/download/install.sh | sh
+#   curl -fsSL https://github.com/itbm-labs/cloudfactory/releases/latest/download/install.sh | sh -s -- --domain panel.example.com --email you@example.com
 #
 # A new panel gets a TLS certificate from its own certificate authority (CA). This works for all
 # domains, also panel.localhost. The administrator can change to Let's Encrypt in the panel.
 #
 # Add a server to a panel:
-#   curl -fsSL https://github.com/itbm/cloudfactory/releases/latest/download/install.sh | sh -s -- --join <TOKEN> --panel https://panel.example.com
+#   curl -fsSL https://github.com/itbm-labs/cloudfactory/releases/latest/download/install.sh | sh -s -- --join <TOKEN> --panel https://panel.example.com
 #
 # The script first does all checks. It does not change the system until all checks pass
 # (FR-1804). If a step fails, the script stops and shows the step that failed.
@@ -36,7 +36,7 @@ GVISOR_VERSION="${GVISOR_VERSION:-__GVISOR_VERSION__}"
 # download the checksum from the same server as the archive.
 GVISOR_SHA512_X86_64='__GVISOR_SHA512_X86_64__'
 GVISOR_SHA512_AARCH64='__GVISOR_SHA512_AARCH64__'
-REPOSITORY="${CF_REPOSITORY:-itbm/cloudfactory}"
+REPOSITORY="${CF_REPOSITORY:-itbm-labs/cloudfactory}"
 REGISTRY="${CF_REGISTRY:-__CF_REGISTRY__}"
 RELEASE_URL="${CF_RELEASE_URL:-https://github.com/${REPOSITORY}/releases/download}"
 GVISOR_URL="${CF_GVISOR_URL:-https://storage.googleapis.com/gvisor/releases/release}"
@@ -1207,7 +1207,7 @@ step "Install the agent service"
 cat >/etc/systemd/system/cf-agent.service <<'UNIT'
 [Unit]
 Description=Cloudfactory agent
-Documentation=https://github.com/itbm/cloudfactory
+Documentation=https://github.com/itbm-labs/cloudfactory
 After=network-online.target nftables.service
 Wants=network-online.target
 # If the new agent does not start after an update, go back to the previous binary (FR-1812).

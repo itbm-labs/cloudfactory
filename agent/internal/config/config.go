@@ -88,13 +88,13 @@ func Defaults() Config {
 		Listen: ":7443",
 		// Audit finding S12: the registry of the project. "cf-agent join --registry" and the
 		// installation script set the registry of the installation.
-		Registry:       "ghcr.io/itbm",
+		Registry:       "ghcr.io/itbm-labs",
 		GVisorPlatform: "systrap",
 		GVisorVersion:  gvisor.Version,
 		DataDir:        "/var/lib/cloudfactory",
 		SitesDir:       "/srv/cloudfactory/sites",
 		CaddyAdmin:     "unix:///var/lib/cloudfactory/caddy-admin/admin.sock",
-		ReleaseURL:     "https://github.com/itbm/cloudfactory/releases/download",
+		ReleaseURL:     "https://github.com/itbm-labs/cloudfactory/releases/download",
 		ReportSeconds:  60,
 		SftpPort:       quadlet.DefaultSftpPort,
 	}

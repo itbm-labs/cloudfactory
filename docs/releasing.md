@@ -24,8 +24,8 @@ images and the files of a release.
    for the password:
 
    ```sh
-   gh secret set COSIGN_PRIVATE_KEY --repo itbm/cloudfactory < cosign.key
-   gh secret set COSIGN_PASSWORD --repo itbm/cloudfactory
+   gh secret set COSIGN_PRIVATE_KEY --repo itbm-labs/cloudfactory < cosign.key
+   gh secret set COSIGN_PASSWORD --repo itbm-labs/cloudfactory
    ```
 
 4. Commit `cosign.pub` to the root of the repository in a pull request. Do not commit
@@ -132,9 +132,15 @@ adds a new image, check the visibility of its package. For example, the first re
 Valkey makes the package `valkey`, the first release with Node.js and Python makes the
 packages `node22`, `node24`, `node26`, `python3.13` and `python3.14`, and the first release
 with the packs of older PHP versions makes the packages `frankenphp-php8.2`,
-`frankenphp-php8.3`, `apache-php8.2` and `apache-php8.3`. To make a package public:
+`frankenphp-php8.3`, `apache-php8.2` and `apache-php8.3`.
 
-1. Open `https://github.com/users/<owner>/packages/container/<package>/settings`.
+GitHub does not move the packages when the repository moves to a different owner. Thus the
+first release after a move makes all the packages again. The organisation must permit public
+packages: refer to **Settings** > **Packages** > **Package creation** of the organisation.
+
+To make a package public:
+
+1. Open `https://github.com/orgs/<owner>/packages/container/<package>/settings`.
 2. In **Danger Zone**, select **Change visibility**, then **Public**.
 
 Each image job of the release workflow checks its package and the package `build-cache` first.

@@ -19,5 +19,5 @@
       "supportEndsAt": "2031-10-31"
     }
   ],
-  "x-source": "https://github.com/itbm/cloudfactory/tree/main/plugins/packs/mongodb"
+  "x-source": "https://github.com/itbm-labs/cloudfactory/tree/main/plugins/packs/mongodb"
 }

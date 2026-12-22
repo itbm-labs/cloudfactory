@@ -329,7 +329,7 @@ sudo go test ./internal/actions/ ./internal/safefs/ ./cmd/cf-agent/
 The test `internal/caddy/integration_test.go` uses a real edge container. To run it:
 
 ```sh
-podman run -d -p 127.0.0.1:12019:2019 -p 127.0.0.1:18080:8080 ghcr.io/itbm/edge:VERSION
+podman run -d -p 127.0.0.1:12019:2019 -p 127.0.0.1:18080:8080 ghcr.io/itbm-labs/edge:VERSION
 go test -tags integration ./internal/caddy/
 ```
 

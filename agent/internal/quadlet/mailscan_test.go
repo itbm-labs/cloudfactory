@@ -8,11 +8,11 @@ import (
 // The virus scanner runs in gVisor with no rights, publishes only the milter port on the
 // service address, reads the signatures and starts again when it stops.
 func TestMailScanUnit(t *testing.T) {
-	u := MailScanUnit(MailScan{Image: "ghcr.io/itbm/scan:0.2.0", Gvisor: Runtime{RunscPath: "/usr/local/bin/runsc", Platform: "systrap"}, SignatureDir: "/var/lib/cf-scan/signatures"})
+	u := MailScanUnit(MailScan{Image: "ghcr.io/itbm-labs/scan:0.2.0", Gvisor: Runtime{RunscPath: "/usr/local/bin/runsc", Platform: "systrap"}, SignatureDir: "/var/lib/cf-scan/signatures"})
 	for _, want := range []string{
 		"ContainerName=cf-mail-scan",
 		"HostName=cf-mail-scan",
-		"Image=ghcr.io/itbm/scan:0.2.0",
+		"Image=ghcr.io/itbm-labs/scan:0.2.0",
 		"Pull=never",
 		"GlobalArgs=--runtime=/usr/local/bin/runsc --runtime-flag=platform=systrap --runtime-flag=network=sandbox --runtime-flag=ignore-cgroups",
 		"Network=" + PastaNetwork,
