@@ -874,17 +874,23 @@ With an API token, a restore needs the scope `mail:write`.
 
 When a server is offline and does not come back, recover its parts onto different servers.
 The panel makes the websites, the database servers and the mail domains of the lost server
-again, from the newest backups in the repository of the lost server.
+again, from the newest backups in the repository of the lost server. It also makes the storage
+instances of the lost server again on a different storage server, with no objects.
 
 Before you start, make sure of these conditions:
 
 - The server is offline. A server that reports is not lost.
-- A backup target is set.
-- A different server with the web role is healthy. It gets the websites and the database
-  servers.
+- When the lost server has websites, database servers or mail domains, a backup target is
+  set.
+- When the lost server has websites or database servers, a different server with the web role
+  is healthy. It gets the websites and the database servers.
 - When the lost server has mail domains, a different server with email is healthy. It gets
   the mail domains. A member of a mail cluster has no mail domains of its own: its mail stays
   on the other members of the cluster.
+- When the lost server has storage instances, a different storage server is healthy and its
+  storage is ready. It gets the storage instances. It must not have a storage instance of the
+  same customers. Refer to
+  [When a storage server is lost](storage.md#when-a-storage-server-is-lost).
 - No website or database server moves from the lost server. Wait until the move fails.
 
 To recover a lost server:
@@ -893,12 +899,17 @@ To recover a lost server:
 2. In **Recover this server**, select **Recover the server…**.
 3. Select the server for the websites and the database servers.
 4. Select the server for the mail domains.
-5. Read the list of the websites and their newest backups.
-6. Select the check box, then select **Recover server**.
-7. Copy the new passwords of the mailboxes. The panel shows them one time.
+5. Select the server for the storage instances.
+6. Read the list of the websites and their newest backups.
+7. Select the check box, then select **Recover server**.
+8. Copy the new passwords of the mailboxes. The panel shows them one time.
+
+The dialog shows only the servers for the parts of the lost server. Skip the steps of the
+other servers.
 
 With the CLI, run `cf servers recovery SERVER` to show the parts that the recovery makes
-again. Then run `cf servers recover SERVER --to SERVER --mail-to SERVER --yes`.
+again. Then run `cf servers recover SERVER --to SERVER --mail-to SERVER --storage-to SERVER
+--yes`. Give only the servers that the command `cf servers recovery` shows.
 
 First the panel fences the lost server. The server gets the state **Lost**, its agent cannot
 report again, and its open jobs fail. Thus a server that comes back does not serve old data.
@@ -911,14 +922,16 @@ Then the recovery has these steps:
 
 1. The agent of the new server makes the database servers.
 2. It makes the websites, with the same IDs and the same Unix users.
-3. It makes the databases.
-4. It makes the database users, with the password hashes from the newest backup.
-5. It restores the files and the databases from the newest backups. A database of a website
+3. The new storage server makes the storage instances, with the same buckets and the same
+   keys. The buckets are empty.
+4. The agent of the new server makes the databases.
+5. It makes the database users, with the password hashes from the newest backup.
+6. It restores the files and the databases from the newest backups. A database of a website
    on a different server comes from the newest backup of the databases.
-6. It restores the cron jobs and SFTP access.
-7. The new mail server makes the mail domains.
-8. It makes the mailboxes, with new passwords, and the aliases and the forwarders.
-9. It restores the messages of the newest backup of each mailbox.
+7. It restores the cron jobs and SFTP access.
+8. The new mail server makes the mail domains.
+9. It makes the mailboxes, with new passwords, and the aliases and the forwarders.
+10. It restores the messages of the newest backup of each mailbox.
 
 When a step fails, the recovery stops, and the card shows the error. Correct the cause, then
 select **Try again**, or run `cf servers recover-again SERVER`. Only the jobs that failed run
@@ -939,10 +952,15 @@ Some parts do not come back as they were:
   AAAA records of the websites at other DNS providers to the addresses of the new server.
 - The new mail server has a different host name and DKIM key. Change the MX, SPF and DKIM
   records of each mail domain. The page of each mail domain shows the records.
+- The buckets have no backups. The storage instances come back with no objects, and with the
+  S3 endpoint of the new storage server. The websites get the new endpoint. Tell the customers
+  to change the endpoint in their other S3 clients.
 
-Keep the lost server in the panel until the new servers have backups of all parts. The panel
-removes the password of the repository of the lost server with the server. You cannot remove
-the lost server while its recovery runs or failed.
+Keep the lost server in the panel until the new servers have backups of the websites, the
+databases and the mailboxes. The panel removes the password of the repository of the lost
+server with the server. A lost server that had only storage instances has no backups: remove it
+when the recovery is complete. You cannot remove the lost server while its recovery runs or
+failed.
 
 Only an administrator can recover a server. With an API token, a recovery needs the scope
 `servers:write`.

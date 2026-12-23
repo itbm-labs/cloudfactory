@@ -6,7 +6,7 @@ import * as live from "./live";
 import { ApiError, refresh } from "./store";
 
 /** The steps of a recovery, in order (ServerRecoveries::STEPS). */
-export type RecoveryStep = "databaseServers" | "websites" | "databases" | "users" | "data" | "settings" | "mailDomains" | "mailboxes" | "messages";
+export type RecoveryStep = "databaseServers" | "websites" | "storage" | "databases" | "users" | "data" | "settings" | "mailDomains" | "mailboxes" | "messages";
 
 export interface RecoveryPlan {
   serverId: string;
@@ -15,16 +15,22 @@ export interface RecoveryPlan {
   mailDomains: { id: string; name: string; customerId: string; mailboxes: number }[];
   /** A member of a mail cluster: its mail stays on the other members. */
   mailCluster: boolean;
+  /** The buckets come back with no objects. */
+  storageInstances: { id: string; customerId: string; customerName: string | null; buckets: number }[];
+  /** The storage servers that can get the storage instances: healthy, ready, and with no storage instance of the same customers. */
+  storageServers: { id: string; name: string; hostname: string }[];
 }
 
 export interface ServerRecovery {
   id: string;
   serverId: string;
   serverName: string;
-  targetServerId: string;
+  targetServerId: string | null;
   targetServerName: string | null;
   mailServerId: string | null;
   mailServerName: string | null;
+  storageServerId: string | null;
+  storageServerName: string | null;
   state: "running" | "failed" | "complete";
   step: RecoveryStep | null;
   steps: RecoveryStep[];
@@ -34,6 +40,7 @@ export interface ServerRecovery {
   databaseServers: number;
   mailDomains: number;
   mailboxes: number;
+  storageInstances: number;
   createdAt: string;
   finishedAt: string | null;
 }
@@ -56,12 +63,20 @@ async function call<T>(fn: () => Promise<T>): Promise<T> {
 export const getServerRecovery = (serverId: string) =>
   call(() => live.request<{ plan: RecoveryPlan | null; recovery: ServerRecovery | null }>("GET", `/servers/${serverId}/recovery`));
 
+/** The servers that get the parts of the lost server. Only the servers that the lost server needs. */
+export interface RecoveryTargets {
+  serverId: string | null;
+  mailServerId: string | null;
+  storageServerId: string | null;
+}
+
 /**
  * Fences the lost server and starts the recovery. The answer has the new password of each
  * mailbox one time. The websites and the servers in the store change after the answer.
  */
-export async function recoverServer(serverId: string, targetId: string, mailServerId: string | null): Promise<{ recovery: ServerRecovery; mailboxPasswords: MailboxPassword[] }> {
-  const r = await call(() => live.request<{ recovery: ServerRecovery; mailboxPasswords: MailboxPassword[] }>("POST", `/servers/${serverId}/recovery`, { serverId: targetId, ...(mailServerId ? { mailServerId } : {}) }));
+export async function recoverServer(serverId: string, targets: RecoveryTargets): Promise<{ recovery: ServerRecovery; mailboxPasswords: MailboxPassword[] }> {
+  const body = Object.fromEntries(Object.entries(targets).filter(([, id]) => id));
+  const r = await call(() => live.request<{ recovery: ServerRecovery; mailboxPasswords: MailboxPassword[] }>("POST", `/servers/${serverId}/recovery`, body));
   await refresh();
   return r;
 }

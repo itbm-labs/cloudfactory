@@ -65,6 +65,29 @@ describe("the storage page", () => {
     ]);
   });
 
+  it("does not offer a storage server that does not answer", async () => {
+    await signedIn("administrator");
+    getState().servers.push({ ...server("web-2"), id: "01s3two", name: "s3-2" });
+    server("web-2").state = "offline";
+    render(<MemoryRouter initialEntries={["/storage"]}><App /></MemoryRouter>);
+    await waitFor(() => expect(rows()).toHaveLength(2));
+    fireEvent.click(within(main()).getByRole("button", { name: "New storage instance" }));
+    const dialog = screen.getByRole("dialog", { name: "New storage instance" });
+    fireEvent.change(within(dialog).getByLabelText("Customer"), { target: { value: customerId("Corner Bakery") } });
+    const values = within(within(dialog).getByLabelText("Storage server")).getAllByRole("option").map((o) => (o as HTMLOptionElement).value);
+    expect(values).toContain("01s3two");
+    expect(values).not.toContain(server("web-2").id);
+  });
+
+  it("tells the administrator that no storage server is ready when the storage server does not answer", async () => {
+    await signedIn("administrator");
+    server("web-2").state = "lost";
+    render(<MemoryRouter initialEntries={["/storage"]}><App /></MemoryRouter>);
+    await waitFor(() => expect(rows()).toHaveLength(2));
+    expect((within(main()).getByRole("button", { name: "New storage instance" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(within(main()).getByRole("status").textContent).toContain("No storage server is ready.");
+  });
+
   it("shows the errors of the form, changes the limits and removes a storage instance", async () => {
     const api = await open("administrator");
     await waitFor(() => expect(rows()).toHaveLength(2));

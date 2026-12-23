@@ -24,7 +24,9 @@ use App\Models\Snapshot;
 use App\Models\User;
 use App\Models\Website;
 use App\Services\Dns\Zones;
+use App\Services\Storage\StorageRecovery;
 use App\Validation\Input;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -34,17 +36,20 @@ use Illuminate\Validation\ValidationException;
  * First the panel fences the lost server: the server gets the state "lost", and its agent
  * cannot report or get jobs again. Thus an old server that comes back does not serve old data.
  * Then the panel moves the records of the database servers and the websites to the new server,
- * and the mail domains to the new mail server. The recovery has these steps. Each step sends
- * its jobs. When all jobs of a step succeed, the next step starts (jobFinished).
+ * the mail domains to the new mail server, and the storage instances to the new storage server.
+ * The recovery has these steps. Each step sends its jobs. When all jobs of a step succeed, the
+ * next step starts (jobFinished).
  *
  * 1. "databaseServers": the database servers (SetDatabaseServer).
  * 2. "websites": the containers and the directories of the websites (CreateWebsite).
- * 3. "databases": the databases in the database servers.
- * 4. "users": the database users, with the password hashes from the newest backup.
- * 5. "data": the files and the databases from the newest backup in the repository of the
+ * 3. "storage": the storage instances with their buckets and keys, with no objects
+ *    (Storage\StorageRecovery).
+ * 4. "databases": the databases in the database servers.
+ * 5. "users": the database users, with the password hashes from the newest backup.
+ * 6. "data": the files and the databases from the newest backup in the repository of the
  *    lost server (Restore with "repositoryServer").
- * 6. "settings": the cron jobs and SFTP access.
- * 7. "mailDomains", 8. "mailboxes" (with new passwords) and the aliases, 9. "messages": the
+ * 7. "settings": the cron jobs and SFTP access.
+ * 8. "mailDomains", 9. "mailboxes" (with new passwords) and the aliases, 10. "messages": the
  *    messages from the newest backup of each mailbox.
  *
  * A job that fails stops the recovery. "Try again" sends the jobs of that step that failed.
@@ -60,7 +65,7 @@ final class ServerRecoveries
     /** The payload key of the server whose repository has the backup (AgentClient). */
     public const REPOSITORY = 'repositoryServer';
 
-    public const STEPS = ['databaseServers', 'websites', 'databases', 'users', 'data', 'settings', 'mailDomains', 'mailboxes', 'messages'];
+    public const STEPS = ['databaseServers', 'websites', 'storage', 'databases', 'users', 'data', 'settings', 'mailDomains', 'mailboxes', 'messages'];
 
     public function __construct(private JobDispatcher $jobs) {}
 
@@ -83,6 +88,8 @@ final class ServerRecoveries
             'databaseServers' => $databaseServers->map(fn (DatabaseServer $d) => ['id' => $d->id, 'name' => $d->name, 'engine' => $d->engine, 'customerId' => $d->customer_id, 'databases' => $d->databases_count])->values()->all(),
             'mailDomains' => $mailDomains->map(fn (MailDomain $m) => ['id' => $m->id, 'name' => $m->name, 'customerId' => $m->customer_id, 'mailboxes' => $m->mailboxes_count])->values()->all(),
             'mailCluster' => $server->mail_cluster_id !== null,
+            'storageInstances' => StorageRecovery::plan($server),
+            'storageServers' => StorageRecovery::targets($server),
         ];
     }
 
@@ -94,22 +101,29 @@ final class ServerRecoveries
      *
      * @throws ValidationException
      */
-    public function start(Server $server, Server $target, ?Server $mailServer, ?User $user): array
+    public function start(Server $server, ?Server $target, ?Server $mailServer, ?Server $storageServer, ?User $user): array
     {
-        $this->check($server, $target, $mailServer);
+        $this->check($server, $target, $mailServer, $storageServer);
+        $target = self::needsTarget($server) ? $target : null;
         $answered = Zones::servers()->contains('id', $server->id);
         $passwords = [];
-        $recovery = DB::transaction(function () use ($server, $target, $mailServer, $user, &$passwords) {
+        $recovery = DB::transaction(function () use ($server, $target, $mailServer, $storageServer, $user, &$passwords) {
             // The fence: the agent of the lost server cannot report or get a job again. Its open
             // jobs fail, and the panel records each failure, for example a move to the server.
             // The server is not a name server or a member of the mesh after the recovery.
             $server->forceFill(['state' => 'lost', 'agent_token_hash' => null, 'dns' => false, 'mesh_public_key' => null])->save();
             MeshTunnel::where('server_a_id', $server->id)->orWhere('server_b_id', $server->id)->delete();
-            foreach (AgentJob::where('server_id', $server->id)->whereIn('state', [JobState::Queued, JobState::Running])->orderBy('created_at')->get() as $job) {
+            // The locks are in the order of JobOutcome: the open jobs, then the storage instances.
+            // The second query also gets a job that a change sent before the lock of its
+            // storage instance.
+            $open = fn () => AgentJob::where('server_id', $server->id)->whereIn('state', [JobState::Queued, JobState::Running]);
+            $open()->orderBy('id')->lockForUpdate()->get();
+            StorageRecovery::fence($server, $storageServer);
+            foreach ($open()->orderBy('created_at')->get() as $job) {
                 app(JobOutcome::class)->finish($job, JobState::Failed, 'The server is lost. The panel recovers its parts on a different server.');
             }
 
-            $databaseServers = DatabaseServer::where('server_id', $server->id)->where('status', '!=', DatabaseServer::REMOVING)->orderBy('name')->get();
+            $databaseServers = $target ? DatabaseServer::where('server_id', $server->id)->where('status', '!=', DatabaseServer::REMOVING)->orderBy('name')->get() : new Collection;
             foreach ($databaseServers as $d) {
                 $port = DatabaseServers::freePort($d->customer_id, $target->id, $d->engine);
                 if ($port === null) {
@@ -117,7 +131,7 @@ final class ServerRecoveries
                 }
                 $d->update(['server_id' => $target->id, 'port' => $port, 'status' => DatabaseServer::STARTING, 'moving_to_server_id' => null]);
             }
-            $websites = $server->websites()->orderBy('name')->get();
+            $websites = $target ? $server->websites()->orderBy('name')->get() : new Collection;
             foreach ($websites as $w) {
                 $w->forceFill(['server_id' => $target->id, 'moving_to_server_id' => null, 'status' => WebsiteStatus::Starting->value])->save();
             }
@@ -139,11 +153,14 @@ final class ServerRecoveries
                 }
             }
 
+            $storage = StorageRecovery::move($server, $storageServer);
+
             return ServerRecovery::create([
-                'server_id' => $server->id, 'server_name' => $server->name, 'target_server_id' => $target->id, 'mail_server_id' => $domains->isNotEmpty() ? $mailServer?->id : null,
+                'server_id' => $server->id, 'server_name' => $server->name, 'target_server_id' => $target?->id,
+                'mail_server_id' => $domains->isNotEmpty() ? $mailServer?->id : null, 'storage_server_id' => $storage ? $storageServer?->id : null,
                 'plan' => [
                     'databaseServers' => $databaseServers->modelKeys(), 'websites' => $websites->modelKeys(), 'mailDomains' => $domains->pluck('id')->all(),
-                    'mailboxes' => $mailboxes, 'aliases' => $aliases,
+                    'mailboxes' => $mailboxes, 'aliases' => $aliases, 'storageInstances' => $storage,
                 ],
                 'state' => ServerRecovery::RUNNING, 'jobs' => [], 'failed' => [], 'notes' => [], 'created_by' => $user?->id,
             ]);
@@ -172,19 +189,30 @@ final class ServerRecoveries
         if ($recovery->state !== ServerRecovery::FAILED) {
             throw ValidationException::withMessages(['server' => 'Only a recovery that failed can start again.']);
         }
-        foreach (array_filter([$recovery->target, $recovery->mailServer]) as $s) {
-            if (! in_array($s->state, Server::WORKING, true)) {
-                throw ValidationException::withMessages(['server' => "The server {$s->name} is not available now. Wait until it reports again."]);
-            }
+        // The jobs of the step go to one server.
+        $s = match ($recovery->step) {
+            'storage' => $recovery->storageServer,
+            'mailDomains', 'mailboxes', 'messages' => $recovery->mailServer,
+            default => $recovery->target,
+        };
+        if ($s && ! in_array($s->state, Server::WORKING, true)) {
+            throw ValidationException::withMessages(['server' => "The server {$s->name} is not available now. Wait until it reports again."]);
         }
         $recovery->update(['state' => ServerRecovery::RUNNING]);
-        $this->startStep($recovery, (string) $recovery->step, (array) $recovery->failed);
+        $failed = (array) $recovery->failed;
+        $this->startStep($recovery, (string) $recovery->step, $recovery->step === 'storage' ? StorageRecovery::retried($failed) : $failed);
 
         return $recovery->fresh();
     }
 
+    /** True when the lost server has websites or database servers: they need a server with the web role. */
+    private static function needsTarget(Server $server): bool
+    {
+        return $server->websites()->exists() || DatabaseServer::where('server_id', $server->id)->where('status', '!=', DatabaseServer::REMOVING)->exists();
+    }
+
     /** @throws ValidationException */
-    private function check(Server $server, Server $target, ?Server $mailServer): void
+    private function check(Server $server, ?Server $target, ?Server $mailServer, ?Server $storageServer): void
     {
         if ($server->local) {
             throw ValidationException::withMessages(['server' => 'This server has the panel. Restore the panel from its backup instead.']);
@@ -199,17 +227,22 @@ final class ServerRecoveries
         if ($server->websites()->whereNotNull('moving_to_server_id')->exists() || DatabaseServer::where('server_id', $server->id)->whereNotNull('moving_to_server_id')->exists()) {
             throw ValidationException::withMessages(['server' => 'A website or a database server moves from this server. Wait until the move fails, then try again.']);
         }
-        BackupController::requireTarget();
-        if ($target->id === $server->id || ! in_array('web', $target->roles ?? [], true) || $target->state !== 'healthy') {
-            throw ValidationException::withMessages(['serverId' => 'Select a different server with the web role that is healthy.']);
+        $web = self::needsTarget($server);
+        $mail = $server->mail_cluster_id === null && $server->mailDomains()->where('status', '!=', MailDomain::REMOVING)->exists();
+        // The websites, the databases and the mailboxes come from the backups.
+        if ($web || $mail) {
+            BackupController::requireTarget();
         }
-        foreach (DatabaseServer::where('server_id', $server->id)->distinct()->pluck('engine') as $engine) {
+        if ($web && (! $target || $target->id === $server->id || ! in_array('web', $target->roles ?? [], true) || $target->state !== 'healthy')) {
+            throw ValidationException::withMessages(['serverId' => 'This server has websites or database servers. Select a different server with the web role that is healthy.']);
+        }
+        foreach ($web ? DatabaseServer::where('server_id', $server->id)->distinct()->pluck('engine') : [] as $engine) {
             DatabaseServers::checkHost($target, $engine, 'serverId');
         }
-        $mail = $server->mail_cluster_id === null && $server->mailDomains()->where('status', '!=', MailDomain::REMOVING)->exists();
         if ($mail && (! $mailServer || $mailServer->id === $server->id || $mailServer->state !== 'healthy' || $mailServer->mail_status !== 'running')) {
             throw ValidationException::withMessages(['mailServerId' => 'This server has mail domains. Select a different server with email that is healthy.']);
         }
+        StorageRecovery::check($server, $storageServer);
     }
 
     /**
@@ -314,6 +347,8 @@ final class ServerRecoveries
                 return $prefix('databaseServer', $plan['databaseServers'] ?? []);
             case 'websites':
                 return $prefix('website', $websites->modelKeys());
+            case 'storage':
+                return StorageRecovery::items($plan['storageInstances'] ?? [], $notes);
             case 'databases':
                 return $prefix('database', $databases()->modelKeys());
             case 'users':
@@ -386,6 +421,9 @@ final class ServerRecoveries
         // The backups are in the repository of the lost server. The row of the server stays.
         $repository = fn () => [self::REPOSITORY => $lost, 'target' => BackupController::repository(Server::findOrFail($lost))];
 
+        if (str_starts_with($kind, 'storage')) {
+            return StorageRecovery::send($kind, $id, $mark);
+        }
         if ($kind === 'databaseServer' && ($d = DatabaseServer::with('server')->find($id))) {
             if ($d->status === DatabaseServer::FAILED) {
                 $d->update(['status' => DatabaseServer::STARTING]);

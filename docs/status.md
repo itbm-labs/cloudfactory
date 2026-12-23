@@ -855,11 +855,12 @@ one feature. In the list **Where**, put one path on each line.
   - `api/app/Services/WebsiteRebuild.php`
   - `web/src/features/RecentlyDeleted.tsx`
 
-- The recovery of a lost server onto different servers. The panel fences the server (its agent cannot report again, and its open jobs fail), then makes its database servers, websites, databases, database users with their password hashes, files, cron jobs, SFTP access, mail domains, mailboxes with new passwords, aliases and messages again from the newest backups in the repository of the lost server. A step that fails stops the recovery, and "Try again" runs only the jobs that failed. The card on the server page, `cf servers recover` and `/v1/servers/{id}/recovery`. Not tested on a real server: a restore on a new server from the repository of a different server
+- The recovery of a lost server onto different servers. The panel fences the server (its agent cannot report again, and its open jobs fail), then makes its database servers, websites, databases, database users with their password hashes, files, cron jobs, SFTP access, mail domains, mailboxes with new passwords, aliases and messages again from the newest backups in the repository of the lost server. It moves the storage instances to a different storage server, with the same buckets and keys and with no objects. A step that fails stops the recovery, and "Try again" runs only the jobs that failed. The card on the server page, `cf servers recover` and `/v1/servers/{id}/recovery`. Not tested on a real server: a restore on a new server from the repository of a different server, and the recovery of a storage server
 
   Where:
 
   - `api/app/Services/ServerRecoveries.php`
+  - `api/app/Services/Storage/StorageRecovery.php`
   - `api/app/Http/Controllers/Api/ServerRecoveryController.php`
   - `web/src/features/ServerRecovery.tsx`
   - `cli/cmd/cf/recovery.go`

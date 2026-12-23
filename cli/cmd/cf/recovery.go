@@ -5,6 +5,7 @@ import (
 	"flag"
 	"fmt"
 	"net/http"
+	"strings"
 	"time"
 )
 
@@ -14,6 +15,7 @@ import (
 var recoveryStep = map[string]string{
 	"databaseServers": "the database servers",
 	"websites":        "the websites",
+	"storage":         "the storage instances, with empty buckets",
 	"databases":       "the databases",
 	"users":           "the database users",
 	"data":            "the files and the databases",
@@ -48,19 +50,48 @@ func (a *app) serverRecovery(ctx context.Context, sub string, args []string) err
 		}
 		if out.Recovery == nil {
 			fmt.Fprintf(a.out, "No recovery of %v started. A recovery makes these parts again:\n", s["name"])
-			for _, k := range []string{"websites", "databaseServers", "mailDomains"} {
-				kind := map[string]string{"websites": "website", "databaseServers": "database server", "mailDomains": "mail domain"}[k]
+			count := func(k string) int { items, _ := out.Plan[k].([]any); return len(items) }
+			for _, k := range []string{"websites", "databaseServers", "mailDomains", "storageInstances"} {
+				kind := map[string]string{"websites": "website", "databaseServers": "database server", "mailDomains": "mail domain", "storageInstances": "storage instance of"}[k]
 				items, _ := out.Plan[k].([]any)
 				for _, i := range items {
 					m, _ := i.(map[string]any)
-					note := ""
-					if k == "websites" {
+					name, note := m["name"], ""
+					switch k {
+					case "websites":
 						note = " (newest backup: " + cell(m["backupAt"]) + ")"
+					case "storageInstances":
+						buckets := "buckets"
+						if cell(m["buckets"]) == "1" {
+							buckets = "bucket"
+						}
+						name, note = m["customerName"], fmt.Sprintf(" (%s %s, with no objects)", cell(m["buckets"]), buckets)
 					}
-					fmt.Fprintf(a.out, "  %s %v%s\n", kind, m["name"], note)
+					fmt.Fprintf(a.out, "  %s %v%s\n", kind, name, note)
 				}
 			}
-			fmt.Fprintf(a.out, "Run cf servers recover %v --to SERVER to start it.\n", s["name"])
+			// Only the servers that the parts need.
+			flags := ""
+			if count("websites")+count("databaseServers") > 0 {
+				flags += " --to SERVER"
+			}
+			if count("mailDomains") > 0 && out.Plan["mailCluster"] != true {
+				flags += " --mail-to SERVER"
+			}
+			if count("storageInstances") > 0 {
+				flags += " --storage-to SERVER"
+				var names []string
+				servers, _ := out.Plan["storageServers"].([]any)
+				for _, i := range servers {
+					m, _ := i.(map[string]any)
+					names = append(names, cell(m["name"]))
+				}
+				if len(names) == 0 {
+					names = []string{"none. Set up storage on a different server first"}
+				}
+				fmt.Fprintf(a.out, "Storage servers that can get the storage instances: %s.\n", strings.Join(names, ", "))
+			}
+			fmt.Fprintf(a.out, "Run cf servers recover %v%s --yes to start it.\n", s["name"], flags)
 			return nil
 		}
 		a.printRecovery(out.Recovery)
@@ -80,27 +111,26 @@ func (a *app) serverRecovery(ctx context.Context, sub string, args []string) err
 	fs := flag.NewFlagSet(sub, flag.ContinueOnError)
 	to := fs.String("to", "", "the server for the websites and the database servers")
 	mailTo := fs.String("mail-to", "", "the server for the mail domains")
+	storageTo := fs.String("storage-to", "", "the server for the storage instances")
 	yes := fs.Bool("yes", false, "confirm that the server does not come back")
 	if err := fs.Parse(args[1:]); err != nil {
 		return err
 	}
-	if *to == "" {
-		return fmt.Errorf("give the server for the websites with --to SERVER")
-	}
 	if !*yes {
 		return fmt.Errorf("the recovery cannot be undone: the agent of %v cannot report again. Run the command again with --yes", s["name"])
 	}
-	target, err := a.findServer(ctx, *to)
-	if err != nil {
-		return err
-	}
-	body := map[string]any{"serverId": target["id"]}
-	if *mailTo != "" {
-		mail, err := a.findServer(ctx, *mailTo)
+	// The panel checks only the servers that the lost server needs, and names a server that is
+	// missing. A server with no parts needs none.
+	body := map[string]any{}
+	for _, t := range []struct{ flag, key string }{{*to, "serverId"}, {*mailTo, "mailServerId"}, {*storageTo, "storageServerId"}} {
+		if t.flag == "" {
+			continue
+		}
+		server, err := a.findServer(ctx, t.flag)
 		if err != nil {
 			return err
 		}
-		body["mailServerId"] = mail["id"]
+		body[t.key] = server["id"]
 	}
 	var out struct {
 		Recovery  map[string]any `json:"recovery"`
@@ -164,7 +194,7 @@ func (a *app) waitRecovery(ctx context.Context, path string, name any) error {
 }
 
 func (a *app) printRecovery(r map[string]any) {
-	for _, k := range []string{"state", "step", "targetServerName", "mailServerName", "websites", "databaseServers", "mailDomains", "mailboxes", "error", "createdAt", "finishedAt"} {
+	for _, k := range []string{"state", "step", "targetServerName", "mailServerName", "storageServerName", "websites", "databaseServers", "mailDomains", "mailboxes", "storageInstances", "error", "createdAt", "finishedAt"} {
 		fmt.Fprintf(a.out, "%-18s %s\n", k+":", cell(r[k]))
 	}
 	a.printNotes(r)

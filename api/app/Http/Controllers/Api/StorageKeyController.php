@@ -79,6 +79,9 @@ class StorageKeyController extends Controller
         // of the storage instance then cannot come between the key and its job.
         [$key, $secret, $job] = DB::transaction(function () use ($instance, $data, $grants) {
             [$key, $secret] = StorageKeys::make($instance, $data['name'], $grants);
+            // StorageKeys::make holds the lock now. The recovery of a lost server possibly moved
+            // the storage instance before the lock.
+            $instance->refresh();
 
             return [$key, $secret, $this->dispatch($instance, $key->version, "Create key {$key->name}")];
         });

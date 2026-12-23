@@ -184,6 +184,12 @@ class StorageTest extends TestCase
         $starting = $this->storageServer('s3-2', 's3-2.host.example', ['storage_status' => 'starting']);
         $this->postJson('/api/v1/storage-instances', ['customerId' => $customer->id, 'serverId' => $starting->id])
             ->assertJsonValidationErrors(['serverId' => 'is not ready']);
+        // A server that does not answer is not ready, and the panel does not select it.
+        $offline = $this->storageServer('s3-3', 's3-3.host.example', ['state' => 'offline']);
+        $this->postJson('/api/v1/storage-instances', ['customerId' => $customer->id, 'serverId' => $offline->id])
+            ->assertJsonValidationErrors(['serverId' => 'The server s3-3 does not answer. Wait until it reports again.']);
+        $this->postJson('/api/v1/storage-instances', ['customerId' => $customer->id])
+            ->assertJsonValidationErrors(['serverId' => 'No storage server can get a storage instance for this customer.']);
         $customer->update(['suspended' => true]);
         $this->postJson('/api/v1/storage-instances', ['customerId' => $customer->id])->assertStatus(409);
     }
@@ -202,6 +208,10 @@ class StorageTest extends TestCase
         $this->assertSame('failed', StorageInstance::findOrFail($id)->status);
         // The job that writes the keys of the new storage instance fails too.
         $this->finish($this->keysJob($id)->id, JobState::Failed);
+        // A server that does not answer does not make it again.
+        $server->update(['state' => 'offline']);
+        $this->postJson("/api/v1/storage-instances/{$id}/retry")->assertJsonValidationErrors(['storageInstance' => 'does not answer']);
+        $server->update(['state' => 'healthy']);
 
         $retry = $this->postJson("/api/v1/storage-instances/{$id}/retry")->assertAccepted()->assertJsonPath('storageInstance.status', 'starting');
         $this->finish($retry->json('job.id'));

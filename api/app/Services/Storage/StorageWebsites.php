@@ -246,12 +246,16 @@ class StorageWebsites
 
     /**
      * The panel removes a storage instance, and its keys go with it. The websites that used
-     * them lose the variables with SetRuntime. The caller holds the transaction: the panel
-     * sends the jobs after the commit, when the keys are gone.
+     * them lose the variables with SetRuntime, except the websites on the server $except. The
+     * caller holds the transaction: the panel sends the jobs after the commit, when the keys
+     * are gone.
      */
-    public static function instanceRemoved(StorageInstance $instance): void
+    public static function instanceRemoved(StorageInstance $instance, ?string $except = null): void
     {
-        self::applyAll($instance->storageKeys()->whereNotNull('website_id')->pluck('website_id')->all(), 'Remove storage variables');
+        $websiteIds = $instance->storageKeys()->whereNotNull('website_id')
+            ->when($except !== null, fn ($q) => $q->whereHas('website', fn ($w) => $w->where('server_id', '!=', $except)))
+            ->pluck('website_id')->all();
+        self::applyAll($websiteIds, 'Remove storage variables');
     }
 
     /** @param  list<string>  $websiteIds */

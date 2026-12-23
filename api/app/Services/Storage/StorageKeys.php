@@ -192,27 +192,35 @@ class StorageKeys
      * removal of a bucket that failed possibly wrote the keys with no grants for the bucket.
      * The keys that the job concerns get the new version, so that a failure of the job marks
      * them "failed": the keys with a grant for $bucket, or all keys with no $bucket.
+     *
+     * @param  array<string, mixed>  $extra  More values of the payload.
      */
-    public static function writeAgain(StorageInstance $instance, ?StorageBucket $bucket, string $title): AgentJob
+    public static function writeAgain(StorageInstance $instance, ?StorageBucket $bucket, string $title, array $extra = []): AgentJob
     {
-        $version = DB::transaction(function () use ($instance, $bucket) {
-            $version = self::nextVersion(self::lock($instance));
-            $instance->storageKeys()->where('status', '!=', StorageKey::REMOVING)
+        // The job goes to the server of the locked row: the recovery of a lost server possibly
+        // moved the storage instance after the caller read it.
+        return DB::transaction(function () use ($instance, $bucket, $title, $extra) {
+            $locked = self::lock($instance);
+            $version = self::nextVersion($locked);
+            $locked->storageKeys()->where('status', '!=', StorageKey::REMOVING)
                 ->when($bucket, fn ($q) => $q->whereHas('buckets', fn ($b) => $b->whereKey($bucket->id)))
                 ->update(['status' => StorageKey::PENDING, 'version' => $version]);
 
-            return $version;
+            return self::dispatch($locked, $version, $title, $extra);
         });
-
-        return self::dispatch($instance, $version, $title);
     }
 
-    /** Sends a job that writes the keys of the storage instance with the keys version $version. */
-    public static function dispatch(StorageInstance $instance, int $version, string $title): AgentJob
+    /**
+     * Sends a job that writes the keys of the storage instance with the keys version $version.
+     *
+     * @param  array<string, mixed>  $extra  More values of the payload.
+     */
+    public static function dispatch(StorageInstance $instance, int $version, string $title, array $extra = []): AgentJob
     {
         return app(JobDispatcher::class)->dispatch($instance->server, AgentAction::SetStorageKeys, [
             'storageInstance' => $instance->forAgent(),
             'keysVersion' => $version,
+            ...$extra,
         ], $title, ref: StorageOutcome::REF.$instance->id, customerId: $instance->customer_id);
     }
 
