@@ -466,6 +466,7 @@ class NotificationChannelTest extends TestCase
         $this->patchJson("/api/v1/notification-channels/{$resellerChannel->id}", ['name' => 'x'])->assertNotFound();
 
         // A support session changes the account channels, but not the personal channels.
+        $this->totp($admin);
         $support = $owner->createToken(SupportSession::NAME, $owner->sessionScopes(), now()->addHour());
         $support->accessToken->forceFill(['kind' => AccessToken::SUPPORT, 'impersonator_id' => $admin->id])->save();
         $this->app['auth']->forgetGuards();

@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Enums\AgentAction;
 use App\Enums\JobState;
+use App\Enums\WebsiteStatus;
 use App\Http\Controllers\Controller;
 use App\Models\AgentJob;
 use App\Models\Customer;
@@ -97,16 +98,17 @@ class PlanController extends Controller
         }
         $oldWorkers = PhpWorkers::limitOf($plan);
         $oldSending = self::sendingLimits($plan);
-        DB::transaction(function () use ($plan, $new, $request) {
+        DB::transaction(function () use (&$plan, $new, $request) {
             self::lockParent($plan);
-            Plan::whereKey($plan->id)->lockForUpdate()->firstOrFail();
+            $plan = Plan::whereKey($plan->id)->lockForUpdate()->firstOrFail();
+            $new['features'] = PlanFeatures::merge($request->input('features', []), $plan->features ?? []);
             ResellerPlanFit::check((clone $plan)->fill($new), $request->user()->isAdministrator());
             $plan->update($new);
         });
         Audit::record($request, 'Changed plan', $plan->name, $plan->reseller_id);
         // Batch 1, finding 8: the websites of the plan get the new limits and extensions. A
         // website with limits that an administrator set for it keeps them.
-        foreach ($plan->websites()->with(['image', 'domains', 'server'])->get() as $website) {
+        foreach ($plan->websites()->whereNotIn('status', [WebsiteStatus::Moving->value, WebsiteStatus::Failed->value])->with(['image', 'domains', 'server'])->get() as $website) {
             self::applyPlan($this->jobs, $website, $plan, $website->limits == $oldLimits, $oldWorkers);
         }
         // The database servers of the plan get the new limits in the same way. The agent
@@ -200,17 +202,17 @@ class PlanController extends Controller
             'databases' => ['required', 'integer', 'min:0', 'max:1000000'],
             'phpExtensions' => ['required', 'array'],
             'phpExtensions.*' => ['string', Input::rule('phpExtension')],
-            'limits.vcpus' => ['required', 'numeric', 'gt:0'],
-            'limits.memoryBytes' => ['required', 'integer', 'gt:0'],
-            'limits.diskBytes' => ['required', 'integer', 'gt:0'],
-            'limits.diskIoBytesPerSecond' => ['required', 'integer', 'gt:0'],
+            'limits.vcpus' => ['required', 'numeric', 'gt:0', 'max:1024'],
+            'limits.memoryBytes' => ['required', 'integer', 'gt:0', 'max:'.(1 << 50)],
+            'limits.diskBytes' => ['required', 'integer', 'gt:0', 'max:'.(1 << 50)],
+            'limits.diskIoBytesPerSecond' => ['required', 'integer', 'gt:0', 'max:'.(1 << 50)],
             // The disk operations of each second (IOPS) and the files of each website.
             ...WebsiteLimits::rules(),
-            'limits.processes' => ['required', 'integer', 'gt:0'],
+            'limits.processes' => ['required', 'integer', 'gt:0', 'max:'.(1 << 22)],
             // The traffic of each website in a calendar month. 0 or none is no limit. The panel
             // shows the traffic and alerts near the limit. At the limit, the edge proxy blocks
             // the visitors of the website until the next month (BandwidthBlocks).
-            'limits.bandwidthBytes' => ['sometimes', 'integer', 'min:0'],
+            'limits.bandwidthBytes' => ['sometimes', 'integer', 'min:0', 'max:'.(1 << 50)],
             // The number of database servers of a customer with the plan, and the limits of
             // each database server with the plan. A request with none keeps the values of the
             // plan. A new plan gets 3 database servers, each with the vCPUs of a website, the
@@ -241,7 +243,16 @@ class PlanController extends Controller
             'mailboxes' => $d['mailboxes'],
             'databases' => $d['databases'],
             'php_extensions' => $d['phpExtensions'],
-            'limits' => $d['limits'],
+            'limits' => array_merge($d['limits'], array_filter([
+                'vcpus' => (float) $d['limits']['vcpus'],
+                'memoryBytes' => (int) $d['limits']['memoryBytes'],
+                'diskBytes' => (int) $d['limits']['diskBytes'],
+                'diskIoBytesPerSecond' => (int) $d['limits']['diskIoBytesPerSecond'],
+                'processes' => (int) $d['limits']['processes'],
+                'diskIops' => isset($d['limits']['diskIops']) ? (int) $d['limits']['diskIops'] : null,
+                'inodes' => isset($d['limits']['inodes']) ? (int) $d['limits']['inodes'] : null,
+                'bandwidthBytes' => isset($d['limits']['bandwidthBytes']) ? (int) $d['limits']['bandwidthBytes'] : null,
+            ], fn ($v) => $v !== null)),
             ...(isset($d['databaseServers']) ? ['database_servers' => $d['databaseServers']] : []),
             ...(isset($d['mailStorageBytes']) ? ['mail_storage_bytes' => $d['mailStorageBytes']] : []),
             ...(isset($d['dnsZones']) ? ['dns_zones' => $d['dnsZones']] : []),

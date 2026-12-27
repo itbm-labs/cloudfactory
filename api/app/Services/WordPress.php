@@ -636,7 +636,7 @@ final class WordPress
                 // An agent that could not read the users gives no list. The panel keeps the last list.
                 ...(array_key_exists('users', $inventory) ? ['users' => WordPressTools::users($inventory['users'])] : []),
                 'debug' => is_bool($inventory['debug'] ?? null) ? $inventory['debug'] : null,
-                'site_url' => is_string($inventory['siteUrl'] ?? null) ? Str::limit($inventory['siteUrl'], 300, '') : null,
+                'site_url' => self::safeUrl($inventory['siteUrl'] ?? null),
                 'checked_at' => self::time($inventory['checkedAt'] ?? null) ?? now(),
             ];
         }
@@ -722,13 +722,15 @@ final class WordPress
      */
     public static function resource(WordPressSite $site): array
     {
+        $siteUrl = self::safeUrl($site->site_url);
+
         return [
             'status' => $site->status,
             'version' => $site->version,
             'coreMinor' => $site->core_minor,
             'coreLatest' => $site->core_latest,
-            'siteUrl' => $site->site_url,
-            'adminUrl' => $site->site_url ? rtrim($site->site_url, '/').'/wp-admin/' : null,
+            'siteUrl' => $siteUrl,
+            'adminUrl' => $siteUrl ? rtrim($siteUrl, '/').'/wp-admin/' : null,
             'adminUser' => $site->admin_user,
             'databaseId' => $site->database_id,
             'plugins' => $site->plugins ?? [],
@@ -741,6 +743,24 @@ final class WordPress
             'restorePoint' => $site->restore_point,
             'error' => $site->error,
         ];
+    }
+
+    /** Accepts only http(s) URLs with a host, rejecting javascript:/data:/malformed values. */
+    public static function safeUrl(mixed $value): ?string
+    {
+        if (! is_string($value)) {
+            return null;
+        }
+        $url = trim(Str::limit($value, 300, ''));
+        if ($url === '' || ! preg_match('#^https?://#i', $url) || filter_var($url, FILTER_VALIDATE_URL) === false) {
+            return null;
+        }
+        $parts = parse_url($url);
+        if (! is_array($parts) || empty($parts['host']) || isset($parts['user']) || isset($parts['pass'])) {
+            return null;
+        }
+
+        return $url;
     }
 
     /** @return array<string, mixed> */

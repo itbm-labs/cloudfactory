@@ -21,6 +21,7 @@ use App\Validation\Input;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Crypt;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -192,6 +193,9 @@ class MailboxController extends Controller
             $changes['key_password_current'] = $old === null ? true : ($changes['key_password_current'] ?? false);
         }
         $previous = $mailbox->quota_bytes;
+        $keyChanged = array_key_exists('private_key', $changes) || array_key_exists('key_password_current', $changes);
+        $previousKey = $keyChanged ? ($mailbox->private_key !== null ? Crypt::encryptString($mailbox->private_key) : null) : null;
+        $previousKeyCurrent = (bool) $mailbox->key_password_current;
         // A larger size: the check and the change are in one transaction, with the locks of a
         // new mailbox (Mail::locked). Two changes at the same time cannot go above the plan.
         Mail::locked($mailbox->customer, function (Customer $customer) use ($mailbox, $quota, $changes) {
@@ -202,6 +206,7 @@ class MailboxController extends Controller
             $mailbox->update($changes);
         });
         $job = $this->jobs->dispatch($mailbox->domain->server, AgentAction::SetMailbox, self::payload($mailbox) + ['previousQuotaBytes' => $previous]
+            + ($keyChanged ? ['restorePrivateKey' => true, 'previousPrivateKey' => $previousKey, 'previousKeyPasswordCurrent' => $previousKeyCurrent] : [])
             + ($password !== null ? ['passwordHash' => Mail::hash($password)] : [])
             + ($setKey ? ['setEncryption' => true, 'publicKey' => $key] : []), "Change mailbox {$mailbox->address()}", customerId: $mailbox->customer_id);
         Audit::record($request, match (true) {

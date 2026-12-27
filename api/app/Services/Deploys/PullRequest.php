@@ -54,9 +54,11 @@ final readonly class PullRequest
     /**
      * The Git host of a pull request event: github, gitea, gitlab or bitbucket. Null when the
      * request is a different event, for example a push. This reads only the headers, and the
-     * kind of a GitLab request with no header.
+     * kind of a GitLab request with no header from the signed body.
+     *
+     * @param  array<string, mixed>|null  $payload
      */
-    public static function provider(Request $request): ?string
+    public static function provider(Request $request, ?array $payload = null): ?string
     {
         $github = strtolower((string) $request->header('X-GitHub-Event'));
         $gitea = strtolower((string) ($request->header('X-Gitea-Event') ?? $request->header('X-Forgejo-Event') ?? $request->header('X-Gogs-Event')));
@@ -65,7 +67,8 @@ final readonly class PullRequest
             // Gitea and Forgejo also send the header of GitHub.
             return in_array($gitea !== '' ? $gitea : $github, ['pull_request', 'pull_request_sync'], true) ? ($gitea !== '' ? 'gitea' : 'github') : null;
         }
-        if ($gitlab !== '' || $request->input('object_kind') === 'merge_request') {
+        $body = $payload ?? Webhook::payload($request);
+        if ($gitlab !== '' || ($body['object_kind'] ?? null) === 'merge_request') {
             return $gitlab === '' || $gitlab === 'Merge Request Hook' ? 'gitlab' : null;
         }
 
@@ -74,25 +77,33 @@ final readonly class PullRequest
 
     /**
      * The pull request event of a webhook request, or null when the request is a different
-     * event, for example a push.
+     * event, for example a push. Reads exclusively from the signed body payload.
+     *
+     * @param  array<string, mixed>|null  $payload
      *
      * @throws ValidationException when the request is a pull request event with a value that is not correct.
      */
-    public static function from(Request $request): ?self
+    public static function from(Request $request, ?array $payload = null): ?self
     {
-        return match (self::provider($request)) {
-            'github', 'gitea' => self::github($request),
-            'gitlab' => self::gitlab($request),
-            'bitbucket' => self::bitbucket($request, substr((string) $request->header('X-Event-Key'), strlen('pullrequest:'))),
+        $body = $payload ?? Webhook::payload($request);
+
+        return match (self::provider($request, $body)) {
+            'github', 'gitea' => self::github($body),
+            'gitlab' => self::gitlab($body),
+            'bitbucket' => self::bitbucket($body, substr((string) $request->header('X-Event-Key'), strlen('pullrequest:'))),
             default => null,
         };
     }
 
-    /** GitHub, Gitea and Forgejo. */
-    private static function github(Request $request): self
+    /**
+     * GitHub, Gitea and Forgejo.
+     *
+     * @param  array<string, mixed>  $body
+     */
+    private static function github(array $body): self
     {
-        $pr = (array) $request->input('pull_request', []);
-        $action = match ((string) $request->input('action')) {
+        $pr = is_array($body['pull_request'] ?? null) ? $body['pull_request'] : [];
+        $action = match ((string) ($body['action'] ?? '')) {
             'opened', 'reopened', 'ready_for_review' => self::OPENED,
             // GitHub: "synchronize". Gitea and Forgejo: "synchronized".
             'synchronize', 'synchronized' => self::UPDATED,
@@ -104,12 +115,13 @@ final readonly class PullRequest
         $head = data_get($pr, 'head.repo.full_name');
         $fork = ! is_string($head) || strcasecmp($head, (string) data_get($pr, 'base.repo.full_name')) !== 0;
 
-        return self::make($action, $request->input('number', $pr['number'] ?? null), data_get($pr, 'head.ref'), data_get($pr, 'base.ref'), $fork, $pr['title'] ?? '', $pr['html_url'] ?? null);
+        return self::make($action, $body['number'] ?? ($pr['number'] ?? null), data_get($pr, 'head.ref'), data_get($pr, 'base.ref'), $fork, $pr['title'] ?? '', $pr['html_url'] ?? null);
     }
 
-    private static function gitlab(Request $request): self
+    /** @param array<string, mixed> $body */
+    private static function gitlab(array $body): self
     {
-        $mr = (array) $request->input('object_attributes', []);
+        $mr = is_array($body['object_attributes'] ?? null) ? $body['object_attributes'] : [];
         $action = match ((string) ($mr['action'] ?? '')) {
             'open', 'reopen' => self::OPENED,
             // "oldrev" is in an update with new commits. Without it, an update changes only
@@ -123,9 +135,10 @@ final readonly class PullRequest
         return self::make($action, $mr['iid'] ?? null, $mr['source_branch'] ?? null, $mr['target_branch'] ?? null, $fork, $mr['title'] ?? '', $mr['url'] ?? null);
     }
 
-    private static function bitbucket(Request $request, string $event): self
+    /** @param array<string, mixed> $body */
+    private static function bitbucket(array $body, string $event): self
     {
-        $pr = (array) $request->input('pullrequest', []);
+        $pr = is_array($body['pullrequest'] ?? null) ? $body['pullrequest'] : [];
         $action = match ($event) {
             'created' => self::OPENED,
             'updated' => self::UPDATED,

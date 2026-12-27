@@ -167,6 +167,7 @@ class StorageOutcome
         }
         $instance = self::instanceOf($job);
         if ($instance && is_int($p['keysVersion'] ?? null)) {
+            $instance = StorageKeys::lock($instance);
             StorageKeys::written($instance, $succeeded ? self::writtenVersion($instance, $p['keysVersion'], $result) : $p['keysVersion'], $succeeded);
         }
     }

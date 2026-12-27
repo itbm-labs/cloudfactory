@@ -95,7 +95,8 @@ class TeamController extends Controller
             sort($old);
         }
         $listChange = $limited && $websites !== $old;
-        DB::transaction(function () use ($member, $role, $websites, $limited, $scopesChange) {
+        DB::transaction(function () use ($user, $member, $role, $websites, $limited, $scopesChange) {
+            $this->keepManager($user, $member, $role, lock: true);
             $member->forceFill(['team_role' => $role, 'limited_websites' => $limited])->save();
             $member->websites()->sync($websites ?? []);
             // The sessions and the tokens of the member have the scopes of the old role, and so
@@ -141,7 +142,8 @@ class TeamController extends Controller
         $this->refuseWider($request, $member->team_role);
         $this->keepManager($user, $member, null);
         $this->confirmForAdministrators($request);
-        DB::transaction(function () use ($member) {
+        DB::transaction(function () use ($user, $member) {
+            $this->keepManager($user, $member, null, lock: true);
             $member->tokens()->delete();
             $member->delete();
         });
@@ -219,12 +221,16 @@ class TeamController extends Controller
     }
 
     /** Each account keeps at least one manager. */
-    private function keepManager(User $user, User $member, ?TeamRole $role): void
+    private function keepManager(User $user, User $member, ?TeamRole $role, bool $lock = false): void
     {
+        if ($lock) {
+            $member = $this->members($user)->whereKey($member->id)->lockForUpdate()->firstOrFail();
+        }
         if ($member->team_role !== TeamRole::Manager || $role === TeamRole::Manager) {
             return;
         }
-        $others = $this->members($user)->where('id', '!=', $member->id)->where('team_role', TeamRole::Manager->value)->exists();
+        $query = $this->members($user)->where('id', '!=', $member->id)->where('team_role', TeamRole::Manager->value);
+        $others = $lock ? $query->lockForUpdate()->get(['id'])->isNotEmpty() : $query->exists();
         abort_unless($others, 409, 'The account must keep at least one manager. Make a different member a manager first.');
     }
 

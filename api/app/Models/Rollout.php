@@ -9,7 +9,7 @@ use Illuminate\Database\Eloquent\Concerns\HasUlids;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
-#[Fillable(['image_id', 'from_tag', 'to_tag', 'severity', 'state', 'stage', 'website_ids', 'updated_ids', 'rolled_back'])]
+#[Fillable(['image_id', 'from_tag', 'to_tag', 'to_digest', 'severity', 'state', 'stage', 'website_ids', 'updated_ids', 'rolled_back'])]
 class Rollout extends Model
 {
     use GuardsState, HasUlids;

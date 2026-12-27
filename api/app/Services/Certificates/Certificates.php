@@ -6,6 +6,7 @@ use App\Enums\AgentAction;
 use App\Enums\JobState;
 use App\Models\AgentJob;
 use App\Models\Certificate;
+use App\Models\MailCluster;
 use App\Models\Server;
 use App\Models\Website;
 use App\Services\DatabaseTools;
@@ -83,6 +84,9 @@ class Certificates
     {
         $names = [...$this->policy->reserved(), ...$this->policy->brandDomains(), DatabaseTools::domain()];
         foreach (Server::whereNotNull('mail_hostname')->pluck('mail_hostname') as $host) {
+            $names[] = strtolower((string) $host);
+        }
+        foreach (MailCluster::whereNotNull('hostname')->pluck('hostname') as $host) {
             $names[] = strtolower((string) $host);
         }
 

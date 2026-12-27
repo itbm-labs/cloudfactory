@@ -21,11 +21,13 @@ use App\Services\Projects\Variables;
 use App\Services\Secrets\Secrets;
 use App\Services\SessionAccess;
 use App\Services\Storage\StorageWebsites;
+use App\Services\WebsiteTransfer;
 use App\Validation\Input;
 use App\Validation\InputRules;
 use App\Validation\PhpIni;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -178,38 +180,48 @@ class RuntimeController extends Controller
             // An image that never operated is not an image to go back to.
             unset($changes['previous_image_id'], $changes['previous_image_tag']);
         }
-        $website->update($changes);
-        $website->refresh()->load(['image', 'domains']);
-        if ($website->status === WebsiteStatus::Failed) {
-            // The panel could not make this website, so the server has no container to change.
-            // The panel makes the website with the new settings: thus a user can select a
-            // different image when the first image was the cause.
-            $job = WebsiteController::createAgain($this->jobs, $website);
+        $recreated = false;
+        $job = DB::transaction(function () use ($website, $changes, $revert, &$recreated) {
+            WebsiteTransfer::refuseNewCustomer($website, 'imageId');
+            $website->update($changes);
+            $website->refresh()->load(['image', 'domains']);
+            if ($website->status === WebsiteStatus::Failed) {
+                $recreated = true;
+
+                // The panel could not make this website, so the server has no container to change.
+                // The panel makes the website with the new settings: thus a user can select a
+                // different image when the first image was the cause.
+                return WebsiteController::createAgain($this->jobs, $website);
+            }
+            // The agent goes back to the image of before the change when the health check fails.
+            $payload = JobDispatcher::websitePayload($website) + [
+                'previousImageId' => $revert['image_id'],
+                'previousTag' => $revert['image_tag'] ?? Image::find($revert['image_id'])?->tag,
+                'revert' => $revert,
+            ];
+            // A new Node.js or Python version needs the dependencies again: a native module of
+            // Node.js and a virtual environment of Python are for one version.
+            if (isset($changes['image_id']) && $website->image->isApp() && $website->install_command) {
+                $job = self::install($this->jobs, $website, $payload, "Change runtime to {$website->image->name}");
+            } else {
+                $job = $this->jobs->dispatch($website->server, AgentAction::SetRuntime, $payload, match (true) {
+                    isset($changes['image_id']) => "Change runtime to {$website->image->name}",
+                    isset($changes['command']) => 'Change start command',
+                    $website->image->isApp() => 'Apply runtime settings',
+                    default => 'Apply PHP settings',
+                }, $website);
+            }
+            // Only a built-in image can have the SSH shell (SessionAccess::imageAllowsShell).
+            if (isset($changes['image_id'])) {
+                SessionAccess::revokeSsh($this->jobs, $website);
+            }
+
+            return $job;
+        });
+        if ($recreated) {
             Audit::record($request, 'Created website again', $website->name, $website->customer_id);
 
             return response()->json(['website' => new WebsiteResource($website->refresh()->load(['image', 'domains'])), 'job' => new JobResource($job)], 202);
-        }
-        // The agent goes back to the image of before the change when the health check fails.
-        $payload = JobDispatcher::websitePayload($website) + [
-            'previousImageId' => $revert['image_id'],
-            'previousTag' => $revert['image_tag'] ?? Image::find($revert['image_id'])?->tag,
-            'revert' => $revert,
-        ];
-        // A new Node.js or Python version needs the dependencies again: a native module of
-        // Node.js and a virtual environment of Python are for one version.
-        if (isset($changes['image_id']) && $website->image->isApp() && $website->install_command) {
-            $job = self::install($this->jobs, $website, $payload, "Change runtime to {$website->image->name}");
-        } else {
-            $job = $this->jobs->dispatch($website->server, AgentAction::SetRuntime, $payload, match (true) {
-                isset($changes['image_id']) => "Change runtime to {$website->image->name}",
-                isset($changes['command']) => 'Change start command',
-                $website->image->isApp() => 'Apply runtime settings',
-                default => 'Apply PHP settings',
-            }, $website);
-        }
-        // Only a built-in image can have the SSH shell (SessionAccess::imageAllowsShell).
-        if (isset($changes['image_id'])) {
-            SessionAccess::revokeSsh($this->jobs, $website);
         }
         Audit::record($request, 'Changed runtime', $website->name, $website->customer_id);
 

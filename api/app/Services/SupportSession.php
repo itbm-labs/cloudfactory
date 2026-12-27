@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Enums\Role;
 use App\Models\AccessToken;
 use App\Models\User;
 use Illuminate\Http\JsonResponse;
@@ -51,7 +52,11 @@ class SupportSession
             return null;
         }
         $staff = self::staff($request);
-        if ($staff === null || $staff->isSuspended() || ! SecurityPolicy::allowsAddress($staff, $request->ip()) || ! in_array('users:write', $staff->sessionScopes(), true)) {
+        $totpMissing = $staff !== null
+            && config('cloudfactory.require_totp', true)
+            && in_array($staff->role, [Role::Administrator, Role::Reseller], true)
+            && $staff->totp_secret === null;
+        if ($staff === null || $staff->isSuspended() || $staff->must_change_password || $totpMissing || ! SecurityPolicy::allowsAddress($staff, $request->ip()) || ! in_array('users:write', $staff->sessionScopes(), true)) {
             return response()->json(['message' => 'This support session cannot continue. Go back to your own account.'], 403);
         }
 

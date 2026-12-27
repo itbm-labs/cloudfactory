@@ -42,6 +42,6 @@ class IdentityProvider extends Model
         }
         $domain = strtolower(substr($email, strrpos($email, '@') + 1));
 
-        return $this->email_domains === [] || in_array($domain, $this->email_domains, true);
+        return empty($this->email_domains) || in_array($domain, $this->email_domains, true);
     }
 }

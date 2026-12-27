@@ -242,16 +242,16 @@ class WebsiteController extends Controller
             'planId' => ['sometimes', 'exists:plans,id'],
             // FR-202: only administrators set limits directly.
             'limits' => ['sometimes', 'array'],
-            'limits.vcpus' => ['required_with:limits', 'numeric', 'gt:0'],
-            'limits.memoryBytes' => ['required_with:limits', 'integer', 'gt:0'],
-            'limits.diskBytes' => ['required_with:limits', 'integer', 'gt:0'],
-            'limits.diskIoBytesPerSecond' => ['required_with:limits', 'integer', 'gt:0'],
+            'limits.vcpus' => ['required_with:limits', 'numeric', 'gt:0', 'max:1024'],
+            'limits.memoryBytes' => ['required_with:limits', 'integer', 'gt:0', 'max:'.(1 << 50)],
+            'limits.diskBytes' => ['required_with:limits', 'integer', 'gt:0', 'max:'.(1 << 50)],
+            'limits.diskIoBytesPerSecond' => ['required_with:limits', 'integer', 'gt:0', 'max:'.(1 << 50)],
             ...WebsiteLimits::rules(),
-            'limits.processes' => ['required_with:limits', 'integer', 'gt:0'],
+            'limits.processes' => ['required_with:limits', 'integer', 'gt:0', 'max:'.(1 << 22)],
             // The traffic of each website in a calendar month. 0 or none is no limit. The panel
             // shows the traffic and alerts near the limit. At the limit, the edge proxy blocks
             // the visitors of the website until the next month (BandwidthBlocks).
-            'limits.bandwidthBytes' => ['sometimes', 'integer', 'min:0'],
+            'limits.bandwidthBytes' => ['sometimes', 'integer', 'min:0', 'max:'.(1 << 50)],
             'managedByTerraform' => ['sometimes', 'boolean'],
         ]);
         if (isset($data['limits']) && ! $request->user()->isAdministrator()) {
@@ -275,7 +275,16 @@ class WebsiteController extends Controller
             $changes['plan_id'] = $plan->id;
         }
         if (isset($data['limits'])) {
-            $changes['limits'] = $data['limits'];
+            $changes['limits'] = array_merge($data['limits'], array_filter([
+                'vcpus' => (float) $data['limits']['vcpus'],
+                'memoryBytes' => (int) $data['limits']['memoryBytes'],
+                'diskBytes' => (int) $data['limits']['diskBytes'],
+                'diskIoBytesPerSecond' => (int) $data['limits']['diskIoBytesPerSecond'],
+                'processes' => (int) $data['limits']['processes'],
+                'diskIops' => isset($data['limits']['diskIops']) ? (int) $data['limits']['diskIops'] : null,
+                'inodes' => isset($data['limits']['inodes']) ? (int) $data['limits']['inodes'] : null,
+                'bandwidthBytes' => isset($data['limits']['bandwidthBytes']) ? (int) $data['limits']['bandwidthBytes'] : null,
+            ], fn ($v) => $v !== null));
         }
         $oldWorkers = PhpWorkers::limitOf($website->plan);
         $oldMemory = (int) ($website->limits['memoryBytes'] ?? 0);

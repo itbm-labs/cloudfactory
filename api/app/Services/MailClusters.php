@@ -7,6 +7,7 @@ use App\Enums\JobState;
 use App\Models\AgentJob;
 use App\Models\MailCluster;
 use App\Models\Server;
+use Illuminate\Support\Facades\DB;
 
 /**
  * The setup of a mail cluster. The panel makes a cluster in steps, and each step starts when
@@ -89,42 +90,44 @@ class MailClusters
     /** Records the end of a job of the setup, and starts the next step when the step is complete. */
     public function finished(AgentJob $job, bool $succeeded, array $result): void
     {
-        $cluster = MailCluster::find($job->payload['mailClusterId'] ?? '');
-        $server = $job->server;
-        if (! $cluster || $server->mail_cluster_id !== $cluster->id) {
-            return;
-        }
-        if (! $succeeded) {
-            $cluster->update(['status' => MailCluster::FAILED, 'error' => "{$server->name}: ".($job->fresh()->error ?? 'the job failed')]);
-
-            return;
-        }
-        $member = $server->mail_cluster_member;
-        if ($job->action === AgentAction::PrepareMailNode) {
-            $keys = self::keys($result['keys'] ?? null);
-            if ($keys === null) {
-                $cluster->update(['status' => MailCluster::FAILED, 'error' => "{$server->name}: the agent gave no keys."]);
+        DB::transaction(function () use ($job, $succeeded, $result) {
+            $cluster = MailCluster::lockForUpdate()->find($job->payload['mailClusterId'] ?? '');
+            $server = $job->server;
+            if (! $cluster || $server->mail_cluster_id !== $cluster->id) {
+                return;
+            }
+            if (! $succeeded) {
+                $cluster->update(['status' => MailCluster::FAILED, 'error' => "{$server->name}: ".($job->fresh()->error ?? 'the job failed')]);
 
                 return;
             }
-            $member['keys'] = $keys;
-        }
-        $member['step'] = match ($job->action) {
-            AgentAction::PrepareMailNode => 'prepared',
-            AgentAction::SetMailNode => 'joined',
-            default => 'running',
-        };
-        $server->update(['mail_cluster_member' => $member]);
-        if ($cluster->status === MailCluster::FAILED) {
-            // A different job of the step failed. The administrator starts the step again.
-            return;
-        }
-        $open = AgentJob::whereIn('server_id', $cluster->servers()->pluck('id'))
-            ->whereIn('action', [AgentAction::PrepareMailNode->value, AgentAction::SetMailNode->value, AgentAction::SetMailServer->value])
-            ->whereIn('state', [JobState::Queued->value, JobState::Running->value])->exists();
-        if (! $open) {
-            $this->run($cluster->fresh());
-        }
+            $member = $server->mail_cluster_member;
+            if ($job->action === AgentAction::PrepareMailNode) {
+                $keys = self::keys($result['keys'] ?? null);
+                if ($keys === null) {
+                    $cluster->update(['status' => MailCluster::FAILED, 'error' => "{$server->name}: the agent gave no keys."]);
+
+                    return;
+                }
+                $member['keys'] = $keys;
+            }
+            $member['step'] = match ($job->action) {
+                AgentAction::PrepareMailNode => 'prepared',
+                AgentAction::SetMailNode => 'joined',
+                default => 'running',
+            };
+            $server->update(['mail_cluster_member' => $member]);
+            if ($cluster->status === MailCluster::FAILED) {
+                // A different job of the step failed. The administrator starts the step again.
+                return;
+            }
+            $open = AgentJob::whereIn('server_id', $cluster->servers()->pluck('id'))
+                ->whereIn('action', [AgentAction::PrepareMailNode->value, AgentAction::SetMailNode->value, AgentAction::SetMailServer->value])
+                ->whereIn('state', [JobState::Queued->value, JobState::Running->value])->exists();
+            if (! $open) {
+                $this->run($cluster->fresh());
+            }
+        });
     }
 
     private static function stepOf(Server $server): string

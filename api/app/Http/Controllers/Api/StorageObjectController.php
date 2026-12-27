@@ -47,6 +47,7 @@ class StorageObjectController extends Controller
     {
         $data = $request->validate(['key' => ['required', 'string', self::keyRule(false)]]);
         $bucket = $this->find($request, $id);
+        abort_if($bucket->customer->isSuspended(), 409, 'This customer is suspended. Lift the suspension before you remove objects.');
         $this->objects->delete($bucket, $data['key']);
         Audit::record($request, 'Removed storage object', "{$bucket->customer->name} {$bucket->name}/{$data['key']}", $bucket->customer_id);
 
@@ -62,6 +63,7 @@ class StorageObjectController extends Controller
             'expiresIn' => ['sometimes', 'integer', 'min:'.StorageObjects::MIN_EXPIRES, 'max:'.StorageObjects::MAX_EXPIRES],
         ]);
         $bucket = $this->find($request, $id);
+        abort_if($bucket->customer->isSuspended(), 409, 'This customer is suspended. Lift the suspension before you make a link.');
         $expiresIn = (int) ($data['expiresIn'] ?? StorageObjects::DEFAULT_EXPIRES);
         $link = $this->objects->presign($bucket, $data['key'], $data['method'], $expiresIn);
         $what = $data['method'] === 'put' ? 'upload' : 'download';

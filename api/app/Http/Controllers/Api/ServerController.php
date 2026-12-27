@@ -12,8 +12,10 @@ use App\Models\Database;
 use App\Models\DatabaseServer;
 use App\Models\JoinToken;
 use App\Models\MailDomain;
+use App\Models\Plugin;
 use App\Models\Server;
 use App\Models\ServerRecovery;
+use App\Models\Website;
 use App\Services\AgentClient;
 use App\Services\Audit;
 use App\Services\Dns\Zones;
@@ -269,6 +271,9 @@ class ServerController extends Controller
     public function installUpdates(Request $request, string $id): JsonResponse
     {
         $server = Server::findOrFail($id);
+        if ($server->state === 'lost') {
+            throw ValidationException::withMessages(['server' => 'This server is lost. You cannot install updates on it.']);
+        }
         self::refusePanelUpdate($server);
         $policy = $request->validate(['policy' => ['sometimes', Rule::in(['security', 'all', 'tools'])]])['policy'] ?? null;
         $policy ??= $server->update_policy === 'all' ? 'all' : 'security';
@@ -290,6 +295,9 @@ class ServerController extends Controller
     public function reboot(Request $request, string $id): JsonResponse
     {
         $server = Server::findOrFail($id);
+        if (in_array($server->state, Server::DOWN, true)) {
+            throw ValidationException::withMessages(['server' => 'This server is not reachable. You cannot reboot it.']);
+        }
         self::refusePanelUpdate($server);
         $busy = Server::where('id', '!=', $server->id)->where('state', 'rebooting')->get()
             ->first(fn (Server $s) => array_intersect($s->roles, $server->roles));
@@ -307,6 +315,9 @@ class ServerController extends Controller
     public function updateAgent(Request $request, string $id): JsonResponse
     {
         $server = Server::findOrFail($id);
+        if ($server->state === 'lost') {
+            throw ValidationException::withMessages(['server' => 'This server is lost. You cannot update its agent.']);
+        }
         self::refusePanelUpdate($server);
         $version = config('cloudfactory.agent.latest_version');
         // CF-16: the agent refuses an older version unless an administrator allows it.
@@ -348,6 +359,9 @@ class ServerController extends Controller
         if ($server->websites_count > 0) {
             throw ValidationException::withMessages(['server' => "This server has {$server->websites_count} ".($server->websites_count === 1 ? 'website' : 'websites').'. Delete the websites first.']);
         }
+        if (Website::where('moving_to_server_id', $server->id)->exists()) {
+            throw ValidationException::withMessages(['server' => 'A website moves to this server. Wait until the move is complete.']);
+        }
         if ($server->database_servers_count > 0) {
             throw ValidationException::withMessages(['server' => "This server has {$server->database_servers_count} ".($server->database_servers_count === 1 ? 'database server' : 'database servers').'. Remove the database servers first.']);
         }
@@ -355,6 +369,9 @@ class ServerController extends Controller
         // stay in the state "moving".
         if (DatabaseServer::where('moving_to_server_id', $server->id)->exists()) {
             throw ValidationException::withMessages(['server' => 'A database server moves to this server. Wait until the move is complete.']);
+        }
+        if (Plugin::where('server_id', $server->id)->exists()) {
+            throw ValidationException::withMessages(['server' => 'This server runs one or more plugins. Remove the plugins first.']);
         }
         if ($server->mailDomains()->exists()) {
             throw ValidationException::withMessages(['server' => 'This server has mail domains. Remove the mail domains first.']);

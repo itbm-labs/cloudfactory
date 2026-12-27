@@ -112,17 +112,21 @@ class MailClusterController extends Controller
     /** Starts the step that failed again. */
     public function retry(Request $request, string $id): JsonResponse
     {
-        $cluster = MailCluster::with('servers')->findOrFail($id);
-        if ($cluster->status !== MailCluster::FAILED) {
-            throw ValidationException::withMessages(['mailClusterId' => 'Only a setup that failed can start again.']);
-        }
-        $open = AgentJob::whereIn('server_id', $cluster->servers->pluck('id'))
-            ->whereIn('action', [AgentAction::PrepareMailNode->value, AgentAction::SetMailNode->value, AgentAction::SetMailServer->value])
-            ->whereIn('state', [JobState::Queued->value, JobState::Running->value])->exists();
-        if ($open) {
-            throw ValidationException::withMessages(['mailClusterId' => 'A job of the setup is not complete. Wait until it is complete.']);
-        }
-        $this->clusters->run($cluster);
+        $cluster = DB::transaction(function () use ($id) {
+            $cluster = MailCluster::with('servers')->lockForUpdate()->findOrFail($id);
+            if ($cluster->status !== MailCluster::FAILED) {
+                throw ValidationException::withMessages(['mailClusterId' => 'Only a setup that failed can start again.']);
+            }
+            $open = AgentJob::whereIn('server_id', $cluster->servers->pluck('id'))
+                ->whereIn('action', [AgentAction::PrepareMailNode->value, AgentAction::SetMailNode->value, AgentAction::SetMailServer->value])
+                ->whereIn('state', [JobState::Queued->value, JobState::Running->value])->exists();
+            if ($open) {
+                throw ValidationException::withMessages(['mailClusterId' => 'A job of the setup is not complete. Wait until it is complete.']);
+            }
+            $this->clusters->run($cluster);
+
+            return $cluster;
+        });
         Audit::record($request, 'Started mail cluster setup again', $cluster->name);
 
         return response()->json(self::present($cluster->fresh('servers')), 202);

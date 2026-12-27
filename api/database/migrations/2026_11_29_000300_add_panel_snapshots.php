@@ -20,7 +20,7 @@ return new class extends Migration
             $table->string('restic_id', 64)->unique();
             $table->unsignedBigInteger('size_bytes')->default(0);
             // The repository of the backup. The backup target can change later.
-            $table->string('target');
+            $table->text('target');
             $table->timestamps();
         });
     }

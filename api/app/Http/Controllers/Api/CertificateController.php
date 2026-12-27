@@ -16,6 +16,7 @@ use App\Validation\InputRules;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
@@ -177,10 +178,13 @@ class CertificateController extends Controller
     public function destroy(Request $request, string $id): JsonResponse
     {
         $certificate = $this->find($request, $id);
-        if ($certificate->ordering()) {
-            $this->orders->cleanUp($certificate);
-        }
-        $certificate->delete();
+        Cache::lock("certificate-order:{$certificate->id}", 120)->block(10, function () use ($certificate) {
+            $certificate->refresh();
+            if ($certificate->ordering()) {
+                $this->orders->cleanUp($certificate);
+            }
+            $certificate->delete();
+        });
         Audit::record($request, 'Removed certificate', implode(', ', $certificate->names ?? []), $certificate->customer_id);
         $jobs = $this->certificates->syncCustomer($certificate->customer_id, 'Remove the certificate '.($certificate->names[0] ?? ''));
 

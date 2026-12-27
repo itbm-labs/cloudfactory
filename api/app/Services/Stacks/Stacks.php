@@ -44,6 +44,7 @@ use App\Services\Plugins\Hooks;
 use App\Services\Previews;
 use App\Services\Projects\Projects;
 use App\Services\Projects\Variables;
+use App\Services\Secrets\Secrets;
 use App\Services\Storage\StorageWebsites;
 use App\Services\WebsiteCopy;
 use App\Services\WebsiteRemoval;
@@ -767,6 +768,9 @@ final class Stacks
                 }
                 if ($fields) {
                     $model->update($fields);
+                }
+                if (array_key_exists('environment', $fields) && $row->work['own'] !== []) {
+                    Secrets::dropRefs($model, $row->work['own']);
                 }
                 if (isset($row->work['git']) && collect($row->changes)->contains(fn (array $c) => str_starts_with($c['field'], 'git.'))) {
                     DeployController::saveSource($model->fresh(['image', 'gitSource']), $row->work['spec']['git'], $request);

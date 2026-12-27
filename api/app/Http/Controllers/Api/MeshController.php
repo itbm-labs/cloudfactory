@@ -133,6 +133,9 @@ class MeshController extends Controller
     {
         AuthController::refusePlugin($request);
         $server = Server::findOrFail($id);
+        if ($server->state === 'lost') {
+            throw ValidationException::withMessages(['server' => 'This server is lost. You cannot rotate its tunnel key.']);
+        }
         if (! Mesh::supports($server)) {
             throw ValidationException::withMessages(['server' => "The agent on the server {$server->name} did not report a tunnel key. Update the agent of the server, then try again."]);
         }

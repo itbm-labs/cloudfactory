@@ -244,38 +244,47 @@ class DatabaseTools
         }
         $host = self::connection($panel, $server);
 
-        [$tool, $toolJob] = $this->ensure($website->customer_id);
         $password = Input::databasePassword();
-        $login = DatabaseToolLogin::create([
-            'database_tool_id' => $tool->id,
-            'database_id' => $database->id,
-            'website_id' => $website->id,
-            'unix_user' => $website->unix_user,
-            'database_server_id' => $server->id,
-            'user_id' => $user->id,
-            'engine' => $database->engine,
-            'database_name' => $database->name,
-            'privileges' => $privileges,
-            'name' => self::loginName($website),
-            'address_key' => bin2hex(random_bytes(16)),
-            'status' => DatabaseToolLogin::STARTING,
-            'expires_at' => now()->addMinutes(max(1, (int) config('cloudfactory.adminer.minutes'))),
-        ]);
-        // The temporary user is a database user of the website, with access to one database.
-        // The job goes to the agent of the server of the database server.
-        $job = $this->jobs->dispatch($server->server, AgentAction::SetDatabaseUser, [
-            'websiteId' => $website->id,
-            'unixUser' => $website->unix_user,
-            'engine' => $database->engine,
-            'name' => $login->name,
-            'password' => $password,
-            'access' => 'website',
-            'create' => true,
-            'grants' => [['database' => $database->name, 'privileges' => $privileges]],
-            'websiteDatabases' => $website->databases()->where(['engine' => $database->engine, 'database_server_id' => $server->id])->orderBy('name')->pluck('name')->all(),
-            'databaseServer' => $server->forAgent(),
-            'databaseToolLogin' => $login->id,
-        ], "Make Adminer user {$login->name}", $website, ref: 'database-tool-login:'.$login->id, databaseServer: $server);
+        [$login, $toolJob, $job] = DB::transaction(function () use ($website, $server, $database, $user, $privileges, $password) {
+            WebsiteTransfer::refuseNewCustomer($website, 'database');
+            $lockedServer = DatabaseServer::with('server')->whereKey($server->id)->lockForUpdate()->firstOrFail();
+            if ($lockedServer->customer_id !== $website->customer_id || $lockedServer->status !== DatabaseServer::RUNNING) {
+                throw ValidationException::withMessages(['database' => "The database server {$lockedServer->name} does not operate now. Try again when its status is Running."]);
+            }
+            [$tool, $toolJob] = $this->ensure($website->customer_id);
+            $login = DatabaseToolLogin::create([
+                'database_tool_id' => $tool->id,
+                'database_id' => $database->id,
+                'website_id' => $website->id,
+                'unix_user' => $website->unix_user,
+                'database_server_id' => $lockedServer->id,
+                'user_id' => $user->id,
+                'engine' => $database->engine,
+                'database_name' => $database->name,
+                'privileges' => $privileges,
+                'name' => self::loginName($website),
+                'address_key' => bin2hex(random_bytes(16)),
+                'status' => DatabaseToolLogin::STARTING,
+                'expires_at' => now()->addMinutes(max(1, (int) config('cloudfactory.adminer.minutes'))),
+            ]);
+            // The temporary user is a database user of the website, with access to one database.
+            // The job goes to the agent of the server of the database server.
+            $job = $this->jobs->dispatch($lockedServer->server, AgentAction::SetDatabaseUser, [
+                'websiteId' => $website->id,
+                'unixUser' => $website->unix_user,
+                'engine' => $database->engine,
+                'name' => $login->name,
+                'password' => $password,
+                'access' => 'website',
+                'create' => true,
+                'grants' => [['database' => $database->name, 'privileges' => $privileges]],
+                'websiteDatabases' => $website->databases()->where(['engine' => $database->engine, 'database_server_id' => $lockedServer->id])->orderBy('name')->pluck('name')->all(),
+                'databaseServer' => $lockedServer->forAgent(),
+                'databaseToolLogin' => $login->id,
+            ], "Make Adminer user {$login->name}", $website, ref: 'database-tool-login:'.$login->id, databaseServer: $lockedServer);
+
+            return [$login, $toolJob, $job];
+        });
 
         return [
             'login' => $login,

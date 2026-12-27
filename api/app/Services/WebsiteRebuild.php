@@ -17,8 +17,10 @@ use App\Models\DatabaseServer;
 use App\Models\DatabaseUser;
 use App\Models\DeletedWebsite;
 use App\Models\Domain;
+use App\Models\GitHubInstallation;
 use App\Models\Image;
 use App\Models\Plan;
+use App\Models\ProjectEnvironment;
 use App\Models\Server;
 use App\Models\Snapshot;
 use App\Models\User;
@@ -230,18 +232,51 @@ final class WebsiteRebuild
         ], $user);
 
         $website = DB::transaction(function () use ($deleted, $record, $site, $customer, $servers) {
+            $deleted = DeletedWebsite::whereKey($deleted->id)->lockForUpdate()->firstOrFail();
+            if ($deleted->rebuild !== null) {
+                throw ValidationException::withMessages(['website' => 'A restore of this website started. Wait until it is complete, or use "Try again" when it failed.']);
+            }
+            if (Website::whereKey($deleted->id)->exists()) {
+                throw ValidationException::withMessages(['website' => 'The panel removes this website now. Wait until the removal is complete.']);
+            }
+            if (Website::where('name', $deleted->name)->orWhere('unix_user', $site['unix_user'] ?? '')->exists()) {
+                throw ValidationException::withMessages(['website' => "A different website has the name {$deleted->name} now. Delete it first, or keep it."]);
+            }
+            $taken = Domain::whereIn('name', array_column($record['domains'] ?? [], 'name'))->value('name');
+            if ($taken) {
+                throw ValidationException::withMessages(['website' => "The domain {$taken} is a domain of a different website now. Remove it from that website first."]);
+            }
             WebsiteController::checkWebsiteLimit($customer);
             foreach ($servers as $id => $db) {
                 DatabaseServers::checkSpace($db, collect($record['databases'] ?? [])->where('database_server_id', $id)->count(), 'website');
             }
             $site['plan_id'] = Plan::whereKey($site['plan_id'] ?? '')->exists() ? $site['plan_id'] : $customer->plan_id;
             $site['previous_image_id'] = Image::whereKey($site['previous_image_id'] ?? '')->exists() ? $site['previous_image_id'] : null;
-            $site['staging_of'] = Website::whereKey($site['staging_of'] ?? '')->exists() ? $site['staging_of'] : null;
+            $site['staging_of'] = Website::whereKey($site['staging_of'] ?? '')->where('customer_id', $customer->id)->exists() ? $site['staging_of'] : null;
+            $site['project_environment_id'] = ProjectEnvironment::whereKey($site['project_environment_id'] ?? '')
+                ->whereHas('project', fn ($q) => $q->where('customer_id', $customer->id))
+                ->exists() ? $site['project_environment_id'] : null;
             $website = new Website;
             $website->setRawAttributes(self::columns('websites', $site) + ['status' => WebsiteStatus::Starting->value]);
             $website->save();
             foreach (self::TABLES as $table) {
                 foreach ($record[$table] ?? [] as $row) {
+                    if ($table === 'wordpress_sites') {
+                        // Databases are created in step 2; reconnect these foreign keys once each database row exists.
+                        $row['database_id'] = null;
+                        $row['object_cache_database_id'] = null;
+                    } elseif ($table === 'git_sources' && ! empty($row['github_installation_id'])) {
+                        $validInstallation = GitHubInstallation::whereKey($row['github_installation_id'])
+                            ->where('customer_id', $customer->id)
+                            ->exists();
+                        if (! $validInstallation) {
+                            $row['github_installation_id'] = null;
+                            $row['github_repository_id'] = null;
+                            $row['github_repository'] = null;
+                        }
+                    } elseif ($table === 'snapshots' && ! empty($row['server_id']) && ! Server::whereKey($row['server_id'])->exists()) {
+                        $row['server_id'] = null;
+                    }
                     DB::table($table)->insert(self::columns($table, $row));
                 }
             }
@@ -256,7 +291,10 @@ final class WebsiteRebuild
                 app(Zones::class)->websiteDomainAdded($website, $name);
             }
         }
-        $this->startStep($deleted, $website, 'website');
+        DB::transaction(function () use ($deleted, $website) {
+            $locked = DeletedWebsite::whereKey($deleted->id)->lockForUpdate()->firstOrFail();
+            $this->startStep($locked, $website, 'website');
+        });
 
         return ['website' => $website, 'notes' => self::notes($record)];
     }
@@ -268,14 +306,17 @@ final class WebsiteRebuild
      */
     public function retry(DeletedWebsite $deleted): Website
     {
-        $rebuild = $deleted->rebuild;
-        $website = Website::find($deleted->id);
-        if (! is_array($rebuild) || ($rebuild['error'] ?? null) === null || ! $website) {
-            throw ValidationException::withMessages(['website' => 'Only a restore that failed can start again.']);
-        }
-        $this->startStep($deleted, $website, (string) $rebuild['step'], (array) ($rebuild['failed'] ?? []));
+        return DB::transaction(function () use ($deleted) {
+            $locked = DeletedWebsite::whereKey($deleted->id)->lockForUpdate()->firstOrFail();
+            $rebuild = $locked->rebuild;
+            $website = Website::find($locked->id);
+            if (! is_array($rebuild) || ($rebuild['error'] ?? null) === null || ! $website) {
+                throw ValidationException::withMessages(['website' => 'Only a restore that failed can start again.']);
+            }
+            $this->startStep($locked, $website, (string) $rebuild['step'], (array) ($rebuild['failed'] ?? []));
 
-        return $website;
+            return $website;
+        });
     }
 
     /** A job of a restore ended (JobOutcome). The next step starts when the step is complete. */
@@ -391,6 +432,19 @@ final class WebsiteRebuild
                 $database->setRawAttributes(self::columns('databases', $row));
                 $database->save();
             }
+            // Reconnect deferred WordPress database foreign keys once each database row exists.
+            foreach ($record['wordpress_sites'] ?? [] as $wp) {
+                $links = [];
+                if (($wp['database_id'] ?? null) === $database->id) {
+                    $links['database_id'] = $database->id;
+                }
+                if (($wp['object_cache_database_id'] ?? null) === $database->id) {
+                    $links['object_cache_database_id'] = $database->id;
+                }
+                if ($links !== [] && isset($wp['id'])) {
+                    DB::table('wordpress_sites')->where('id', $wp['id'])->update($links);
+                }
+            }
             $server = DatabaseServer::with('server')->findOrFail($database->database_server_id);
             $valkey = $database->engine === Database::VALKEY;
             // A Valkey database always has a user with the same name.
@@ -460,6 +514,7 @@ final class WebsiteRebuild
                 'dumpSha256' => $snapshot->dump_hashes[$item],
                 'databaseServer' => $row['database_server_id'],
                 'customer' => $website->customer_id,
+                'extensions' => $snapshot->dump_extensions[$item] ?? [],
                 'target' => BackupController::repository($server),
             ] + $mark, "Restore database {$row['name']}", $website);
         }
@@ -470,12 +525,17 @@ final class WebsiteRebuild
             ] + $mark, 'Restore the cron jobs', $website);
         }
         if ($kind === 'sftp') {
+            $shell = (bool) $website->sftp_shell && SessionAccess::keepsShell($website);
+            if ($website->sftp_shell && ! $shell) {
+                $website->update(['sftp_shell' => false]);
+            }
+
             return $this->jobs->dispatch($website->server, AgentAction::SetSftp, [
                 'websiteId' => $website->id,
                 'unixUser' => $website->unix_user,
                 'enabled' => true,
                 // The stored state of the SSH shell (JobDispatcher::sftpPayload).
-                'shell' => (bool) $website->sftp_shell,
+                'shell' => $shell,
                 'authorizedKeys' => $website->sftp_keys ?? [],
             ] + $mark, 'Restore SFTP access', $website);
         }

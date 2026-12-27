@@ -215,7 +215,7 @@ final class GitHubEvents
     private function pullRequest(Request $request, GitHubInstallation $installation, array $payload): array
     {
         try {
-            $pull = PullRequest::from($request);
+            $pull = PullRequest::from($request, $payload);
         } catch (ValidationException $e) {
             return [422, ['message' => (string) collect($e->errors())->flatten()->first(), 'errors' => $e->errors()]];
         }

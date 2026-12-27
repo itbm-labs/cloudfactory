@@ -154,15 +154,18 @@ final class WebsiteAccess
     private static function target(Website $website, ?string $to): array
     {
         $website->loadMissing('domains');
-        $hosts = $website->domains->filter(fn ($d) => $d->kind !== DomainKind::Redirect)->pluck('name')->map(fn ($n) => strtolower((string) $n))->all();
-        $primary = $website->domains->firstWhere('kind', DomainKind::Primary)?->name ?? $hosts[0] ?? $website->name;
+        $verified = $website->domains->filter(fn ($d) => $d->kind !== DomainKind::Redirect && $d->verified());
+        $hosts = $verified->pluck('name')->map(fn ($n) => strtolower((string) $n))->all();
+        $primary = $verified->firstWhere('kind', DomainKind::Primary)?->name ?? $hosts[0] ?? null;
+        abort_if($primary === null, 409, 'This website has no verified domain to sign in to.');
+        $primary = strtolower((string) $primary);
         $parts = is_string($to) ? parse_url($to) : false;
         $host = is_array($parts) ? strtolower((string) ($parts['host'] ?? '')) : '';
         if (! is_array($parts) || ($parts['scheme'] ?? '') !== 'https' || isset($parts['user']) || isset($parts['port']) || ! in_array($host, $hosts, true)) {
             return [$primary, '/'];
         }
         $path = ($parts['path'] ?? '') === '' ? '/' : $parts['path'];
-        if (str_starts_with($path, '//')) {
+        if (str_starts_with($path, '//') || str_contains($path, '\\')) {
             $path = '/';
         }
 

@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Concerns\HasUlids;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -11,6 +12,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * The app of a website, from an app pack (docs/packs.md#the-app-contract-cf-app1). The panel
  * installs it with a chain of jobs (App\Services\Apps\Apps).
  */
+#[Hidden(['pending_install'])]
 #[Fillable([
     'admin_path',
     'admin_user',

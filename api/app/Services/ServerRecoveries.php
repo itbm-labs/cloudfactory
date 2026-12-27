@@ -96,10 +96,12 @@ final class ServerRecoveries
      */
     public function start(Server $server, Server $target, ?Server $mailServer, ?User $user): array
     {
-        $this->check($server, $target, $mailServer);
-        $answered = Zones::servers()->contains('id', $server->id);
+        $answered = false;
         $passwords = [];
-        $recovery = DB::transaction(function () use ($server, $target, $mailServer, $user, &$passwords) {
+        $recovery = DB::transaction(function () use ($server, $target, $mailServer, $user, &$passwords, &$answered) {
+            $server = Server::lockForUpdate()->findOrFail($server->id);
+            $this->check($server, $target, $mailServer);
+            $answered = Zones::servers()->contains('id', $server->id);
             // The fence: the agent of the lost server cannot report or get a job again. Its open
             // jobs fail, and the panel records each failure, for example a move to the server.
             // The server is not a name server or a member of the mesh after the recovery.
@@ -157,7 +159,10 @@ final class ServerRecoveries
             app(Zones::class)->pushAll();
         }
         Mesh::refreshLater();
-        $this->startStep($recovery, self::STEPS[0]);
+        DB::transaction(function () use ($recovery) {
+            $locked = ServerRecovery::lockForUpdate()->findOrFail($recovery->id);
+            $this->startStep($locked, self::STEPS[0]);
+        });
 
         return ['recovery' => $recovery->fresh(), 'passwords' => $passwords];
     }
@@ -169,16 +174,19 @@ final class ServerRecoveries
      */
     public function retry(ServerRecovery $recovery): ServerRecovery
     {
-        if ($recovery->state !== ServerRecovery::FAILED) {
-            throw ValidationException::withMessages(['server' => 'Only a recovery that failed can start again.']);
-        }
-        foreach (array_filter([$recovery->target, $recovery->mailServer]) as $s) {
-            if (! in_array($s->state, Server::WORKING, true)) {
-                throw ValidationException::withMessages(['server' => "The server {$s->name} is not available now. Wait until it reports again."]);
+        DB::transaction(function () use ($recovery) {
+            $locked = ServerRecovery::lockForUpdate()->findOrFail($recovery->id);
+            if ($locked->state !== ServerRecovery::FAILED) {
+                throw ValidationException::withMessages(['server' => 'Only a recovery that failed can start again.']);
             }
-        }
-        $recovery->update(['state' => ServerRecovery::RUNNING]);
-        $this->startStep($recovery, (string) $recovery->step, (array) $recovery->failed);
+            foreach (array_filter([$locked->target, $locked->mailServer]) as $s) {
+                if (! in_array($s->state, Server::WORKING, true)) {
+                    throw ValidationException::withMessages(['server' => "The server {$s->name} is not available now. Wait until it reports again."]);
+                }
+            }
+            $locked->update(['state' => ServerRecovery::RUNNING]);
+            $this->startStep($locked, (string) $locked->step, (array) $locked->failed);
+        });
 
         return $recovery->fresh();
     }
@@ -465,6 +473,7 @@ final class ServerRecoveries
                 'dumpSha256' => $snapshot->dump_hashes[$key],
                 'databaseServer' => $d->database_server_id,
                 'customer' => $d->website->customer_id,
+                'extensions' => $snapshot->dump_extensions[$key] ?? [],
             ] + $repository() + $mark, "Recover database {$d->name} from the backup", $d->website) : null;
         }
         if ($kind === 'cron' && ($w = Website::with('server')->find($id))) {

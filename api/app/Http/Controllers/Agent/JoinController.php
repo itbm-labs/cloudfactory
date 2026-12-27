@@ -47,10 +47,13 @@ class JoinController extends Controller
             'roles.*' => [Rule::in(['web', 'database', 'email', 'dns', 'backup', 'storage'])],
         ]);
 
-        // The fingerprint must be the fingerprint of the certificate that the agent sent.
-        if (self::fingerprint($data['certificatePem']) !== $data['certificateSha256']) {
+        // The fingerprint must match the single X.509 certificate that the agent sent; reject
+        // multi-certificate bundles so extra CA certificates cannot be injected into trustFile().
+        $singlePem = self::singleCertificate($data['certificatePem']);
+        if ($singlePem === null || self::fingerprint($singlePem) !== $data['certificateSha256']) {
             return response()->json(['message' => 'The certificate does not agree with its fingerprint.'], 422);
         }
+        $data['certificatePem'] = $singlePem;
 
         // CF-10: only the agent on the panel server joins directly, not through the edge proxy.
         // It uses the HTTPS port of the API, and its TLS connection has the certificate of the
@@ -120,6 +123,26 @@ class JoinController extends Controller
         $path = config('cloudfactory.agent.client_certificate');
 
         return is_readable($path) ? self::fingerprint(file_get_contents($path)) : null;
+    }
+
+    /**
+     * Parses a PEM string and returns its canonical single X.509 PEM when it contains exactly one
+     * valid certificate block and no extra PEM blocks or trailing data.
+     */
+    public static function singleCertificate(string $pem): ?string
+    {
+        if (! preg_match('/\A\s*(-----BEGIN CERTIFICATE-----\s+[A-Za-z0-9+\/\s=]+-----END CERTIFICATE-----)\s*\z/', $pem, $m)) {
+            return null;
+        }
+        $cert = @openssl_x509_read($m[1]);
+        if ($cert === false) {
+            return null;
+        }
+        if (! openssl_x509_export($cert, $canonical)) {
+            return null;
+        }
+
+        return (string) $canonical;
     }
 
     /** The SHA-256 fingerprint of the first certificate in a PEM text. */

@@ -10,6 +10,7 @@ use Cose\Algorithm\Signature\EdDSA\EdDSA;
 use Cose\Algorithm\Signature\RSA\RS256;
 use Cose\Algorithms;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -154,11 +155,18 @@ class Passkeys
             Log::info("A new passkey of user {$user->id} is not valid: {$e->getMessage()}");
             throw self::invalid();
         }
-        if (Passkey::where('credential_hash', hash('sha256', $record->publicKeyCredentialId))->exists()) {
-            throw ValidationException::withMessages(['credential' => 'This passkey is already in the panel.']);
-        }
 
-        return $this->keep($user, $record, $name, $state['rpId'], $state['handle']);
+        return DB::transaction(function () use ($user, $record, $name, $state) {
+            $locked = User::lockForUpdate()->findOrFail($user->id);
+            if ($locked->passkeys()->count() >= self::MAX_PER_USER) {
+                throw ValidationException::withMessages(['passkey' => 'An account can have at most '.self::MAX_PER_USER.' passkeys. Remove one first.']);
+            }
+            if (Passkey::where('credential_hash', hash('sha256', $record->publicKeyCredentialId))->exists()) {
+                throw ValidationException::withMessages(['credential' => 'This passkey is already in the panel.']);
+            }
+
+            return $this->keep($locked, $record, $name, $state['rpId'], $state['handle']);
+        });
     }
 
     /** Keeps a verified passkey of a user. The demonstration data also uses it. */
@@ -269,13 +277,14 @@ class Passkeys
     }
 
     /**
-     * Takes the state of a ceremony from the cache. A challenge works one time only.
+     * Takes the state of a ceremony from the cache atomically. A challenge works one time only.
      *
      * @return array<string, mixed>
      */
     private function take(string $ceremony, string $purpose): array
     {
-        $state = Cache::pull(self::key($ceremony));
+        $key = self::key($ceremony);
+        $state = Cache::lock("{$key}:lock", 5)->block(3, fn () => Cache::pull($key));
         if (! is_array($state) || ($state['purpose'] ?? null) !== $purpose) {
             throw ValidationException::withMessages(['ceremony' => 'The request for the passkey is too old. Try again.']);
         }

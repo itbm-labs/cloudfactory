@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
@@ -11,6 +12,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * size and the encryption of the mailbox. A restore makes the mailbox again with the same ID
  * and a new password, then restores its newest backup.
  */
+#[Hidden(['record'])]
 #[Fillable(['id', 'customer_id', 'mail_domain_id', 'local_part', 'address', 'record', 'deleted_at', 'remove_after'])]
 class DeletedMailbox extends Model
 {

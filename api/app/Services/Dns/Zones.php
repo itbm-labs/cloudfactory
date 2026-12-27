@@ -643,31 +643,34 @@ class Zones
      */
     public function setDnssec(DnsZone $zone, bool $enabled): array
     {
-        if ($enabled === $zone->dnssec) {
-            return [];
-        }
-        if ($zone->account) {
-            // The provider signs the zone with its own key, and gives the DS record.
-            $name = $zone->account->providerName();
-            if ($enabled && ! ($zone->account->definition()['dnssec'] ?? false)) {
-                throw ValidationException::withMessages(['enabled' => "The plugin of {$name} cannot turn on DNSSEC."]);
+        return DB::transaction(function () use ($zone, $enabled) {
+            $zone = DnsZone::with('account')->lockForUpdate()->findOrFail($zone->id);
+            if ($enabled === $zone->dnssec) {
+                return [];
             }
-            if ($enabled && $zone->onPanelServers()) {
-                throw ValidationException::withMessages(['enabled' => "Turn on DNSSEC when the handover to {$name} is complete. The DNS servers of the panel still answer for the zone, and they do not have the key of {$name}."]);
+            if ($zone->account) {
+                // The provider signs the zone with its own key, and gives the DS record.
+                $name = $zone->account->providerName();
+                if ($enabled && ! ($zone->account->definition()['dnssec'] ?? false)) {
+                    throw ValidationException::withMessages(['enabled' => "The plugin of {$name} cannot turn on DNSSEC."]);
+                }
+                if ($enabled && $zone->onPanelServers()) {
+                    throw ValidationException::withMessages(['enabled' => "Turn on DNSSEC when the handover to {$name} is complete. The DNS servers of the panel still answer for the zone, and they do not have the key of {$name}."]);
+                }
+                $zone->update(['dnssec' => $enabled]);
+
+                return $this->changed($zone, ($enabled ? 'Turn on' : 'Turn off')." DNSSEC for {$zone->name} at {$name}");
             }
-            $zone->update(['dnssec' => $enabled]);
+            Rollover::clear($zone);
+            if ($enabled) {
+                $key = Dnssec::generate();
+                $zone->update(['dnssec' => true, 'dnssec_key' => $key['key'], 'dnssec_public_key' => $key['publicKey'], 'dnssec_key_tag' => $key['keyTag'], 'dnssec_parent' => null]);
+            } else {
+                $zone->update(['dnssec' => false, 'dnssec_key' => null, 'dnssec_public_key' => null, 'dnssec_key_tag' => null, 'dnssec_parent' => null]);
+            }
 
-            return $this->changed($zone, ($enabled ? 'Turn on' : 'Turn off')." DNSSEC for {$zone->name} at {$name}");
-        }
-        Rollover::clear($zone);
-        if ($enabled) {
-            $key = Dnssec::generate();
-            $zone->update(['dnssec' => true, 'dnssec_key' => $key['key'], 'dnssec_public_key' => $key['publicKey'], 'dnssec_key_tag' => $key['keyTag'], 'dnssec_parent' => null]);
-        } else {
-            $zone->update(['dnssec' => false, 'dnssec_key' => null, 'dnssec_public_key' => null, 'dnssec_key_tag' => null, 'dnssec_parent' => null]);
-        }
-
-        return $this->changed($zone, ($enabled ? 'Turn on' : 'Turn off')." DNSSEC for {$zone->name}");
+            return $this->changed($zone, ($enabled ? 'Turn on' : 'Turn off')." DNSSEC for {$zone->name}");
+        });
     }
 
     /**

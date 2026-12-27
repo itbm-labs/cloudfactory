@@ -2,6 +2,7 @@
 
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
 /**
@@ -44,6 +45,13 @@ return new class extends Migration
             $table->foreignUlid('channel_id')->nullable()->constrained('notification_channels')->cascadeOnDelete();
             $table->unique(['channel_id', 'dedupe_key']);
         });
+        // Deleting a customer or user triggers both SET NULL on notification_deliveries and
+        // CASCADE on notification_channels -> notification_deliveries. Deferring the channel FK
+        // avoids a diamond-cascade violation on PostgreSQL when SET NULL runs before the cascade
+        // delete removes the row.
+        if (DB::getDriverName() === 'pgsql') {
+            DB::statement('ALTER TABLE notification_deliveries ALTER CONSTRAINT notification_deliveries_channel_id_foreign DEFERRABLE INITIALLY DEFERRED');
+        }
     }
 
     public function down(): void

@@ -43,7 +43,7 @@ class AgentClient
     public function send(AgentJob $job): void
     {
         $server = $job->server;
-        $payload = $job->payload;
+        $payload = array_diff_key($job->payload, ['previousPrivateKey' => true, 'previousKeyPasswordCurrent' => true, 'restorePrivateKey' => true]);
         // One time limit for all reads of the secret managers of this send.
         $secrets = app(Secrets::class);
 
@@ -261,10 +261,18 @@ class AgentClient
         $dir = config('cloudfactory.agent.certificates');
         $path = $dir.'/'.$server->id.'-'.substr($server->certificate_fingerprint, 0, 16).'.crt';
         if (! is_file($path)) {
-            if (! is_dir($dir)) {
-                mkdir($dir, 0700, true);
+            if (! is_dir($dir) && ! @mkdir($dir, 0700, true) && ! is_dir($dir)) {
+                throw new \RuntimeException("The panel could not create the certificate directory {$dir}.");
             }
-            file_put_contents($path, $server->certificate_pem);
+            $tmp = tempnam($dir, 'cert-');
+            if ($tmp === false) {
+                throw new \RuntimeException("The panel could not write the certificate for {$server->name}.");
+            }
+            chmod($tmp, 0600);
+            file_put_contents($tmp, $server->certificate_pem);
+            if (! @rename($tmp, $path)) {
+                @unlink($tmp);
+            }
         }
 
         return $path;

@@ -17,7 +17,7 @@ return new class extends Migration
             $table->ulid('id')->primary();
             // The lost server. The administrator removes it after the recovery: there is no
             // foreign key.
-            $table->string('server_id', 26)->index();
+            $table->string('server_id', 26)->unique();
             $table->string('server_name');
             // The server that gets the websites and the database servers.
             $table->string('target_server_id', 26);
@@ -34,7 +34,7 @@ return new class extends Migration
             $table->json('failed');
             $table->text('error')->nullable();
             $table->json('notes');
-            $table->foreignUlid('created_by')->nullable()->constrained('users')->nullOnDelete();
+            $table->foreignId('created_by')->nullable()->constrained('users')->nullOnDelete();
             $table->timestamp('finished_at')->nullable();
             $table->timestamps();
         });

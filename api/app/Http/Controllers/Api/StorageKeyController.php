@@ -73,14 +73,15 @@ class StorageKeyController extends Controller
         ]);
         $instance = $this->instanceFor($request, $data);
         abort_if($instance->customer->isSuspended(), 409, 'This customer is suspended. Lift the suspension before you make a key.');
-        $grants = StorageKeys::grants($instance, $data['grants'] ?? []);
 
         // The job is in the transaction that holds the lock on the storage instance. A removal
         // of the storage instance then cannot come between the key and its job.
-        [$key, $secret, $job] = DB::transaction(function () use ($instance, $data, $grants) {
-            [$key, $secret] = StorageKeys::make($instance, $data['name'], $grants);
+        [$key, $secret, $job] = DB::transaction(function () use ($instance, $data) {
+            $locked = StorageKeys::lock($instance);
+            $grants = StorageKeys::grants($locked, $data['grants'] ?? []);
+            [$key, $secret] = StorageKeys::make($locked, $data['name'], $grants);
 
-            return [$key, $secret, $this->dispatch($instance, $key->version, "Create key {$key->name}")];
+            return [$key, $secret, $this->dispatch($locked, $key->version, "Create key {$key->name}")];
         });
         Audit::record($request, 'Created storage key', "{$instance->customer->name} {$key->name}", $instance->customer_id);
 
@@ -96,18 +97,20 @@ class StorageKeyController extends Controller
     public function update(Request $request, string $id): JsonResponse
     {
         $key = $this->find($request, $id);
+        abort_if($key->customer->isSuspended(), 409, 'This customer is suspended. Lift the suspension before you change a key.');
         $data = $request->validate([
             'name' => ['sometimes', 'string', 'max:100'],
             ...StorageKeys::grantRules(false),
         ]);
-        $grants = array_key_exists('grants', $data) ? StorageKeys::grants($key->storageInstance, $data['grants']) : null;
-        $job = DB::transaction(function () use ($key, $data, $grants) {
+        $job = DB::transaction(function () use ($key, $data) {
+            $locked = StorageKeys::lock($key->storageInstance);
+            $grants = array_key_exists('grants', $data) ? StorageKeys::grants($locked, $data['grants']) : null;
             if (! StorageKeys::change($key, $data['name'] ?? null, $grants)) {
                 return null;
             }
             $key->refresh();
 
-            return $this->dispatch($key->storageInstance, $key->version, "Change key {$key->name}");
+            return $this->dispatch($locked, $key->version, "Change key {$key->name}");
         });
         Audit::record($request, 'Changed storage key', "{$key->customer->name} {$key->fresh()->name}", $key->customer_id);
 

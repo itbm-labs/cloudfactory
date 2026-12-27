@@ -4,6 +4,7 @@ namespace App\Services\Dns;
 
 use App\Models\AgentJob;
 use App\Models\DnsZone;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -117,12 +118,25 @@ class Rollover
                 : 'The key of this zone does not change.']);
         }
         // When the registry has the new DS record already, the new key must stay.
-        if ($zone->dnssec_rollover === self::SUBMIT && in_array('next', $this->checkParent($zone)['keys'] ?? [], true)) {
+        $parentKeys = $zone->dnssec_rollover === self::SUBMIT ? ($this->checkParent($zone)['keys'] ?? []) : [];
+        if ($zone->dnssec_rollover === self::SUBMIT && in_array('next', $parentKeys, true)) {
             throw ValidationException::withMessages(['rollover' => 'The registry has the new DS record already. The change of the key continues.']);
         }
-        self::clear($zone);
 
-        return $this->zones->changed($zone, "Stop the change of the DNSSEC key of {$zone->name}");
+        return DB::transaction(function () use ($zone, $parentKeys) {
+            $locked = DnsZone::lockForUpdate()->findOrFail($zone->id);
+            if (! in_array($locked->dnssec_rollover, [self::PUBLISH, self::SUBMIT], true)) {
+                throw ValidationException::withMessages(['rollover' => $locked->dnssec_rollover === self::RETIRE
+                    ? 'The registry has the new DS record. The change of the key cannot stop now.'
+                    : 'The key of this zone does not change.']);
+            }
+            if ($locked->dnssec_rollover === self::SUBMIT && in_array('next', $parentKeys, true)) {
+                throw ValidationException::withMessages(['rollover' => 'The registry has the new DS record already. The change of the key continues.']);
+            }
+            self::clear($locked);
+
+            return $this->zones->changed($locked, "Stop the change of the DNSSEC key of {$locked->name}");
+        });
     }
 
     /** Removes a change of the key from a zone, for example when DNSSEC goes off. */
@@ -147,47 +161,59 @@ class Rollover
         }
         $parent = $this->checkParent($zone);
         $now = now();
-        switch ($zone->dnssec_rollover) {
-            case self::PUBLISH:
-                // Each DNS server must have the new key. Then the old DNSKEY records must go
-                // out of the caches, also on the secondary DNS servers.
-                if (Zones::state($zone) !== 'active') {
-                    return [];
-                }
-                if ($zone->dnssec_rollover_until === null) {
-                    $zone->update(['dnssec_rollover_until' => $now->copy()->addSeconds(self::DNSKEY_TTL + self::REFRESH + self::MARGIN)]);
+        $retired = false;
+        $jobs = DB::transaction(function () use ($zone, $parent, $now, &$retired) {
+            $locked = DnsZone::lockForUpdate()->find($zone->id);
+            if (! $locked || ! $locked->dnssec || $locked->dns_account_id !== null || $locked->dnssec_rollover !== $zone->dnssec_rollover || $locked->dnssec_next_key_tag !== $zone->dnssec_next_key_tag) {
+                return [];
+            }
+            switch ($locked->dnssec_rollover) {
+                case self::PUBLISH:
+                    // Each DNS server must have the new key. Then the old DNSKEY records must go
+                    // out of the caches, also on the secondary DNS servers.
+                    if (Zones::state($locked) !== 'active') {
+                        return [];
+                    }
+                    if ($locked->dnssec_rollover_until === null) {
+                        $locked->update(['dnssec_rollover_until' => $now->copy()->addSeconds(self::DNSKEY_TTL + self::REFRESH + self::MARGIN)]);
 
-                    return [];
-                }
-                if ($now->lt($zone->dnssec_rollover_until)) {
-                    return [];
-                }
-                $zone->update(['dnssec_rollover' => self::SUBMIT, 'dnssec_rollover_at' => $now, 'dnssec_rollover_until' => null]);
+                        return [];
+                    }
+                    if ($now->lt($locked->dnssec_rollover_until)) {
+                        return [];
+                    }
+                    $locked->update(['dnssec_rollover' => self::SUBMIT, 'dnssec_rollover_at' => $now, 'dnssec_rollover_until' => null]);
 
-                return $this->zones->changed($zone, "Publish the CDS record of the new DNSSEC key of {$zone->name}");
-            case self::SUBMIT:
-                // The registry has the new DS record, or no DS record (then no resolver checks
-                // the signatures of the zone).
-                if (! in_array('next', $parent['keys'], true) && $parent['state'] !== 'none') {
-                    return [];
-                }
-                $wait = max(self::DS_TTL, $parent['ttl'], self::maxTtl($zone)) + self::MARGIN;
-                $zone->update(['dnssec_rollover' => self::RETIRE, 'dnssec_rollover_at' => $now, 'dnssec_rollover_until' => $now->copy()->addSeconds($wait)]);
+                    return $this->zones->changed($locked, "Publish the CDS record of the new DNSSEC key of {$locked->name}");
+                case self::SUBMIT:
+                    // The registry has the new DS record, or no DS record (then no resolver checks
+                    // the signatures of the zone).
+                    if (! in_array('next', $parent['keys'], true) && $parent['state'] !== 'none') {
+                        return [];
+                    }
+                    $wait = max(self::DS_TTL, $parent['ttl'], self::maxTtl($locked)) + self::MARGIN;
+                    $locked->update(['dnssec_rollover' => self::RETIRE, 'dnssec_rollover_at' => $now, 'dnssec_rollover_until' => $now->copy()->addSeconds($wait)]);
 
-                return $this->zones->changed($zone, "Sign {$zone->name} with the new DNSSEC key");
-            case self::RETIRE:
-                // Do not remove the old key while the registry has only its DS record.
-                if ($now->lt($zone->dnssec_rollover_until) || $parent['state'] === 'unknown' || $parent['keys'] === ['current']) {
-                    return [];
-                }
-                $zone->update(['dnssec_key' => $zone->dnssec_next_key, 'dnssec_public_key' => $zone->dnssec_next_public_key, 'dnssec_key_tag' => $zone->dnssec_next_key_tag]);
-                self::clear($zone);
-                $this->checkParent($zone);
+                    return $this->zones->changed($locked, "Sign {$locked->name} with the new DNSSEC key");
+                case self::RETIRE:
+                    // Do not remove the old key while the registry has only its DS record.
+                    if ($now->lt($locked->dnssec_rollover_until) || $parent['state'] === 'unknown' || $parent['keys'] === ['current']) {
+                        return [];
+                    }
+                    $locked->update(['dnssec_key' => $locked->dnssec_next_key, 'dnssec_public_key' => $locked->dnssec_next_public_key, 'dnssec_key_tag' => $locked->dnssec_next_key_tag]);
+                    self::clear($locked);
+                    $retired = true;
 
-                return $this->zones->changed($zone, "Remove the old DNSSEC key of {$zone->name}");
+                    return $this->zones->changed($locked, "Remove the old DNSSEC key of {$locked->name}");
+            }
+
+            return [];
+        });
+        if ($retired) {
+            $this->checkParent($zone->fresh());
         }
 
-        return [];
+        return $jobs;
     }
 
     /**
