@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"path"
 	"regexp"
 	"strconv"
@@ -79,7 +80,7 @@ func WriteFiles(ctx context.Context, a *Archive, dir string, opts FileOptions, w
 				return nil
 			}
 		}
-		if underLink(rel) {
+		if links[rel] || underLink(rel) {
 			st.Skipped++
 			return nil
 		}
@@ -90,8 +91,12 @@ func WriteFiles(ctx context.Context, a *Archive, dir string, opts FileOptions, w
 		case TypeFile:
 			h.Typeflag, h.Size, h.Mode = tar.TypeReg, e.Size, e.Mode&0o777|0o600
 		case TypeSymlink:
-			h.Typeflag, h.Linkname, h.Mode = tar.TypeSymlink, e.Link, 0o777
 			links[rel] = true
+			if !safeSymlinkTarget(rel, e.Link) {
+				st.Skipped++
+				return nil
+			}
+			h.Typeflag, h.Linkname, h.Mode = tar.TypeSymlink, e.Link, 0o777
 		default:
 			st.Skipped++
 			return nil
@@ -343,4 +348,145 @@ func RewriteWordPress(config []byte, values map[string]string) ([]byte, bool) {
 
 func phpSingleQuoted(s string) string {
 	return strings.NewReplacer(`\`, `\\`, `'`, `\'`).Replace(s)
+}
+
+// safeSymlinkTarget reports whether a symbolic link at rel with target link stays inside the
+// root directory of the extraction. Absolute targets and relative targets that climb above
+// the root are refused so extraction cannot traverse outside the website directory.
+func safeSymlinkTarget(rel, link string) bool {
+	if link == "" || strings.HasPrefix(link, "/") || strings.ContainsRune(link, 0) {
+		return false
+	}
+	target := path.Clean(path.Join(path.Dir(rel), link))
+	return target != ".." && !strings.HasPrefix(target, "../") && !strings.HasPrefix(target, "/")
+}
+
+// ExtractCommand is the subcommand of cf-agent that extracts a migration tar stream into a
+// website directory as the Unix user of the website, confined by os.OpenRoot.
+const ExtractCommand = "migrate-extract"
+
+// ExtractTar extracts the tar stream r into dir without following symbolic links or writing
+// outside dir. Only directories, regular files and safe relative symbolic links are accepted.
+func ExtractTar(dir string, r io.Reader) error {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	tr := tar.NewReader(r)
+	links := map[string]bool{}
+	underLink := func(rel string) bool {
+		for p := rel; ; {
+			i := strings.LastIndex(p, "/")
+			if i < 0 {
+				return false
+			}
+			p = p[:i]
+			if links[p] {
+				return true
+			}
+		}
+	}
+	ensureDir := func(rel string) error {
+		if rel == "" || rel == "." {
+			return nil
+		}
+		var cur string
+		for _, part := range strings.Split(rel, "/") {
+			if cur == "" {
+				cur = part
+			} else {
+				cur = cur + "/" + part
+			}
+			fi, err := root.Lstat(cur)
+			if err == nil {
+				if !fi.IsDir() {
+					return fmt.Errorf("%s is not a directory", cur)
+				}
+				continue
+			}
+			if !errors.Is(err, os.ErrNotExist) {
+				return err
+			}
+			if err := root.Mkdir(cur, 0o750); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	for {
+		h, err := tr.Next()
+		if errors.Is(err, io.EOF) {
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("read the stream: %w", err)
+		}
+		raw := strings.TrimSuffix(h.Name, "/")
+		rel, ok := CleanName(raw)
+		if !ok || rel == "" || rel != raw {
+			return fmt.Errorf("the path %q is not valid", h.Name)
+		}
+		if links[rel] || underLink(rel) {
+			return fmt.Errorf("the path %q is below a symbolic link", rel)
+		}
+		parent := path.Dir(rel)
+		switch h.Typeflag {
+		case tar.TypeDir:
+			if err := ensureDir(rel); err != nil {
+				return err
+			}
+			mode := os.FileMode(h.Mode)&0o777 | 0o700
+			if err := root.Chmod(rel, mode); err != nil {
+				return err
+			}
+		case tar.TypeReg:
+			if err := ensureDir(parent); err != nil {
+				return err
+			}
+			if fi, err := root.Lstat(rel); err == nil {
+				if fi.IsDir() {
+					return fmt.Errorf("%s is a directory", rel)
+				}
+				if err := root.Remove(rel); err != nil {
+					return err
+				}
+			}
+			mode := os.FileMode(h.Mode)&0o777 | 0o600
+			f, err := root.OpenFile(rel, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, mode)
+			if err != nil {
+				return err
+			}
+			_, copyErr := io.Copy(f, tr)
+			chmodErr := f.Chmod(mode)
+			closeErr := f.Close()
+			if err := errors.Join(copyErr, chmodErr, closeErr); err != nil {
+				return err
+			}
+			if !h.ModTime.IsZero() {
+				_ = root.Chtimes(rel, h.ModTime, h.ModTime)
+			}
+		case tar.TypeSymlink:
+			if !safeSymlinkTarget(rel, h.Linkname) {
+				return fmt.Errorf("the symbolic link %q -> %q goes outside the directory", rel, h.Linkname)
+			}
+			if err := ensureDir(parent); err != nil {
+				return err
+			}
+			if fi, err := root.Lstat(rel); err == nil {
+				if fi.IsDir() {
+					return fmt.Errorf("%s is a directory", rel)
+				}
+				if err := root.Remove(rel); err != nil {
+					return err
+				}
+			}
+			if err := root.Symlink(h.Linkname, rel); err != nil {
+				return err
+			}
+			links[rel] = true
+		default:
+			return fmt.Errorf("the entry %q has a type that is not permitted", h.Name)
+		}
+	}
 }

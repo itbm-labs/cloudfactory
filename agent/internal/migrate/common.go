@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/itbm/cloudfactory/agent/internal/validate"
 )
@@ -164,8 +165,11 @@ func cronLine(line string) (schedule, command string, ok bool, reason string) {
 	// The command keeps its own spaces.
 	rest := line
 	for range 5 {
-		rest = strings.TrimLeft(rest, " \t")
-		i := strings.IndexAny(rest, " \t")
+		rest = strings.TrimLeftFunc(rest, unicode.IsSpace)
+		i := strings.IndexFunc(rest, unicode.IsSpace)
+		if i < 0 {
+			return "", "", false, "The line is not a cron job."
+		}
 		rest = rest[i:]
 	}
 	command = strings.TrimSpace(rest)

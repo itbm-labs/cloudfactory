@@ -234,7 +234,7 @@ $ runuser -u db-01jbq3z5k8n6t4w2x9y7r5p3d2 -- env XDG_RUNTIME_DIR=/run/user/1000
   | \connect "acme_x7k2_shop"
   | SET search_path = pg_catalog, pg_temp;
   | DO $$DECLARE s name; BEGIN
-  |   FOR s IN SELECT nspname FROM pg_namespace WHERE nspowner = '"acme_x7k2_shop:rw"'::regrole AND nspname <> 'public' LOOP
+  |   FOR s IN SELECT nspname FROM pg_namespace WHERE nspname NOT LIKE 'pg\_%' AND nspname NOT IN ('information_schema', 'public') LOOP
   |     EXECUTE format('DROP SCHEMA %I CASCADE', s);
   |   END LOOP;
   | END$$;

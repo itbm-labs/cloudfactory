@@ -33,6 +33,9 @@ func ParsePublicKey(pemBytes []byte) (*ecdsa.PublicKey, error) {
 
 // Verify checks a base64 signature of data.
 func Verify(key *ecdsa.PublicKey, data []byte, sigBase64 string) error {
+	if key == nil {
+		return errors.New("signature: public key is missing")
+	}
 	sig, err := base64.StdEncoding.DecodeString(strings.TrimSpace(sigBase64))
 	if err != nil {
 		return fmt.Errorf("signature: not base64: %w", err)

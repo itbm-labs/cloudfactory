@@ -89,6 +89,7 @@ func NewTracker(cols int, command func(string)) *Tracker {
 // Resize gives the new width of the terminal.
 func (t *Tracker) Resize(cols int) {
 	t.width = min(max(cols, 10), 1000)
+	t.wrap = false
 }
 
 // The states of the parser.
@@ -158,7 +159,7 @@ func (t *Tracker) Output(p []byte) {
 // rowStart gives the position of the first character of the row of the cursor.
 func (t *Tracker) rowStart() int {
 	if t.wrap {
-		return t.col - t.width
+		return max(t.col-t.width, 0)
 	}
 	return t.col / t.width * t.width
 }
@@ -352,7 +353,7 @@ func (t *Tracker) csi(final byte) {
 		}
 		if to >= end && t.lastRow() {
 			t.blank(from, to)
-			if from < len(t.line) {
+			if from >= 0 && from < len(t.line) {
 				t.line = t.line[:from]
 			}
 			return

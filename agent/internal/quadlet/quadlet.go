@@ -875,7 +875,7 @@ func PanelUnits(p Panel) map[string]string {
 		"Environment=CF_PANEL_DOMAIN=" + p.Domain,
 		"Environment=CF_REGISTRY=" + p.Registry,
 		"EnvironmentFile=" + p.DataDir + "/panel.env",
-		"Volume=" + p.DataDir + ":/data:Z",
+		"Volume=" + p.DataDir + ":/data:z",
 		// The parts of the account exports (docs/account-export.md). The API receives them, and
 		// the queue worker and the scheduler complete and remove them.
 		"Environment=CF_EXPORT_PATH=/data/exports",

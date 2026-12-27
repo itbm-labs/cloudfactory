@@ -375,6 +375,14 @@ func (d *Deps) publishCopy(ctx context.Context, req *agentv1.PublishStagingCopyR
 				return err
 			}
 		}
+		// Keep the object cache configuration of the live site before running WP-CLI
+		// commands against the replaced files, so a staging copy with a different object
+		// cache setting cannot break publishAddresses or leave stale drop-in config.
+		if known {
+			if err := d.keepObjectCacheConfig(ctx, live, cache); err != nil {
+				return err
+			}
+		}
 	}
 	if s, name, err := d.wpDatabase(live, req.GetDatabase()); err != nil {
 		return err
@@ -387,16 +395,16 @@ func (d *Deps) publishCopy(ctx context.Context, req *agentv1.PublishStagingCopyR
 		}
 	}
 	var err error
-	if known {
+	if known && !req.GetFiles() {
 		err = d.keepObjectCacheConfig(ctx, live, cache)
-	}
-	// The object cache has the values from before the publish. The flush runs before the
-	// commands that load the plugins, which would read these values.
-	if _, ferr := d.wp(ctx, live, "", append([]string{"cache", "flush"}, wpMaintenance...)...); ferr != nil {
-		slog.Warn("no flush of the object cache after the publish", "website", live.ID, "err", ferr)
 	}
 	if known && err == nil {
 		err = d.keepObjectCachePlugin(ctx, live, cache)
+	}
+	// Flush after restoring the live object cache drop-in so the Valkey cache is cleared
+	// even when the staging copy had object caching turned off.
+	if _, ferr := d.wp(ctx, live, "", append([]string{"cache", "flush"}, wpMaintenance...)...); ferr != nil {
+		slog.Warn("no flush of the object cache after the publish", "website", live.ID, "err", ferr)
 	}
 	if err != nil {
 		return err

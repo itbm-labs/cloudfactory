@@ -17,10 +17,17 @@ var sha512Order = [21][3]int{
 	{56, 14, 35}, {15, 36, 57}, {37, 58, 16}, {59, 17, 38}, {18, 39, 60}, {40, 61, 19}, {62, 20, 41},
 }
 
+// maxPlainPassword bounds plaintext passwords hashed during migration to prevent O(N^2) CPU
+// exhaustion in SHA-512-crypt on crafted archives.
+const maxPlainPassword = 256
+
 // hashPassword gives a SHA-512-crypt hash of a password with a new salt, for a backup that has
 // the password as text. The mail server checks this hash (the rule "mailPasswordHash"), and the
 // text of the password does not leave the agent.
 func hashPassword(password string) string {
+	if len(password) == 0 || len(password) > maxPlainPassword {
+		return ""
+	}
 	salt := make([]byte, 16)
 	rand.Read(salt)
 	for i, b := range salt {
@@ -32,6 +39,9 @@ func hashPassword(password string) string {
 // sha512Crypt is the SHA-512-crypt function of glibc ("$6$"), with 5000 rounds and a salt of
 // up to 16 characters.
 func sha512Crypt(password, salt string) string {
+	if len(password) > maxPlainPassword {
+		password = password[:maxPlainPassword]
+	}
 	if len(salt) > 16 {
 		salt = salt[:16]
 	}

@@ -73,7 +73,7 @@ func (d *Deps) SetDatabaseExtensions(req *agentv1.SetDatabaseExtensionsRequest) 
 	unixUser, name, engine := req.GetUnixUser(), req.GetName(), req.GetEngine()
 	add, remove := req.GetExtensions(), req.GetRemove()
 	_, serverErr := serverKey(req.GetDatabaseServer())
-	errs := []error{validate.ID(req.GetWebsiteId()), validate.TenantDatabaseName(unixUser, name), serverErr, checkEngine(engine), checkExtensions(add), checkExtensions(remove)}
+	errs := []error{validate.ID(req.GetWebsiteId()), validate.TenantDatabaseName(unixUser, name), serverErr, checkEngine(engine), checkExtensions(add), checkExtensions(remove), d.checkOwner(req.GetWebsiteId(), unixUser)}
 	for _, n := range remove {
 		if slices.Contains(add, n) {
 			errs = append(errs, fmt.Errorf("the extension %s is in the list and in the list to remove", n))

@@ -241,12 +241,12 @@ func Inspect(ctx context.Context, a *Archive) (Account, error) {
 				want = append(want, ad)
 			}
 		}
-		if len(want) > 0 && e.Type == TypeFile && e.Size <= maxSmall && e.Size <= budget {
+		if len(want) > 0 && e.Type == TypeFile && e.Size <= maxSmall && max(e.Size, 4096) <= budget {
 			b, err := readSmall(r, maxSmall)
 			if err != nil {
 				return fmt.Errorf("%s: %w", e.Name, err)
 			}
-			budget -= int64(len(b))
+			budget -= max(int64(len(b)), 4096)
 			content = b
 		}
 		for _, ad := range all {

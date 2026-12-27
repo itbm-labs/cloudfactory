@@ -50,6 +50,8 @@ func (s *syslogSender) connect(ctx context.Context) error {
 		var ne net.Error
 		if err == nil || !errors.As(err, &ne) || !ne.Timeout() {
 			s.close()
+		} else {
+			_ = s.conn.SetReadDeadline(time.Time{})
 		}
 	}
 	if s.conn != nil {

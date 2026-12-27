@@ -689,7 +689,7 @@ func (d *Deps) RootOps() map[string]gate.Handler {
 			return d.removeDumps(ctx, in.User)
 		}),
 		opDumpsWrite: gate.Op(func(ctx context.Context, in dumpIn) (string, error) {
-			if err := errors.Join(d.websiteUser(in.User), sqlEngine(in.Engine), validate.TenantDatabaseName(in.User, in.Name), d.allowArgv(in.Argv)); err != nil {
+			if err := errors.Join(d.websiteUser(in.User), sqlEngine(in.Engine), validate.TenantDatabaseName(in.User, in.Name), d.allowDatabaseDumpArgv(in.Argv, in.Engine, false)); err != nil {
 				return "", err
 			}
 			return d.writeDump(ctx, in.User, in.Engine, in.Name, in.Argv)
@@ -744,7 +744,7 @@ func (d *Deps) RootOps() map[string]gate.Handler {
 			return d.stagedDumpHash(ctx, in.Job, in.User, in.Engine, in.Name)
 		}),
 		opRestoreLoad: none(func(ctx context.Context, in restoreIn) error {
-			if err := errors.Join(validate.ID(in.Job), d.websiteUser(in.User), sqlEngine(in.Engine), validate.TenantDatabaseName(in.User, in.Name), d.allowArgv(in.Argv)); err != nil {
+			if err := errors.Join(validate.ID(in.Job), d.websiteUser(in.User), sqlEngine(in.Engine), validate.TenantDatabaseName(in.User, in.Name), d.allowDatabaseDumpArgv(in.Argv, in.Engine, true)); err != nil {
 				return err
 			}
 			return d.loadStagedDump(ctx, in.Job, in.User, in.Engine, in.Name, in.Argv)

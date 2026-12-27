@@ -76,7 +76,7 @@ $ runuser -u db-01jbq3z5k8n6t4w2x9y7r5p3d2 -- env XDG_RUNTIME_DIR=/run/user/1000
   | \connect "staging_ab12_shop"
   | SET search_path = pg_catalog, pg_temp;
   | DO $$DECLARE s name; BEGIN
-  |   FOR s IN SELECT nspname FROM pg_namespace WHERE nspowner = '"staging_ab12_shop:rw"'::regrole AND nspname <> 'public' LOOP
+  |   FOR s IN SELECT nspname FROM pg_namespace WHERE nspname NOT LIKE 'pg\_%' AND nspname NOT IN ('information_schema', 'public') LOOP
   |     EXECUTE format('DROP SCHEMA %I CASCADE', s);
   |   END LOOP;
   | END$$;
@@ -118,6 +118,12 @@ result port: 20000
 == files
 --- $DIR/cf-db/servers/01jbq3z5k8n6t4w2x9y7r5p3d2/postgresql.env (-rw-r-----)
   POSTGRES_PASSWORD=HEX48
+--- $DIR/config/acme_x7k2/hosts (-rw-r--r--)
+  # Managed by the Cloudfactory agent. The agent replaces changes to this file.
+  127.0.0.1 localhost
+  ::1 localhost
+  # The database servers of the customer on this server. Each one has its own port.
+  169.254.80.2 mariadb.internal postgres.internal valkey.internal
 --- $DIR/config/staging_ab12/hosts (-rw-r--r--)
   # Managed by the Cloudfactory agent. The agent replaces changes to this file.
   127.0.0.1 localhost
@@ -139,6 +145,36 @@ result port: 20000
         "website": {
           "id": "01JBQ3Z5K8N6T4W2X9Y7R5P3M1",
           "unixUser": "staging_ab12",
+          "image": "ghcr.io/cloudfactory/frankenphp-php8.4:8.4.0-1",
+          "runtime": "frankenphp",
+          "extensions": [
+            "opcache"
+          ],
+          "phpIni": {
+            "memory_limit": "256M"
+          },
+          "limits": {
+            "vcpus": 1,
+            "memoryBytes": "1073741824",
+            "processes": "100"
+          },
+          "domains": [
+            {
+              "name": "acme.example",
+              "kind": "primary"
+            }
+          ],
+          "databaseInstance": "01JBQ3Z5K8N6T4W2X9Y7R5P3C1"
+        }
+      },
+      "01JBQ3Z5K8N6T4W2X9Y7R5P3M9": {
+        "id": "01JBQ3Z5K8N6T4W2X9Y7R5P3M9",
+        "unixUser": "acme_x7k2",
+        "port": 0,
+        "suffix": "",
+        "website": {
+          "id": "01JBQ3Z5K8N6T4W2X9Y7R5P3M9",
+          "unixUser": "acme_x7k2",
           "image": "ghcr.io/cloudfactory/frankenphp-php8.4:8.4.0-1",
           "runtime": "frankenphp",
           "extensions": [

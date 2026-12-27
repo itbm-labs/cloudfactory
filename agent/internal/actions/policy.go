@@ -216,6 +216,68 @@ func (d *Deps) allowDatabasePodman(user string, command []string) error {
 	return nil
 }
 
+// allowDatabaseDumpArgv checks that argv is a database podman exec command running a dump or
+// restore client that matches engine. This prevents opDumpsWrite and opRestoreLoad from running
+// arbitrary commands accepted by the broader Allow policy.
+func (d *Deps) allowDatabaseDumpArgv(argv []string, engine string, restore bool) error {
+	if len(argv) < 5 || argv[0] != "runuser" || argv[1] != "-u" || argv[3] != "--" {
+		return errors.New("dump/restore command must run as a database server user")
+	}
+	user, command := argv[2], argv[4:]
+	if !strings.HasPrefix(user, host.DatabaseUserPrefix) {
+		return fmt.Errorf("%q is not a database server user", user)
+	}
+	if err := d.databaseUser(user); err != nil {
+		return fmt.Errorf("runuser: %w", err)
+	}
+	podman, err := d.podmanOf(user, command)
+	if err != nil {
+		return err
+	}
+	if len(podman) == 0 || podman[0] != "exec" {
+		return errors.New("dump/restore command must use podman exec")
+	}
+	rest := podman[1:]
+	if len(rest) > 0 && rest[0] == "-i" {
+		rest = rest[1:]
+	}
+	if len(rest) > 1 && rest[0] == "--env-file" {
+		if !d.isSecretFile(rest[1]) {
+			return fmt.Errorf("%q is not a secret file of the agent", rest[1])
+		}
+		rest = rest[2:]
+	}
+	if len(rest) < 2 {
+		return errors.New("podman exec needs a container and a program")
+	}
+	if !containerOf(user, rest[0]) {
+		return fmt.Errorf("%q is not a database container of %s", rest[0], user)
+	}
+	var allowed []string
+	switch engine {
+	case "mariadb":
+		if restore {
+			allowed = []string{"mariadb"}
+		} else {
+			allowed = []string{"mariadb-dump"}
+		}
+	case "postgresql":
+		if restore {
+			allowed = []string{"pg_restore", "psql"}
+		} else {
+			allowed = []string{"pg_dump"}
+		}
+	default:
+		if isManaged(engine) {
+			allowed = []string{manageProgram}
+		}
+	}
+	if !slices.Contains(allowed, rest[1]) {
+		return fmt.Errorf("%q is not a permitted client for %s", rest[1], engine)
+	}
+	return nil
+}
+
 var (
 	// serviceUnitRE is the name of a service of a user manager.
 	serviceUnitRE = regexp.MustCompile(`^[a-z0-9][A-Za-z0-9@_.-]{0,200}\.service$`)

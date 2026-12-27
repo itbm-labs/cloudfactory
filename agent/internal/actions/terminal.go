@@ -59,7 +59,10 @@ const (
 // succeeds when the browser is connected and the shell started. The session then continues
 // apart from the job.
 func (d *Deps) OpenTerminal(req *agentv1.OpenTerminalRequest) (jobs.Job, error) {
-	size := execx.TerminalSize{Cols: uint16(min(req.GetCols(), 65535)), Rows: uint16(min(req.GetRows(), 65535))}
+	var size execx.TerminalSize
+	if req.GetCols() > 0 && req.GetRows() > 0 {
+		size = execx.TerminalSize{Cols: uint16(min(req.GetCols(), 65535)), Rows: uint16(min(req.GetRows(), 65535))}
+	}
 	err := errors.Join(validate.ID(req.GetJobId()), validate.ID(req.GetWebsiteId()), validate.ID(req.GetSessionId()), checkRelayURL(req.GetRelayUrl()))
 	if err == nil && (req.GetTicket() == "" || len(req.GetTicket()) > 100 || strings.ContainsAny(req.GetTicket(), " \r\n")) {
 		err = errors.New("the ticket of the terminal is not valid")

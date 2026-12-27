@@ -115,12 +115,15 @@ func TestADeployBuildsTheImageOfTheReleaseFromItsDockerfile(t *testing.T) {
 		// website, not in the home directory.
 		" --runtime-flag=ignore-cgroups --runtime-flag=overlay2=root:dir=" + app + " run ",
 		"run --rm --pull=never --network=pasta --image-volume=ignore --cap-drop=all --cap-add=CHOWN,DAC_OVERRIDE,FOWNER,FSETID,SETFCAP,SETGID,SETUID,SYS_CHROOT --security-opt=no-new-privileges --tmpfs=/tmp --env=HOME=/tmp",
-		"--volume=" + app + "/releases/" + releaseID + ":/src:ro,Z --volume=" + home + "/.cf-build:/out:Z --workdir=/src " + testBuilder + " sh -c set -e\nexec 1>&2\nbuildah bud",
+		"--volume=" + home + "/.cf-build-src:/src:ro,Z --volume=" + home + "/.cf-build:/out:Z --workdir=/src " + testBuilder + " sh -c set -e\nexec 1>&2\nbuildah bud",
 		" sh /src/docker/web.Dockerfile /src localhost/cf-build:" + releaseID,
 	} {
 		if !strings.Contains(build, want) {
 			t.Errorf("the build has no %q:\n%s", want, build)
 		}
+	}
+	if !f.Called(asSite + d.agentBinary() + " " + CopyReleaseCommand + " " + app + " " + releaseID + " " + home + "/.cf-build-src ") {
+		t.Errorf("the agent did not stage the release: %v", f.Calls)
 	}
 	// Buildah is root only in the user namespace of the website user, and the release is
 	// read-only.
@@ -131,7 +134,7 @@ func TestADeployBuildsTheImageOfTheReleaseFromItsDockerfile(t *testing.T) {
 	if !f.Called(userPodman + ownStorageOpt + "load --quiet --signature-policy=" + DefaultContainerImagePolicy + " --input=" + home + "/.cf-build/image.tar") {
 		t.Errorf("no load: %v", f.Calls)
 	}
-	if !f.Called(asSite + "rm -rf -- " + home + "/.cf-build") {
+	if !f.Called(asSite + "rm -rf -- " + home + "/.cf-build " + home + "/.cf-build-src") {
 		t.Error("the agent did not remove the archive of the build")
 	}
 	// The agent checks the built image, and pulls nothing.

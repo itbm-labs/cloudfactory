@@ -970,9 +970,15 @@ func writeFile(path string, b []byte) error {
 // CF-05: a staging copy does not run cp as root in the files of a tenant.
 func TestStagingCopyCopiesAsTheWebsiteUsers(t *testing.T) {
 	d, f, _ := deps(t)
+	const source = "01JBQ3Z5K8N6T4W2X9Y7R5P3M9"
+	src := website("ghcr.io/cloudfactory/frankenphp-php8.4:8.4.0-1")
+	src.Id = source
+	if err := d.State.Put(&Site{ID: source, UnixUser: "acme_x7k2", Website: src}); err != nil {
+		t.Fatal(err)
+	}
 	w := website("ghcr.io/cloudfactory/frankenphp-php8.4:8.4.0-1")
 	w.UnixUser = "staging_ab12"
-	if err := run(t)(d.CreateWebsite(&agentv1.WebsiteRequest{JobId: jobID, Website: w, CopyFrom: "01JBQ3Z5K8N6T4W2X9Y7R5P3M9", CopyFromUnixUser: "acme_x7k2"})); err != nil {
+	if err := run(t)(d.CreateWebsite(&agentv1.WebsiteRequest{JobId: jobID, Website: w, CopyFrom: source, CopyFromUnixUser: "acme_x7k2"})); err != nil {
 		t.Fatal(err)
 	}
 	want := "runuser -u acme_x7k2 -- tar --create --file=- --directory=" + d.Host.AppDir("acme_x7k2") + " -- . | runuser -u staging_ab12 -- tar --extract"

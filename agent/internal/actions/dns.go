@@ -761,9 +761,6 @@ func (d *Deps) writeDnsZones(ctx context.Context, zones []dnsZone) error {
 	if _, err := d.writeKnotConf(st); err != nil {
 		return err
 	}
-	if err := d.writeDnsState(st); err != nil {
-		return err
-	}
 	for _, z := range zones {
 		if len(z.Keys) > 0 && written[z.Name] {
 			if err := d.setDnsKeys(ctx, z); err != nil {
@@ -783,7 +780,7 @@ func (d *Deps) writeDnsZones(ctx context.Context, zones []dnsZone) error {
 			return fmt.Errorf("DNS zone %s: %w", name, err)
 		}
 	}
-	return nil
+	return d.writeDnsState(st)
 }
 
 // The states of a DNSSEC key. The panel changes the key of a zone in steps (double
@@ -1050,9 +1047,6 @@ func (d *Deps) removeDnsZones(ctx context.Context, names []string) error {
 	if _, err := d.writeKnotConf(st); err != nil {
 		return err
 	}
-	if err := d.writeDnsState(st); err != nil {
-		return err
-	}
 	if _, err := d.knot(ctx, "knotc", "reload"); err != nil {
 		return err
 	}
@@ -1062,6 +1056,11 @@ func (d *Deps) removeDnsZones(ctx context.Context, names []string) error {
 			errs = append(errs, fmt.Errorf("DNS zone %s: %w", name, err))
 		}
 		if err := os.Remove(filepath.Join(d.dnsZonesDir(), name+".zone")); err != nil && !os.IsNotExist(err) {
+			errs = append(errs, err)
+		}
+	}
+	if len(errs) == 0 {
+		if err := d.writeDnsState(st); err != nil {
 			errs = append(errs, err)
 		}
 	}

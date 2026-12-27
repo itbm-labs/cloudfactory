@@ -107,34 +107,62 @@ func mariaDefiner(database string) string {
 // The start of a line of mariadb-dump that has a definer.
 var definerLine = regexp.MustCompile("^(/\\*![0-9]{5} |/\\*M?![0-9]{5,6} CREATE\\*/ /\\*M?![0-9]{5,6} |CREATE (?:OR REPLACE )?)DEFINER=`(?:[^`\n]|``)*`@`(?:[^`\n]|``)*`(\\*/)? ?")
 
+// lineFilterReader transforms the beginning of each line from an underlying reader without
+// spawning a background goroutine or pipe that could leak when the caller stops reading early.
+type lineFilterReader struct {
+	br        *bufio.Reader
+	transform func([]byte) []byte
+	buf       []byte
+	lineStart bool
+	err       error
+}
+
+func newLineFilterReader(r io.Reader, transform func([]byte) []byte) io.Reader {
+	return &lineFilterReader{
+		br:        bufio.NewReaderSize(r, 64<<10),
+		transform: transform,
+		lineStart: true,
+	}
+}
+
+func (f *lineFilterReader) Read(p []byte) (int, error) {
+	if len(p) == 0 {
+		return 0, nil
+	}
+	for len(f.buf) == 0 {
+		if f.err != nil {
+			return 0, f.err
+		}
+		part, err := f.br.ReadSlice('\n')
+		if len(part) > 0 {
+			endedLine := part[len(part)-1] == '\n'
+			if f.lineStart {
+				part = f.transform(part)
+			}
+			f.lineStart = endedLine
+			f.buf = append(f.buf[:0], part...)
+		}
+		if err != nil && !errors.Is(err, bufio.ErrBufferFull) {
+			f.err = err
+			if len(f.buf) == 0 {
+				return 0, f.err
+			}
+		}
+	}
+	n := copy(p, f.buf)
+	f.buf = f.buf[n:]
+	return n, nil
+}
+
 // withoutDefiners gives a dump of mariadb-dump with no definer at the start of a line.
 // A definer that is in a different place stays, and the server then refuses the statement.
 func withoutDefiners(dump io.Reader) io.Reader {
-	pr, pw := io.Pipe()
-	go func() {
-		br := bufio.NewReaderSize(dump, 64<<10)
-		lineStart := true
-		for {
-			part, err := br.ReadSlice('\n')
-			if len(part) > 0 {
-				if lineStart && (part[0] == '/' || part[0] == 'C') {
-					part = removeDefiner(part)
-				}
-				lineStart = part[len(part)-1] == '\n'
-				if _, werr := pw.Write(part); werr != nil {
-					return
-				}
-			}
-			if err != nil && !errors.Is(err, bufio.ErrBufferFull) {
-				if errors.Is(err, io.EOF) {
-					err = nil
-				}
-				pw.CloseWithError(err)
-				return
-			}
+	return newLineFilterReader(dump, func(part []byte) []byte {
+		if part[0] == '/' || part[0] == 'C' {
+			return removeDefiner(part)
 		}
-	}()
-	return pr
+		return part
+	})
 }
 
 func removeDefiner(line []byte) []byte {

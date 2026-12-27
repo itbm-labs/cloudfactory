@@ -26,6 +26,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -488,9 +489,11 @@ func renameNoReplace(root *os.Root, from, to string) error {
 	return err
 }
 
-// tempName gives a name for a temporary file in the directory dir.
+var tempSeq atomic.Uint64
+
+// tempName gives a unique name for a temporary file in the directory dir.
 func tempName(dir, prefix string) string {
-	return path.Join(dir, fmt.Sprintf("%s%d-%d", prefix, os.Getpid(), time.Now().UnixNano()))
+	return path.Join(dir, fmt.Sprintf("%s%d-%d-%d", prefix, os.Getpid(), time.Now().UnixNano(), tempSeq.Add(1)))
 }
 
 // stop has the temporary file that the program writes now.

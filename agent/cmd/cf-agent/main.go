@@ -26,6 +26,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -39,6 +40,7 @@ import (
 	"github.com/itbm/cloudfactory/agent/internal/gvisor"
 	"github.com/itbm/cloudfactory/agent/internal/host"
 	"github.com/itbm/cloudfactory/agent/internal/jail"
+	"github.com/itbm/cloudfactory/agent/internal/migrate"
 	"github.com/itbm/cloudfactory/agent/internal/panel"
 	"github.com/itbm/cloudfactory/agent/internal/pki"
 	"github.com/itbm/cloudfactory/agent/internal/quadlet"
@@ -130,6 +132,26 @@ func main() {
 		dir, maxBytes, err := sitearchive.Args(os.Args[2:])
 		if err == nil {
 			_, err = sitearchive.Main(dir, maxBytes, os.Stdout)
+		}
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
+	// The safe extraction of a migration tar stream as the website user (actions.ImportFiles).
+	if len(os.Args) == 3 && os.Args[1] == migrate.ExtractCommand {
+		if err := migrate.ExtractTar(os.Args[2], os.Stdin); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
+	// The safe copy of a release directory for an image build (actions.CopyRelease).
+	if len(os.Args) == 6 && os.Args[1] == actions.CopyReleaseCommand {
+		maxBytes, err := strconv.ParseInt(os.Args[5], 10, 64)
+		if err == nil {
+			err = actions.CopyRelease(os.Args[2], os.Args[3], os.Args[4], maxBytes)
 		}
 		if err != nil {
 			fmt.Fprintln(os.Stderr, err)

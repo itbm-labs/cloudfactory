@@ -94,6 +94,9 @@ func (h Host) Terminal(ctx context.Context, size TerminalSize, input io.Reader, 
 	if !size.Valid() {
 		return -1, fmt.Errorf("execx: the terminal size %dx%d is not valid", size.Cols, size.Rows)
 	}
+	if err := ctx.Err(); err != nil {
+		return -1, err
+	}
 	master, slave, err := openPTY()
 	if err != nil {
 		return -1, err
@@ -114,9 +117,31 @@ func (h Host) Terminal(ctx context.Context, size TerminalSize, input io.Reader, 
 		return -1, err
 	}
 	pid := cmd.Process.Pid
+	var killMu sync.Mutex
+	var reaped bool
+	var killTimer *time.Timer
+	defer func() {
+		killMu.Lock()
+		reaped = true
+		if killTimer != nil {
+			killTimer.Stop()
+		}
+		killMu.Unlock()
+	}()
 	stop := context.AfterFunc(ctx, func() {
 		_ = syscall.Kill(-pid, syscall.SIGHUP)
-		time.AfterFunc(stopDelay, func() { _ = syscall.Kill(-pid, syscall.SIGKILL) })
+		killMu.Lock()
+		if !reaped {
+			killTimer = time.AfterFunc(stopDelay, func() {
+				killMu.Lock()
+				done := reaped
+				killMu.Unlock()
+				if !done {
+					_ = syscall.Kill(-pid, syscall.SIGKILL)
+				}
+			})
+		}
+		killMu.Unlock()
 	})
 	defer stop()
 

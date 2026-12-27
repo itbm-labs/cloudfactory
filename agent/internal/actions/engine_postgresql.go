@@ -235,7 +235,7 @@ func (pgDriver) restoreClients(user, name string) (restore, check []string) {
 func (pgDriver) emptySQL(name string) string {
 	return fmt.Sprintf(`\connect "%[1]s"
 DO $$DECLARE s name; BEGIN
-  FOR s IN SELECT nspname FROM pg_namespace WHERE nspowner = '"%[1]s:rw"'::regrole AND nspname <> 'public' LOOP
+  FOR s IN SELECT nspname FROM pg_namespace WHERE nspname NOT LIKE 'pg\_%%' AND nspname NOT IN ('information_schema', 'public') LOOP
     EXECUTE format('DROP SCHEMA %%I CASCADE', s);
   END LOOP;
 END$$;

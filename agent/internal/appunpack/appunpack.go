@@ -376,6 +376,55 @@ func (x *unpacker) file(name string, mode int64, modified time.Time, r io.Reader
 	return nil
 }
 
+// checkLinkChain follows any existing symlink chain at the resolved target of name -> target
+// (up to 40 hops) to ensure a chain of relative links cannot escape the root directory.
+func (x *unpacker) checkLinkChain(name, target string) error {
+	cur := path.Join(path.Dir(name), target)
+	for hop := 0; hop < 40; hop++ {
+		if cur == ".." || strings.HasPrefix(cur, "../") || strings.HasPrefix(cur, "/") {
+			return fmt.Errorf("the link /app/%s goes out of the directory of the website", name)
+		}
+		if cur == "." || cur == "" {
+			return nil
+		}
+		parts := strings.Split(cur, "/")
+		var prefix string
+		followed := false
+		for i, part := range parts {
+			if prefix == "" {
+				prefix = part
+			} else {
+				prefix = prefix + "/" + part
+			}
+			fi, err := x.root.Lstat(prefix)
+			if err != nil {
+				return nil
+			}
+			if fi.Mode()&fs.ModeSymlink != 0 {
+				next, err := x.root.Readlink(prefix)
+				if err != nil {
+					return fmt.Errorf("the link /app/%s cannot be verified", name)
+				}
+				if strings.HasPrefix(next, "/") {
+					return fmt.Errorf("the link /app/%s goes out of the directory of the website", name)
+				}
+				rem := strings.Join(parts[i+1:], "/")
+				if rem != "" {
+					cur = path.Join(path.Dir(prefix), next, rem)
+				} else {
+					cur = path.Join(path.Dir(prefix), next)
+				}
+				followed = true
+				break
+			}
+		}
+		if !followed {
+			return nil
+		}
+	}
+	return fmt.Errorf("the link /app/%s has too many levels of symbolic links", name)
+}
+
 func (x *unpacker) symlink(name, target string) error {
 	if target == "" || len(target) > maxLinkTarget || strings.ContainsRune(target, 0) {
 		return fmt.Errorf("the link /app/%s has no valid target", name)
@@ -390,6 +439,9 @@ func (x *unpacker) symlink(name, target string) error {
 		return err
 	}
 	if err := x.noLinkAbove(name); err != nil {
+		return err
+	}
+	if err := x.checkLinkChain(name, target); err != nil {
 		return err
 	}
 	if err := x.replaceable(name); err != nil {

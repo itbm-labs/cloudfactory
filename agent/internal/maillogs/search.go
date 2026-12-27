@@ -181,14 +181,14 @@ func Search(ctx context.Context, read Reader, q *Query, c Cursor) (Result, error
 
 // skip removes the newest lines with the time of the cursor that an earlier search gave.
 func skip(lines []Line, pos Cursor) []Line {
+	// A line after the cursor is not in the range: the journal can give it at its start.
+	for len(lines) > 0 && pos.At != 0 && lines[len(lines)-1].At > pos.At {
+		lines = lines[:len(lines)-1]
+	}
 	n := pos.Same
 	for n > 0 && len(lines) > 0 && lines[len(lines)-1].At == pos.At {
 		lines = lines[:len(lines)-1]
 		n--
-	}
-	// A line after the cursor is not in the range: the journal can give it at its start.
-	for len(lines) > 0 && pos.At != 0 && lines[len(lines)-1].At > pos.At {
-		lines = lines[:len(lines)-1]
 	}
 	return lines
 }

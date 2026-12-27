@@ -22,6 +22,11 @@ func (h *Host) SetDatabaseQuota(ctx context.Context, unixUser, mount string, byt
 	return h.setQuota(ctx, unixUser, mount, bytes, 0)
 }
 
+// softLimit gives 95% of hard without overflowing int64.
+func softLimit(hard int64) int64 {
+	return (hard/100)*95 + (hard%100)*95/100
+}
+
 // SetInodeQuota limits the files of a website user on the file system at mount: the file
 // system of the disk image of the website. The quota has no block limits, because the size of
 // the image is the disk limit. 0 inodes is the limit from the bytes (InodeLimit), and 0 bytes
@@ -31,11 +36,14 @@ func (h *Host) SetInodeQuota(ctx context.Context, unixUser, mount string, bytes,
 	if err := validate.UnixUser(unixUser); err != nil {
 		return err
 	}
-	if inodes <= 0 {
+	if bytes < 0 || inodes < 0 {
+		return fmt.Errorf("host: negative quota limit (%d bytes, %d inodes)", bytes, inodes)
+	}
+	if inodes == 0 {
 		inodes = InodeLimit(bytes)
 	}
 	_, err := h.Run.Run(ctx, "setquota", "--user", unixUser, "0", "0",
-		strconv.FormatInt(inodes*95/100, 10), strconv.FormatInt(inodes, 10), mount)
+		strconv.FormatInt(softLimit(inodes), 10), strconv.FormatInt(inodes, 10), mount)
 	return err
 }
 
@@ -62,13 +70,22 @@ func InodeLimit(bytes int64) int64 {
 // The quota also limits the number of files: inodes, or with 0 inodes the limit from the bytes
 // (InodeLimit).
 func (h *Host) setQuota(ctx context.Context, unixUser, mount string, bytes, inodes int64) error {
-	hard := bytes / 1024
-	soft := hard * 95 / 100
-	if inodes <= 0 {
+	if bytes < 0 || inodes < 0 {
+		return fmt.Errorf("host: negative quota limit (%d bytes, %d inodes)", bytes, inodes)
+	}
+	var hard int64
+	if bytes > 0 {
+		hard = bytes / 1024
+		if bytes%1024 != 0 {
+			hard++
+		}
+	}
+	soft := softLimit(hard)
+	if inodes == 0 {
 		inodes = InodeLimit(bytes)
 	}
 	_, err := h.Run.Run(ctx, "setquota", "--user", unixUser, strconv.FormatInt(soft, 10), strconv.FormatInt(hard, 10),
-		strconv.FormatInt(inodes*95/100, 10), strconv.FormatInt(inodes, 10), mount)
+		strconv.FormatInt(softLimit(inodes), 10), strconv.FormatInt(inodes, 10), mount)
 	return err
 }
 

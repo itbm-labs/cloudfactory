@@ -536,8 +536,20 @@ func (d *Deps) CreateWebsite(req *agentv1.WebsiteRequest) (jobs.Job, error) {
 		return jobs.Job{}, err
 	}
 	if req.GetCopyFrom() != "" {
-		if err := validate.UnixUser(req.GetCopyFromUnixUser()); err != nil {
+		if err := errors.Join(validate.ID(req.GetCopyFrom()), validate.UnixUser(req.GetCopyFromUnixUser())); err != nil {
 			return jobs.Job{}, err
+		}
+		src, err := d.State.Get(req.GetCopyFrom())
+		if err != nil {
+			return jobs.Job{}, err
+		}
+		if src == nil || src.UnixUser != req.GetCopyFromUnixUser() {
+			return jobs.Job{}, errors.New("the source website of the copy does not match this server's state")
+		}
+		srcInst, err := instanceKey(src.Website.GetDatabaseInstance())
+		dstInst, err2 := instanceKey(w.GetDatabaseInstance())
+		if err != nil || err2 != nil || srcInst != dstInst {
+			return jobs.Job{}, errors.New("the source website of the copy belongs to a different customer")
 		}
 	}
 	if err := errors.Join(checkCopies(req), checkDefaultPage(req.GetDefaultPage())); err != nil {
@@ -853,6 +865,7 @@ func (d *Deps) runtimeChange(req *agentv1.WebsiteRequest, keep func(error), read
 	var old *Site
 	var newPort int
 	var newSuffix string
+	var movedFrom string
 	switched := false
 	// committed is true when the state has the new container as the container of the website.
 	committed := false
@@ -874,6 +887,7 @@ func (d *Deps) runtimeChange(req *agentv1.WebsiteRequest, keep func(error), read
 				if err := d.moveDatabases(instance, w.GetId()); err != nil {
 					return err
 				}
+				movedFrom = known
 				if err := d.syncDatabaseAccess(ctx); err != nil {
 					return err
 				}
@@ -899,6 +913,7 @@ func (d *Deps) runtimeChange(req *agentv1.WebsiteRequest, keep func(error), read
 				if err := d.State.Put(&Site{ID: w.GetId(), UnixUser: user, Port: newPort, Suffix: newSuffix, Website: w, Stopped: true, BandwidthBlocked: old.BandwidthBlocked}); err != nil {
 					return err
 				}
+				committed = true
 				// A website that is a network member answers on its new port.
 				d.syncNetworkLater(ctx)
 				return nil
@@ -964,7 +979,17 @@ func (d *Deps) runtimeChange(req *agentv1.WebsiteRequest, keep func(error), read
 			return nil
 		}},
 	}, OnFailure: func(ctx context.Context) {
-		if old == nil || newPort == 0 || old.Stopped || committed {
+		if committed {
+			return
+		}
+		if movedFrom != "" {
+			if err := d.moveDatabases(movedFrom, w.GetId()); err != nil {
+				slog.Error("restore the database ownership of the website", "website", w.GetId(), "err", err)
+			} else if err := d.syncDatabaseAccess(ctx); err != nil {
+				slog.Error("restore the database access of the website", "website", w.GetId(), "err", err)
+			}
+		}
+		if old == nil || newPort == 0 || old.Stopped {
 			return
 		}
 		// The job has failed already. The agent logs an error of the rollback.

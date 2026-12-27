@@ -18,6 +18,7 @@ import (
 	"github.com/itbm/cloudfactory/agent/internal/host"
 	"github.com/itbm/cloudfactory/agent/internal/jobs"
 	"github.com/itbm/cloudfactory/agent/internal/quadlet"
+	"github.com/itbm/cloudfactory/agent/internal/safefs"
 	"github.com/itbm/cloudfactory/agent/internal/sitelogs"
 	"github.com/itbm/cloudfactory/agent/internal/validate"
 )
@@ -109,18 +110,18 @@ func (d *Deps) prepareScan(ctx context.Context) (changed bool, err error) {
 	if err != nil {
 		return false, err
 	}
-	dir := d.scanSignatureDir()
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	// cf-scan owns the home directory. Root does not follow a link that cf-scan made:
+	// safefs opens each part of the path with no link, and changes the open directory.
+	base, err := safefs.Open(home)
+	if err != nil {
 		return false, err
 	}
-	// cf-scan owns the home directory. Root does not follow a link that cf-scan made.
-	if info, err := os.Lstat(dir); err != nil || !info.IsDir() {
-		return false, fmt.Errorf("%s is not a directory", dir)
-	}
-	if err := os.Chmod(dir, 0o755); err != nil {
+	defer base.Close()
+	name := filepath.Base(d.scanSignatureDir())
+	if err := base.MkdirAll(name, 0o755, uid, gid); err != nil {
 		return false, err
 	}
-	if err := os.Lchown(dir, uid, gid); err != nil {
+	if err := base.SetDir(name, 0o755, uid, gid); err != nil {
 		return false, err
 	}
 	if err := d.Images.EnsureService(ctx, d.ScanImage); err != nil {
@@ -153,13 +154,13 @@ func (d *Deps) updateSignatures(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if _, err := d.Host.Podman(ctx, host.ScanUser, "image", "exists", d.ScanImage); err != nil {
-		if _, err := d.Host.Podman(ctx, host.ScanUser, "pull", "--quiet", d.ScanImage); err != nil {
+	if changed {
+		if _, err := d.Host.Systemctl(ctx, host.ScanUser, "daemon-reload"); err != nil {
 			return err
 		}
 	}
-	if changed {
-		if _, err := d.Host.Systemctl(ctx, host.ScanUser, "daemon-reload"); err != nil {
+	if _, err := d.Host.Podman(ctx, host.ScanUser, "image", "exists", d.ScanImage); err != nil {
+		if _, err := d.Host.Podman(ctx, host.ScanUser, "pull", "--quiet", d.ScanImage); err != nil {
 			return err
 		}
 	}
@@ -285,7 +286,7 @@ func (d *Deps) scanFiles(ctx context.Context, w *agentv1.Website) (ScanResult, e
 	argv = append(argv, strings.Fields(u.Gvisor.GlobalArgs())...)
 	argv = append(argv, "run", "--rm", "--pull=never", "--network=none", "--userns=keep-id", "--cap-drop=all",
 		"--security-opt=no-new-privileges", "--read-only", "--tmpfs=/tmp",
-		"--volume="+u.SiteDir+":"+scanMount+":ro,Z", "--volume="+d.scanSignatureDir()+":"+quadlet.ScanSignatures+":ro",
+		"--volume="+u.SiteDir+":"+scanMount+":ro", "--volume="+d.scanSignatureDir()+":"+quadlet.ScanSignatures+":ro",
 		d.ScanImage, "clamscan", "--recursive", "--infected", "--stdout", "--tempdir=/tmp",
 		"--max-filesize="+scanMaxFileSize, "--max-scansize="+scanMaxScanSize, "--database="+quadlet.ScanSignatures, scanMount)
 	ctx, cancel := context.WithTimeout(ctx, scanTimeLimit+time.Minute)

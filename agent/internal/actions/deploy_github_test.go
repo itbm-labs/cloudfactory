@@ -253,7 +253,8 @@ func TestDeployWithNoTokenDoesNotChange(t *testing.T) {
 				t.Errorf("fetch = %s", fetch)
 			}
 			for _, c := range f.Calls {
-				if strings.Contains(c, ".gitconfig") || strings.Contains(c, gitConfigPath) || strings.Contains(c, "GIT_CONFIG_GLOBAL") || strings.HasPrefix(c, asSite+"rm -f -- ") {
+				if strings.Contains(c, ".gitconfig") || strings.Contains(c, gitConfigPath) || strings.Contains(c, "GIT_CONFIG_GLOBAL") ||
+					(strings.HasPrefix(c, asSite+"rm -f -- ") && !strings.HasSuffix(c, ".key")) {
 					t.Errorf("a deploy with no token has a Git configuration: %s", c)
 				}
 			}

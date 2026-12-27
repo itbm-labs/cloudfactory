@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 )
@@ -36,17 +37,35 @@ func (h Host) Exec(ctx context.Context, stdin io.Reader, stdout, stderr io.Write
 	cmd.Dir = Dir
 	cmd.Env = append(serviceEnviron(cmd.Environ()), h.Env...)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	var killMu sync.Mutex
+	var reaped bool
+	var killTimer *time.Timer
+	defer func() {
+		killMu.Lock()
+		reaped = true
+		if killTimer != nil {
+			killTimer.Stop()
+		}
+		killMu.Unlock()
+	}()
 	cmd.Cancel = func() error {
 		pid := cmd.Process.Pid
 		err := syscall.Kill(-pid, syscall.SIGHUP)
 		if errors.Is(err, syscall.ESRCH) {
 			return os.ErrProcessDone
 		}
-		time.AfterFunc(stopDelay, func() {
-			// The session has the ID of the first program. The ID stays reserved while a
-			// program of the session runs, so this signal cannot go to a new command.
-			_ = syscall.Kill(-pid, syscall.SIGKILL)
-		})
+		killMu.Lock()
+		if !reaped {
+			killTimer = time.AfterFunc(stopDelay, func() {
+				killMu.Lock()
+				done := reaped
+				killMu.Unlock()
+				if !done {
+					_ = syscall.Kill(-pid, syscall.SIGKILL)
+				}
+			})
+		}
+		killMu.Unlock()
 		return err
 	}
 	// One pipe for each output. When the two outputs have the same writer, they share a pipe,

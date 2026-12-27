@@ -66,7 +66,13 @@ func New(baseURL, token string, cert *tls.Certificate, serverPin, caPin string) 
 			return pki.PinnedCA(c.CAPin(), host, nil)(cs)
 		}
 	}
-	c.HTTP = &http.Client{Timeout: 30 * time.Second, Transport: tr}
+	c.HTTP = &http.Client{
+		Timeout:   30 * time.Second,
+		Transport: tr,
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
 	return c
 }
 

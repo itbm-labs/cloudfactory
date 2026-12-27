@@ -12,6 +12,7 @@ import (
 // makes them, with the rules that use them (install/install.sh, firewall_rules).
 var installerFirewallSets = []string{
 	"set " + databaseAccessSet,
+	"set service_access",
 	"set " + mesh.SetPort,
 	"set " + mesh.SetRange,
 	"set " + mesh.SetEndpoints4,

@@ -177,8 +177,10 @@ func Dial(ctx context.Context, address string, opts Options) (*Conn, error) {
 	if err != nil {
 		return nil, err
 	}
-	// The handshake must end before the context ends.
-	stop := context.AfterFunc(ctx, func() { conn.SetDeadline(time.Unix(1, 0)) })
+	// The handshake must end before the context ends. Capture rawConn before
+	// reassigning conn to a TLS wrapper so the AfterFunc goroutine does not race.
+	rawConn := conn
+	stop := context.AfterFunc(ctx, func() { rawConn.SetDeadline(time.Unix(1, 0)) })
 	defer stop()
 	if secure {
 		cfg := &tls.Config{MinVersion: tls.VersionTLS12}
@@ -233,6 +235,10 @@ func Dial(ctx context.Context, address string, opts Options) (*Conn, error) {
 	if !hasToken(resp.Header, "Upgrade", "websocket") || resp.Header.Get("Sec-WebSocket-Accept") != accept(key) {
 		conn.Close()
 		return nil, errors.New("wsock: the server did not accept the WebSocket upgrade")
+	}
+	if !stop() {
+		conn.Close()
+		return nil, ctx.Err()
 	}
 	if err := conn.SetDeadline(time.Time{}); err != nil {
 		conn.Close()

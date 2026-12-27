@@ -1,7 +1,6 @@
 package actions
 
 import (
-	"bufio"
 	"cmp"
 	"context"
 	"crypto/sha256"
@@ -368,8 +367,8 @@ func (d *Deps) ImportFiles(req *agentv1.ImportFilesRequest) (jobs.Job, error) {
 	}}, nil
 }
 
-// streamFiles sends the files of dir in the archive to a tar process of the website user,
-// which extracts them into app.
+// streamFiles sends the files of dir in the archive to cf-agent migrate-extract running as
+// the website user, which extracts them into app confined by os.OpenRoot.
 func (d *Deps) streamFiles(ctx context.Context, a *migrate.Archive, dir string, opts migrate.FileOptions, unixUser, app string) (migrate.FileStats, error) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -382,8 +381,8 @@ func (d *Deps) streamFiles(ctx context.Context, a *migrate.Archive, dir string, 
 		pw.CloseWithError(err)
 		done <- err
 	}()
-	err := d.Run.Stream(ctx, pr, nil, "runuser", "-u", unixUser, "--", "tar", "--extract", "--file=-", "--directory="+app, "--no-same-owner", "--preserve-permissions")
-	// The writer stops when the tar process stopped before the end of the stream.
+	err := d.Run.Stream(ctx, pr, nil, "runuser", "-u", unixUser, "--", d.agentBinary(), migrate.ExtractCommand, app)
+	// The writer stops when the extractor process stopped before the end of the stream.
 	pr.CloseWithError(errTarStopped)
 	if werr := <-done; werr != nil && !errors.Is(werr, errTarStopped) {
 		return stats, werr
@@ -404,6 +403,9 @@ func (d *Deps) ImportDatabase(req *agentv1.ImportDatabaseRequest) (jobs.Job, err
 	}
 	id, unixUser, engine, name := req.GetImportId(), req.GetUnixUser(), req.GetEngine(), req.GetName()
 	if err := errors.Join(validate.ID(req.GetJobId()), validate.ID(id), validate.ID(req.GetWebsiteId()), validate.UnixUser(unixUser), validate.TenantDatabaseName(unixUser, name)); err != nil {
+		return jobs.Job{}, err
+	}
+	if err := d.checkOwner(req.GetWebsiteId(), unixUser); err != nil {
 		return jobs.Job{}, err
 	}
 	if engine != "mariadb" {
@@ -451,31 +453,12 @@ func (d *Deps) ImportDatabase(req *agentv1.ImportDatabaseRequest) (jobs.Job, err
 // a database: "CREATE DATABASE" and "USE". The temporary user of the restore can use only the
 // new database, which has a different name.
 func importDump(dump io.Reader) io.Reader {
-	pr, pw := io.Pipe()
-	go func() {
-		br := bufio.NewReaderSize(dump, 64<<10)
-		lineStart := true
-		for {
-			part, err := br.ReadSlice('\n')
-			if len(part) > 0 {
-				if lineStart && databaseStatement(part) {
-					part = append([]byte("-- "), part...)
-				}
-				lineStart = part[len(part)-1] == '\n'
-				if _, werr := pw.Write(part); werr != nil {
-					return
-				}
-			}
-			if err != nil && !errors.Is(err, bufio.ErrBufferFull) {
-				if errors.Is(err, io.EOF) {
-					err = nil
-				}
-				pw.CloseWithError(err)
-				return
-			}
+	return newLineFilterReader(dump, func(part []byte) []byte {
+		if databaseStatement(part) {
+			return append([]byte("-- "), part...)
 		}
-	}()
-	return pr
+		return part
+	})
 }
 
 // databaseStatement reports whether a line of a dump is a statement that selects or makes a

@@ -139,10 +139,7 @@ func (d *Dir) parent(op, rel string) (fd int, name string, err error) {
 	dir, name := filepath.Split(c)
 	dir = strings.TrimSuffix(dir, string(filepath.Separator))
 	if dir == "" {
-		fd, err = unix.Dup(d.fd)
-		if err == nil {
-			unix.CloseOnExec(fd)
-		}
+		fd, err = unix.FcntlInt(uintptr(d.fd), unix.F_DUPFD_CLOEXEC, 0)
 	} else {
 		fd, err = openBeneath(d.fd, dir, unix.O_PATH|unix.O_DIRECTORY, 0)
 	}
@@ -237,11 +234,10 @@ func (d *Dir) MkdirAll(rel string, mode os.FileMode, uid, gid int) error {
 	if c == "." {
 		return nil
 	}
-	cur, err := unix.Dup(d.fd)
+	cur, err := unix.FcntlInt(uintptr(d.fd), unix.F_DUPFD_CLOEXEC, 0)
 	if err != nil {
 		return err
 	}
-	unix.CloseOnExec(cur)
 	defer func() { unix.Close(cur) }()
 	for _, part := range strings.Split(c, string(filepath.Separator)) {
 		made := false

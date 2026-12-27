@@ -135,8 +135,13 @@ func (g *Aggregator) Access(site string, a sitelogs.Access) {
 // current days and returns.
 func (g *Aggregator) Run(ctx context.Context) {
 	g.init()
-	if err := g.Load(); err != nil {
-		slog.Error("read the visitor statistics", "err", err)
+	g.mu.Lock()
+	loaded := g.today != ""
+	g.mu.Unlock()
+	if !loaded {
+		if err := g.Load(); err != nil {
+			slog.Error("read the visitor statistics", "err", err)
+		}
 	}
 	tick := time.NewTicker(flushInterval)
 	defer tick.Stop()
@@ -197,10 +202,14 @@ func (g *Aggregator) safeCount(e queued) {
 }
 
 // Load reads the websites, the salt of the current day and the current day of each website.
-// Before that, it tidies the files (see tidy). The work on the files does not hold g.mu, so the
-// reads of the statistics and the changes of the websites do not wait for it.
+// Before that, it tidies the files (see tidy). Load holds g.mu and g.files so concurrent Set
+// calls cannot be overwritten or have newly created website directories removed by tidy.
 func (g *Aggregator) Load() error {
 	g.init()
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.files.Lock()
+	defer g.files.Unlock()
 	if err := os.MkdirAll(g.Dir, 0o700); err != nil {
 		return err
 	}
@@ -214,15 +223,10 @@ func (g *Aggregator) Load() error {
 	}
 	g.enabled.Store(&set)
 	today := g.now().Format(DateLayout)
-	errs := []error{g.tidy(set, today)}
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	g.files.Lock()
-	defer g.files.Unlock()
+	errs := []error{g.tidyLocked(set, today)}
 	errs = append(errs, g.useSalt(today))
 	g.today = today
-	// Set can change the websites while tidy works.
-	for id := range *g.enabled.Load() {
+	for id := range set {
 		l := newLive(today)
 		if d, err := g.readDay(id, today); err == nil {
 			if l, err = liveFrom(d); err != nil {
@@ -237,11 +241,9 @@ func (g *Aggregator) Load() error {
 	return errors.Join(errs...)
 }
 
-// tidy removes the files of the websites that have statistics off, closes the days before today
-// that are still open, and removes the days older than MaxDays.
-func (g *Aggregator) tidy(set map[string]bool, today string) error {
-	g.files.Lock()
-	defer g.files.Unlock()
+// tidyLocked removes the files of the websites that have statistics off, closes the days
+// before today that are still open, and removes the days older than MaxDays. Caller holds g.files.
+func (g *Aggregator) tidyLocked(set map[string]bool, today string) error {
 	entries, err := os.ReadDir(g.Dir)
 	if err != nil {
 		return err
