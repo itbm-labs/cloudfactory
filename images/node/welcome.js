@@ -16,9 +16,13 @@ const page = `<!doctype html>
 </html>
 `;
 
-http
+const server = http
   .createServer((_req, res) => {
     res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
     res.end(page);
   })
   .listen(Number(process.env.PORT || 8080), process.env.HOST || "0.0.0.0");
+
+const stop = () => server.close(() => process.exit(0));
+process.on("SIGTERM", stop);
+process.on("SIGINT", stop);

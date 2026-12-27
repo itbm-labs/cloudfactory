@@ -15,7 +15,7 @@ function once(anchor, replacement) {
     console.error(`patch.mjs: the plugin code does not have one place for: ${anchor}`);
     process.exit(1);
   }
-  code = code.replace(anchor, replacement);
+  code = code.replace(anchor, () => replacement);
 }
 
 once("async function activate(api) {", provision + "\nasync function activate(api) {");

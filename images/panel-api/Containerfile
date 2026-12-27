@@ -22,7 +22,8 @@ FROM docker.io/dunglas/frankenphp:1-php8.4-trixie
 ARG DEBIAN_FRONTEND=noninteractive
 # The build cache keeps this slow step. The Debian security fixes come in a later step.
 RUN install-php-extensions pdo_sqlite pdo_pgsql intl opcache pcntl \
- && cp "$PHP_INI_DIR/php.ini-production" "$PHP_INI_DIR/php.ini"
+ && cp "$PHP_INI_DIR/php.ini-production" "$PHP_INI_DIR/php.ini" \
+ && printf '\nexpose_php = Off\n' >> "$PHP_INI_DIR/php.ini"
 # Audit batch 2, finding 1: the base image gives frankenphp the file capability
 # cap_net_bind_service. The units drop all capabilities, and Linux does not run a file with a
 # capability that the process cannot get. The server listens on 8080, so it does not need it.

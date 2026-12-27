@@ -35,31 +35,59 @@ async function cfProvisionKeys(api) {
   // for the same key.
   const marker = "cf-no-key-file:" + panelKeys.map((k) => k.id).sort().join(",");
   if (await api.storage.get(marker)) return false;
+  const sameOrigin = (raw, label) => {
+    if (typeof raw !== "string" || !raw) throw new Error(label + ": missing URL");
+    const u = new URL(raw, location.origin);
+    if (u.origin !== location.origin) throw new Error(label + ": unexpected origin");
+    return u.toString();
+  };
   const find = async (authorization) => {
     const session = await fetch("/jmap/session", { headers: { Authorization: authorization }, credentials: "omit" });
     if (session.status === 401) return { refused: true };
     if (!session.ok) throw new Error("JMAP session: status " + session.status);
     const s = await session.json();
+    const apiUrl = sameOrigin(s.apiUrl, "JMAP apiUrl");
+    if (typeof s.downloadUrl !== "string" || !s.downloadUrl) throw new Error("JMAP downloadUrl: missing URL");
     const account = (s.primaryAccounts && (s.primaryAccounts["urn:ietf:params:jmap:core"] || s.primaryAccounts["urn:ietf:params:jmap:mail"])) || Object.keys(s.accounts || {})[0];
+    if (!account) throw new Error("JMAP session: no account");
     const using = ["urn:ietf:params:jmap:core", "urn:ietf:params:jmap:filenode"];
-    const res = await fetch(s.apiUrl, {
+    const res = await fetch(apiUrl, {
       method: "POST",
       headers: { Authorization: authorization, "Content-Type": "application/json" },
       credentials: "omit",
       body: JSON.stringify({ using, methodCalls: [
         ["FileNode/query", { accountId: account, filter: { name: "private-key.asc" } }, "q"],
-        ["FileNode/get", { accountId: account, "#ids": { resultOf: "q", name: "FileNode/query", path: "/ids" }, properties: ["id", "parentId", "name", "blobId"] }, "g"],
-        ["FileNode/query", { accountId: account, filter: { name: "OpenPGP" } }, "f"]
+        ["FileNode/get", { accountId: account, "#ids": { resultOf: "q", name: "FileNode/query", path: "/ids" }, properties: ["id", "parentId", "name", "blobId", "@type"] }, "g"],
+        ["FileNode/query", { accountId: account, filter: { name: "OpenPGP" } }, "f"],
+        ["FileNode/get", { accountId: account, "#ids": { resultOf: "f", name: "FileNode/query", path: "/ids" }, properties: ["id", "parentId", "name", "@type"] }, "fg"]
       ] })
     });
     if (!res.ok) throw new Error("JMAP: status " + res.status);
     const answer = await res.json();
-    const responses = Object.fromEntries((answer.methodResponses || []).map((r) => [r[2], r[1]]));
-    const folders = new Set((responses.f && responses.f.ids) || []);
-    const file = ((responses.g && responses.g.list) || []).find((n) => folders.has(n.parentId));
+    if (!Array.isArray(answer.methodResponses)) throw new Error("JMAP: missing methodResponses");
+    const responses = {};
+    for (const r of answer.methodResponses) {
+      if (!Array.isArray(r) || r.length < 3) continue;
+      if (r[0] === "error") {
+        throw new Error("JMAP " + r[2] + ": " + ((r[1] && r[1].type) || "error"));
+      }
+      responses[r[2]] = r[1];
+    }
+    if (!responses.q || !responses.g || !responses.f || !responses.fg) {
+      throw new Error("JMAP: incomplete response");
+    }
+    const folders = new Set(
+      (responses.fg.list || [])
+        .filter((n) => n && n.name === "OpenPGP" && !n.parentId && n["@type"] === "Directory")
+        .map((n) => n.id)
+    );
+    const file = (responses.g.list || []).find((n) => n && n.name === "private-key.asc" && n["@type"] === "File" && folders.has(n.parentId));
     if (!file || !file.blobId) return { text: "" };
-    const url = s.downloadUrl.replace("{accountId}", encodeURIComponent(account)).replace("{blobId}", encodeURIComponent(file.blobId))
-      .replace("{name}", "private-key.asc").replace("{type}", encodeURIComponent("application/pgp-keys"));
+    const url = sameOrigin(
+      s.downloadUrl.replace("{accountId}", encodeURIComponent(account)).replace("{blobId}", encodeURIComponent(file.blobId))
+        .replace("{name}", "private-key.asc").replace("{type}", encodeURIComponent("application/pgp-keys")),
+      "JMAP downloadUrl"
+    );
     const blob = await fetch(url, { headers: { Authorization: authorization }, credentials: "omit" });
     if (!blob.ok) throw new Error("JMAP download: status " + blob.status);
     return { text: await blob.text() };

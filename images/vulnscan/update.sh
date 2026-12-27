@@ -11,6 +11,7 @@ db=/var/lib/grype
 export GRYPE_DB_CACHE_DIR="$db" GRYPE_CHECK_FOR_APP_UPDATE=false TMPDIR="$db/tmp"
 rm -rf "$TMPDIR"
 mkdir -p "$TMPDIR"
+trap 'rm -rf "$TMPDIR"' EXIT
 grype db update
 rm -rf "$TMPDIR"
 # Grype makes its directories with mode 0700. Each website user reads the database, and only

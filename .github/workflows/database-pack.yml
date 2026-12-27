@@ -1,27 +1,53 @@
-# Tests the example database pack (plugins/packs/mysql) on a pull request that changes it. The
-# job builds the image, starts it as the agent starts a database server, and runs each
-# operation of the contract cf-database/1 (docs/packs.md) against a real MySQL server. The
-# release does not publish this pack.
+# Tests the example database packs (plugins/packs/mysql and plugins/packs/mongodb) on a pull
+# request that changes them. Each job builds the image, starts it as the agent starts a
+# database server, and runs each operation of the contract cf-database/1 (docs/packs.md)
+# against a real server. The release does not publish these packs.
 name: Database pack
 
 on:
   pull_request:
     paths:
       - plugins/packs/mysql/**
+      - plugins/packs/mongodb/**
       - .github/workflows/database-pack.yml
 
 permissions:
   contents: read
 
-# A new push to a pull request stops the test of the earlier push. The paths above already
-# select the changed files: the workflow has one job, for the one pack.
+# A new push to a pull request stops the test of the earlier push.
 concurrency:
   group: database-pack-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
+  changes:
+    name: Select the database packs
+    runs-on: ubuntu-latest
+    outputs:
+      mysql: ${{ steps.select.outputs.mysql }}
+      mongodb: ${{ steps.select.outputs.mongodb }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Select changed packs
+        id: select
+        run: |
+          set -eu
+          git diff --name-only HEAD^1 HEAD >"$RUNNER_TEMP/changed"
+          for pack in mysql mongodb; do
+            if grep -qE "^(\.github/workflows/database-pack\.yml\$|plugins/packs/$pack/)" "$RUNNER_TEMP/changed"; then
+              echo "$pack=true" >>"$GITHUB_OUTPUT"
+            else
+              echo "$pack=false" >>"$GITHUB_OUTPUT"
+            fi
+          done
+
   mysql:
     name: MySQL example pack
+    needs: changes
+    if: needs.changes.outputs.mysql == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -54,6 +80,46 @@ jobs:
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           image-ref: cf-mysql:test
+          severity: CRITICAL
+          ignore-unfixed: true
+          exit-code: '1'
+
+  mongodb:
+    name: MongoDB example pack
+    needs: changes
+    if: needs.changes.outputs.mongodb == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: '1.27.4'
+      - name: Test /cf/manage
+        working-directory: plugins/packs/mongodb/manage
+        run: |
+          set -eu
+          test -z "$(gofmt -l .)"
+          go vet ./...
+          go test ./...
+      # The pack must have each version that the job builds.
+      - name: Check the manifest
+        run: jq -e '.contract == "cf-pack/2" and .kind == "database" and .database.port == "27017" and (.images | map(.version) | index("9.0"))' plugins/packs/mongodb/pack.json
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: plugins/packs/mongodb
+          file: plugins/packs/mongodb/Containerfile
+          build-args: MONGO_VERSION=9.0
+          load: true
+          tags: cf-mongodb:test
+      - name: Run each operation of cf-database/1
+        run: sh plugins/packs/mongodb/test.sh cf-mongodb:test
+      - name: Scan for known vulnerabilities (FR-1102)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: cf-mongodb:test
           severity: CRITICAL
           ignore-unfixed: true
           exit-code: '1'

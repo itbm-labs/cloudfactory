@@ -20,7 +20,7 @@
 // for example the Adminer of a different customer, does not get the cookie of this sign-in and
 // cannot find the address. Adminer serves only this one path for each sign-in: its links change
 // only the query.
-if (! preg_match('~^/[a-z0-9]+/[0-9a-f]{32}/(\?|$)~', $_SERVER['REQUEST_URI'] ?? '')) {
+if (! preg_match('~^/[a-z0-9]+/[0-9a-f]{32}/(\?|$)~D', $_SERVER['REQUEST_URI'] ?? '')) {
     http_response_code(404);
     header('Content-Type: text/html; charset=utf-8');
     header('Cache-Control: no-store');
@@ -48,7 +48,7 @@ function adminer_object()
             if (! in_array(Adminer\DRIVER, self::DRIVERS, true)) {
                 return 'This Adminer opens only MariaDB and PostgreSQL databases.';
             }
-            if (! preg_match('~^[a-z0-9]([a-z0-9-]*[a-z0-9])?\.internal(:[0-9]{1,5})?$~', Adminer\SERVER)) {
+            if (! preg_match('~^[a-z0-9]([a-z0-9-]*[a-z0-9])?\.internal(:[0-9]{1,5})?$~D', Adminer\SERVER)) {
                 return 'This Adminer opens only the database servers of your account. Open the database from your hosting panel.';
             }
 
@@ -64,6 +64,9 @@ function adminer_object()
                 http_response_code(403);
                 header('Content-Type: text/html; charset=utf-8');
                 header('Cache-Control: no-store');
+                header('Referrer-Policy: no-referrer');
+                header('X-Frame-Options: DENY');
+                header("Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'");
                 echo '<!doctype html><html lang="en-GB"><meta charset="utf-8"><title>Adminer</title>';
                 echo '<body style="font-family: system-ui, sans-serif; max-width: 40rem; margin: 4rem auto; padding: 0 1rem">';
                 echo '<h1>Adminer</h1><p>'.htmlspecialchars($refusal).'</p></body></html>';
@@ -78,7 +81,7 @@ function adminer_object()
             // Only a temporary database user of the panel can sign in. A permanent database
             // user of a website cannot: its access is for the website containers. The panel
             // gives no permanent user a name with this end.
-            if (! preg_match('~(^|_)adminer_[a-z0-9]{8}$~', (string) $login)) {
+            if (! preg_match('~(^|_)adminer_[a-z0-9]{8}$~D', (string) $login)) {
                 return 'Open the database from your hosting panel.';
             }
 
@@ -111,7 +114,8 @@ function adminer_object()
         public function databases($flush = true)
         {
             // The databases of the sign-in. Adminer records them in the session.
-            $signedIn = $_SESSION['db'][Adminer\DRIVER][Adminer\SERVER][$_GET['username'] ?? ''] ?? [];
+            $username = is_string($_GET['username'] ?? null) ? $_GET['username'] : '';
+            $signedIn = $_SESSION['db'][Adminer\DRIVER][Adminer\SERVER][$username] ?? [];
 
             return array_values(array_intersect(parent::databases($flush), array_map('strval', array_keys($signedIn))));
         }

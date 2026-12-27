@@ -2,6 +2,8 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 import os
 import platform
+import signal
+import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 PAGE = f"""<!doctype html>
@@ -33,4 +35,14 @@ class Welcome(BaseHTTPRequestHandler):
         pass
 
 
-ThreadingHTTPServer((os.environ.get("HOST", "0.0.0.0"), int(os.environ.get("PORT", "8080"))), Welcome).serve_forever()
+server = ThreadingHTTPServer((os.environ.get("HOST", "0.0.0.0"), int(os.environ.get("PORT", "8080"))), Welcome)
+
+
+def _stop(_signum, _frame):
+    threading.Thread(target=server.shutdown, daemon=True).start()
+
+
+signal.signal(signal.SIGTERM, _stop)
+signal.signal(signal.SIGINT, _stop)
+server.serve_forever()
+server.server_close()

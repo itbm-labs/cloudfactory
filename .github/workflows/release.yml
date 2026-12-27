@@ -31,7 +31,6 @@ permissions:
   contents: read
 
 env:
-  REGISTRY: ghcr.io/${{ github.repository_owner }}
   # The gVisor release that the installation script installs. Change it here.
   GVISOR_VERSION: '20261019.0'
   # CF-16: the SHA-512 checksums of this gVisor release. They must agree with
@@ -49,17 +48,27 @@ jobs:
       contents: read
     outputs:
       run: ${{ steps.plan.outputs.run }}
+      registry: ${{ steps.plan.outputs.registry }}
+      images_only: ${{ steps.plan.outputs.images_only }}
     steps:
       - name: Decide
         id: plan
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
+          OWNER: ${{ github.repository_owner }}
+          INPUT_IMAGES_ONLY: ${{ inputs.images_only }}
         run: |
           set -eu
+          owner=$(printf '%s' "$OWNER" | tr '[:upper:]' '[:lower:]')
+          echo "registry=ghcr.io/$owner" >> "$GITHUB_OUTPUT"
+          images_only=false
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] && [ "${INPUT_IMAGES_ONLY:-true}" != false ]; then
+            images_only=true
+          fi
+          echo "images_only=$images_only" >> "$GITHUB_OUTPUT"
           run=true
-          case "$GITHUB_EVENT_NAME" in
-          push | release)
+          if [ "$images_only" != true ]; then
             if ! printf '%s\n' "$GITHUB_REF_NAME" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'; then
               echo "::notice::$GITHUB_REF_NAME is not a version tag such as v0.1.0. Nothing to do."
               run=false
@@ -67,8 +76,7 @@ jobs:
               echo "::notice::The release $GITHUB_REF_NAME exists. The run for the release event builds it."
               run=false
             fi
-            ;;
-          esac
+          fi
           echo "run=$run" >> "$GITHUB_OUTPUT"
 
   images:
@@ -76,6 +84,8 @@ jobs:
     needs: plan
     if: needs.plan.outputs.run == 'true'
     runs-on: ubuntu-latest
+    env:
+      REGISTRY: ${{ needs.plan.outputs.registry }}
     permissions:
       contents: read
       packages: write
@@ -111,6 +121,7 @@ jobs:
           - { image: webmail, context: images/webmail, file: images/webmail/Containerfile, args: '' }
           - { image: scan, context: images/scan, file: images/scan/Containerfile, args: '' }
           - { image: vulnscan, context: images/vulnscan, file: images/vulnscan/Containerfile, args: '' }
+          - { image: seaweedfs, context: images/seaweedfs, file: images/seaweedfs/Containerfile, args: '' }
           - { image: panel-api, context: ., file: images/panel-api/Containerfile, args: '' }
           - { image: panel-web, context: ., file: images/panel-web/Containerfile, args: '' }
     steps:
@@ -148,10 +159,12 @@ jobs:
           test -n "$COSIGN_PASSWORD" || { echo "::error::The secret COSIGN_PASSWORD is not set. See docs/releasing.md."; exit 1; }
       - name: Find the image tag
         id: tag
+        env:
+          IMAGES_ONLY: ${{ needs.plan.outputs.images_only }}
         run: |
           set -eu
           latest=$(git describe --tags --abbrev=0 --match 'v*.*.*')
-          if [ "$GITHUB_EVENT_NAME" != workflow_dispatch ]; then
+          if [ "$IMAGES_ONLY" != true ]; then
             echo "tag=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
           else
             git checkout -q "$latest"
@@ -243,8 +256,10 @@ jobs:
   binaries:
     name: Agent, CLI and installation script
     needs: plan
-    if: needs.plan.outputs.run == 'true' && github.event_name != 'workflow_dispatch'
+    if: needs.plan.outputs.run == 'true' && needs.plan.outputs.images_only != 'true'
     runs-on: ubuntu-latest
+    env:
+      REGISTRY: ${{ needs.plan.outputs.registry }}
     permissions:
       contents: read
     steps:
@@ -343,8 +358,10 @@ jobs:
   packs:
     name: First-party packs
     needs: [plan, images]
-    if: needs.plan.outputs.run == 'true' && github.event_name != 'workflow_dispatch'
+    if: needs.plan.outputs.run == 'true' && needs.plan.outputs.images_only != 'true'
     runs-on: ubuntu-latest
+    env:
+      REGISTRY: ${{ needs.plan.outputs.registry }}
     permissions:
       contents: read
     steps:
@@ -372,13 +389,11 @@ jobs:
       # the version of the release. The other keys stay as they are in the repository.
       - name: Make the manifests
         env:
-          OWNER: ${{ github.repository_owner }}
           VERSION: ${{ github.ref_name }}
         run: |
           set -eu
           mkdir -p dist
-          registry="ghcr.io/$(printf '%s' "$OWNER" | tr '[:upper:]' '[:lower:]')"
-          python3 - "$registry" "${VERSION#v}" <<'PY'
+          python3 - "$REGISTRY" "${VERSION#v}" <<'PY'
           import glob, json, os, sys
           registry, version = sys.argv[1], sys.argv[2]
           for path in sorted(glob.glob("plugins/packs/php-legacy-*/pack.json")):
@@ -417,7 +432,7 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  # Runs only when every build job is successful. A rebuild (workflow_dispatch) has no binaries
+  # Runs only when every build job is successful. An images-only rebuild has no binaries
   # job and no packs job, and makes no GitHub release.
   publish:
     name: Publish the images and the release
@@ -425,8 +440,10 @@ jobs:
     if: >-
       always() && needs.plan.outputs.run == 'true' && needs.images.result == 'success' &&
       ((needs.binaries.result == 'success' && needs.packs.result == 'success') ||
-       (github.event_name == 'workflow_dispatch' && needs.binaries.result == 'skipped' && needs.packs.result == 'skipped'))
+       (needs.plan.outputs.images_only == 'true' && needs.binaries.result == 'skipped' && needs.packs.result == 'skipped'))
     runs-on: ubuntu-latest
+    env:
+      REGISTRY: ${{ needs.plan.outputs.registry }}
     permissions:
       contents: write
       packages: write
@@ -502,17 +519,17 @@ jobs:
           done
           test "$private" -eq 0
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        if: github.event_name != 'workflow_dispatch'
+        if: needs.plan.outputs.images_only != 'true'
         with:
           name: release-files
           path: dist
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        if: github.event_name != 'workflow_dispatch'
+        if: needs.plan.outputs.images_only != 'true'
         with:
           name: pack-files
           path: dist
       - name: Publish the release
-        if: github.event_name != 'workflow_dispatch'
+        if: needs.plan.outputs.images_only != 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
