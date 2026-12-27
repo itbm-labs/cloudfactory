@@ -106,7 +106,7 @@ export function ContainerImagesPage() {
                           name={i.name}
                           summary={i.imageScan}
                           load={readImageScan}
-                          scan={scansOn && i.websites > 0 ? async () => { const r = await scanContainerImage(i.id); list.reload(); void track(r.job).then(list.reload); } : null}
+                          scan={scansOn && i.websites > 0 ? async () => { const r = await scanContainerImage(i.id); list.reload(); void track(r.job).then(list.reload).catch(() => undefined); } : null}
                         />
                       </td>
                       <td className="cell-actions">
@@ -179,7 +179,8 @@ function ImageDialog({ image, nameOnly = false, onClose, onSaved }: { image?: Co
   const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement>) => setForm({ ...form, [k]: e.target.type === "checkbox" ? e.target.checked : e.target.value });
 
   const submit = async () => {
-    const containerPort = Number(form.containerPort) || 8080;
+    const portText = form.containerPort.trim();
+    const containerPort = portText === "" ? 8080 : Number(portText);
     const command = form.command.trim() ? splitCommand(form.command) : [];
     const login = form.private ? { registryUsername: form.username.trim(), ...(form.password ? { registryPassword: form.password } : {}) } : { registryUsername: null };
     if (!image) {

@@ -118,6 +118,7 @@ export function beginSupportSession(supportToken: string) {
   } catch {
     // The browser keeps no data. The staff member signs in again after the support session.
   }
+  clearSessionCache();
   token = supportToken;
   writeToken(token);
 }
@@ -125,6 +126,7 @@ export function beginSupportSession(supportToken: string) {
 /** Ends the support session, and goes back to the session of the staff member. */
 export function endSupportSession() {
   logout(token);
+  clearSessionCache();
   token = takeReturnToken();
   writeToken(token);
 }
@@ -151,6 +153,17 @@ export async function sendBytes<T>(method: string, path: string, bytes: Blob): P
   return send<T>(method, path, bytes, "application/octet-stream");
 }
 
+function handleUnauthorised(sent: string | null) {
+  // A 401 of a request that the panel sent with an earlier token does not change the token in use.
+  if (token && token === sent) {
+    clearSessionCache();
+    // When a support session ends, the panel goes back to the session of the staff member.
+    token = takeReturnToken();
+    writeToken(token);
+    onUnauthorised();
+  }
+}
+
 async function send<T>(method: string, path: string, body: BodyInit | undefined, contentType: string | undefined): Promise<T> {
   const headers: Record<string, string> = { Accept: "application/json" };
   if (contentType) headers["Content-Type"] = contentType;
@@ -165,13 +178,7 @@ async function send<T>(method: string, path: string, body: BodyInit | undefined,
   if (res.status === 204) return undefined as T;
   const data = await res.json().catch(() => ({}));
   if (res.ok) return data as T;
-  // A 401 of a request that the panel sent with an earlier token does not change the token in use.
-  if (res.status === 401 && token && token === sent) {
-    // When a support session ends, the panel goes back to the session of the staff member.
-    token = takeReturnToken();
-    writeToken(token);
-    onUnauthorised();
-  }
+  if (res.status === 401) handleUnauthorised(sent);
   const fields: Record<string, string> = {};
   for (const [key, messages] of Object.entries((data as { errors?: Record<string, string[]> }).errors ?? {})) {
     fields[key] = messages[0];
@@ -185,7 +192,8 @@ async function send<T>(method: string, path: string, body: BodyInit | undefined,
 /** Reads a text that is not JSON, for example a recording of the terminal. */
 export async function requestText(path: string): Promise<string> {
   const headers: Record<string, string> = { Accept: "*/*" };
-  if (token) headers.Authorization = `Bearer ${token}`;
+  const sent = token;
+  if (sent) headers.Authorization = `Bearer ${sent}`;
   let res: Response;
   try {
     res = await fetch(BASE + path, { method: "GET", headers });
@@ -194,6 +202,7 @@ export async function requestText(path: string): Promise<string> {
   }
   if (res.ok) return res.text();
   const data = await res.json().catch(() => ({}));
+  if (res.status === 401) handleUnauthorised(sent);
   throw new LiveError((data as { message?: string }).message || `The panel API gave status ${res.status}.`, {}, res.status, data);
 }
 
@@ -216,6 +225,12 @@ async function all<T>(path: string): Promise<T[]> {
  */
 export const DETAIL_LIMIT = 50;
 const shown = new Set<string>();
+
+/** Clears per-session caches of opened websites and DNS zones. */
+export function clearSessionCache() {
+  shown.clear();
+  shownZones.clear();
+}
 
 // Shapes of the API (openapi/openapi.yaml, components/schemas).
 
@@ -599,7 +614,7 @@ function optionalOf(previous: State, failures: LoadFailure[]) {
 /** Loads the full state for the signed-in user from the API. */
 export async function load(previous: State): Promise<State> {
   const me = await request<ApiMe>("GET", "/me");
-  const user: User = { id: String(me.id), name: me.name, email: me.email, role: me.role, teamRole: me.teamRole, scopes: me.scopes, limitedWebsites: me.limitedWebsites ?? false, supportSession: me.supportSession ?? null };
+  const user: User = { id: String(me.id), name: me.name, email: me.email, role: me.role, teamRole: me.teamRole, scopes: me.scopes, customerId: me.customerId, limitedWebsites: me.limitedWebsites ?? false, supportSession: me.supportSession ?? null };
   // Audit finding B5: with a temporary password, the API refuses each other request. The
   // panel shows only the form for a new password.
   if (me.mustChangePassword) {
@@ -719,9 +734,10 @@ export async function load(previous: State): Promise<State> {
   const own = customers.find((c) => c.id === me.customerId);
   const contexts: State["contexts"] = admin
     ? [{ id: "platform", name: "All customers", role: "administrator" }, ...customers.filter((c) => c.role === "reseller").map((c) => ({ id: c.id, name: c.name, role: "reseller" as const }))]
-    : own ? [{ id: own.id, name: own.name, role: own.role }] : [];
+    : own ? [{ id: own.id, name: own.name, role: own.role }]
+      : me.customerId ? [{ id: me.customerId, name: me.name, role: me.role }] : [];
   const contextIds = new Set(contexts.map((c) => c.id));
-  const contextId = contextIds.has(previous.session.contextId) ? previous.session.contextId : contexts[0]?.id ?? "platform";
+  const contextId = contextIds.has(previous.session.contextId) ? previous.session.contextId : contexts[0]?.id ?? (admin ? "platform" : me.customerId ?? "");
 
   const mappedJobs = jobs.map(toJob);
   // Audit item U2: a failure that a later job resolved needs no notification.
@@ -848,6 +864,8 @@ function deviceId(): string | undefined {
 
 export async function signIn(email: string, password: string, totp: string): Promise<void> {
   const res = await request<{ token: string }>("POST", "/auth/login", { email, password, totp: totp || undefined, deviceId: deviceId() });
+  takeReturnToken();
+  clearSessionCache();
   token = res.token;
   writeToken(token);
 }
@@ -872,6 +890,8 @@ export async function signInWithPasskey(): Promise<void> {
   const start = await request<Ceremony>("POST", "/auth/passkey/options");
   const credential = await getPasskey(start.publicKey);
   const res = await request<{ token: string }>("POST", "/auth/passkey", { ceremony: start.ceremony, credential, deviceId: deviceId() });
+  takeReturnToken();
+  clearSessionCache();
   token = res.token;
   writeToken(token);
 }
@@ -906,6 +926,8 @@ export const signOnUrl = (providerId: string) => `${BASE}/auth/sso/${encodeURICo
  */
 export async function completeSignOn(ticket: string, totp: string): Promise<void> {
   const res = await request<{ token: string }>("POST", "/auth/sso/complete", { ticket, totp: totp || undefined, deviceId: deviceId() });
+  takeReturnToken();
+  clearSessionCache();
   token = res.token;
   writeToken(token);
 }
@@ -995,6 +1017,7 @@ export function signOut() {
   logout(token);
   // A sign-out in a support session also signs out the staff member.
   logout(takeReturnToken());
+  clearSessionCache();
   token = null;
   writeToken(null);
 }

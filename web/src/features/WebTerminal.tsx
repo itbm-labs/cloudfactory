@@ -50,32 +50,59 @@ export function WebTerminal({ websiteId, label, disabled, onChange }: {
   const box = useRef<HTMLDivElement>(null);
   const term = useRef<XTerm | null>(null);
   const socket = useRef<WebSocket | null>(null);
+  const cleanup = useRef<(() => void) | null>(null);
+  const runId = useRef(0);
   const [phase, setPhase] = useState<Phase>("idle");
   const [message, setMessage] = useState("");
   const [error, setError] = useState<ApiError | null>(null);
   const changed = useRef(onChange);
   useEffect(() => { changed.current = onChange; });
 
-  useEffect(() => () => {
-    socket.current?.close(1000, "The user left the page.");
-    term.current?.dispose();
-  }, []);
+  useEffect(() => {
+    const id = ++runId.current;
+    return () => {
+      if (runId.current === id) runId.current++;
+      cleanup.current?.();
+      cleanup.current = null;
+      const ws = socket.current;
+      socket.current = null;
+      if (ws) {
+        ws.onmessage = null;
+        ws.onclose = null;
+        ws.close(1000, "The user left the page.");
+      }
+      term.current?.dispose();
+      term.current = null;
+    };
+  }, [websiteId]);
 
   const open = async () => {
+    const run = ++runId.current;
+    const stale = () => run !== runId.current;
+    cleanup.current?.();
+    cleanup.current = null;
+    if (socket.current) {
+      socket.current.onmessage = null;
+      socket.current.onclose = null;
+      socket.current.close(1000, "Opening a new terminal.");
+      socket.current = null;
+    }
     setError(null);
     setMessage("");
     setPhase("opening");
     let t: XTerm | null = null;
     try {
       const { Terminal, FitAddon } = await loadTerminal();
+      if (stale() || !box.current) return;
       term.current?.dispose();
       t = new Terminal({ cursorBlink: true, fontFamily: FONT, fontSize: 14, theme: TERMINAL_THEME, scrollback: 5000 });
       const fit = new FitAddon();
       t.loadAddon(fit);
-      t.open(box.current!);
+      t.open(box.current);
       fit.fit();
       term.current = t;
       const opening = await openTerminal(websiteId, Math.max(10, t.cols), Math.max(2, t.rows));
+      if (stale()) return;
       changed.current?.(true);
       setPhase("connecting");
       const ws = new WebSocket(socketUrl(opening.path, opening.ticket));
@@ -93,7 +120,15 @@ export function WebTerminal({ websiteId, label, disabled, onChange }: {
       const resize = shell.onResize(({ cols, rows }) => send(JSON.stringify({ type: "resize", cols, rows })));
       const onWindow = () => fit.fit();
       window.addEventListener("resize", onWindow);
+      const release = () => {
+        keys.dispose();
+        binary.dispose();
+        resize.dispose();
+        window.removeEventListener("resize", onWindow);
+      };
+      cleanup.current = release;
       ws.onmessage = (e: MessageEvent) => {
+        if (stale()) return;
         if (typeof e.data !== "string") {
           shell.write(new Uint8Array(e.data as ArrayBuffer));
           return;
@@ -113,10 +148,10 @@ export function WebTerminal({ websiteId, label, disabled, onChange }: {
         }
       };
       ws.onclose = (e: CloseEvent) => {
-        keys.dispose();
-        binary.dispose();
-        resize.dispose();
-        window.removeEventListener("resize", onWindow);
+        release();
+        if (cleanup.current === release) cleanup.current = null;
+        if (socket.current === ws) socket.current = null;
+        if (stale()) return;
         // The shell does not take keys now, so the terminal does not show a cursor.
         shell.options.cursorBlink = false;
         shell.write("\x1b[?25l");
@@ -130,10 +165,11 @@ export function WebTerminal({ websiteId, label, disabled, onChange }: {
         // The terminal did not open. The session tells why, for example when the server is offline.
         setMessage(e.reason || "The terminal could not connect to the server.");
         void readTerminalSession(websiteId, opening.session.id).then((s) => {
-          if (s.state === "failed" && s.endReason) setMessage(s.endReason);
+          if (!stale() && s.state === "failed" && s.endReason) setMessage(s.endReason);
         }).catch(() => {});
       };
     } catch (e) {
+      if (stale()) return;
       setError(e instanceof ApiError ? e : new ApiError((e as Error).message));
       setPhase(t ? "ended" : "idle");
     }
@@ -192,6 +228,7 @@ export function RecordingView({ text, label }: { text: string; label: string }) 
   useEffect(() => {
     let t: XTerm | null = null;
     let gone = false;
+    setError(null);
     const { cols, output } = parseRecording(text);
     void loadTerminal().then(({ Terminal }) => {
       if (gone || !box.current) return;
@@ -202,7 +239,9 @@ export function RecordingView({ text, label }: { text: string; label: string }) 
       t = new Terminal({ cols: width, rows: 20, disableStdin: true, cursorBlink: false, cursorInactiveStyle: "none", fontFamily: FONT, fontSize, theme: TERMINAL_THEME, scrollback: 100000 });
       t.open(box.current);
       t.write(output);
-    }).catch((e: unknown) => setError(new ApiError((e as Error).message)));
+    }).catch((e: unknown) => {
+      if (!gone) setError(new ApiError((e as Error).message));
+    });
     return () => {
       gone = true;
       t?.dispose();

@@ -100,15 +100,15 @@ export function LogSearch({ target, name }: { target: Target; name: string }) {
   }, [targetKey, queryKey, at, live]);
 
   const more = useCallback(() => {
-    if (!result?.next) return;
+    if (!result?.next || loading !== null) return;
     const turn = generation.current;
     setLoading("more");
     searchLogs(target, { ...query, cursor: result.next, limit: LOG_PAGE }).then(
-      (r) => { if (turn === generation.current) { setResult({ ...result, entries: [...result.entries, ...r.entries], next: r.next }); setLoading(null); } },
+      (r) => { if (turn === generation.current) { setResult((prev) => (prev ? { ...prev, entries: [...prev.entries, ...r.entries], next: r.next } : r)); setError(null); setLoading(null); } },
       (e: unknown) => { if (turn === generation.current) { fail(e); setLoading(null); } },
     );
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [result, targetKey, queryKey]);
+  }, [result, loading, targetKey, queryKey]);
 
   const submit = (e: FormEvent) => {
     e.preventDefault();

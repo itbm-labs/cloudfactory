@@ -99,8 +99,8 @@ function MailSettingsDialog({ server, settings, onClose }: { server: Server; set
         const user = username.trim();
         const r = await save.run(server.id, {
           spamFilter,
-          spamScore: +spamScore,
-          rejectScore: reject ? +rejectScore : null,
+          spamScore: spamFilter ? +spamScore : settings.spamScore,
+          rejectScore: spamFilter && reject ? +rejectScore : null,
           relay: useRelay ? {
             host: host.trim().toLowerCase(),
             port,
@@ -115,7 +115,14 @@ function MailSettingsDialog({ server, settings, onClose }: { server: Server; set
         // A change of only the limit gives no job. That is not an error.
         if (r.ok) onClose();
       }}>
-        <FormError error={save.error} shown={["spamScore", "rejectScore", "relay.host", "relay.port", "relay.username", "relay.password", "sendsPerHour"]} />
+        <FormError
+          error={save.error}
+          shown={[
+            ...(spamFilter ? ["spamScore", ...(reject ? ["rejectScore"] : [])] : []),
+            ...(useRelay ? ["relay.host", "relay.port", "relay.username", "relay.password"] : []),
+            "sendsPerHour",
+          ]}
+        />
         <fieldset className="form-section" style={{ marginTop: 0 }}>
           <legend>Spam filter</legend>
           <label className="check" style={{ display: "flex", gap: 8, alignItems: "flex-start" }}>

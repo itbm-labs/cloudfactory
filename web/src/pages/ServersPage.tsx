@@ -170,7 +170,7 @@ export function ServersPage() {
   const state = useStore();
   // A new server at a provider loads the card of the new servers again.
   const [created, setCreated] = useState(0);
-  if (id) return <ServerDetail id={id} />;
+  if (id) return <ServerDetail key={id} id={id} />;
   const updates = state.servers.reduce((n, s) => n + s.pendingUpdates.length, 0);
   const reboots = state.servers.filter((s) => s.rebootRequired).length;
   return (
@@ -474,7 +474,7 @@ function ServerDetail({ id }: { id: string }) {
               )}
             </Card>
             <MailCard server={server} busy={busy} />
-            <StorageServerCard server={server} busy={busy} />
+            <StorageServerCard key={server.id} server={server} busy={busy} />
             <Card title="Update policy">
               <div className="card-body">
                 <Field label="Host updates" hint="Security updates install each day, in less than 24 hours after their release.">

@@ -40,13 +40,20 @@ export function useLoad<T>(load: () => Promise<T>, deps: readonly unknown[]) {
   const [result, setResult] = useState<{ data?: T; error: ApiError | null; loading: boolean }>({ error: null, loading: true });
   const [turn, setTurn] = useState(0);
   const fn = useRef(load);
+  const prevDeps = useRef(deps);
   useEffect(() => { fn.current = load; });
   useEffect(() => {
     let current = true;
-    setResult((r) => ({ ...r, loading: true }));
+    const depsChanged = prevDeps.current.length !== deps.length || prevDeps.current.some((d, i) => !Object.is(d, deps[i]));
+    prevDeps.current = deps;
+    setResult((r) => ({ ...r, error: depsChanged ? null : r.error, loading: true }));
     fn.current().then(
       (data) => { if (current) setResult({ data, error: null, loading: false }); },
-      (e: unknown) => { if (current) setResult({ error: e instanceof ApiError ? e : new ApiError((e as Error).message), loading: false }); },
+      (e: unknown) => {
+        if (current) {
+          setResult((r) => ({ data: depsChanged ? undefined : r.data, error: e instanceof ApiError ? e : new ApiError((e as Error).message), loading: false }));
+        }
+      },
     );
     return () => { current = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps

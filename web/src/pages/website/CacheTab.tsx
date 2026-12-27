@@ -66,7 +66,8 @@ function CacheForm({ website, answer, onSaved }: { website: Website; answer: Cac
   const purge = useAction(() => purgeCache(id));
   const last = state.jobs.find((j) => j.websiteId === id && JOB_TITLES.includes(j.title));
   const suspended = state.customers.find((c) => c.id === website.customerId)?.suspended ?? false;
-  const on = cache.enabled && planAllows && !panelOnly;
+  const enabled = cache.enabled && planAllows;
+  const on = enabled && !panelOnly;
   const times = CACHE_TIMES.some(([s]) => s === cache.ttlSeconds) ? CACHE_TIMES : [...CACHE_TIMES, [cache.ttlSeconds, timeLabel(cache.ttlSeconds)] as [number, string]];
   const busy = save.busy || purge.busy || suspended;
 
@@ -101,10 +102,10 @@ function CacheForm({ website, answer, onSaved }: { website: Website; answer: Cac
         </div>
         {last && (jobActive(last) || last.state === "failed") && <ul className="job-list" style={{ marginTop: 12 }}><JobRow job={last} /></ul>}
         <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 14 }}>
-          {on ? (
+          {enabled ? (
             <>
               <button type="submit" className="btn btn-primary" disabled={busy}>{save.busy ? "Saving…" : "Save changes"}</button>
-              <button type="button" className="btn" disabled={busy} onClick={() => void purge.run()}>{purge.busy ? "Purging…" : "Purge the cache"}</button>
+              {on && <button type="button" className="btn" disabled={busy} onClick={() => void purge.run()}>{purge.busy ? "Purging…" : "Purge the cache"}</button>}
               <button type="button" className="btn" disabled={busy} onClick={() => void save.run({ enabled: false })}>Turn off page cache</button>
             </>
           ) : (

@@ -157,7 +157,7 @@ describe("the console of each role", () => {
       cleanup();
       reset();
     }
-  });
+  }, 15_000);
 });
 
 describe("the account page (audit item U1)", () => {

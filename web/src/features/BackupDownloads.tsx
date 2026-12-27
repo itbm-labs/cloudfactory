@@ -62,8 +62,8 @@ function contents(snapshot: Snapshot) {
 export function DownloadDialog({ snapshot, downloads, onClose }: { snapshot: Snapshot; downloads: BackupDownloads; onClose: () => void }) {
   const current = downloads.of(snapshot.id);
   const [started, setStarted] = useState<AccountExport | null>(null);
-  // The list can be older than the answer of the start.
-  const d = current ?? started ?? undefined;
+  // The list can be older than the answer of the start, e.g. still showing a prior failed download.
+  const d = started && current?.id !== started.id ? started : current ?? started ?? undefined;
   const start = useAction(async () => {
     setStarted(await startBackupDownload(downloads.websiteId, snapshot.id));
     downloads.reload();

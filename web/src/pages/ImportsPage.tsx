@@ -6,7 +6,7 @@ import {
   createImport, readImport, readImports, removeImport, startImport, uploadArchive,
   type Import, type ImportDetail, type ImportItem, type ImportItemKind, type ImportItemState, type ImportPlan, type ImportStatus,
 } from "../api/imports";
-import { ApiError } from "../api/store";
+import { ApiError, refresh } from "../api/store";
 import { Topbar } from "../components/Layout";
 import { Card, ConfirmButton, Empty, Field, FormError, Meter, Modal, PageHeader, Status, TableWrap, type Tone } from "../components/ui";
 import { bytes, count, relativeTime } from "../lib/format";
@@ -52,7 +52,7 @@ const plural = (n: number, one: string, many = `${one}s`) => `${count(n)} ${n ==
  */
 export function ImportsPage() {
   const { id } = useParams();
-  return id ? <ImportPage id={id} /> : <ImportList />;
+  return id ? <ImportPage key={id} id={id} /> : <ImportList />;
 }
 
 function ImportList() {
@@ -118,17 +118,25 @@ function NewImportDialog({ onClose, onCreated }: { onClose: () => void; onCreate
   const [file, setFile] = useState<File | null>(null);
   const [url, setUrl] = useState("");
   const [sent, setSent] = useState<number | null>(null);
+  const [madeId, setMadeId] = useState<string | null>(null);
   const closed = useRef(false);
   useEffect(() => () => { closed.current = true; }, []);
+  const resetMade = () => { setMadeId(null); setSent(null); };
 
   const create = useAction(async () => {
     if (source === "upload" && !file) throw new ApiError("Select the backup archive.", { fileName: "Select the backup archive." });
-    const made = await createImport(source === "url" ? { customerId, serverId, url } : { customerId, serverId, fileName: file!.name, sizeBytes: file!.size });
-    if (source === "upload") {
-      setSent(0);
-      await uploadArchive(made.id, file!, 0, setSent, () => closed.current);
+    let id = madeId;
+    if (!id) {
+      const made = await createImport(source === "url" ? { customerId, serverId, url } : { customerId, serverId, fileName: file!.name, sizeBytes: file!.size });
+      id = made.id;
+      if (source === "upload") setMadeId(id);
     }
-    if (!closed.current) onCreated(made.id);
+    if (source === "upload") {
+      const startOffset = sent ?? 0;
+      setSent(startOffset);
+      await uploadArchive(id, file!, startOffset, setSent, () => closed.current);
+    }
+    if (!closed.current) onCreated(id);
   });
   const err = create.error?.fields ?? {};
   const uploading = sent !== null && file !== null;
@@ -144,29 +152,29 @@ function NewImportDialog({ onClose, onCreated }: { onClose: () => void; onCreate
     >
       <FormError error={create.error} shown={["customerId", "serverId", "url", "fileName", "sizeBytes"]} />
       <Field label="Customer" hint="The customer gets the websites, the mail domains and the DNS zones of the account." error={err.customerId}>
-        {(p) => <select {...p} className="select" value={customerId} onChange={(e) => setCustomerId(e.target.value)}>{customers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>}
+        {(p) => <select {...p} className="select" value={customerId} onChange={(e) => { setCustomerId(e.target.value); resetMade(); }}>{customers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>}
       </Field>
       <Field label="Web server" hint="The server of the new websites. It downloads and reads the archive." error={err.serverId}>
-        {(p) => <select {...p} className="select" value={serverId} onChange={(e) => setServerId(e.target.value)}>{servers.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select>}
+        {(p) => <select {...p} className="select" value={serverId} onChange={(e) => { setServerId(e.target.value); resetMade(); }}>{servers.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select>}
       </Field>
       <fieldset className="radio-cards" style={{ marginBottom: 14 }}>
         <legend>Backup archive</legend>
         <label className="radio-card">
-          <input type="radio" name="source" checked={source === "upload"} onChange={() => setSource("upload")} />
+          <input type="radio" name="source" checked={source === "upload"} onChange={() => { setSource("upload"); resetMade(); }} />
           <span><strong>Upload a file</strong><span>The browser sends the file to the panel in parts.</span></span>
         </label>
         <label className="radio-card">
-          <input type="radio" name="source" checked={source === "url"} onChange={() => setSource("url")} />
+          <input type="radio" name="source" checked={source === "url"} onChange={() => { setSource("url"); resetMade(); }} />
           <span><strong>Download from a URL</strong><span>Better for a large archive, for example a link to object storage.</span></span>
         </label>
       </fieldset>
       {source === "upload" ? (
         <Field label="File" hint="A cPanel backup (cpmove-USER.tar.gz or backup-…_USER.tar.gz), a DirectAdmin backup (user.ADMIN.USER.tar.gz or .tar.zst), a Plesk backup (backup_….tar), a HestiaCP backup (USER.2026-11-22_05-00-00.tar) or a Cloudfactory account export (NAME-export-….tar)." error={err.fileName ?? err.sizeBytes}>
-          {(p) => <input {...p} type="file" accept=".gz,.tgz,.zst,.bz2,.tar" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />}
+          {(p) => <input {...p} type="file" accept=".gz,.tgz,.zst,.bz2,.tar" onChange={(e) => { setFile(e.target.files?.[0] ?? null); resetMade(); }} />}
         </Field>
       ) : (
         <Field label="URL" hint="An HTTPS address with no user name and no password. Each server that needs the archive downloads it from there." error={err.url}>
-          {(p) => <input {...p} className="input" type="url" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://" autoCapitalize="none" spellCheck={false} />}
+          {(p) => <input {...p} className="input" type="url" value={url} onChange={(e) => { setUrl(e.target.value); resetMade(); }} placeholder="https://" autoCapitalize="none" spellCheck={false} />}
         </Field>
       )}
       {uploading && (
@@ -183,6 +191,11 @@ function ImportPage({ id }: { id: string }) {
   const data = useLoad(() => readImport(id), [id]);
   const navigate = useNavigate();
   const status = data.data?.status;
+  const prevStatus = useRef<ImportStatus | undefined>(undefined);
+  useEffect(() => {
+    if (prevStatus.current && prevStatus.current !== "done" && status === "done") void refresh();
+    prevStatus.current = status;
+  }, [status]);
   useEffect(() => {
     if (!status || !MOVING.includes(status)) return;
     const t = setInterval(() => { if (document.visibilityState === "visible") data.reload(); }, 3000);
@@ -260,10 +273,12 @@ function Summary({ item: i }: { item: ImportDetail }) {
 /** After a reload of the page, the browser does not have the file. The user selects it again. */
 function ContinueUpload({ item: i, onDone }: { item: ImportDetail; onDone: () => void }) {
   const [sent, setSent] = useState(i.receivedBytes);
+  const closed = useRef(false);
+  useEffect(() => () => { closed.current = true; }, []);
   const upload = useAction(async (file: File) => {
     if (file.size !== i.sizeBytes) throw new ApiError(`Select the file ${i.fileName}. It has ${bytes(i.sizeBytes)}.`);
-    await uploadArchive(i.id, file, i.receivedBytes, setSent);
-    onDone();
+    await uploadArchive(i.id, file, i.receivedBytes, setSent, () => closed.current);
+    if (!closed.current) onDone();
   });
   return (
     <Card title="Upload">

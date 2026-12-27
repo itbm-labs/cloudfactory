@@ -131,6 +131,7 @@ function TemplateRecordDialog({ record, onClose, onSave }: { record?: DnsTemplat
   const [priority, setPriority] = useState(record?.priority != null ? String(record.priority) : firstPriority(record?.type ?? "A"));
   const [proxied, setProxied] = useState(record?.proxied ?? false);
   const [error, setError] = useState<string | null>(null);
+  const [priorityError, setPriorityError] = useState<string | null>(null);
   const help = VALUE_HELP[type];
   const withPriority = DNS_PRIORITY_TYPES.includes(type);
   const proxy = PROXY_TYPES.includes(type);
@@ -150,7 +151,12 @@ function TemplateRecordDialog({ record, onClose, onSave }: { record?: DnsTemplat
           setError("Enter a value.");
           return;
         }
-        onSave({ name: name.trim() || "@", type, ttl, value: value.trim(), priority: withPriority ? Math.round(+priority) : null, proxied: proxy && proxied ? true : null });
+        const prioText = priority.trim();
+        if (withPriority && (!/^[0-9]{1,5}$/.test(prioText) || Number(prioText) > 65535)) {
+          setPriorityError("Enter a whole number from 0 to 65535.");
+          return;
+        }
+        onSave({ name: name.trim() || "@", type, ttl, value: value.trim(), priority: withPriority ? Number(prioText) : null, proxied: proxy && proxied ? true : null });
       }}>
         <p className="muted" style={{ marginBottom: 12 }}>The panel checks the record when you save the template.</p>
         <div className="form-row">
@@ -159,6 +165,7 @@ function TemplateRecordDialog({ record, onClose, onSave }: { record?: DnsTemplat
               <select {...p} className="select" value={type} onChange={(e) => {
                 const next = e.target.value as DnsRecordType;
                 if (priority === firstPriority(type)) setPriority(firstPriority(next));
+                setPriorityError(null);
                 setType(next);
               }}>
                 {DNS_RECORD_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
@@ -178,8 +185,8 @@ function TemplateRecordDialog({ record, onClose, onSave }: { record?: DnsTemplat
         </div>
         <div className="form-row" style={{ marginTop: 14 }}>
           {withPriority && (
-            <Field label="Priority" hint="A lower number comes first.">
-              {(p) => <input {...p} className="input" type="number" min={0} max={65535} value={priority} onChange={(e) => setPriority(e.target.value)} />}
+            <Field label="Priority" hint="A lower number comes first." error={priorityError ?? undefined}>
+              {(p) => <input {...p} className="input" type="number" min={0} max={65535} value={priority} onChange={(e) => { setPriorityError(null); setPriority(e.target.value); }} />}
             </Field>
           )}
           <Field label="TTL" hint="The time that a resolver keeps the record.">

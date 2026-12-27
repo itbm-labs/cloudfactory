@@ -70,14 +70,15 @@ export function StoragePage() {
     reload();
   }, [activeJobs, reload]);
   const done = () => { reload(); };
+  const write = state.session.user.scopes.includes("storage:write");
   // The customers that can get a bucket or a key. A plan with 0 buckets has no S3 storage.
   const active = customers.filter((c) => !suspendedBy(state, c));
   const only = customers.length === 1 ? storagePlan(state, customers[0]) : undefined;
   const noStorage = only?.buckets === 0;
-  const canBucket = active.length > 0 && !noStorage;
+  const canBucket = write && active.length > 0 && !noStorage;
   // With no storage instance, the customers have no buckets and no keys.
   const none = !list.loading && !list.error && instances.length === 0;
-  const canKey = instances.some((i) => active.some((c) => c.id === i.customerId) && (i.status === "starting" || i.status === "running"));
+  const canKey = write && instances.some((i) => active.some((c) => c.id === i.customerId) && (i.status === "starting" || i.status === "running"));
 
   return (
     <>
@@ -86,11 +87,11 @@ export function StoragePage() {
         <PageHeader
           title="Storage"
           description="S3-compatible object storage for websites. A bucket keeps the files, and a key gives a website access to buckets. Each customer has its own storage instance on a storage server, with its own limits for CPU, memory and disk space. The websites connect to the S3 endpoint of the storage server."
-          actions={(canBucket || canKey || admin) && (
+          actions={(canBucket || canKey || (admin && write)) && (
             <>
               {canBucket && <button type="button" className="btn btn-primary" onClick={() => setCreating("bucket")}>New bucket</button>}
               {canKey && <button type="button" className="btn" onClick={() => setCreating("key")}>New key</button>}
-              {admin && <button type="button" className="btn" disabled={ready.length === 0} onClick={() => setCreating("instance")}>New storage instance</button>}
+              {admin && write && <button type="button" className="btn" disabled={ready.length === 0} onClick={() => setCreating("instance")}>New storage instance</button>}
             </>
           )}
         />
@@ -152,7 +153,7 @@ export function StoragePage() {
                           {failed && <JobError job={failed} />}
                         </td>
                         <td className="cell-actions">
-                          {admin && i.status !== "removing" && (
+                          {admin && write && i.status !== "removing" && (
                             <RowMenu label={`Actions for the storage instance of ${customer(i.customerId)?.name ?? "the customer"} on ${i.serverName ?? "its server"}`} actions={[
                               ...(i.status === "failed" ? [{ label: "Try again", onSelect: () => void retry.run(i.id).then(done) }] : []),
                               { label: "Change limits", onSelect: () => setEditing(i) },

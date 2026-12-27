@@ -105,6 +105,7 @@ export function SecretRefFields({ customerId, value, onChange, error }: { custom
   const accountId = accounts.some((a) => a.id === value.accountId) ? value.accountId : accounts[0]?.id ?? "";
   // The form starts with the first account of the customer.
   useEffect(() => {
+    if (!list.data) return;
     if (accountId !== value.accountId) onChange({ ...value, accountId });
   });
   const kind = list.data?.kinds.find((k) => k.id === accounts.find((a) => a.id === accountId)?.kind);

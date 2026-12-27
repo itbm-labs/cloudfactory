@@ -106,6 +106,7 @@ function SftpTab({ website, sftp }: { website: Website; sftp: SftpAccess }) {
   // SFTP accepts keys only. The last key cannot go while SFTP is on.
   const lastKey = sftp.enabled && sftp.authorizedKeys.length === 1;
   const change = { ...action, busy: action.busy || applying };
+  const keyError = change.error?.fields.key ?? Object.entries(change.error?.fields ?? {}).find(([k]) => k === "authorizedKeys" || k.startsWith("authorizedKeys."))?.[1];
   const addKey = async (e: React.FormEvent) => {
     e.preventDefault();
     if ((await change.run({ authorizedKeys: [...sftp.authorizedKeys, key] })).ok) setKey("");
@@ -115,7 +116,7 @@ function SftpTab({ website, sftp }: { website: Website; sftp: SftpAccess }) {
       <div className="stack">
         <Card title="Connection">
           <div className="card-body">
-            <FormError error={change.error && !change.error.fields.key ? change.error : null} />
+            <FormError error={change.error && !keyError ? change.error : null} />
             {applying && <p className="alert alert-info" role="status" style={{ marginBottom: 12 }}>The server is applying the change. This takes some seconds.</p>}
             <div className="copy-fields">
               <CopyField value={sftpUrl(sftp)} label="SFTP address" />
@@ -158,7 +159,7 @@ function SftpTab({ website, sftp }: { website: Website; sftp: SftpAccess }) {
           </TableWrap>
           <form className="card-body" style={{ paddingTop: 16 }} noValidate onSubmit={addKey}>
             {lastKey && <p className="muted small" style={{ marginBottom: 12 }}>To remove the last key, turn off SFTP first.</p>}
-            <Field label="Public key" hint="Up to 20 keys. The comment at the end of the key names it in this list." error={change.error?.fields.key ?? change.error?.fields["authorizedKeys.0"]}>
+            <Field label="Public key" hint="Up to 20 keys. The comment at the end of the key names it in this list." error={keyError}>
               {(p) => <textarea {...p} className="textarea mono" rows={3} value={key} onChange={(e) => setKey(e.target.value)} placeholder="ssh-ed25519 AAAA… me@laptop" spellCheck={false} />}
             </Field>
             <button type="submit" className="btn btn-primary" style={{ marginTop: 12 }} disabled={change.busy || !key.trim() || sftp.authorizedKeys.length >= 20}>Add key</button>

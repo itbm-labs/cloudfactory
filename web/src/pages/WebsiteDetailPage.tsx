@@ -135,7 +135,7 @@ function ResourcesCard({ website }: { website: Website }) {
   // Audit item U4: a limit that the server does not apply must not look like a limit that it applies.
   const notApplied = (limit: UnappliedLimit) => (limitNotApplied(website, limit) ? DISK_LIMIT_NOT_APPLIED : undefined);
   const rows: [string, string, number | undefined, string?][] = [
-    ["CPU", `${percent(use.cpuPercent)} of ${limits.vcpus} vCPU`, use.cpuPercent / 100],
+    ["CPU", `${percent(use.cpuPercent)} of ${limits.vcpus} vCPU`, ratio(use.cpuPercent, limits.vcpus * 100)],
     ["Memory", `${bytes(use.memoryBytes)} of ${bytes(limits.memoryBytes)}`, ratio(use.memoryBytes, limits.memoryBytes)],
     ["Disk", `${bytes(use.diskBytes)} of ${bytes(limits.diskBytes)}`, ratio(use.diskBytes, limits.diskBytes), notApplied("diskBytes")],
     ["Processes", `${use.processes} of ${limits.processes}`, ratio(use.processes, limits.processes)],
@@ -277,7 +277,7 @@ function Overview({ website }: { website: Website }) {
         </div>
         <div className="stack">
           <JobsCard website={website} />
-          <DomainsCard website={website} />
+          {website.kind === "public" && <DomainsCard website={website} />}
           {website.kind === "public" && <UptimeCard website={website} />}
           <SshCard website={website} />
           <BackupsCard website={website} />
@@ -377,6 +377,7 @@ export function WebsiteDetailPage() {
             <WebsiteMenu website={website} bordered />
           </div>
         </div>
+        <FormError error={restart.error} />
         {website.status === "failed" && <FailedNotice website={website} />}
         {website.status === "moving" && (
           <div className="alert alert-info" role="status" style={{ marginBottom: 20 }}>
@@ -386,8 +387,8 @@ export function WebsiteDetailPage() {
         {website.bandwidthBlocked && <BandwidthBlockNotice website={website} />}
         <Tabs label="Website sections" current={tab} items={TABS.filter(([tabId]) => (website.kind === "public" || !PUBLIC_ONLY.includes(tabId)) && (tabId !== "wordpress" || canHaveWordPress(website))).map(([tabId, label]) => ({ id: tabId, label, href: tabId === "overview" ? `/websites/${website.id}` : `/websites/${website.id}/${tabId}` }))} />
         {website.managedByTerraform && tab !== "overview" && <div style={{ marginBottom: 20 }}><TerraformNotice resource="this website" /></div>}
-        {tab === "overview" && <Overview website={website} />}
-        {tab === "domains" && (website.kind === "public" ? <DomainsTab website={website} /> : (
+        {tab === "overview" && <Overview key={website.id} website={website} />}
+        {tab === "domains" && (website.kind === "public" ? <DomainsTab key={website.id} website={website} /> : (
           <Empty title="No domains">
             <p>A {WEBSITE_KIND[website.kind].toLowerCase()} has no public address, so it has no domains.</p>
           </Empty>
@@ -403,11 +404,11 @@ export function WebsiteDetailPage() {
             <p>A {WEBSITE_KIND[website.kind].toLowerCase()} has no public address, so the panel cannot check it.</p>
           </Empty>
         ))}
-        {tab === "runtime" && <RuntimeTab website={website} />}
-        {tab === "databases" && <DatabasesTab website={website} />}
+        {tab === "runtime" && <RuntimeTab key={website.id} website={website} />}
+        {tab === "databases" && <DatabasesTab key={website.id} website={website} />}
         {tab === "storage" && <StorageTab key={website.id} website={website} />}
         {tab === "wordpress" && <WordPressTab key={website.id} website={website} />}
-        {tab === "files" && <FilesTab website={website} />}
+        {tab === "files" && <FilesTab key={website.id} website={website} />}
         {tab === "deploys" && <DeploysTab key={website.id} website={website} />}
         {tab === "cron" && <CronTab key={website.id} website={website} />}
         {tab === "commands" && <CommandsTab key={website.id} website={website} />}
@@ -421,9 +422,9 @@ export function WebsiteDetailPage() {
           </div>
         ))}
         {tab === "cache" && <CacheTab key={website.id} website={website} />}
-        {tab === "backups" && <BackupsTab website={website} />}
-        {tab === "access" && <AccessTab website={website} />}
-        {tab === "settings" && <SettingsTab website={website} />}
+        {tab === "backups" && <BackupsTab key={website.id} website={website} />}
+        {tab === "access" && <AccessTab key={website.id} website={website} />}
+        {tab === "settings" && <SettingsTab key={website.id} website={website} />}
       </main>
     </>
   );

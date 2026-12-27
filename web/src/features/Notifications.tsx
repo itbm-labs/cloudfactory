@@ -76,13 +76,23 @@ function SentNotifications({ canRetry, everyone }: { canRetry: boolean; everyone
   const [via, setVia] = useState<"email" | "channel" | "">("");
   const list = useLoad(() => readDeliveries({ state: filter || undefined, via: via || undefined }), [filter, via]);
   const [open, setOpen] = useState<NotificationDelivery | null>(null);
+  const [openError, setOpenError] = useState<string | null>(null);
+  const openSeq = useRef(0);
   const retry = useAction(retryDelivery);
+  const closeOpen = () => {
+    openSeq.current++;
+    setOpen(null);
+    setOpenError(null);
+  };
   const show = async (d: NotificationDelivery) => {
+    const seq = ++openSeq.current;
     setOpen(d);
+    setOpenError(null);
     try {
-      setOpen(await readDelivery(d.id));
-    } catch {
-      // The row has the subject. The text stays empty.
+      const full = await readDelivery(d.id);
+      if (seq === openSeq.current) setOpen(full);
+    } catch (e) {
+      if (seq === openSeq.current) setOpenError(e instanceof Error && e.message ? e.message : "Could not load the message.");
     }
   };
   const rows = list.data?.data ?? [];
@@ -131,7 +141,7 @@ function SentNotifications({ canRetry, everyone }: { canRetry: boolean; everyone
         </table>
       </TableWrap>
       {open && (
-        <Modal wide title={open.subject} onClose={() => setOpen(null)} footer={<button type="button" className="btn btn-primary" onClick={() => setOpen(null)}>Close</button>}>
+        <Modal wide title={open.subject} onClose={closeOpen} footer={<button type="button" className="btn btn-primary" onClick={closeOpen}>Close</button>}>
           <table className="kv" style={{ marginBottom: 14 }}>
             <tbody>
               <tr><th scope="row">To</th><td>{open.recipient}</td></tr>
@@ -141,7 +151,7 @@ function SentNotifications({ canRetry, everyone }: { canRetry: boolean; everyone
               {open.error && <tr><th scope="row">Error</th><td className="text-danger">{open.error}</td></tr>}
             </tbody>
           </table>
-          <pre className="email-text">{open.body ?? "…"}</pre>
+          {openError ? <div className="alert alert-danger" role="alert"><p>{openError}</p></div> : <pre className="email-text">{open.body ?? "…"}</pre>}
         </Modal>
       )}
     </Card>
@@ -326,10 +336,14 @@ function TemplateEditor({ template, admin, onClose, onSaved }: { template: Notif
   const reset = useAction(resetTemplate);
   const bodyRef = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
+    let cancelled = false;
     const timer = setTimeout(() => {
-      previewTemplate(template.event as NotificationEvent, subject, body).then((p) => { setPreview(p); setPreviewError(null); }, (e: Error) => setPreviewError(e.message));
+      previewTemplate(template.event as NotificationEvent, subject, body).then(
+        (p) => { if (!cancelled) { setPreview(p); setPreviewError(null); } },
+        (e: Error) => { if (!cancelled) setPreviewError(e.message); },
+      );
     }, 300);
-    return () => clearTimeout(timer);
+    return () => { cancelled = true; clearTimeout(timer); };
   }, [template.event, subject, body]);
   const insert = (name: string) => {
     const el = bodyRef.current;

@@ -126,9 +126,9 @@ export function NewWebsitePage() {
   useEffect(() => {
     if (unknownApp) setApplication("WordPress");
   }, [unknownApp]);
-  const platform = state.session.contextId === "platform";
+  const platform = state.session.user.role === "administrator" && state.session.contextId === "platform";
   // CF-07: only an administrator can select the plan here. Other users get the plan of the account.
-  const choosePlan = platform || state.session.user.role === "administrator";
+  const choosePlan = state.session.user.role === "administrator";
   const [pickedImageId, setImageId] = useState(() => defaultImage(runtimes, "frankenphp"));
   // An app of a pack has its own runtimes and versions. The first is the default.
   const appImages = appPack ? appImageIds(appPack) : [];
@@ -151,7 +151,7 @@ export function NewWebsitePage() {
   const customers = contextCustomers(state);
   // A website always has a customer. An administrator can make the customer here, so that a
   // new panel with no customers does not need a different page first.
-  const [customerId, setCustomerId] = useState(platform ? customers.find((c) => c.role !== "reseller")?.id ?? customers[0]?.id ?? NEW_CUSTOMER : state.session.contextId);
+  const [customerId, setCustomerId] = useState(platform ? customers.find((c) => c.role !== "reseller")?.id ?? customers[0]?.id ?? NEW_CUSTOMER : state.session.contextId || state.session.user.customerId || "");
   const [customer, setCustomer] = useState({ name: "", email: "" });
   const newCustomer = platform && customerId === NEW_CUSTOMER;
   const reseller = state.session.user.role === "reseller";

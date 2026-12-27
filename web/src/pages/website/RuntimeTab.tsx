@@ -246,7 +246,7 @@ function EnvironmentCard({ website, busy }: { website: Website; busy: boolean })
             {secret && <SecretRefFields customerId={website.customerId} value={ref} onChange={setRef} error={saveRef.error} />}
             {secret
               ? <button type="submit" className="btn" style={{ marginTop: 12 }} disabled={saveRef.busy || busy || !name.trim() || !refComplete(ref)}>{exists ? "Replace with the reference" : "Add reference"}</button>
-              : <button type="submit" className="btn" style={{ marginTop: 12 }} disabled={save.busy || busy || !name.trim() || lockedRef}>{exists ? "Replace value" : "Add variable"}</button>}
+              : <button type="submit" className="btn" style={{ marginTop: 12 }} disabled={save.busy || busy || !name.trim() || value === "" || lockedRef}>{exists ? "Replace value" : "Add variable"}</button>}
           </form>
         )}
       </div>

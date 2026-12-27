@@ -53,17 +53,18 @@ export function SettingsTab({ website }: { website: Website }) {
   const save = useAction(async () => {
     const limits: Limits = {
       vcpus: Number(form.vcpus),
-      memoryBytes: Number(form.memory) * MB,
-      diskBytes: Number(form.disk) * GB,
-      diskIoBytesPerSecond: Number(form.io) * MB,
+      memoryBytes: Math.round(Number(form.memory) * MB),
+      diskBytes: Math.round(Number(form.disk) * GB),
+      diskIoBytesPerSecond: Math.round(Number(form.io) * MB),
       diskIops: Math.round(Number(form.iops)),
       inodes: Math.round(Number(form.inodes)),
-      processes: Number(form.processes),
+      processes: Math.round(Number(form.processes)),
       // The form has no field for the bandwidth: the website keeps the limit of its plan.
       ...(website.limits.bandwidthBytes ? { bandwidthBytes: website.limits.bandwidthBytes } : {}),
     };
     return setLimits(website.id, limits);
   });
+  const changePlan = useAction(setWebsitePlan);
   // Audit item U4: the field of a limit that the server does not apply says so.
   const hint = (limit: UnappliedLimit) => (limitNotApplied(website, limit) ? <span className="note-warning">{DISK_LIMIT_NOT_APPLIED}</span> : undefined);
   const fields: [keyof typeof form, string, ReactNode?][] = [
@@ -94,22 +95,26 @@ export function SettingsTab({ website }: { website: Website }) {
               </Field>
             ))}
           </div>
-          {isAdmin && <button type="submit" className="btn btn-primary" style={{ marginTop: 14 }}>Save limits</button>}
+          {isAdmin && <button type="submit" className="btn btn-primary" style={{ marginTop: 14 }} disabled={save.busy}>Save limits</button>}
         </form>
       </Card>
       <div className="stack">
       <Card title="Plan">
         <div className="card-body">
+          <FormError error={changePlan.error} />
           {/* CF-07: only an administrator or the direct reseller of the customer selects the plan. The API refuses it for other users. */}
           {!choosePlan ? (
             <p>Plan: <strong>{state.plans.find((p) => p.id === website.planId)?.name ?? "The plan of your account"}</strong>. <span className="muted">{planChangeNote(state, customer)}</span></p>
           ) : (
           <Field label="Plan" hint="A new plan also sets new resource limits.">
             {(p) => (
-              <select {...p} className="select" value={website.planId} onChange={(e) => {
-                void setWebsitePlan(website.id, e.target.value);
-                const plan = state.plans.find((x) => x.id === e.target.value)!;
-                setForm({ vcpus: String(plan.limits.vcpus), memory: String(plan.limits.memoryBytes / MB), disk: String(plan.limits.diskBytes / GB), io: String(plan.limits.diskIoBytesPerSecond / MB), iops: String(plan.limits.diskIops ?? 0), inodes: String(plan.limits.inodes ?? 0), processes: String(plan.limits.processes) });
+              <select {...p} className="select" value={website.planId} disabled={changePlan.busy} onChange={async (e) => {
+                const nextId = e.target.value;
+                const r = await changePlan.run(website.id, nextId);
+                const plan = state.plans.find((x) => x.id === nextId);
+                if (r.ok && plan) {
+                  setForm({ vcpus: String(plan.limits.vcpus), memory: String(plan.limits.memoryBytes / MB), disk: String(plan.limits.diskBytes / GB), io: String(plan.limits.diskIoBytesPerSecond / MB), iops: String(plan.limits.diskIops ?? 0), inodes: String(plan.limits.inodes ?? 0), processes: String(plan.limits.processes) });
+                }
               }}>
                 {plansToGive(state, customer?.resellerId, website.planId).map((plan) => <option key={plan.id} value={plan.id}>{plan.name}</option>)}
               </select>

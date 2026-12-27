@@ -416,7 +416,7 @@ export function UptimeTab({ website }: { website: Website }) {
           closeResult={() => setResult(null)}
         />
       )}
-      {form && <CheckForm website={website} check={form.check} onClose={() => setForm(null)} onSaved={(c) => { setForm(null); setChosen(c.id); list.reload(); }} />}
+      {form && <CheckForm website={website} check={form.check} onClose={() => setForm(null)} onSaved={(c) => { setForm(null); setChosen(c.id); list.reload(); if (c.id === selected?.id) detail.reload(); }} />}
       {removing && (
         <Modal
           title="Remove this uptime check?"
