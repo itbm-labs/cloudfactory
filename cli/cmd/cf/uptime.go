@@ -284,7 +284,13 @@ func (a *app) uptime(ctx context.Context, sub string, args []string) error {
 			return err
 		}
 		if a.json {
-			return a.printJSON(out)
+			if err := a.printJSON(out); err != nil {
+				return err
+			}
+			if !out.Result.OK {
+				return &exitError{code: 1, text: "the uptime check failed"}
+			}
+			return nil
 		}
 		if out.Result.OK {
 			fmt.Fprintf(a.out, "%s: up, %s. The check is %s.\n", out.UptimeCheck.URL, out.Result.text(), out.UptimeCheck.State)

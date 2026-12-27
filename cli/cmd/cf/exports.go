@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -180,7 +181,14 @@ func (a *app) downloadLink(ctx context.Context, method, linkPath, output string,
 		return err
 	}
 	if output == "" {
-		output = link.FileName
+		name := filepath.Base(strings.ReplaceAll(link.FileName, "\\", "/"))
+		if name == "" || name == "." || name == ".." || strings.ContainsAny(name, "/\\") {
+			return fmt.Errorf("the panel gave an invalid file name %q; use --output FILE", link.FileName)
+		}
+		output = name
+	}
+	if !strings.HasPrefix(link.URL, "/") || strings.HasPrefix(link.URL, "//") {
+		return fmt.Errorf("the panel gave an invalid download link %q", link.URL)
 	}
 	partial := output + ".partial"
 	if fresh {

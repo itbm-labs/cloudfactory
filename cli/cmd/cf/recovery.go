@@ -75,6 +75,10 @@ func (a *app) serverRecovery(ctx context.Context, sub string, args []string) err
 		if a.json {
 			return a.printJSON(out)
 		}
+		if a.noWait {
+			fmt.Fprintf(a.out, "The recovery of %v continues. Run cf servers recovery %v to see its step.\n", s["name"], s["name"])
+			return nil
+		}
 		return a.waitRecovery(ctx, path, s["name"])
 	}
 	fs := flag.NewFlagSet(sub, flag.ContinueOnError)

@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/itbm/cloudfactory/cli/internal/client"
@@ -284,8 +285,32 @@ func (a *app) mailboxes(ctx context.Context, verb string, args []string) error {
 			fmt.Fprint(a.out, key.PrivateKey)
 			return nil
 		}
-		// Only the owner of the file reads it. The key also needs the password of the mailbox.
-		return os.WriteFile(*output, []byte(key.PrivateKey), 0o600)
+		// Only the owner of the file reads it. Replace atomically so an existing file cannot keep
+		// looser permissions. The key also needs the password of the mailbox.
+		tmp, err := os.CreateTemp(filepath.Dir(*output), ".cf-key-*")
+		if err != nil {
+			return err
+		}
+		tmpName := tmp.Name()
+		if err := tmp.Chmod(0o600); err != nil {
+			tmp.Close()
+			os.Remove(tmpName)
+			return err
+		}
+		if _, err := tmp.WriteString(key.PrivateKey); err != nil {
+			tmp.Close()
+			os.Remove(tmpName)
+			return err
+		}
+		if err := tmp.Close(); err != nil {
+			os.Remove(tmpName)
+			return err
+		}
+		if err := os.Rename(tmpName, *output); err != nil {
+			os.Remove(tmpName)
+			return err
+		}
+		return nil
 	case "set", "delete", "rm", "remove":
 		if err := need(args, 1, "a mailbox"); err != nil {
 			return err

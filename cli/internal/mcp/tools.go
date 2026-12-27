@@ -269,13 +269,13 @@ var Tools = []Tool{
 	{
 		Name:        "list_usage_alerts",
 		Title:       "List the usage alerts",
-		Description: "Lists the usage alerts: a website, a server, a database server or a mailbox that is near a limit. Open and critical alerts come first.",
+		Description: "Lists the usage alerts: a website, a server, a database server, a mailbox or a mail domain that is near a limit. Open and critical alerts come first.",
 		Method:      http.MethodGet,
 		Path:        "/usage-alerts",
 		Scope:       "websites:read",
 		Params: []Param{
 			{Name: "state", In: "query", Type: "string", Enum: []string{"open", "resolved", "all"}, Description: "The default is open."},
-			{Name: "subjectType", In: "query", Type: "string", Enum: []string{"website", "server", "database_server", "mailbox"}, Description: "Only the alerts of this kind of subject."},
+			{Name: "subjectType", In: "query", Type: "string", Enum: []string{"website", "server", "database_server", "mailbox", "mail_domain"}, Description: "Only the alerts of this kind of subject."},
 			{Name: "subjectId", In: "query", Type: "string", Description: "Only the alerts of this subject."},
 		},
 	},

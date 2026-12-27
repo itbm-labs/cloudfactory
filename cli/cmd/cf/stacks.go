@@ -178,7 +178,7 @@ func (a *app) printRawJSON(b []byte) error {
 		return err
 	}
 	buf.WriteByte('\n')
-	_, err := a.out.Write(buf.Bytes())
+	_, err := a.jsonOut().Write(cleanJSON(buf.Bytes()))
 	return err
 }
 

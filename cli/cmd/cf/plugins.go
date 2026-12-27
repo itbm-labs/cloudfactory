@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"regexp"
@@ -448,7 +449,7 @@ func (a *app) pluginKeys(ctx context.Context, args []string) error {
 		if err := need(args, 2, "the ID of the key"); err != nil {
 			return err
 		}
-		if err := a.api.Do(ctx, http.MethodDelete, "/trusted-keys/"+args[1], nil, nil, nil); err != nil {
+		if err := a.api.Do(ctx, http.MethodDelete, "/trusted-keys/"+url.PathEscape(args[1]), nil, nil, nil); err != nil {
 			return err
 		}
 		fmt.Fprintln(a.out, "The key is removed. The installed plugins stay.")

@@ -286,7 +286,7 @@ func (c *Client) WaitJob(ctx context.Context, id string, every time.Duration, pr
 			final := errors.As(err, &apiErr) && apiErr.Status < 500 && apiErr.Status != 429
 			if failures++; final || failures > 5 || ctx.Err() != nil {
 				job.ID = id
-				return job, fmt.Errorf("%w. The job continues in the panel: cf jobs show %s", err, id)
+				return job, fmt.Errorf("%w. The job continues in the panel: cf jobs get %s", err, id)
 			}
 			select {
 			case <-ctx.Done():
@@ -390,4 +390,26 @@ func (c *Client) FindWebsite(ctx context.Context, nameOrID string) (Website, err
 		}
 	}
 	return Website{}, fmt.Errorf("there is no website %s", nameOrID)
+}
+
+// FindWebsiteRaw gets the raw JSON of a website by its ID or by its name, preserving all API fields.
+func (c *Client) FindWebsiteRaw(ctx context.Context, nameOrID string) (json.RawMessage, error) {
+	if !strings.Contains(nameOrID, ".") {
+		var one struct{ Data json.RawMessage }
+		err := c.Do(ctx, http.MethodGet, "/websites/"+url.PathEscape(nameOrID), nil, nil, &one)
+		return one.Data, err
+	}
+	list, err := All[json.RawMessage](ctx, c, "/websites", url.Values{"q": {nameOrID}})
+	if err != nil {
+		return nil, err
+	}
+	for _, raw := range list {
+		var meta struct {
+			Name string `json:"name"`
+		}
+		if json.Unmarshal(raw, &meta) == nil && meta.Name == nameOrID {
+			return raw, nil
+		}
+	}
+	return nil, fmt.Errorf("there is no website %s", nameOrID)
 }

@@ -59,3 +59,22 @@ func unsafeRune(r rune) bool {
 func oneLine(s string) string {
 	return strings.NewReplacer("\t", " ", "\n", " ", "\r", " ").Replace(s)
 }
+
+// cleanJSON escapes unsafe terminal control and bidi runes inside JSON text using valid JSON
+// \uXXXX escapes (instead of \xNN which is invalid in JSON).
+func cleanJSON(b []byte) []byte {
+	s := string(b)
+	if !strings.ContainsFunc(s, unsafeRune) {
+		return b
+	}
+	var out strings.Builder
+	out.Grow(len(b))
+	for _, r := range s {
+		if unsafeRune(r) {
+			fmt.Fprintf(&out, `\u%04x`, r)
+			continue
+		}
+		out.WriteRune(r)
+	}
+	return []byte(out.String())
+}

@@ -449,7 +449,7 @@ func TestAgentRolloutActionThatThePanelRefuses(t *testing.T) {
 
 func TestAgentRolloutCommandsAreInTheUsage(t *testing.T) {
 	for _, line := range []string{
-		"\n  cf servers update-agent SERVER [--version VERSION] [--allow-downgrade]\n  cf servers update-agents ",
+		"\n  cf servers update-agent SERVER [--allow-downgrade]\n  cf servers update-agents ",
 		"\n  cf servers agent-rollout  ",
 		"\n  cf servers agent-rollout pause|resume|stop\n",
 	} {

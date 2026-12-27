@@ -328,7 +328,11 @@ func (a *app) uploadParts(ctx context.Context, route, path string, size, from in
 		offset = out.ReceivedBytes
 		if step := offset * 10 / size; step != shown {
 			shown = step
-			fmt.Fprintf(a.out, "Sent %s of %s.\n", byteSize(float64(offset)), byteSize(float64(size)))
+			progressOut := a.out
+			if a.json {
+				progressOut = a.err
+			}
+			fmt.Fprintf(progressOut, "Sent %s of %s.\n", byteSize(float64(offset)), byteSize(float64(size)))
 		}
 	}
 	return nil
@@ -337,6 +341,10 @@ func (a *app) uploadParts(ctx context.Context, route, path string, size, from in
 // waitImport waits until the import has the status until, or has ended. It shows each
 // change of the status and of the progress. With --no-wait, it only shows the status.
 func (a *app) waitImport(ctx context.Context, id, until string) error {
+	progressOut := a.out
+	if a.json {
+		progressOut = a.err
+	}
 	last := ""
 	for {
 		d, _, err := a.readImport(ctx, id)
@@ -351,7 +359,7 @@ func (a *app) waitImport(ctx context.Context, id, until string) error {
 			}
 		}
 		if line != last {
-			fmt.Fprintln(a.out, line+".")
+			fmt.Fprintln(progressOut, line+".")
 			last = line
 		}
 		switch {
