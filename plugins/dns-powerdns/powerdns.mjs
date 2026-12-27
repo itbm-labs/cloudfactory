@@ -42,8 +42,8 @@ for (const [net, prefix] of [
 // IPv6. BlockList checks an IPv4-mapped address (::ffff:a.b.c.d) with the IPv4 networks. The
 // NAT64 and 6to4 networks can also contain a private IPv4 address.
 for (const [net, prefix] of [
-  ["::", 96], ["64:ff9b::", 96], ["64:ff9b:1::", 48], ["100::", 64],
-  ["2001:db8::", 32], ["2002::", 16], ["fc00::", 7], ["fe80::", 10], ["fec0::", 10], ["ff00::", 8],
+  ["::", 96], ["::ffff:0:0:0", 96], ["64:ff9b::", 96], ["64:ff9b:1::", 48], ["100::", 64],
+  ["2001::", 32], ["2001:db8::", 32], ["2002::", 16], ["fc00::", 7], ["fe80::", 10], ["fec0::", 10], ["ff00::", 8],
 ]) PRIVATE.addSubnet(net, prefix, "ipv6");
 
 const family = (address) => (isIP(address) === 6 ? "ipv6" : "ipv4");
@@ -56,12 +56,16 @@ export function allowList(text = "") {
   const names = new Set();
   const nets = new BlockList();
   for (const item of String(text).split(",").map((s) => s.trim().toLowerCase()).filter(Boolean)) {
-    const [address, prefix] = item.split("/");
+    const parts = item.split("/");
+    if (parts.length > 2) throw new Error(`POWERDNS_ALLOW has a network that is not correct: ${item}`);
+    const [address, prefix] = parts;
     const v = isIP(address);
     if (!v) {
+      if (prefix !== undefined) throw new Error(`POWERDNS_ALLOW has a network that is not correct: ${item}`);
       names.add(item.replace(/\.$/, ""));
       continue;
     }
+    if (prefix !== undefined && !/^\d+$/.test(prefix)) throw new Error(`POWERDNS_ALLOW has a network that is not correct: ${item}`);
     const bits = prefix === undefined ? (v === 4 ? 32 : 128) : Number(prefix);
     if (!Number.isInteger(bits) || bits < 0 || bits > (v === 4 ? 32 : 128)) throw new Error(`POWERDNS_ALLOW has a network that is not correct: ${item}`);
     nets.addSubnet(address, bits, family(address));
@@ -187,18 +191,27 @@ export class PowerDns {
       // Only the code of the error: the message can contain an address of the network of the plugin.
       throw new ProviderError(`PowerDNS did not answer (${error.code ?? error.name}). Make sure that the plugin can connect to the address of the API.`);
     }
-    if (missing && r.status === 404) return null;
+    if (missing && r.status === 404) {
+      await r.body?.cancel().catch(() => {});
+      return null;
+    }
     const text = await r.text();
     let data = {};
+    let parsed = true;
     try {
       data = text ? JSON.parse(text) : {};
     } catch {
       // An answer that is not JSON is not from the API of PowerDNS. The plugin does not show it.
+      parsed = false;
     }
     if (!r.ok) {
       if (r.status === 401 || r.status === 403) throw new ProviderError("PowerDNS refused the API key. Use the value of api-key in the configuration of PowerDNS.", 422);
       const message = typeof data?.error === "string" ? data.error.slice(0, 200) : `HTTP status ${r.status}`;
-      throw new ProviderError(`PowerDNS refused the request: ${message}`, r.status >= 400 && r.status < 500 ? 422 : 502);
+      const retry = r.status >= 500 || r.status === 429;
+      throw new ProviderError(`PowerDNS refused the request: ${message}`, retry ? 502 : 422);
+    }
+    if (!parsed || data === null || typeof data !== "object") {
+      throw new ProviderError(`PowerDNS did not answer correctly (HTTP status ${r.status}).`, 502);
     }
     return data;
   }
@@ -491,7 +504,11 @@ export async function handle(request, { allow = allowList(), fetch: fetcher, kin
   if (rrsets.length > 0) await api.call("PATCH", zonePath(z), { rrsets });
 
   const signed = zone.dnssec === true;
-  if (signed !== (full.dnssec === true)) await api.call("PUT", zonePath(z), signed ? { dnssec: true, api_rectify: true } : { dnssec: false });
+  if (signed !== (full.dnssec === true)) {
+    await api.call("PUT", zonePath(z), signed ? { dnssec: true, api_rectify: true } : { dnssec: false });
+  } else if (signed && full.api_rectify === false && rrsets.length > 0) {
+    await api.call("PUT", `${zonePath(z)}/rectify`);
+  }
   const ds = signed ? await dsRecords(api, zonePath(z)) : [];
   return {
     nameServers: nameServers(name, full),

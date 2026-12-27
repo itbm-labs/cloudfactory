@@ -113,7 +113,10 @@ export class DigitalOcean {
         body: body === undefined ? undefined : JSON.stringify(body),
         signal: AbortSignal.timeout(this.timeout),
       });
-      if (missing && r.status === 404) return null;
+      if (missing && r.status === 404) {
+        await r.body?.cancel().catch(() => {});
+        return null;
+      }
       text = await r.text();
     } catch (error) {
       throw new ProviderError(`DigitalOcean did not answer: ${error.message}`);
@@ -316,6 +319,16 @@ function checkCreate(server) {
   return keys.map(Number);
 }
 
+/** Trims oversized catalogue lists so the JSON response stays within the panel's 256 KiB limit. */
+function fitCatalogue(out, maxBytes = 240 * 1024) {
+  for (const field of ["sshKeys", "images", "serverTypes", "locations"]) {
+    while (out[field].length > 0 && Buffer.byteLength(JSON.stringify(out), "utf8") > maxBytes) {
+      out[field] = out[field].slice(0, Math.floor(out[field].length * 0.75));
+    }
+  }
+  return out;
+}
+
 /** Runs one operation with the client of the account. Errors of DigitalOcean leave it as they are: "handle" explains them. */
 async function run(api, operation, server) {
   if (operation === "verify") {
@@ -336,7 +349,7 @@ async function run(api, operation, server) {
     ]);
     const available = regions.filter((r) => r?.available === true && typeof r.slug === "string" && r.slug);
     const offered = new Map(available.map((r) => [r.slug, r]));
-    return {
+    return fitCatalogue({
       currency: "USD",
       locations: available.map(toLocation),
       serverTypes: sizes.map((s) => toServerType(s, offered)).filter(Boolean),
@@ -344,7 +357,7 @@ async function run(api, operation, server) {
       sshKeys: keys
         .filter((k) => k?.id !== undefined && k?.id !== null)
         .map((k) => ({ id: String(k.id), name: String(k.name ?? k.id), fingerprint: typeof k.fingerprint === "string" ? k.fingerprint : null })),
-    };
+    });
   }
 
   if (!["create", "status", "remove"].includes(operation)) throw new ProviderError(`The operation "${String(operation).slice(0, 40)}" is not known.`, 400);

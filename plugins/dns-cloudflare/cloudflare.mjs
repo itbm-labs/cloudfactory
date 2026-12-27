@@ -51,12 +51,22 @@ export class Cloudflare {
     } catch (error) {
       throw new ProviderError(`Cloudflare did not answer: ${error.message}`);
     }
-    const data = await r.json().catch(() => ({}));
+    const text = await r.text();
+    let data;
+    try {
+      data = text ? JSON.parse(text) : {};
+    } catch {
+      data = null;
+    }
+    if (data === null || typeof data !== "object") {
+      throw new ProviderError(`Cloudflare did not answer correctly (HTTP status ${r.status}).`, 502);
+    }
     if (!r.ok || data.success === false) {
       const first = (data.errors ?? [])[0];
-      const text = first ? `${first.message}${first.code ? ` (code ${first.code})` : ""}` : `HTTP status ${r.status}`;
-      // A 4xx answer of Cloudflare is a problem of the token or of the request: the panel shows it.
-      throw new ProviderError(`Cloudflare refused the request: ${text}`, r.status >= 400 && r.status < 500 ? 422 : 502);
+      const detail = first ? `${first.message}${first.code ? ` (code ${first.code})` : ""}` : `HTTP status ${r.status}`;
+      // A 4xx answer of Cloudflare (other than 429 rate limit) is a problem of the token or of the request.
+      const retry = r.status >= 500 || r.status === 429;
+      throw new ProviderError(`Cloudflare refused the request: ${detail}`, retry ? 502 : 422);
     }
     return data;
   }
@@ -64,13 +74,14 @@ export class Cloudflare {
   /** All the pages of a list. */
   async all(path) {
     const out = [];
-    for (let page = 1; ; page++) {
+    for (let page = 1; page <= 100; page++) {
       const sep = path.includes("?") ? "&" : "?";
       const data = await this.call("GET", `${path}${sep}page=${page}&per_page=1000`);
       out.push(...(data.result ?? []));
       const pages = data.result_info?.total_pages ?? 1;
       if (page >= pages || (data.result ?? []).length === 0) return out;
     }
+    return out;
   }
 }
 
@@ -78,7 +89,7 @@ export class Cloudflare {
 async function findZone(cf, name, accountId) {
   const query = `/zones?name=${encodeURIComponent(name)}${accountId ? `&account.id=${encodeURIComponent(accountId)}` : ""}`;
   const data = await cf.call("GET", query);
-  return (data.result ?? []).find((z) => z.name === name) ?? null;
+  return (data.result ?? []).find((z) => String(z.name ?? "").toLowerCase() === name) ?? null;
 }
 
 /** The full name of a record. */
@@ -174,13 +185,13 @@ export function toPanel(zone, r) {
     }
     case "CAA": {
       const d = r.data;
-      return { name, type: r.type, ttl, value: d ? `${d.flags} ${String(d.tag).toLowerCase()} "${d.value}"` : String(r.content), priority: null };
+      return { name, type: r.type, ttl, value: d && d.tag !== undefined && d.value !== undefined ? `${d.flags ?? 0} ${String(d.tag).toLowerCase()} "${d.value}"` : String(r.content ?? ""), priority: null };
     }
     case "HTTPS":
     case "SVCB": {
       // The data, or the content "priority target params". The target "." is the name of the record itself.
       const parts = String(r.content ?? "").trim().split(/\s+/);
-      const d = r.data ?? { priority: parts[0], target: parts[1], value: String(r.content ?? "").trim().replace(/^\S+\s+\S+/, "") };
+      const d = r.data && r.data.target !== undefined ? r.data : { priority: parts[0], target: parts[1], value: String(r.content ?? "").trim().replace(/^\S+\s+\S+/, "") };
       const target = d.target === "." ? "." : host(d.target);
       const params = svcParams(d.value);
       return { name, type: r.type, ttl, value: params ? `${target} ${params}` : target, priority: Number(d.priority) };
@@ -303,10 +314,11 @@ export function plan(zone, desired, existing) {
 
 /** Sends the changes with the batch endpoint, in parts of "size" changes. Each part is one transaction at Cloudflare. */
 async function apply(cf, zoneId, changes, size) {
+  const step = Number.isInteger(size) && size >= 1 ? size : 200;
   const queue = [...changes.deletes.map((d) => ["deletes", d]), ...changes.patches.map((p) => ["patches", p]), ...changes.posts.map((p) => ["posts", p])];
-  for (let i = 0; i < queue.length; i += size) {
+  for (let i = 0; i < queue.length; i += step) {
     const batch = {};
-    for (const [kind, item] of queue.slice(i, i + size)) (batch[kind] ??= []).push(item);
+    for (const [kind, item] of queue.slice(i, i + step)) (batch[kind] ??= []).push(item);
     await cf.call("POST", `/zones/${zoneId}/dns_records/batch`, batch);
   }
 }
@@ -330,13 +342,24 @@ export async function handle(request, { base, batchSize = 200, fetch: fetcher } 
   const cf = new Cloudflare({ token, base, fetch: fetcher });
 
   if (operation === "verify") {
-    // An account token has its own endpoint to check it.
-    const user = await cf.call("GET", "/user/tokens/verify").catch(() => null);
-    if (!user && accountId) await cf.call("GET", `/accounts/${encodeURIComponent(accountId)}/tokens/verify`);
-    else if (!user) throw new ProviderError("Cloudflare refused the API token. Make a token with the permissions Zone: Read and DNS: Edit.", 422);
+    // An account token has its own endpoint to check it. Do not swallow upstream 5xx/network errors as 422.
+    let verified;
+    try {
+      verified = await cf.call("GET", "/user/tokens/verify");
+    } catch (error) {
+      if (!(error instanceof ProviderError) || error.status !== 422) throw error;
+      if (accountId) {
+        verified = await cf.call("GET", `/accounts/${encodeURIComponent(accountId)}/tokens/verify`);
+      } else {
+        throw new ProviderError("Cloudflare refused the API token. Make a token with the permissions Zone: Read and DNS: Edit.", 422);
+      }
+    }
+    if (verified.result?.status && verified.result.status !== "active") {
+      throw new ProviderError(`The Cloudflare API token is not active (${verified.result.status}).`, 422);
+    }
     if (!accountId) return { account: null };
-    const account = await cf.call("GET", `/accounts/${encodeURIComponent(accountId)}`);
-    return { account: account.result?.name ?? null };
+    const account = await cf.call("GET", `/accounts/${encodeURIComponent(accountId)}`).catch(() => null);
+    return { account: account?.result?.name ?? null };
   }
 
   const name = String(zone?.name ?? "").toLowerCase();

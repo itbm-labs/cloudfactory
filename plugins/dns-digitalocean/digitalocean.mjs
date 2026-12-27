@@ -47,12 +47,26 @@ export class DigitalOcean {
     } catch (error) {
       throw new ProviderError(`DigitalOcean did not answer: ${error.message}`);
     }
-    if (missing && r.status === 404) return null;
+    if (missing && r.status === 404) {
+      await r.body?.cancel().catch(() => {});
+      return null;
+    }
     const text = await r.text();
-    const data = text ? JSON.parse(text) : {};
+    let data = {};
+    let parsed = true;
+    try {
+      data = text ? JSON.parse(text) : {};
+    } catch {
+      parsed = false;
+    }
     if (!r.ok) {
       // A 4xx answer is a problem of the token or of the request: the panel shows it.
-      throw new ProviderError(`DigitalOcean refused the request: ${data.message ?? `HTTP status ${r.status}`}`, r.status >= 400 && r.status < 500 ? 422 : 502);
+      const retry = r.status >= 500 || r.status === 429;
+      const message = typeof data?.message === "string" && data.message ? data.message : `HTTP status ${r.status}`;
+      throw new ProviderError(`DigitalOcean refused the request: ${message}`, retry ? 502 : 422);
+    }
+    if (!parsed || data === null || typeof data !== "object") {
+      throw new ProviderError(`DigitalOcean did not answer correctly (HTTP status ${r.status}).`, 502);
     }
     return data;
   }
@@ -60,14 +74,18 @@ export class DigitalOcean {
   /** All the records of a domain, from all pages. */
   async records(domain) {
     const out = [];
-    for (let page = 1; ; page++) {
+    for (let page = 1; page <= MAX_PAGES; page++) {
       const data = await this.call("GET", `/domains/${encodeURIComponent(domain)}/records?page=${page}&per_page=200`);
       const list = data.domain_records ?? [];
       out.push(...list);
       if (!data.links?.pages?.next || list.length === 0) return out;
     }
+    throw new ProviderError("DigitalOcean returned too many pages of DNS records.", 502);
   }
 }
+
+/** The maximum number of pages read from DigitalOcean for one domain. */
+const MAX_PAGES = 100;
 
 /** The longest time of a sync, in milliseconds. The panel waits 60 seconds for the answer. */
 const BUDGET = 45000;
@@ -78,13 +96,24 @@ const BUDGET = 45000;
  */
 async function pool(tasks, deadline, size = PARALLEL) {
   let next = 0;
+  let failed = null;
   const worker = async () => {
-    while (next < tasks.length) {
-      if (Date.now() > deadline) throw new ProviderError("DigitalOcean did not take all the changes in time. The panel sends the zone again later, and the plugin continues with the changes that are left.");
-      await tasks[next++]();
+    while (next < tasks.length && !failed) {
+      if (Date.now() > deadline) {
+        failed = new ProviderError("DigitalOcean did not take all the changes in time. The panel sends the zone again later, and the plugin continues with the changes that are left.");
+        return;
+      }
+      const task = tasks[next++];
+      try {
+        await task();
+      } catch (error) {
+        if (!failed) failed = error;
+        return;
+      }
     }
   };
-  await Promise.all(Array.from({ length: Math.min(size, tasks.length) }, worker));
+  await Promise.allSettled(Array.from({ length: Math.min(size, tasks.length) }, worker));
+  if (failed) throw failed;
 }
 
 /** A host name of DigitalOcean in the form of the panel: "@" is the domain, and no dot at the end. */
@@ -183,7 +212,7 @@ export async function handle(request, { base, fetch: fetcher, budget = BUDGET } 
 
   if (operation === "verify") {
     const data = await api.call("GET", "/account").catch((e) => {
-      throw new ProviderError(e.status === 422 ? "DigitalOcean refused the API token. Make a token with the scopes domain:read, domain:create, domain:update and domain:delete." : e.message, e.status);
+      throw new ProviderError(e.status === 422 ? "DigitalOcean refused the API token. Make a token with the scopes account:read, domain:read, domain:create, domain:update and domain:delete." : e.message, e.status);
     });
     return { account: data.account?.team?.name ?? data.account?.email ?? null };
   }

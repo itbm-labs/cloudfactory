@@ -15,10 +15,22 @@ const CONTRACT = "cf-server-provider/1";
 // The user data of a server has up to 64 KiB, and JSON can make it longer.
 const MAX_BODY = 512 * 1024;
 const MAX_SEEN = 10000;
+const SEEN_TTL_MS = 310_000;
 // The longest error text for the panel. The plugin cuts it after it hides the secrets, so that no
 // part of a secret stays.
 const MAX_ERROR = 300;
-const seen = new Set();
+const seen = new Map();
+
+function remember(id, now = Date.now()) {
+  for (const [k, exp] of seen) {
+    if (exp <= now) seen.delete(k);
+    else break;
+  }
+  if (seen.has(id)) return "duplicate";
+  if (seen.size >= MAX_SEEN) return "full";
+  seen.set(id, now + SEEN_TTL_MS);
+  return "ok";
+}
 
 /** Checks the header "Cloudfactory-Signature": t=<Unix time>,v1=<HMAC-SHA256 of "<t>.<body>">. */
 export function verify(key, header, body, now = Date.now()) {
@@ -67,33 +79,43 @@ export function server(options = {}) {
     }
     const chunks = [];
     let size = 0;
+    let aborted = false;
     req.on("data", (c) => {
       size += c.length;
-      if (size > MAX_BODY) return req.destroy();
+      if (size > MAX_BODY) {
+        aborted = true;
+        return req.destroy();
+      }
       chunks.push(c);
     });
     req.on("end", async () => {
-      const body = Buffer.concat(chunks).toString("utf8");
-      if (!verify(key, req.headers["cloudfactory-signature"], body)) return json(res, 401, { error: "The signature is not correct." });
-      let request;
+      if (aborted) return;
       try {
-        request = JSON.parse(body);
-      } catch {
-        return json(res, 400, { error: "The body is not JSON." });
-      }
-      if (request === null || typeof request !== "object" || typeof request.id !== "string") return json(res, 400, { error: "The body is not a request of the panel." });
-      if (request.contract !== CONTRACT) return json(res, 400, { error: `The plugin does not know the contract ${String(request.contract).slice(0, 40)}.` });
-      // The panel sends each request one time. A copy of a request is not from the panel.
-      if (seen.has(request.id)) return json(res, 409, { error: "The plugin got this request before." });
-      if (seen.size >= MAX_SEEN) seen.clear();
-      seen.add(request.id);
-      try {
-        json(res, 200, await handle(request, { base: options.base ?? base, fetch: options.fetch, timeout: options.timeout }));
+        const body = Buffer.concat(chunks).toString("utf8");
+        if (!verify(key, req.headers["cloudfactory-signature"], body)) return json(res, 401, { error: "The signature is not correct." });
+        let request;
+        try {
+          request = JSON.parse(body);
+        } catch {
+          return json(res, 400, { error: "The body is not JSON." });
+        }
+        if (request === null || typeof request !== "object" || typeof request.id !== "string" || !request.id) return json(res, 400, { error: "The body is not a request of the panel." });
+        if (request.contract !== CONTRACT) return json(res, 400, { error: `The plugin does not know the contract ${String(request.contract).slice(0, 40)}.` });
+        // The panel sends each request one time. A copy of a request is not from the panel.
+        const state = remember(request.id);
+        if (state === "duplicate") return json(res, 409, { error: "The plugin got this request before." });
+        if (state === "full") return json(res, 503, { error: "The plugin is busy. Try again shortly." });
+        try {
+          json(res, 200, await handle(request, { base: options.base ?? base, fetch: options.fetch, timeout: options.timeout }));
+        } catch (error) {
+          if (error instanceof ProviderError) return json(res, error.status, { error: redact(error.message, request).slice(0, MAX_ERROR) });
+          // Only the message: the error object and the request can have the key or the user data.
+          console.error(`The plugin had an error: ${redact(error?.message ?? error, request)}`);
+          json(res, 500, { error: "The plugin had an error. Look at its log." });
+        }
       } catch (error) {
-        if (error instanceof ProviderError) return json(res, error.status, { error: redact(error.message, request).slice(0, MAX_ERROR) });
-        // Only the message: the error object and the request can have the key or the user data.
-        console.error(`The plugin had an error: ${redact(error?.message ?? error, request)}`);
-        json(res, 500, { error: "The plugin had an error. Look at its log." });
+        console.error(`The plugin had an error: ${error?.message ?? error}`);
+        if (!res.headersSent) json(res, 500, { error: "The plugin had an error. Look at its log." });
       }
     });
   });
@@ -104,5 +126,11 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     console.error("Set CF_WEBHOOK_SECRET to the webhook secret that the panel gave at the install.");
     process.exit(1);
   }
-  server().listen(Number(process.env.PORT ?? 8080));
+  const srv = server().listen(Number(process.env.PORT ?? 8080));
+  const shutdown = () => {
+    srv.close(() => process.exit(0));
+    setTimeout(() => process.exit(0), 5000).unref();
+  };
+  process.on("SIGTERM", shutdown);
+  process.on("SIGINT", shutdown);
 }
