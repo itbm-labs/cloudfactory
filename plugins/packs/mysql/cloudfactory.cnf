@@ -10,6 +10,10 @@ secure-file-priv=NULL
 mysqlx=OFF
 # A plan can give a database server 512 MB of memory. The performance schema uses about 200 MB.
 performance_schema=OFF
+# Binary logs are not used for replication and would exhaust the disk quota of the database server.
+skip-log-bin
+# Prevent clients from reading local files via LOAD DATA LOCAL INFILE.
+local-infile=0
 
 [client]
 socket=/tmp/mysqld.sock

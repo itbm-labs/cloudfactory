@@ -18,6 +18,9 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -46,6 +49,8 @@ var (
 	// The agent makes the password of the administrator: hexadecimal digits.
 	superuserPattern = regexp.MustCompile(`^[A-Za-z0-9]{16,128}$`)
 	versionPattern   = regexp.MustCompile(`Ver ([0-9][0-9A-Za-z.\-]*)`)
+	definerLine      = regexp.MustCompile("^(/\\*![0-9]{5} |/\\*M?![0-9]{5,6} CREATE\\*/ /\\*M?![0-9]{5,6} |CREATE (?:OR REPLACE )?)DEFINER=`(?:[^`\n]|``)*`@`(?:[^`\n]|``)*`(\\*/)? ?")
+	clientCmdLine    = regexp.MustCompile(`(?i)^(\\!|\\\.|\\T|\\e|\\r|\\u|system\b|source\b|tee\b|edit\b|connect\b|use\b)`)
 )
 
 // reserved are the databases and the users of MySQL itself. The panel refuses these names too.
@@ -171,7 +176,11 @@ func (m *manager) do(ctx context.Context, op string, stdin io.Reader, stdout io.
 		if err := checkUser(req.User); err != nil {
 			return err
 		}
-		return m.exec(ctx, stdout, fmt.Sprintf("DROP USER IF EXISTS %s;\n", account(req.User)))
+		if _, err := m.query(ctx, fmt.Sprintf("DROP USER IF EXISTS %s;\n", account(req.User))); err != nil {
+			return err
+		}
+		m.killUserSessions(ctx, req.User)
+		return write(stdout, struct{}{})
 	case "dump":
 		var req nameRequest
 		if err := decodeName(line, &req); err != nil {
@@ -260,13 +269,29 @@ func checkName(name string) error {
 }
 
 func checkUser(user string) error {
-	if !namePattern.MatchString(user) || reserved[user] {
+	if !namePattern.MatchString(user) || reserved[user] || strings.HasPrefix(user, "cfdefiner_") {
 		return fmt.Errorf("the user name %q is not valid", user)
 	}
 	if len(user) > maxUser {
 		return fmt.Errorf("the user name %q has more than %d characters; MySQL permits at most %d", user, maxUser, maxUser)
 	}
 	return nil
+}
+
+// definerUser gives the deterministic locked account name used to load dumps into a database
+// without running untrusted SQL as root. Restored views, triggers, routines and events keep
+// this account as their definer, scoped strictly to that database.
+func definerUser(database string) string {
+	sum := sha256.Sum256([]byte(database))
+	return "cfdefiner_" + hex.EncodeToString(sum[:8])
+}
+
+func randomPassword() (string, error) {
+	var b [24]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(b[:]), nil
 }
 
 // ident gives a checked name in backticks.
@@ -279,6 +304,8 @@ func grantName(name string) string { return "`" + strings.ReplaceAll(name, "_", 
 // account gives the account of a website user. The host firewall lets only the websites of the
 // customer connect, so the host part is "%".
 func account(user string) string { return "'" + user + "'@'%'" }
+
+func localAccount(user string) string { return "'" + user + "'@'localhost'" }
 
 // privileges gives the privileges of an access level, as for the built-in MariaDB engine.
 func privileges(level string) (string, error) {
@@ -297,12 +324,16 @@ func (m *manager) withOptions(fn func(path string) error) error {
 	if !superuserPattern.MatchString(m.password) {
 		return errors.New("the password of the administrator in CF_SUPERUSER_PASSWORD is not valid")
 	}
+	return m.withUserOptions("root", m.password, fn)
+}
+
+func (m *manager) withUserOptions(user, password string, fn func(path string) error) error {
 	f, err := os.CreateTemp(m.tmp, "cf-manage-*.cnf")
 	if err != nil {
 		return err
 	}
 	defer os.Remove(f.Name())
-	if _, err := fmt.Fprintf(f, "[client]\nuser=root\npassword=%s\nsocket=%s\n", m.password, socket); err != nil {
+	if _, err := fmt.Fprintf(f, "[client]\nuser=%s\npassword=%s\nsocket=%s\n", user, password, socket); err != nil {
 		f.Close()
 		return err
 	}
@@ -316,7 +347,7 @@ func (m *manager) withOptions(fn func(path string) error) error {
 func (m *manager) query(ctx context.Context, sql string) ([][]string, error) {
 	var out bytes.Buffer
 	err := m.withOptions(func(options string) error {
-		return m.run.run(ctx, strings.NewReader(sql), &out, "mysql", "--defaults-extra-file="+options, "--batch", "--skip-column-names", "--raw", "--default-character-set=utf8mb4")
+		return m.run.run(ctx, strings.NewReader(sql), &out, "mysql", "--defaults-extra-file="+options, "--local-infile=0", "--batch", "--skip-column-names", "--raw", "--default-character-set=utf8mb4")
 	})
 	if err != nil {
 		return nil, err
@@ -328,6 +359,34 @@ func (m *manager) query(ctx context.Context, sql string) ([][]string, error) {
 		}
 	}
 	return rows, nil
+}
+
+// killThreads terminates the listed MySQL thread IDs, ignoring threads that already closed.
+func (m *manager) killThreads(ctx context.Context, rows [][]string) {
+	for _, row := range rows {
+		if len(row) == 0 {
+			continue
+		}
+		id, err := strconv.ParseUint(strings.TrimSpace(row[0]), 10, 64)
+		if err != nil || id == 0 {
+			continue
+		}
+		_, _ = m.query(ctx, fmt.Sprintf("KILL %d;\n", id))
+	}
+}
+
+func (m *manager) killUserSessions(ctx context.Context, user string) {
+	rows, err := m.query(ctx, fmt.Sprintf("SELECT ID FROM information_schema.PROCESSLIST WHERE USER = '%s' AND ID <> CONNECTION_ID();\n", user))
+	if err == nil && len(rows) > 0 {
+		m.killThreads(ctx, rows)
+	}
+}
+
+func (m *manager) killDatabaseSessions(ctx context.Context, name string) {
+	rows, err := m.query(ctx, fmt.Sprintf("SELECT ID FROM information_schema.PROCESSLIST WHERE DB = '%s' AND USER <> 'root' AND ID <> CONNECTION_ID();\n", name))
+	if err == nil && len(rows) > 0 {
+		m.killThreads(ctx, rows)
+	}
 }
 
 // exec runs SQL as root and answers "{}".
@@ -386,6 +445,8 @@ func (m *manager) dropDatabase(ctx context.Context, stdout io.Writer, name strin
 		}
 		fmt.Fprintf(&sql, "REVOKE IF EXISTS ALL PRIVILEGES ON `%s`.* FROM %s;\n", row[2], account(row[0]))
 	}
+	m.killDatabaseSessions(ctx, name)
+	fmt.Fprintf(&sql, "DROP USER IF EXISTS %s;\n", localAccount(definerUser(name)))
 	fmt.Fprintf(&sql, "DROP DATABASE IF EXISTS %s;\n", ident(name))
 	return m.exec(ctx, stdout, sql.String())
 }
@@ -434,17 +495,127 @@ func (m *manager) setUser(ctx context.Context, stdout io.Writer, req userRequest
 	}
 	fmt.Fprintf(&sql, "REVOKE ALL PRIVILEGES, GRANT OPTION FROM %s;\n", account(req.User))
 	sql.WriteString(grants.String())
-	return m.exec(ctx, stdout, sql.String())
+	if _, err := m.query(ctx, sql.String()); err != nil {
+		return err
+	}
+	if exists {
+		m.killUserSessions(ctx, req.User)
+	}
+	return write(stdout, struct{}{})
+}
+
+// safeRestoreReader strips DEFINER clauses from lines of a mysqldump stream and rejects mysql
+// client commands (such as \!, system, source, \., tee, use) so an untrusted dump cannot
+// execute host commands or read local files from the client process.
+type safeRestoreReader struct {
+	br        *bufio.Reader
+	buf       []byte
+	lineStart bool
+	err       error
+}
+
+func newSafeRestoreReader(r io.Reader) io.Reader {
+	return &safeRestoreReader{br: bufio.NewReaderSize(r, 64<<10), lineStart: true}
+}
+
+func (f *safeRestoreReader) Read(p []byte) (int, error) {
+	if len(p) == 0 {
+		return 0, nil
+	}
+	for len(f.buf) == 0 {
+		if f.err != nil {
+			return 0, f.err
+		}
+		part, err := f.br.ReadSlice('\n')
+		if len(part) > 0 {
+			endedLine := part[len(part)-1] == '\n'
+			if f.lineStart {
+				trimmed := bytes.TrimLeft(part, " \t\r")
+				if clientCmdLine.Match(trimmed) {
+					f.err = errors.New("the dump contains a forbidden mysql client command")
+					return 0, f.err
+				}
+				if part[0] == '/' || part[0] == 'C' {
+					part = removeDefiner(part)
+				}
+			}
+			f.lineStart = endedLine
+			f.buf = append(f.buf[:0], part...)
+		}
+		if err != nil && !errors.Is(err, bufio.ErrBufferFull) {
+			f.err = err
+			if len(f.buf) == 0 {
+				return 0, f.err
+			}
+		}
+	}
+	n := copy(p, f.buf)
+	f.buf = f.buf[n:]
+	return n, nil
+}
+
+func removeDefiner(line []byte) []byte {
+	m := definerLine.FindSubmatchIndex(line)
+	if m == nil {
+		return line
+	}
+	prefix := string(line[m[2]:m[3]])
+	rest := line[m[1]:]
+	switch {
+	case strings.HasPrefix(prefix, "CREATE"):
+		return append([]byte(prefix), rest...)
+	case strings.Contains(prefix, "CREATE*/"):
+		i := strings.Index(prefix, "CREATE*/") + len("CREATE*/ ")
+		return append([]byte(prefix[:i]), rest...)
+	}
+	return append([]byte(prefix), rest...)
 }
 
 // restore replaces all data of a database with a dump from stdin. The database keeps the
-// access of its users: MySQL keeps the grants of a database after DROP DATABASE.
+// access of its users: MySQL keeps the grants of a database after DROP DATABASE. The dump runs
+// as a dedicated per-database account (never root) that is locked immediately after restore.
 func (m *manager) restore(ctx context.Context, stdout io.Writer, name string, dump io.Reader) error {
-	if _, err := m.query(ctx, fmt.Sprintf("DROP DATABASE IF EXISTS %[1]s;\nCREATE DATABASE %[1]s CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;\n", ident(name))); err != nil {
+	// Ensure stdin contains data before dropping the live database so an empty or failed
+	// stream cannot wipe existing data and exit 0.
+	first := make([]byte, 1)
+	n, err := dump.Read(first)
+	if n == 0 {
+		if err != nil && !errors.Is(err, io.EOF) {
+			return err
+		}
+		return errors.New("the dump is empty")
+	}
+	stream := io.MultiReader(bytes.NewReader(first[:n]), dump)
+
+	definer := definerUser(name)
+	pw, err := randomPassword()
+	if err != nil {
 		return err
 	}
-	err := m.withOptions(func(options string) error {
-		return m.run.run(ctx, dump, io.Discard, "mysql", "--defaults-extra-file="+options, "--batch", "--default-character-set=utf8mb4", "--database="+name)
+	setupSQL := fmt.Sprintf(
+		"DROP DATABASE IF EXISTS %[1]s;\n"+
+			"CREATE DATABASE %[1]s CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;\n"+
+			"CREATE USER IF NOT EXISTS %[2]s IDENTIFIED BY '%[3]s';\n"+
+			"ALTER USER %[2]s IDENTIFIED BY '%[3]s' ACCOUNT UNLOCK;\n"+
+			"REVOKE ALL PRIVILEGES, GRANT OPTION FROM %[2]s;\n"+
+			"GRANT ALL PRIVILEGES ON %[4]s.* TO %[2]s;\n",
+		ident(name), localAccount(definer), pw, grantName(name),
+	)
+	if _, err := m.query(ctx, setupSQL); err != nil {
+		return err
+	}
+	defer func() {
+		lockCtx := context.WithoutCancel(ctx)
+		if lockPW, err := randomPassword(); err == nil {
+			_, _ = m.query(lockCtx, fmt.Sprintf("ALTER USER IF EXISTS %s IDENTIFIED BY '%s' ACCOUNT LOCK;\n", localAccount(definer), lockPW))
+		} else {
+			_, _ = m.query(lockCtx, fmt.Sprintf("ALTER USER IF EXISTS %s ACCOUNT LOCK;\n", localAccount(definer)))
+		}
+	}()
+
+	err = m.withUserOptions(definer, pw, func(options string) error {
+		return m.run.run(ctx, newSafeRestoreReader(stream), io.Discard, "mysql",
+			"--defaults-extra-file="+options, "--local-infile=0", "--skip-reconnect", "--batch", "--default-character-set=utf8mb4", "--database="+name)
 	})
 	if err != nil {
 		return err

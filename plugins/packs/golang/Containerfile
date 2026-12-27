@@ -17,6 +17,7 @@ ARG DEBIAN_FRONTEND=noninteractive
 ARG CF_REFRESH
 RUN apt-get update \
  && apt-get upgrade -y --no-install-recommends \
+ && apt-get install -y --no-install-recommends openssh-sftp-server rsync \
  && rm -rf /var/lib/apt/lists/*
 COPY --chmod=0755 cf-app /usr/local/bin/cf-app
 COPY --from=welcome /cf-welcome /usr/local/bin/cf-welcome
@@ -25,7 +26,6 @@ COPY --from=welcome /cf-welcome /usr/local/bin/cf-welcome
 ENV HOME=/tmp \
     GOCACHE=/tmp/.cache/go-build \
     GOMODCACHE=/tmp/go/pkg/mod \
-    GOFLAGS=-mod=mod \
     PORT=8080 \
     HOST=0.0.0.0 \
     CF_APP_DIR=/app

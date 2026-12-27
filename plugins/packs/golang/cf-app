@@ -13,8 +13,8 @@ if [ ! -d "$dir" ]; then
 	exit 1
 fi
 cd "$dir"
-if [ -n "$CF_WELCOME" ] || { [ ! -f go.mod ] && [ "$*" = "sh -c ./server" ]; }; then
-	echo "cf-app: no go.mod in $dir. Serving the welcome page." >&2
+if [ -n "${CF_WELCOME:-}" ] || { [ ! -x ./server ] && [ ! -f go.mod ] && [ "$*" = "sh -c ./server" ]; }; then
+	echo "cf-app: no ./server or go.mod in $dir. Serving the welcome page." >&2
 	exec /usr/local/bin/cf-welcome
 fi
 exec "$@"

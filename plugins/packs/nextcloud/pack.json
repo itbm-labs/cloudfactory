@@ -30,16 +30,16 @@
       }
     ],
     "setup": [
-      "case \"$CF_DB_ENGINE\" in postgresql) t=pgsql ;; *) t=mysql ;; esac; printf '%s\\n%s\\n' \"$CF_DB_PASSWORD\" \"$CF_ADMIN_PASSWORD\" | php public/occ maintenance:install --database=\"$t\" --database-host=\"$CF_DB_HOST\" --database-port=\"$CF_DB_PORT\" --database-name=\"$CF_DB_NAME\" --database-user=\"$CF_DB_USER\" --admin-user=\"$CF_ADMIN_USER\" --admin-email=\"$CF_ADMIN_EMAIL\" --data-dir=\"$CF_APP_DIR/data\" && rm -rf public/data",
-      "printf '%s\\n' \"$CF_APP_DOMAINS\" | tr ' ' '\\n' | { i=0; while read -r d; do php public/occ config:system:set trusted_domains \"$i\" --value=\"$d\" </dev/null || exit 1; i=$((i+1)); done; }",
-      "php public/occ config:system:set overwrite.cli.url --value=\"$CF_APP_URL\" && php public/occ config:system:set overwriteprotocol --value=https && php public/occ config:system:set trusted_proxies 0 --value=169.254.77.1 && php public/occ config:system:set maintenance_window_start --type=integer --value=1 && php public/occ config:system:set htaccess.RewriteBase --value=/ && php public/occ maintenance:update:htaccess && php public/occ background:cron",
-      "php public/occ db:add-missing-indices && php public/occ maintenance:repair --include-expensive",
-      "php public/occ theming:config -- name \"$CF_APP_TITLE\""
+      "case \"$CF_DB_ENGINE\" in postgresql) t=pgsql ;; *) t=mysql ;; esac; printf '%s\\n%s\\n' \"$CF_DB_PASSWORD\" \"$CF_ADMIN_PASSWORD\" | php -d memory_limit=512M public/occ maintenance:install --database=\"$t\" --database-host=\"$CF_DB_HOST\" --database-port=\"$CF_DB_PORT\" --database-name=\"$CF_DB_NAME\" --database-user=\"$CF_DB_USER\" --admin-user=\"$CF_ADMIN_USER\" --admin-email=\"$CF_ADMIN_EMAIL\" --data-dir=\"$CF_APP_DIR/data\" && rm -rf public/data",
+      "printf '%s\\n' \"$CF_APP_DOMAINS\" | tr ' ' '\\n' | { i=0; while read -r d; do php -d memory_limit=512M public/occ config:system:set trusted_domains \"$i\" --value=\"$d\" </dev/null || exit 1; i=$((i+1)); done; }",
+      "php -d memory_limit=512M public/occ config:system:set overwrite.cli.url --value=\"$CF_APP_URL\" && php -d memory_limit=512M public/occ config:system:set overwriteprotocol --value=https && php -d memory_limit=512M public/occ config:system:set trusted_proxies 0 --value=169.254.77.1 && php -d memory_limit=512M public/occ config:system:set maintenance_window_start --type=integer --value=1 && php -d memory_limit=512M public/occ config:system:set htaccess.RewriteBase --value=/ && php -d memory_limit=512M public/occ maintenance:update:htaccess && php -d memory_limit=512M public/occ background:cron",
+      "php -d memory_limit=512M public/occ db:add-missing-indices && php -d memory_limit=512M public/occ maintenance:repair --include-expensive",
+      "php -d memory_limit=512M public/occ theming:config -- name \"$CF_APP_TITLE\""
     ],
     "cron": [
-      { "schedule": "*/5 * * * *", "command": "php -f public/cron.php" }
+      { "schedule": "*/5 * * * *", "command": "php -d memory_limit=512M -f public/cron.php" }
     ],
-    "restore": ["php public/occ maintenance:data-fingerprint"],
+    "restore": ["php -d memory_limit=512M public/occ maintenance:data-fingerprint"],
     "adminPath": "/",
     "health": "/status.php",
     "healthContains": "\"installed\":true,\"maintenance\":false,\"needsDbUpgrade\":false",

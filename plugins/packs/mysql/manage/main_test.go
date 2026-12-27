@@ -109,7 +109,10 @@ func TestSizesHasEachDatabase(t *testing.T) {
 }
 
 func TestDatabases(t *testing.T) {
-	f := &fakeRunner{answers: map[string]string{"FROM mysql.db": "shop_a1b2_app\t%\tshop\\_a1b2\\_app\nshop_a1b2_ro\t%\tshop\\_a1b2\\_app\nroot\tlocalhost\tshop\\_a1b2\\_app\n"}}
+	f := &fakeRunner{answers: map[string]string{
+		"FROM mysql.db": "shop_a1b2_app\t%\tshop\\_a1b2\\_app\nshop_a1b2_ro\t%\tshop\\_a1b2\\_app\nroot\tlocalhost\tshop\\_a1b2\\_app\n",
+		"PROCESSLIST":   "42\n",
+	}}
 	manage := manageWith(t, f)
 	if out, err := manage("create-database", `{"name":"shop_a1b2_app"}`+"\n"); err != nil || out != "{}\n" {
 		t.Fatalf("create-database = %q, %v", out, err)
@@ -124,8 +127,11 @@ func TestDatabases(t *testing.T) {
 	if !strings.Contains(f.calls[1], `WHERE Db IN ('shop_a1b2_app', 'shop\\_a1b2\\_app')`) {
 		t.Errorf("call = %q", f.calls[1])
 	}
-	want := "REVOKE IF EXISTS ALL PRIVILEGES ON `shop\\_a1b2\\_app`.* FROM 'shop_a1b2_app'@'%';\nREVOKE IF EXISTS ALL PRIVILEGES ON `shop\\_a1b2\\_app`.* FROM 'shop_a1b2_ro'@'%';\nDROP DATABASE IF EXISTS `shop_a1b2_app`;\n"
-	if got := f.calls[2]; !strings.HasSuffix(got, "\n"+want) {
+	if !strings.Contains(f.calls[2], "PROCESSLIST WHERE DB = 'shop_a1b2_app'") || !strings.Contains(f.calls[3], "KILL 42;") {
+		t.Errorf("kill calls = %q", f.calls[2:])
+	}
+	want := "REVOKE IF EXISTS ALL PRIVILEGES ON `shop\\_a1b2\\_app`.* FROM 'shop_a1b2_app'@'%';\nREVOKE IF EXISTS ALL PRIVILEGES ON `shop\\_a1b2\\_app`.* FROM 'shop_a1b2_ro'@'%';\nDROP USER IF EXISTS '" + definerUser("shop_a1b2_app") + "'@'localhost';\nDROP DATABASE IF EXISTS `shop_a1b2_app`;\n"
+	if got := f.calls[4]; !strings.HasSuffix(got, "\n"+want) {
 		t.Errorf("call = %q, want the SQL %q", got, want)
 	}
 }
@@ -143,14 +149,18 @@ func TestSetUser(t *testing.T) {
 		t.Errorf("call = %q, want the SQL %q", got, want)
 	}
 
-	// A user that exists keeps its password when the input has none, and can have no databases.
-	f.answers = map[string]string{"FROM mysql.user": "1\n"}
+	// A user that exists keeps its password when the input has none, can have no databases,
+	// and has active sessions terminated so revoked access takes effect immediately.
+	f.answers = map[string]string{"FROM mysql.user": "1\n", "PROCESSLIST": "77\n"}
 	f.calls = nil
 	if _, err := manage("set-user", `{"user":"shop_a1b2_app","databases":[]}`+"\n"); err != nil {
 		t.Fatal(err)
 	}
 	if got := f.calls[1]; strings.Contains(got, "IDENTIFIED") || !strings.HasSuffix(got, "\nREVOKE ALL PRIVILEGES, GRANT OPTION FROM 'shop_a1b2_app'@'%';\n") {
 		t.Errorf("call = %q", got)
+	}
+	if len(f.calls) != 4 || !strings.Contains(f.calls[3], "KILL 77;") {
+		t.Errorf("expected KILL 77 on existing user update, calls = %q", f.calls)
 	}
 	f.calls = nil
 	if _, err := manage("set-user", `{"user":"shop_a1b2_app","password":"Zyxwvutsrq9876543210","databases":[]}`+"\n"); err != nil {
@@ -161,12 +171,13 @@ func TestSetUser(t *testing.T) {
 	}
 
 	// A new user needs a password.
-	f.answers = map[string]string{"FROM mysql.user": "0\n"}
+	f.answers = map[string]string{"FROM mysql.user": "0\n", "PROCESSLIST": "88\n"}
 	if _, err := manage("set-user", `{"user":"shop_a1b2_new","databases":[]}`+"\n"); err == nil || !strings.Contains(err.Error(), "give a password") {
 		t.Errorf("err = %v", err)
 	}
-	if _, err := manage("drop-user", `{"user":"shop_a1b2_app"}`+"\n"); err != nil || !strings.Contains(f.calls[len(f.calls)-1], "DROP USER IF EXISTS 'shop_a1b2_app'@'%';") {
-		t.Errorf("drop-user: %v, %q", err, f.calls[len(f.calls)-1])
+	f.calls = nil
+	if _, err := manage("drop-user", `{"user":"shop_a1b2_app"}`+"\n"); err != nil || !strings.Contains(f.calls[0], "DROP USER IF EXISTS 'shop_a1b2_app'@'%';") || !strings.Contains(f.calls[len(f.calls)-1], "KILL 88;") {
+		t.Errorf("drop-user: %v, %q", err, f.calls)
 	}
 }
 
@@ -183,6 +194,7 @@ func TestRefusesInputThatIsNotValid(t *testing.T) {
 		{"drop-database", `{"name":"shop`},
 		{"dump", `{"name":"sys"}`},
 		{"set-user", `{"user":"root","password":"Abcdefghij0123456789","databases":[]}`},
+		{"set-user", `{"user":"cfdefiner_0123456789abcdef","password":"Abcdefghij0123456789","databases":[]}`},
 		{"set-user", `{"user":"a_user_name_with_more_than_32_chars","password":"Abcdefghij0123456789","databases":[]}`},
 		{"set-user", `{"user":"shop_a1b2_app","password":"short","databases":[]}`},
 		{"set-user", `{"user":"shop_a1b2_app","password":"Abcdefghij0123456789'","databases":[]}`},
@@ -219,16 +231,44 @@ func TestDumpAndRestoreStreamTheData(t *testing.T) {
 	if got := f.calls[0]; !strings.HasSuffix(got, " --single-transaction --routines --events --triggers --no-tablespaces --set-gtid-purged=OFF --hex-blob --default-character-set=utf8mb4 shop_a1b2_app") || strings.Contains(got, "--databases") {
 		t.Errorf("call = %q", got)
 	}
+
+	// An empty dump must fail BEFORE dropping the existing database.
 	f.calls = nil
-	out, err = manage("restore", `{"name":"shop_a1b2_copy"}`+"\nCREATE TABLE `t` (`id` int);\nINSERT INTO `t` VALUES (1);\n")
+	if _, err := manage("restore", `{"name":"shop_a1b2_copy"}`+"\n"); err == nil || !strings.Contains(err.Error(), "empty") {
+		t.Fatalf("empty restore: err = %v", err)
+	}
+	if len(f.calls) != 0 {
+		t.Fatalf("empty restore modified the database: %q", f.calls)
+	}
+
+	f.calls = nil
+	dumpSQL := "CREATE TABLE `t` (`id` int);\nCREATE DEFINER=`root`@`localhost` PROCEDURE `p`() SELECT 1;\nINSERT INTO `t` VALUES (1);\n"
+	out, err = manage("restore", `{"name":"shop_a1b2_copy"}`+"\n"+dumpSQL)
 	if err != nil || out != "{}\n" {
 		t.Fatalf("restore = %q, %v", out, err)
 	}
-	if !strings.Contains(f.calls[0], "DROP DATABASE IF EXISTS `shop_a1b2_copy`;\nCREATE DATABASE `shop_a1b2_copy`") {
-		t.Errorf("call = %q", f.calls[0])
+	definer := definerUser("shop_a1b2_copy")
+	if len(f.calls) != 3 {
+		t.Fatalf("restore calls = %d (%q)", len(f.calls), f.calls)
 	}
-	// The dump after the first line goes to the client, with no change.
-	if !strings.HasSuffix(f.calls[1], "--database=shop_a1b2_copy\nCREATE TABLE `t` (`id` int);\nINSERT INTO `t` VALUES (1);\n") {
-		t.Errorf("call = %q", f.calls[1])
+	if !strings.Contains(f.calls[0], "DROP DATABASE IF EXISTS `shop_a1b2_copy`;\nCREATE DATABASE `shop_a1b2_copy`") ||
+		!strings.Contains(f.calls[0], "GRANT ALL PRIVILEGES ON `shop\\_a1b2\\_copy`.* TO '"+definer+"'@'localhost';") {
+		t.Errorf("setup call = %q", f.calls[0])
+	}
+	// The restore client runs with --local-infile=0 and strips DEFINER clauses.
+	wantRestored := "CREATE TABLE `t` (`id` int);\nCREATE PROCEDURE `p`() SELECT 1;\nINSERT INTO `t` VALUES (1);\n"
+	if !strings.Contains(f.calls[1], "--local-infile=0 --skip-reconnect") || !strings.HasSuffix(f.calls[1], "--database=shop_a1b2_copy\n"+wantRestored) {
+		t.Errorf("restore call = %q", f.calls[1])
+	}
+	if !strings.Contains(f.calls[2], "ALTER USER IF EXISTS '"+definer+"'@'localhost'") || !strings.Contains(f.calls[2], "ACCOUNT LOCK;") {
+		t.Errorf("lock call = %q", f.calls[2])
+	}
+
+	// Client shell/file commands in a dump are rejected by safeRestoreReader.
+	for _, bad := range []string{"\\! id\n", "  system id\n", "source /etc/passwd\n", "\\. /tmp/x.cnf\n", "USE mysql;\n"} {
+		r := newSafeRestoreReader(strings.NewReader(bad))
+		if _, err := io.ReadAll(r); err == nil {
+			t.Errorf("safeRestoreReader accepted %q", bad)
+		}
 	}
 }
