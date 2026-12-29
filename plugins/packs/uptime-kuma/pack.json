@@ -51,10 +51,10 @@
       "node -e 'const{io}=require(\"socket.io-client\");const e=process.env,u=e.CF_ADMIN_USER,p=e.CF_ADMIN_PASSWORD,z=e.CF_APP_TIMEZONE;const f=m=>{console.error(\"setup: \"+m);process.exit(1)};setTimeout(()=>f(\"no answer from Uptime Kuma\"),120000);const s=io(\"http://127.0.0.1:\"+(e.PORT||8080),{transports:[\"websocket\"],reconnection:false});const c=(...a)=>new Promise(r=>s.emit(...a,r));s.on(\"connect_error\",x=>f(x.message));s.once(\"info\",async()=>{let r=await c(\"setup\",u,p);if(!r.ok)f(r.msg);r=await c(\"login\",{username:u,password:p,token:\"\"});if(!r.ok)f(r.msg);r=await c(\"getSettings\");if(!r.ok)f(r.msg);const d=r.data;d.primaryBaseURL=e.CF_APP_URL;d.trustProxy=true;try{if(z){new Intl.DateTimeFormat(\"en\",{timeZone:z});d.serverTimezone=z;d.initServerTimezone=true}}catch{console.error(\"setup: Uptime Kuma does not know the time zone \"+z)}r=await c(\"setSettings\",d,p);if(!r.ok)f(r.msg);console.log(\"The administrator \"+u+\" can log in.\");process.exit(0)})'"
     ],
     "backup": [
-      "d=\"${DATA_DIR:-/app/data/}\"; d=\"${d%/}/\"; test ! -f \"${d}kuma.db\" || { rm -f \"${d}kuma-backup.db\" && node -e 'const[a,b]=process.argv.slice(1);const d=new (require(\"@louislam/sqlite3\").Database)(a);d.configure(\"busyTimeout\",60000);d.run(\"VACUUM INTO ?\",b,e=>{if(e){console.error(e.message);process.exit(1)}d.close()})' \"${d}kuma.db\" \"${d}kuma-backup.db\"; }"
+      "d=\"${DATA_DIR:-/app/data/}\"; d=\"${d%/}/\"; test ! -f \"${d}kuma.db\" || { rm -f -- \"${d}kuma-backup.db.tmp\" && node -e 'const[a,b]=process.argv.slice(1);const d=new (require(\"@louislam/sqlite3\").Database)(a);d.configure(\"busyTimeout\",60000);d.run(\"VACUUM INTO ?\",b,e=>{if(e){console.error(e.message);process.exit(1)}d.close(ce=>{if(ce){console.error(ce.message);process.exit(1)}})})' \"${d}kuma.db\" \"${d}kuma-backup.db.tmp\" && mv -- \"${d}kuma-backup.db.tmp\" \"${d}kuma-backup.db\"; }"
     ],
     "restore": [
-      "d=\"${DATA_DIR:-/app/data/}\"; d=\"${d%/}/\"; test ! -f \"${d}kuma-backup.db\" || { rm -f \"${d}kuma.db-wal\" \"${d}kuma.db-shm\" && mv \"${d}kuma-backup.db\" \"${d}kuma.db\"; }"
+      "d=\"${DATA_DIR:-/app/data/}\"; d=\"${d%/}/\"; test ! -f \"${d}kuma-backup.db\" || { rm -f -- \"${d}kuma.db-wal\" \"${d}kuma.db-shm\" \"${d}kuma.db-journal\" && mv -- \"${d}kuma-backup.db\" \"${d}kuma.db\"; }"
     ],
     "adminPath": "/dashboard",
     "health": "/api/entry-page",

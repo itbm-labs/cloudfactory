@@ -354,7 +354,15 @@ func (d *Deps) Deploy(req *agentv1.DeployRequest) (jobs.Job, error) {
 			if previous == id {
 				return errors.New("the website serves this release already")
 			}
-			// A second try of the job starts with an empty release.
+			// A second try of the job starts with an empty release. Refuse symlinked
+			// releases directories so host-side operations cannot be redirected outside app.
+			releasesDir := filepath.Join(app, ReleasesDir)
+			if _, err := d.asUser(ctx, user, "", "test", "!", "-L", releasesDir); err != nil {
+				return errors.New("the releases directory is a symbolic link")
+			}
+			if _, err := d.asUser(ctx, user, "", "test", "!", "-L", release); err != nil {
+				return errors.New("the release directory is a symbolic link")
+			}
 			if _, err := d.asUser(ctx, user, "", "rm", "-rf", "--", release); err != nil {
 				return err
 			}
@@ -377,6 +385,13 @@ func (d *Deps) Deploy(req *agentv1.DeployRequest) (jobs.Job, error) {
 				if err != nil {
 					return err
 				}
+				// Remove the deploy key as soon as the fetch ends so build and migration
+				// steps never have access to it on disk.
+				defer func() {
+					if _, rerr := d.asUser(context.WithoutCancel(ctx), user, "", "rm", "-f", "--", file); rerr != nil {
+						slog.Warn("remove the deploy key", "website", w.GetId(), "err", rerr)
+					}
+				}()
 				if options, err = d.sshOptions(ctx, user, file, req.GetForgetHostKey()); err != nil {
 					return err
 				}
@@ -518,6 +533,10 @@ func (d *Deps) linkCurrent(ctx context.Context, unixUser, releaseID string) {
 // removes only a directory with the name of an ID: the owner can have other files there.
 func (d *Deps) removeReleases(ctx context.Context, unixUser string, keep []string) []string {
 	dir := filepath.Join(d.Host.AppDir(unixUser), ReleasesDir)
+	if _, err := d.asUser(ctx, unixUser, "", "test", "!", "-L", dir); err != nil {
+		slog.Warn("the releases directory is a symbolic link", "user", unixUser, "err", err)
+		return nil
+	}
 	out, err := d.asUser(ctx, unixUser, "", "ls", "-1", "--", dir)
 	if err != nil {
 		slog.Warn("list the releases", "user", unixUser, "err", err)
@@ -553,7 +572,15 @@ func (d *Deps) ActivateRelease(req *agentv1.ActivateReleaseRequest) (jobs.Job, e
 		return jobs.Job{}, err
 	}
 	steps := []jobs.Step{{Name: "Check the release", Do: func(ctx context.Context) error {
-		if _, err := d.asUser(ctx, user, "", "test", "-d", filepath.Join(d.Host.AppDir(user), ReleasesDir, id)); err != nil {
+		releasesDir := filepath.Join(d.Host.AppDir(user), ReleasesDir)
+		relDir := filepath.Join(releasesDir, id)
+		if _, err := d.asUser(ctx, user, "", "test", "!", "-L", releasesDir); err != nil {
+			return errors.New("the releases directory is a symbolic link")
+		}
+		if _, err := d.asUser(ctx, user, "", "test", "!", "-L", relDir); err != nil {
+			return errors.New("the release directory is a symbolic link")
+		}
+		if _, err := d.asUser(ctx, user, "", "test", "-d", relDir); err != nil {
 			return errors.New("the server does not have this release")
 		}
 		return nil

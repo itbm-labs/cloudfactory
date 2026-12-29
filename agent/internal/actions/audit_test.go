@@ -322,6 +322,11 @@ func TestStagingCopyCopiesTheDatabases(t *testing.T) {
 	// The source website is a website of the customer. Its database is in the MariaDB
 	// database server of the customer.
 	const source = "01JBQ3Z5K8N6T4W2X9Y7R5P3M9"
+	src := website("ghcr.io/cloudfactory/frankenphp-php8.4:8.4.0-1")
+	src.Id = source
+	if err := d.State.Put(&Site{ID: source, UnixUser: "acme_x7k2", Website: src}); err != nil {
+		t.Fatal(err)
+	}
 	if err := d.useDatabases(customerKey, source); err != nil {
 		t.Fatal(err)
 	}

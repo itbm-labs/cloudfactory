@@ -37,6 +37,9 @@ class UserController extends Controller
 
     public function store(Request $request): JsonResponse
     {
+        if ($request->user()->role === Role::Owner) {
+            return response()->json(['message' => 'Only administrators and resellers can manage users.'], 403);
+        }
         self::normalEmail($request);
         $data = $request->validate([
             'name' => ['required', 'string', 'max:200'],
@@ -91,15 +94,25 @@ class UserController extends Controller
         if ($response = self::refuse($request, $target->customer, $target->customer_id !== null)) {
             return $response;
         }
-        // Team roles: an account with more members keeps at least one manager.
-        $others = User::whereNull('plugin_id')->where('id', '!=', $target->id)
-            ->when($target->customer_id === null, fn ($q) => $q->whereNull('customer_id'), fn ($q) => $q->where('customer_id', $target->customer_id));
-        abort_if($target->team_role === TeamRole::Manager && $others->exists() && ! (clone $others)->where('team_role', TeamRole::Manager->value)->exists(), 409,
-            'The account must keep at least one manager. Make a different member a manager first.');
+        $checkManager = function () use ($target) {
+            $others = User::whereNull('plugin_id')->where('id', '!=', $target->id)
+                ->when($target->customer_id === null, fn ($q) => $q->whereNull('customer_id'), fn ($q) => $q->where('customer_id', $target->customer_id))
+                ->lockForUpdate()
+                ->get(['id', 'team_role']);
+            abort_if(
+                $target->team_role === TeamRole::Manager
+                && $others->isNotEmpty()
+                && ! $others->contains(fn (User $u) => $u->team_role === TeamRole::Manager),
+                409,
+                'The account must keep at least one manager. Make a different member a manager first.'
+            );
+        };
         if ($target->customer_id === null) {
             AuthController::confirmIdentity($request);
         }
-        DB::transaction(function () use ($target) {
+        DB::transaction(function () use ($target, $checkManager) {
+            $target = User::whereKey($target->id)->lockForUpdate()->firstOrFail();
+            $checkManager();
             $target->tokens()->delete();
             $target->delete();
         });

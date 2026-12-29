@@ -603,16 +603,24 @@ func (d *Deps) putBackRestorePoint(ctx context.Context, site *Site, s dbServer, 
 	if known {
 		err = d.keepObjectCacheConfig(ctx, site, cache)
 	}
-	// The object cache has the values of the database before the restore. A site with no
-	// object cache has nothing to flush. The flush runs before the commands that load the
-	// plugins, which would read these values.
+	// The object cache has the values of the database before the restore. Flush before
+	// keepObjectCachePlugin (which loads plugins) so a still-present drop-in does not feed
+	// stale options to WP-CLI. A site with no object cache has nothing to flush.
 	if name != "" {
-		if _, err := d.wp(ctx, site, "", append([]string{"cache", "flush"}, wpMaintenance...)...); err != nil {
-			slog.Warn("no flush of the object cache after the restore point", "website", site.ID, "err", err)
+		if _, ferr := d.wp(ctx, site, "", append([]string{"cache", "flush"}, wpMaintenance...)...); ferr != nil {
+			slog.Warn("no flush of the object cache after the restore point", "website", site.ID, "err", ferr)
 		}
 	}
 	if known && err == nil {
 		err = d.keepObjectCachePlugin(ctx, site, cache)
+	}
+	// If the restore point had no object-cache drop-in, the flush above only cleared PHP's
+	// in-memory cache; flush again now that keepObjectCachePlugin has re-enabled the drop-in
+	// so Valkey does not keep stale values from before the restore.
+	if err == nil && name != "" && known && cache.on() {
+		if _, ferr := d.wp(ctx, site, "", append([]string{"cache", "flush"}, wpMaintenance...)...); ferr != nil {
+			slog.Warn("no flush of the object cache after restoring the drop-in", "website", site.ID, "err", ferr)
+		}
 	}
 	return err
 }

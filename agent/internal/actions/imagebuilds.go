@@ -7,12 +7,14 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"os"
 	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	agentv1 "github.com/itbm/cloudfactory/agent/gen/cloudfactory/agent/v1"
@@ -54,6 +56,10 @@ const (
 	// BuiltImageRepository is the name of the images that the agent builds. Each website user
 	// has its own storage, so the images of a website are only in the storage of its user.
 	BuiltImageRepository = "localhost/cf-build"
+
+	// CopyReleaseCommand is the subcommand of cf-agent that copies a release directory into a
+	// private build staging directory confined by os.OpenRoot, refusing escaping symlinks.
+	CopyReleaseCommand = "copy-release"
 
 	opBuilderPrepare = "builder.prepare"
 
@@ -212,6 +218,147 @@ func (d *Deps) buildFiles(unixUser string) string {
 	return filepath.Join(d.Host.Home(unixUser), ".cf-build")
 }
 
+// buildSourceDir is the private copy of the release staged for Buildah. It is in the home
+// directory of the website user, so neither the running website nor SFTP can swap a symlink
+// before or during the build, and shared/ is never visible to the builder.
+func (d *Deps) buildSourceDir(unixUser string) string {
+	return filepath.Join(d.Host.Home(unixUser), ".cf-build-src")
+}
+
+// CopyRelease copies releases/<releaseID> under siteDir into dstDir without following
+// symbolic links outside the release. It runs as the Unix user of the website.
+func CopyRelease(siteDir, releaseID, dstDir string, maxBytes int64) error {
+	if err := validate.ID(releaseID); err != nil {
+		return err
+	}
+	siteRoot, err := os.OpenRoot(siteDir)
+	if err != nil {
+		return err
+	}
+	defer siteRoot.Close()
+	if fi, err := siteRoot.Lstat(ReleasesDir); err != nil || !fi.IsDir() {
+		return errors.New("the releases directory is missing or is not a directory")
+	}
+	relPath := path.Join(ReleasesDir, releaseID)
+	if fi, err := siteRoot.Lstat(relPath); err != nil || !fi.IsDir() {
+		return errors.New("the release directory is missing or is not a directory")
+	}
+	relRoot, err := siteRoot.OpenRoot(relPath)
+	if err != nil {
+		return err
+	}
+	defer relRoot.Close()
+	dstRoot, err := os.OpenRoot(dstDir)
+	if err != nil {
+		return err
+	}
+	defer dstRoot.Close()
+
+	const (
+		maxDepth   = 256
+		maxEntries = 500_000
+	)
+	var entries int64
+	var copied int64
+	var walk func(rel string, depth int) error
+	walk = func(rel string, depth int) error {
+		if depth > maxDepth {
+			return errors.New("the release directory tree is too deep")
+		}
+		dirName := rel
+		if dirName == "" {
+			dirName = "."
+		}
+		f, err := relRoot.OpenFile(dirName, os.O_RDONLY|syscall.O_DIRECTORY|syscall.O_NOFOLLOW, 0)
+		if err != nil {
+			return err
+		}
+		list, err := f.ReadDir(-1)
+		f.Close()
+		if err != nil {
+			return err
+		}
+		for _, entry := range list {
+			entries++
+			if entries > maxEntries {
+				return errors.New("the release has too many files")
+			}
+			sub := entry.Name()
+			if rel != "" {
+				sub = rel + "/" + sub
+			}
+			fi, err := relRoot.Lstat(sub)
+			if err != nil {
+				return err
+			}
+			mode := fi.Mode()
+			switch {
+			case mode.IsDir():
+				if err := dstRoot.Mkdir(sub, mode.Perm()|0o700); err != nil {
+					return err
+				}
+				if err := walk(sub, depth+1); err != nil {
+					return err
+				}
+			case mode&os.ModeSymlink != 0:
+				target, err := relRoot.Readlink(sub)
+				if err != nil {
+					return err
+				}
+				if target == "" || strings.HasPrefix(target, "/") || strings.ContainsRune(target, 0) {
+					return fmt.Errorf("the symbolic link %q points outside the release", sub)
+				}
+				resolved := path.Clean(path.Join(path.Dir(sub), target))
+				if resolved == ".." || strings.HasPrefix(resolved, "../") || strings.HasPrefix(resolved, "/") {
+					return fmt.Errorf("the symbolic link %q points outside the release", sub)
+				}
+				if err := dstRoot.Symlink(target, sub); err != nil {
+					return err
+				}
+			case mode.IsRegular():
+				in, err := relRoot.OpenFile(sub, os.O_RDONLY|syscall.O_NOFOLLOW, 0)
+				if err != nil {
+					return err
+				}
+				stat, err := in.Stat()
+				if err != nil {
+					in.Close()
+					return err
+				}
+				if !stat.Mode().IsRegular() {
+					in.Close()
+					continue
+				}
+				outFile, err := dstRoot.OpenFile(sub, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode.Perm()|0o600)
+				if err != nil {
+					in.Close()
+					return err
+				}
+				var r io.Reader = in
+				if maxBytes > 0 {
+					rem := maxBytes - copied
+					if rem < 0 {
+						rem = 0
+					}
+					r = io.LimitReader(in, rem+1)
+				}
+				n, copyErr := io.Copy(outFile, r)
+				in.Close()
+				closeErr := outFile.Close()
+				if err := errors.Join(copyErr, closeErr); err != nil {
+					return err
+				}
+				copied += n
+				if maxBytes > 0 && copied > maxBytes {
+					return fmt.Errorf("the release exceeds the size limit of %d bytes", maxBytes)
+				}
+			}
+		}
+		return nil
+	}
+	return walk("", 0)
+}
+
 // buildImage builds the image of a release from its Dockerfile, and loads it into the storage
 // of the website user. It gives the ID of the image.
 func (d *Deps) buildImage(ctx context.Context, w *agentv1.Website, releaseID string, b *agentv1.ImageBuild) (string, error) {
@@ -224,18 +371,26 @@ func (d *Deps) buildImage(ctx context.Context, w *agentv1.Website, releaseID str
 		return "", err
 	}
 	out := d.buildFiles(user)
-	if _, err := d.asUser(ctx, user, "", "rm", "-rf", "--", out); err != nil {
+	src := d.buildSourceDir(user)
+	if _, err := d.asUser(ctx, user, "", "rm", "-rf", "--", out, src); err != nil {
 		return "", err
 	}
-	if _, err := d.asUser(ctx, user, "", "mkdir", "-p", "-m", "0700", "--", out); err != nil {
+	if _, err := d.asUser(ctx, user, "", "mkdir", "-p", "-m", "0700", "--", out, src); err != nil {
 		return "", err
 	}
 	defer func() {
-		if _, err := d.asUser(context.WithoutCancel(ctx), user, "", "rm", "-rf", "--", out); err != nil {
+		if _, err := d.asUser(context.WithoutCancel(ctx), user, "", "rm", "-rf", "--", out, src); err != nil {
 			slog.Warn("remove the files of an image build", "website", w.GetId(), "err", err)
 		}
 	}()
 	u := d.unit(w, 0, "")
+	maxCopyBytes := w.GetLimits().GetDiskBytes()
+	if maxCopyBytes <= 0 {
+		maxCopyBytes = maxBuiltImage
+	}
+	if _, err := d.asUser(ctx, user, "", d.agentBinary(), CopyReleaseCommand, u.SiteDir, releaseID, src, strconv.FormatInt(maxCopyBytes, 10)); err != nil {
+		return "", commandError("stage the release for the image build", err)
+	}
 	limit := orDefault(d.BuildLimit, 20*time.Minute)
 	ref := builtImageRef(releaseID)
 	// systemd stops the unit, and thus the build container, at the time limit, as for the
@@ -253,7 +408,7 @@ func (d *Deps) buildImage(ctx context.Context, w *agentv1.Website, releaseID str
 	// sandbox.
 	argv = append(argv, "--runtime-flag=overlay2=root:dir="+u.SiteDir, "run", "--rm", "--pull=never", "--network=pasta", "--image-volume=ignore", "--cap-drop=all",
 		"--cap-add="+strings.Join(builderCapabilities, ","), "--security-opt=no-new-privileges", "--tmpfs=/tmp", "--env=HOME=/tmp",
-		"--volume="+filepath.Join(u.SiteDir, ReleasesDir, releaseID)+":"+builderSource+":ro,Z", "--volume="+out+":"+builderOut+":Z",
+		"--volume="+src+":"+builderSource+":ro,Z", "--volume="+out+":"+builderOut+":Z",
 		"--workdir="+builderSource, d.BuilderImage, "sh", "-c", buildScript, "sh",
 		path.Join(builderSource, b.GetDockerfile()), path.Join(builderSource, b.GetContext()), ref)
 	runCtx, cancel := context.WithTimeout(ctx, limit+30*time.Second)

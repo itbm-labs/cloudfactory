@@ -20,6 +20,8 @@ export interface User {
   teamRole: TeamRole;
   /** The scopes of the session. The panel shows only the pages of these scopes. */
   scopes: TokenScope[];
+  /** The customer of a non-administrator user, when present on /me. */
+  customerId?: string | null;
   /** The user sees only the websites of its list. The panel shows only the pages of websites. */
   limitedWebsites?: boolean;
   /** Sign in as a customer: a staff member uses the panel as this user. The panel shows a banner. */

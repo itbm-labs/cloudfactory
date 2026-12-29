@@ -21,6 +21,7 @@ use App\Models\DnsRecord;
 use App\Models\DnsZone;
 use App\Models\Domain;
 use App\Models\GitSource;
+use App\Models\ImageScan;
 use App\Models\Import;
 use App\Models\LogForwarder;
 use App\Models\MailAlias;
@@ -38,6 +39,7 @@ use App\Models\UsageAlert;
 use App\Models\User;
 use App\Models\Website;
 use App\Models\WebsiteApp;
+use App\Models\WebsiteCommand;
 use App\Models\WordPressSite;
 use App\Plans\PlanAccess;
 use App\Plans\PlanFeatures;
@@ -939,6 +941,11 @@ class WebsiteTransfer
         // The jobs of the website are its history. The new customer sees them, the old one does not.
         AgentJob::where(fn ($q) => $q->whereIn('website_id', $ids)->orWhereIn('database_server_id', $servers)->orWhereIn('dns_zone_id', $moving['zones']->pluck('id')))
             ->update(['customer_id' => $to->id]);
+        // Release scans follow the transferred website so the previous customer loses access and the new customer sees them.
+        ImageScan::whereIn('website_id', $ids)->whereNotNull('release_id')->update(['customer_id' => $to->id]);
+        // Terminal recordings and command outputs belong to the previous customer's sessions and may contain secrets.
+        WebsiteCommand::whereIn('website_id', $ids)->delete();
+        TerminalSession::whereIn('website_id', $ids)->delete();
         // A member of the old customer with a list of websites must not get the website again
         // when it comes back to the old customer later.
         DB::table('user_websites')->whereIn('website_id', $ids)->delete();

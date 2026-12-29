@@ -63,7 +63,7 @@ class Pem
             self::fail('privateKey', 'The private key is not the key of a certificate in the chain.');
         }
         $ordered = self::order($leaf, array_values($certs));
-        $info = self::info($leaf);
+        $info = self::info($leaf, strict: true);
         if ($info['names'] === []) {
             self::fail('certificate', 'The certificate has no DNS names (subject alternative names). Browsers do not accept such a certificate.');
         }
@@ -86,7 +86,7 @@ class Pem
      *
      * @return array{names: list<string>, fingerprint: string, issuer: string, not_before: Carbon, expires_at: Carbon}
      */
-    public static function info(string $pem): array
+    public static function info(string $pem, bool $strict = false): array
     {
         $parsed = openssl_x509_parse($pem) ?: [];
         $names = [];
@@ -94,8 +94,18 @@ class Pem
             $entry = trim($entry);
             if (str_starts_with($entry, 'DNS:')) {
                 $name = strtolower(rtrim(substr($entry, 4), '.'));
-                if (self::validName($name) && ! in_array($name, $names, true)) {
+                if (! self::validName($name)) {
+                    if ($strict) {
+                        self::fail('certificate', 'The certificate has a DNS name that is not valid.');
+                    }
+
+                    continue;
+                }
+                if (! in_array($name, $names, true)) {
                     $names[] = $name;
+                    if ($strict && count($names) > self::MAX_NAMES) {
+                        self::fail('certificate', 'A certificate can have at most '.self::MAX_NAMES.' DNS names.');
+                    }
                 }
             }
         }

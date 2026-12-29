@@ -280,9 +280,10 @@ func (a *app) wpCli(ctx context.Context, base string, words []string) error {
 			continue
 		}
 		if a.json {
-			return a.printJSON(c)
-		}
-		if c.Output != nil && *c.Output != "" {
+			if err := a.printJSON(c); err != nil {
+				return err
+			}
+		} else if c.Output != nil && *c.Output != "" {
 			fmt.Fprintln(a.out, strings.TrimRight(*c.Output, "\n"))
 		}
 		if c.Status == "failed" {

@@ -91,7 +91,10 @@ export class Vultr {
         body: body === undefined ? undefined : JSON.stringify(body),
         signal: AbortSignal.timeout(this.timeout),
       });
-      if (missing && r.status === 404) return null;
+      if (missing && r.status === 404) {
+        await r.body?.cancel().catch(() => {});
+        return null;
+      }
       text = await r.text();
     } catch (error) {
       throw new ProviderError(`Vultr did not answer: ${error.message}`);
@@ -147,14 +150,20 @@ function isArm(p) {
   return /\b(arm|arm64|aarch64|ampere)\b/i.test(String(p.cpu_vendor ?? "")) || /(^|-)(arm|arm64|aarch64)(-|$)/i.test(`${p.type ?? ""}-${p.id}`);
 }
 
+/** True for a GPU plan. Cloudfactory only provisions CPU hosting servers. */
+function isGpu(p) {
+  const brand = typeof p.gpu_brand === "string" ? p.gpu_brand.trim().toLowerCase() : "";
+  return p.type === "vcg" || /^vcg-/i.test(p.id) || (brand !== "" && brand !== "none") || Number(p.gpu_vram_gb ?? 0) > 0;
+}
+
 /**
  * A plan of Vultr in the form of the contract, or null for a plan that the plugin cannot make:
- * a plan with no location, a plan that Vultr does not deploy on demand, or a plan with only an
- * IPv6 address (an id that ends with "-v6"). The new server must connect to the panel, which can
- * have only an IPv4 address.
+ * a plan with no location, a plan that Vultr does not deploy on demand, a GPU plan, or a plan
+ * with only an IPv6 address (an id that ends with "-v6"). The new server must connect to the
+ * panel, which can have only an IPv4 address.
  */
 export function toServerType(p) {
-  if (!p || typeof p.id !== "string" || !p.id || p.deploy_ondemand === false || /-v6$/.test(p.id)) return null;
+  if (!p || typeof p.id !== "string" || !p.id || p.deploy_ondemand === false || /-v6$/.test(p.id) || isGpu(p)) return null;
   const locations = [...new Set((Array.isArray(p.locations) ? p.locations : []).filter((l) => typeof l === "string" && l))];
   const cpus = p.vcpu_count;
   const ram = Number(p.ram);
@@ -249,8 +258,8 @@ const hasReference = (i, reference) => Array.isArray(i?.tags) && i.tags.includes
 
 /** The instances that have the tag of the reference. The plugin checks the tags, because a filter of an API can be loose. */
 async function byReference(api, reference) {
-  const data = await api.call("GET", `/instances?tag=${encodeURIComponent(tagOf(reference))}&per_page=${PER_PAGE}`);
-  return (Array.isArray(data.instances) ? data.instances : []).filter((i) => i?.id !== undefined && hasReference(i, reference));
+  const list = await api.all(`/instances?tag=${encodeURIComponent(tagOf(reference))}`, "instances");
+  return list.filter((i) => i?.id !== undefined && hasReference(i, reference));
 }
 
 /** The instance with the ID, or null when Vultr does not have it. */
@@ -297,6 +306,16 @@ function checkCreate(server) {
   return keys.map(String);
 }
 
+/** Trims oversized catalogue lists so the JSON response stays within the panel's 256 KiB limit. */
+function fitCatalogue(out, maxBytes = 240 * 1024) {
+  for (const field of ["sshKeys", "images", "serverTypes", "locations"]) {
+    while (out[field].length > 0 && Buffer.byteLength(JSON.stringify(out), "utf8") > maxBytes) {
+      out[field] = out[field].slice(0, Math.floor(out[field].length * 0.75));
+    }
+  }
+  return out;
+}
+
 /** Runs one operation with the client of the account. Errors of Vultr leave it as they are: "handle" explains them. */
 async function run(api, operation, server) {
   if (operation === "verify") {
@@ -317,7 +336,7 @@ async function run(api, operation, server) {
       api.all("/os", "os"),
       api.all("/ssh-keys", "ssh_keys"),
     ]);
-    return {
+    return fitCatalogue({
       // Vultr charges in US dollars.
       currency: "USD",
       locations: regions
@@ -327,7 +346,7 @@ async function run(api, operation, server) {
       serverTypes: plans.map(toServerType).filter(Boolean),
       images: systems.map(toImage).filter(Boolean),
       sshKeys: keys.filter((k) => typeof k?.id === "string" && k.id).map((k) => ({ id: k.id, name: String(k.name || k.id), fingerprint: fingerprint(k.ssh_key) })),
-    };
+    });
   }
 
   if (!["create", "status", "remove"].includes(operation)) throw new ProviderError(`The operation "${String(operation).slice(0, 40)}" is not known.`, 400);
@@ -354,6 +373,9 @@ async function run(api, operation, server) {
     });
     // The answer also has "default_password", the root password of the instance. The plugin drops it.
     if (!made?.instance || made.instance.id === undefined) throw new ProviderError("Vultr gave no instance in its answer.", 502);
+    if (Array.isArray(made.instance.tags) && !hasReference(made.instance, reference)) {
+      throw new ProviderError(`Vultr made the instance ${String(made.instance.id).slice(0, 100)}, but did not give it the tag of the reference. If the panel does not find the instance, delete it in the Vultr Console.`, 502);
+    }
     return { server: toServer(made.instance) };
   }
 

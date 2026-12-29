@@ -273,6 +273,7 @@ class AuthController extends Controller
         }
         self::withIdentityLock($user, fn () => self::checkSecondFactor($user, $data['password'], $data['code'], 'password', 'code'));
         $user->forceFill(['totp_secret' => null, 'totp_last_step' => null])->save();
+        SupportSession::endStartedBy($user);
         Audit::record($request, 'Removed TOTP', $user->email);
 
         return response()->json(null, 204);

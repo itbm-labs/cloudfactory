@@ -148,7 +148,7 @@ func StorageRoute(id, hostname, page string, buckets []StorageBucket, upstream s
 				"handler":     "static_response",
 				"status_code": 200,
 				"headers":     map[string]any{"Content-Type": []string{"text/plain; charset=utf-8"}},
-				"body":        page,
+				"body":        noPlaceholders(page),
 			}},
 			"terminal": true,
 		},

@@ -143,7 +143,7 @@ func TestScanWebsiteFindsMalwareWithTheRightsOfTheWebsite(t *testing.T) {
 	}
 	site := d.Host.AppDir("acme_x7k2")
 	for _, want := range []string{"MemoryMax=2147483648", "RuntimeMaxSec=3600", "--network=none", "--read-only", "--cap-drop=all", "--userns=keep-id",
-		"--volume=" + site + ":/scan:ro,Z", "--volume=" + root.scanSignatureDir() + ":/var/lib/clamav:ro ", scanImage + " clamscan --recursive --infected", "/usr/local/bin/runsc"} {
+		"--volume=" + site + ":/scan:ro ", "--volume=" + root.scanSignatureDir() + ":/var/lib/clamav:ro ", scanImage + " clamscan --recursive --infected", "/usr/local/bin/runsc"} {
 		if !strings.Contains(scan, want) {
 			t.Errorf("the scan does not have %q: %s", want, scan)
 		}

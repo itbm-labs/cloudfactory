@@ -60,24 +60,28 @@ export function SettingsPage() {
   const { tab: asked } = useParams();
   const navigate = useNavigate();
   const isAdmin = state.session.user.role === "administrator";
+  const userScopes = state.session.user.scopes;
   // An administrator sets the SMTP server of the panel, and a reseller its own server.
-  const sendsEmail = isAdmin || state.session.user.role === "reseller";
+  const sendsEmail = (isAdmin || state.session.user.role === "reseller") && (userScopes.includes("notifications:read") || userScopes.includes("notifications:write"));
+  const hasTokens = userScopes.includes("tokens:read") || userScopes.includes("tokens:write");
+  const hasAudit = userScopes.includes("audit:read");
   // Each section has its own address, so that the setup checklist can link to it.
   // Session controls of the panel need the platform scope.
-  const platform = isAdmin && state.session.user.scopes.includes("platform:write");
+  const platform = isAdmin && userScopes.includes("platform:write");
+  const platformRead = isAdmin && (userScopes.includes("platform:read") || userScopes.includes("platform:write"));
   // One tab on each line, so that two pull requests that add tabs do not conflict.
   const tabs = [
     { id: "security", label: "Sign-in and security" },
     { id: "sessions", label: "Sessions" },
     { id: "notifications", label: "Notifications" },
     ...(sendsEmail ? [{ id: "email", label: "Email delivery" }] : []),
-    { id: "tokens", label: "API tokens" },
-    { id: "audit", label: "Audit log" },
-    ...(isAdmin ? [{ id: "sso", label: "Single sign-on" }] : []),
+    ...(hasTokens ? [{ id: "tokens", label: "API tokens" }] : []),
+    ...(hasAudit ? [{ id: "audit", label: "Audit log" }] : []),
+    ...(platformRead ? [{ id: "sso", label: "Single sign-on" }] : []),
     ...(platform ? [{ id: "github", label: "GitHub App" }] : []),
     ...(platform ? [{ id: "session-controls", label: "Session controls" }] : []),
-    ...(isAdmin ? [{ id: "panel", label: "Panel certificate" }] : []),
-    ...(isAdmin ? [{ id: "brand", label: "Brand" }] : []),
+    ...(platformRead ? [{ id: "panel", label: "Panel certificate" }] : []),
+    ...(platformRead ? [{ id: "brand", label: "Brand" }] : []),
   ];
   const tab = tabs.some((t) => t.id === asked) ? asked! : "security";
   const setTab = (id: string) => navigate(id === "security" ? "/settings" : `/settings/${id}`);
@@ -134,7 +138,7 @@ function Security() {
             <div className="btn-group" style={{ marginTop: 14 }}>
               {state.totpEnabled
                 ? <button type="button" className="btn btn-danger" onClick={() => setTotpMode("off")}>Turn off</button>
-                : <button type="button" className="btn btn-primary" onClick={() => void openSetup()}>Set up</button>}
+                : <button type="button" className="btn btn-primary" disabled={start.busy} onClick={() => void openSetup()}>Set up</button>}
             </div>
           </div>
         </Card>
@@ -144,14 +148,14 @@ function Security() {
         <Modal
           title={totpMode === "on" ? "Set up an authenticator app" : "Turn off the authenticator app"}
           onClose={closeTotp}
-          footer={<><button type="button" className="btn" onClick={closeTotp}>Cancel</button><button type="submit" form="totp" className={totpMode === "on" ? "btn btn-primary" : "btn btn-danger"}>{totpMode === "on" ? "Turn on" : "Turn off"}</button></>}
+          footer={<><button type="button" className="btn" onClick={closeTotp}>Cancel</button><button type="submit" form="totp" className={totpMode === "on" ? "btn btn-primary" : "btn btn-danger"} disabled={totp.busy}>{totpMode === "on" ? "Turn on" : "Turn off"}</button></>}
         >
           <form id="totp" noValidate onSubmit={async (e) => { e.preventDefault(); if ((await totp.run(totpMode === "on", code, password)).ok) closeTotp(); }}>
             <FormError error={totp.error} shown={["password", "code"]} />
             {totpMode === "on" && setup && <>
               <p>Add this key to your authenticator app, for example 1Password, Google Authenticator or Microsoft Authenticator. On a phone, you can <a href={setup.uri}>open the key in the app</a>.</p>
               <CopyField value={setup.secret.replace(/(.{4})/g, "$1 ").trim()} label="TOTP key" />
-              <p className="muted" style={{ marginTop: 8, marginBottom: 12 }}>The key is valid for 10 minutes. Keep a copy in a safe place, in case you lose your phone.</p>
+              <p className="muted small" style={{ marginTop: 8, marginBottom: 12 }}>The key is valid for 10 minutes. Keep a copy in a safe place, in case you lose your phone.</p>
             </>}
             {totpMode === "off" && (state.session.user.role === "owner"
               ? <p style={{ marginBottom: 12 }}>You then sign in with your password only. Type your password and a code from the app.</p>
@@ -188,7 +192,7 @@ function PasswordCard() {
         <Field label="New password" hint="Use 12 or more characters." error={change.error?.fields.password}>{(p) => <input {...p} className="input" type="password" autoComplete="new-password" value={next} onChange={(e) => setNext(e.target.value)} />}</Field>
         <Field label="Type the new password again" error={change.error?.fields.password_confirmation}>{(p) => <input {...p} className="input" type="password" autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} />}</Field>
         {state.totpEnabled && <Field label="6-digit code from the app" error={change.error?.fields.totp}>{(p) => <input {...p} className="input" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={code} onChange={(e) => setCode(e.target.value)} />}</Field>}
-        <div className="btn-group" style={{ marginTop: 14 }}><button type="submit" className="btn btn-primary">Change password</button></div>
+        <div className="btn-group" style={{ marginTop: 14 }}><button type="submit" className="btn btn-primary" disabled={change.busy}>Change password</button></div>
       </form>
     </Card>
   );
@@ -197,6 +201,7 @@ function PasswordCard() {
 /** FR-104: API tokens with scopes and an expiry date. */
 function Tokens() {
   const state = useStore();
+  const canWrite = state.session.user.scopes.includes("tokens:write");
   const [open, setOpen] = useState(false);
   const [name, setName] = useState("");
   const [scopes, setScopes] = useState<TokenScope[]>(["websites:read"]);
@@ -206,7 +211,7 @@ function Tokens() {
   const [secret, setSecret] = useState<string | null>(null);
   const create = useAction(createToken);
   return (
-    <Card title="API tokens" actions={<button type="button" className="btn btn-primary" onClick={() => setOpen(true)}>New token</button>}>
+    <Card title="API tokens" actions={canWrite && <button type="button" className="btn btn-primary" onClick={() => setOpen(true)}>New token</button>}>
       <div className="card-body" style={{ paddingBottom: 12 }}><p className="muted">The web UI, the CLI, the Terraform provider and your scripts use the same public API. Give each token only the scopes that it needs.</p></div>
       <TableWrap>
         <table>
@@ -222,7 +227,7 @@ function Tokens() {
                   <td>{shortDate(t.expiresAt)}{left <= 14 && <span className="cell-sub note-warning">{left < 1 ? "Expires today" : left === 1 ? "Expires in 1 day" : `Expires in ${left} days`}</span>}</td>
                   <td>{t.lastUsedAt ? relativeTime(t.lastUsedAt) : "Never"}</td>
                   <td className="cell-actions" style={{ width: 110 }}>
-                    <ConfirmButton className="btn btn-sm btn-danger" title={`Revoke ${t.name}?`} confirm="Revoke token" message={<p>Scripts and tools that use this token stop working now.</p>} onConfirm={() => revokeToken(t.id)}>Revoke</ConfirmButton>
+                    {canWrite && <ConfirmButton className="btn btn-sm btn-danger" title={`Revoke ${t.name}?`} confirm="Revoke token" message={<p>Scripts and tools that use this token stop working now.</p>} onConfirm={() => revokeToken(t.id)}>Revoke</ConfirmButton>}
                   </td>
                 </tr>
               );
@@ -231,7 +236,7 @@ function Tokens() {
         </table>
       </TableWrap>
       {open && (
-        <Modal title="New API token" onClose={() => { setOpen(false); setPassword(""); setTotpCode(""); create.clear(); }} footer={<><button type="button" className="btn" onClick={() => { setOpen(false); setPassword(""); setTotpCode(""); }}>Cancel</button><button type="submit" form="tok" className="btn btn-primary">Create token</button></>}>
+        <Modal title="New API token" onClose={() => { setOpen(false); setPassword(""); setTotpCode(""); create.clear(); }} footer={<><button type="button" className="btn" onClick={() => { setOpen(false); setPassword(""); setTotpCode(""); }}>Cancel</button><button type="submit" form="tok" className="btn btn-primary" disabled={create.busy}>Create token</button></>}>
           <form id="tok" noValidate onSubmit={async (e) => {
             e.preventDefault();
             const r = await create.run(name, scopes, Number(days), password, totp);

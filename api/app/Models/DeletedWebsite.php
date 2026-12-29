@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
@@ -12,6 +13,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * the removal (App\Services\WebsiteRebuild::record). "rebuild" is the state of a restore that
  * started: null before the restore.
  */
+#[Hidden(['record'])]
 #[Fillable(['id', 'customer_id', 'server_id', 'name', 'kind', 'record', 'rebuild', 'deleted_at', 'remove_after'])]
 class DeletedWebsite extends Model
 {

@@ -4,6 +4,7 @@ namespace App\Services\Plugins;
 
 use App\Enums\Role;
 use App\Services\Dns\Records;
+use App\Services\DomainPolicy;
 use App\Validation\Input;
 use App\Validation\InputRules;
 use Illuminate\Support\Facades\Validator;
@@ -286,8 +287,12 @@ class Manifest
         if ($scheme !== 'https' && ! ($developerMode && $scheme === 'http')) {
             $fail('The address of a plugin must use HTTPS. Only the developer mode accepts HTTP.');
         }
-        $panelHost = strtolower((string) parse_url((string) config('app.url'), PHP_URL_HOST));
-        if ($panelHost !== '' && $host === $panelHost) {
+        $panelHosts = array_filter([
+            strtolower((string) parse_url((string) config('app.url'), PHP_URL_HOST)),
+            strtolower(trim((string) config('cloudfactory.panel_domain'), '.')),
+            ...app(DomainPolicy::class)->brandDomains(),
+        ]);
+        if (in_array(trim($host, '.'), $panelHosts, true)) {
             $fail('A plugin cannot use the address of the panel. Run it on a different host name, so that its pages stay separate from the panel.');
         }
 

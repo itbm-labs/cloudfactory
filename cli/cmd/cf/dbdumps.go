@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 
@@ -114,7 +115,7 @@ func (a *app) databaseExport(ctx context.Context, websiteID string, args []strin
 			again += " --output " + *output
 		}
 	}
-	return a.downloadLink(ctx, http.MethodGet, base+"/dumps/"+id+"/download-link", *output, fresh, again)
+	return a.downloadLink(ctx, http.MethodGet, base+"/dumps/"+url.PathEscape(id)+"/download-link", *output, fresh, again)
 }
 
 // findDump gives one dump from the list of the recent dumps of a database.
@@ -175,11 +176,11 @@ func (a *app) databaseImport(ctx context.Context, websiteID string, args []strin
 	if !a.json {
 		fmt.Fprintf(a.out, "Sending %s (%s).\n", filepath.Base(file), size(float64(st.Size())))
 	}
-	if err := a.uploadParts(ctx, base+"/imports/"+id+"/parts", file, st.Size(), 0); err != nil {
+	if err := a.uploadParts(ctx, base+"/imports/"+url.PathEscape(id)+"/parts", file, st.Size(), 0); err != nil {
 		return err
 	}
 	var started dumpAnswer
-	if err := a.api.Do(ctx, http.MethodPost, base+"/imports/"+id+"/start", nil, map[string]any{"replace": *replace}, &started); err != nil {
+	if err := a.api.Do(ctx, http.MethodPost, base+"/imports/"+url.PathEscape(id)+"/start", nil, map[string]any{"replace": *replace}, &started); err != nil {
 		return err
 	}
 	if a.json && (a.noWait || started.Job == nil) {

@@ -283,6 +283,7 @@ const q = (s: string) => encodeURIComponent(s);
 type JobAnswer = { job: live.ApiJob | null };
 
 live.setUnauthorisedHandler(() => {
+  clearFollowing();
   session++;
   loading = null;
   replace(emptyState());
@@ -313,12 +314,18 @@ export function start() {
 
 // Session
 
+function beginFreshSession() {
+  clearFollowing();
+  session++;
+  loading = null;
+  const fresh = emptyState();
+  replace({ ...fresh, brand: state.brand, interface: state.interface, session: { ...fresh.session, signedIn: true, loading: true } });
+}
+
 export function signIn(email: string, password: string, totp = "") {
   return call(async () => {
     await live.signIn(email, password, totp);
-    session++;
-    loading = null;
-    replace({ ...state, session: { ...state.session, signedIn: true, loading: true } });
+    beginFreshSession();
     await refresh();
   });
 }
@@ -337,9 +344,7 @@ export function resetPassword(email: string, token: string, password: string, co
 export function signInWithPasskey() {
   return call(async () => {
     await live.signInWithPasskey();
-    session++;
-    loading = null;
-    replace({ ...state, session: { ...state.session, signedIn: true, loading: true } });
+    beginFreshSession();
     await refresh();
   });
 }
@@ -353,9 +358,7 @@ export const removePasskey = (id: string, password: string, totp: string) => cal
 export function completeSignOn(ticket: string, totp = "") {
   return call(async () => {
     await live.completeSignOn(ticket, totp);
-    session++;
-    loading = null;
-    replace({ ...state, session: { ...state.session, signedIn: true, loading: true } });
+    beginFreshSession();
     await refresh();
   });
 }
@@ -369,6 +372,7 @@ export function signInAs(userId: string, reason: string, confirm: Confirmation) 
   return call(async () => {
     const r = await live.request<{ token: string }>("POST", `/users/${userId}/support-session`, { reason: reason.trim(), ...confirmation(confirm) });
     live.beginSupportSession(r.token);
+    clearFollowing();
     session++;
     loading = null;
     replace({ ...emptyState(), session: { ...emptyState().session, signedIn: true, loading: true } });
@@ -379,6 +383,7 @@ export function signInAs(userId: string, reason: string, confirm: Confirmation) 
 /** Ends the support session, and loads the data of the staff member again. */
 export function endSupportSession() {
   live.endSupportSession();
+  clearFollowing();
   session++;
   loading = null;
   replace(live.hasSession() ? { ...emptyState(), session: { ...emptyState().session, signedIn: true, loading: true } } : emptyState());
@@ -391,6 +396,7 @@ export const disconnectIdentity = (providerId: string, password: string, totp: s
 
 export function signOut() {
   live.signOut();
+  clearFollowing();
   session++;
   loading = null;
   replace(emptyState());
@@ -448,7 +454,7 @@ export function createWebsite(input: NewWebsite): Promise<{ websiteId: string; j
       kind: input.kind && input.kind !== "public" ? input.kind : undefined,
       command: input.kind === "worker" || input.app ? input.command?.trim() || undefined : undefined,
       installCommand: input.app && input.installCommand !== undefined ? input.installCommand.trim() : undefined,
-      name: input.name.trim().toLowerCase(), application: input.application, imageId: input.imageId, planId: state.session.contextId === "platform" || state.session.user.role === "administrator" ? input.planId : undefined,
+      name: input.name.trim().toLowerCase(), application: input.application, imageId: input.imageId, planId: state.session.user.role === "administrator" ? input.planId : undefined,
       serverId: input.serverId || undefined, customerId: input.customerId && input.customerId !== "platform" ? input.customerId : undefined,
       wordpress: input.wordpress ? wordpressBody(input.wordpress) : undefined,
       app: input.appInstall,
@@ -1526,14 +1532,18 @@ const ADMINER_WAIT_MS = 4 * 60 * 1000;
 export async function openInAdminer(databaseId: string, target: Window, privileges: DatabasePrivileges = "readwrite"): Promise<void> {
   const db = state.databases.find((x) => x.id === databaseId);
   if (!db) throw new ApiError("The database does not exist.");
+  const started = session;
   const r = await call(() => live.request<{ login: AdminerLogin; form: AdminerForm; jobs: live.ApiJob[] }>("POST", `/websites/${db.websiteId}/databases/${databaseId}/adminer`, { privileges }));
+  if (started !== session) return;
   for (const job of r.jobs) void track(job).catch(() => undefined);
   let login = r.login;
   const until = Date.now() + ADMINER_WAIT_MS;
   while (login.status === "starting") {
     if (Date.now() > until) throw new ApiError("Adminer did not start in time. Look at the job on the Jobs page, and try again.");
     await new Promise((done) => setTimeout(done, ADMINER_POLL_MS));
+    if (started !== session) return;
     login = (await call(() => live.request<{ login: AdminerLogin }>("GET", `/adminer-logins/${login.id}`))).login;
+    if (started !== session) return;
   }
   if (login.status !== "ready") throw new ApiError(login.status === "expired" ? "The sign-in expired. Open the database again." : "The panel could not start Adminer, or could not make the temporary database user. Look at the job on the Jobs page.");
   postAdminerForm(target, login.url, r.form);
@@ -1663,18 +1673,26 @@ function putCertificate(next: CustomerCertificate) {
 /** The certificates that the panel follows now: the timer of each one. */
 const following = new Map<string, ReturnType<typeof setTimeout>>();
 
+/** Stops all active certificate order timers when the session changes. */
+function clearFollowing() {
+  for (const timer of following.values()) clearTimeout(timer);
+  following.clear();
+}
+
 /**
  * Follows an order: the panel reads the certificate again every few seconds until the order
  * ends, for up to one hour. Then it loads all data again, because the servers get the new
  * certificate.
  */
-function followCertificate(id: string, started = Date.now()) {
+function followCertificate(id: string, started = Date.now(), gen = session) {
   clearTimeout(following.get(id));
   following.set(id, setTimeout(() => {
     following.delete(id);
+    if (gen !== session) return;
     void live.certificate(id).then((c) => {
+      if (gen !== session) return;
       putCertificate(c);
-      if (c.order && Date.now() - started < 3_600_000) followCertificate(id, started);
+      if (c.order && Date.now() - started < 3_600_000) followCertificate(id, started, gen);
       else void refresh();
     }).catch(() => undefined);
   }, 3000));
@@ -1682,12 +1700,24 @@ function followCertificate(id: string, started = Date.now()) {
 
 /** Reads a certificate with its chain. The page of the certificate calls it when it opens. */
 export async function showCertificate(id: string): Promise<void> {
+  const gen = session;
+  const withoutCert = (d: State) => d.loadFailures.filter((f) => f.part !== "certificates" || f.id !== id);
   try {
     const c = await live.certificate(id);
+    if (gen !== session) return;
+    update((d) => {
+      d.loadFailures = withoutCert(d);
+    });
     putCertificate(c);
-    if (c.order && !following.has(id)) followCertificate(id);
-  } catch {
-    // The certificate is removed, or the API does not answer. The page shows what the panel has.
+    if (c.order && !following.has(id)) followCertificate(id, Date.now(), gen);
+  } catch (e) {
+    if (gen !== session) return;
+    // The certificate is removed, or the user has no access.
+    if (live.noAccess(e) || live.notFound(e)) return;
+    update((d) => {
+      const kept = d.certificates.some((x) => x.id === id);
+      d.loadFailures = [...withoutCert(d), { part: "certificates", id, message: live.reason(e), kept }];
+    });
   }
 }
 
@@ -1754,11 +1784,15 @@ function putDnsZone(zone: live.ApiDnsZone) {
 
 /** Follows the jobs of a change of a zone: one job for each DNS server. Then it reads the zone again. */
 function trackZone(zoneId: string, jobs: live.ApiJob[]) {
+  const gen = session;
   update((d) => {
     const z = d.dnsZones.find((x) => x.id === zoneId);
     if (z && jobs.length && z.status !== "removing") z.status = "updating";
   });
-  void Promise.all(jobs.map((j) => track(j))).then(() => showDnsZone(zoneId)).then(() => followProvider(zoneId)).catch(() => undefined);
+  void Promise.all(jobs.map((j) => track(j)))
+    .then(() => (gen === session ? showDnsZone(zoneId) : undefined))
+    .then(() => (gen === session ? followProvider(zoneId, gen) : undefined))
+    .catch(() => undefined);
 }
 
 /** The time between two reads of a zone that waits for its external DNS provider. */
@@ -1769,25 +1803,30 @@ const PROVIDER_POLL_MS = 2000;
  * it to the plugin. The panel reads the zone again until the provider has the last change,
  * for up to 30 seconds.
  */
-async function followProvider(zoneId: string) {
+async function followProvider(zoneId: string, gen = session) {
   for (let i = 0; i < 15; i++) {
+    if (gen !== session) return;
     const zone = state.dnsZones.find((x) => x.id === zoneId);
     if (!zone?.provider || zone.provider.state !== "pending" || zone.status === "removing") return;
     await new Promise((resolve) => setTimeout(resolve, PROVIDER_POLL_MS));
+    if (gen !== session) return;
     await showDnsZone(zoneId);
   }
 }
 
 /** Reads the records of a zone. The zone page calls it when it opens. */
 export async function showDnsZone(zoneId: string): Promise<void> {
+  const gen = session;
   const withoutZone = (d: State) => d.loadFailures.filter((f) => f.part !== "dnsRecords" || f.id !== zoneId);
   try {
     const zone = await live.dnsZone(zoneId);
+    if (gen !== session) return;
     update((d) => {
       d.loadFailures = withoutZone(d);
       d.dnsZones = d.dnsZones.some((x) => x.id === zone.id) ? d.dnsZones.map((x) => (x.id === zone.id ? zone : x)) : [...d.dnsZones, zone];
     });
   } catch (e) {
+    if (gen !== session) return;
     // The zone is removed: the next load removes it from the list.
     if (live.noAccess(e) || live.notFound(e)) return;
     update((d) => {

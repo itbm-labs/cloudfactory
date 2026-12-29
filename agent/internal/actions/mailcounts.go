@@ -19,7 +19,7 @@ import (
 
 const (
 	// mailCountLimit is the time limit to read the new lines of the journal at each report.
-	mailCountLimit = 5 * time.Second
+	mailCountLimit = 15 * time.Second
 	// throttleEvery is the shortest time between two reads of the throttles of the mail
 	// server for an ID that the agent does not know.
 	throttleEvery = time.Minute
@@ -65,22 +65,27 @@ type throttleNames struct {
 func (t *throttleNames) lookup(ctx context.Context, r throttleReader) func(id string) string {
 	return func(id string) string {
 		t.mu.Lock()
-		defer t.mu.Unlock()
 		if name, ok := t.names[id]; ok {
+			t.mu.Unlock()
 			return name
 		}
-		if now := time.Now(); t.read.IsZero() || now.Sub(t.read) >= throttleEvery {
-			t.read = now
-			names, err := r.Throttles(ctx)
-			if err != nil {
-				slog.Warn("read the throttles of the mail server", "err", err)
-				return ""
-			}
-			if t.names == nil || len(t.names)+len(names) > maxThrottles {
-				t.names = map[string]string{}
-			}
-			maps.Copy(t.names, names)
+		shouldRead := t.read.IsZero() || time.Since(t.read) >= throttleEvery
+		t.mu.Unlock()
+		if !shouldRead {
+			return ""
 		}
+		names, err := r.Throttles(ctx)
+		if err != nil {
+			slog.Warn("read the throttles of the mail server", "err", err)
+			return ""
+		}
+		t.mu.Lock()
+		defer t.mu.Unlock()
+		t.read = time.Now()
+		if t.names == nil || len(t.names)+len(names) > maxThrottles {
+			t.names = map[string]string{}
+		}
+		maps.Copy(t.names, names)
 		return t.names[id]
 	}
 }

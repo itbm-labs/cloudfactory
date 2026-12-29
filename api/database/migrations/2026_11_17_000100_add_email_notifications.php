@@ -2,6 +2,7 @@
 
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
 /**
@@ -38,6 +39,7 @@ return new class extends Migration
             $table->text('test_error')->nullable();
             $table->timestamps();
         });
+        DB::statement('CREATE UNIQUE INDEX mail_servers_default_unique ON mail_servers ((customer_id IS NULL)) WHERE customer_id IS NULL');
 
         Schema::create('notification_templates', function (Blueprint $table) {
             $table->id();
@@ -48,6 +50,7 @@ return new class extends Migration
             $table->timestamps();
             $table->unique(['customer_id', 'event']);
         });
+        DB::statement('CREATE UNIQUE INDEX notification_templates_default_event_unique ON notification_templates (event) WHERE customer_id IS NULL');
 
         Schema::create('notification_deliveries', function (Blueprint $table) {
             $table->ulid('id')->primary();

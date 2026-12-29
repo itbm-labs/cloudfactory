@@ -13,6 +13,8 @@ use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\RequestException;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Throwable;
 
@@ -39,17 +41,32 @@ class SendJobToAgent implements ShouldQueue
 
     public function handle(AgentClient $client): void
     {
-        $job = AgentJob::with('server')->find($this->jobId);
-        if (! $job || $job->state !== JobState::Queued) {
+        $lock = Cache::lock("job-send:{$this->jobId}", 60);
+        if (! $lock->get()) {
+            $this->release(5);
+
             return;
         }
-        // Audit finding R11: the panel does not call a server that is offline. Each call would
-        // hold the queue worker until the connection time limit, and the jobs of the other
-        // servers would wait. The job stays in the queue of the panel, and the panel sends it
-        // when the server reports again (AgentController::report). A lost server does not report again.
-        if (in_array($job->server->state, Server::DOWN, true)) {
-            return;
+        try {
+            $job = DB::transaction(fn () => AgentJob::with('server')->lockForUpdate()->find($this->jobId));
+            if (! $job || $job->state !== JobState::Queued) {
+                return;
+            }
+            // Audit finding R11: the panel does not call a server that is offline. Each call would
+            // hold the queue worker until the connection time limit, and the jobs of the other
+            // servers would wait. The job stays in the queue of the panel, and the panel sends it
+            // when the server reports again (AgentController::report). A lost server does not report again.
+            if (in_array($job->server->state, Server::DOWN, true)) {
+                return;
+            }
+            $this->send($client, $job);
+        } finally {
+            $lock->release();
         }
+    }
+
+    private function send(AgentClient $client, AgentJob $job): void
+    {
         try {
             $client->send($job);
         } catch (SecretUnavailable $e) {

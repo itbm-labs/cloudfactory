@@ -528,6 +528,11 @@ func TestValkeyRefusesBadRequests(t *testing.T) {
 func TestStagingCopyGetsNewValkeyDatabases(t *testing.T) {
 	d, _, _ := deps(t)
 	v := newFakeValkey(d)
+	src := website("ghcr.io/cloudfactory/frankenphp-php8.4:8.4.0-1")
+	src.DatabaseInstance = customerID
+	if err := d.State.Put(&Site{ID: websiteID, UnixUser: "acme_x7k2", Website: src}); err != nil {
+		t.Fatal(err)
+	}
 	os.MkdirAll(d.Host.AppDir("acme_x7k2"), 0o755)
 	if err := run(t)(d.CreateDatabase(valkeyRequest("acme_x7k2_cache"))); err != nil {
 		t.Fatal(err)

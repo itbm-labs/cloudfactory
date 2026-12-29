@@ -50,15 +50,18 @@ class AcmeOrders
     /** Starts a new order for the certificate. An order that runs stops first. */
     public function start(Certificate $certificate): void
     {
-        if ($certificate->ordering()) {
-            $this->cleanUp($certificate);
-        }
-        $certificate->update([
-            'order' => ['stage' => 'new', 'startedAt' => now()->toIso8601String(), 'stageAt' => now()->toIso8601String()],
-            'order_key' => null,
-            'error' => null,
-            'next_try_at' => now(),
-        ]);
+        Cache::lock("certificate-order:{$certificate->id}", 120)->block(10, function () use ($certificate) {
+            $certificate->refresh();
+            if ($certificate->ordering()) {
+                $this->cleanUp($certificate);
+            }
+            $certificate->update([
+                'order' => ['stage' => 'new', 'startedAt' => now()->toIso8601String(), 'stageAt' => now()->toIso8601String()],
+                'order_key' => null,
+                'error' => null,
+                'next_try_at' => now(),
+            ]);
+        });
     }
 
     /**

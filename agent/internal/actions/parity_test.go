@@ -288,6 +288,11 @@ func TestParityOfACopyOfAWebsite(t *testing.T) {
 			d, f, _ := deps(t)
 			p := newParityRecord(t, d)
 			const source = "01JBQ3Z5K8N6T4W2X9Y7R5P3M9"
+			src := website(runtimeImage)
+			src.Id = source
+			if err := d.State.Put(&Site{ID: source, UnixUser: "acme_x7k2", Website: src}); err != nil {
+				t.Fatal(err)
+			}
 			if err := d.useDatabases(customerKey, source); err != nil {
 				t.Fatal(err)
 			}
@@ -430,6 +435,11 @@ func TestParityOfACopyWithValkey(t *testing.T) {
 	fv := newFakeValkey(d)
 	p := newParityRecord(t, d)
 	const source = "01JBQ3Z5K8N6T4W2X9Y7R5P3M9"
+	src := website(runtimeImage)
+	src.Id = source
+	if err := d.State.Put(&Site{ID: source, UnixUser: "acme_x7k2", Website: src}); err != nil {
+		t.Fatal(err)
+	}
 	if err := d.useDatabases(customerKey, source); err != nil {
 		t.Fatal(err)
 	}

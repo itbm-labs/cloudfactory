@@ -113,12 +113,16 @@ class SsoController extends Controller
                 }
                 throw ValidationException::withMessages(['totp' => 'The code is not correct. A code works one time only.']);
             }
-            LoginThrottle::clear($user->email, $ip);
         }
-        $this->sso->forgetTicket($data['ticket']);
+        if ($this->sso->takeTicket($data['ticket']) === null) {
+            throw ValidationException::withMessages(['ticket' => 'The sign-in is too old. Sign in again.']);
+        }
         // The provider shows who the person is, so the answer can give the reason.
         if ($user->isSuspended()) {
             return response()->json(['message' => 'This account is suspended. Contact your provider.'], 403);
+        }
+        if ($user->totp_secret) {
+            LoginThrottle::clear($user->email, $ip);
         }
 
         return AuthController::startSession($request, $user, $user->totp_secret ? 'Signed in with single sign-on and TOTP' : 'Signed in with single sign-on');

@@ -107,10 +107,7 @@ func serve(ctx context.Context) error {
 		l, err = listenGate(gate.DefaultSocket, gid)
 	}
 	if err != nil {
-		// The websites of the server are more important than the boundary: the agent
-		// operates, and the log and this error tell the administrator.
-		slog.Error("the agent cannot start its worker as the user "+host.AgentUser+"; it operates as one root process", "err", err)
-		return work(ctx, cfg, srv.Local())
+		return fmt.Errorf("the agent cannot start its worker as the user %s (set %s=1 to run as one root process): %w", host.AgentUser, oneProcessEnv, err)
 	}
 	defer l.Close()
 	srv.UIDs = []uint32{uint32(uid)}
@@ -302,9 +299,9 @@ func workerUser() (uid, gid int, err error) {
 	if gid, err = strconv.Atoi(u.Gid); err != nil {
 		return 0, 0, err
 	}
-	// The worker is never root, and never a website: the firewall and the root helper give
-	// the UID range of the websites the rights of a website.
-	if uid == 0 || gid == 0 || (uid >= host.WebsiteIDMin && uid <= host.WebsiteIDMax) {
+	// The worker is never root, never a database/storage user, and never a website: the
+	// firewall and the root helper give those UID ranges special rules.
+	if uid == 0 || gid == 0 || (uid >= host.DatabaseIDMin && uid <= host.WebsiteIDMax) {
 		return 0, 0, fmt.Errorf("the user %s has the UID %d and the GID %d, which the worker cannot use", host.AgentUser, uid, gid)
 	}
 	return uid, gid, nil
@@ -680,6 +677,9 @@ func work(ctx context.Context, cfg config.Config, g gate.Gate) error {
 	// agent downloads the database only while a website has statistics on.
 	deps.Geo = &visitorstats.Geo{Dir: filepath.Join(cfg.DataDir, geoipDir), Source: cfg.GeoIP}
 	deps.VisitorStats = &visitorstats.Aggregator{Dir: filepath.Join(cfg.DataDir, statsDir), Country: deps.Geo.Country, OnEnable: deps.Geo.Wake}
+	if err := deps.VisitorStats.Load(); err != nil {
+		slog.Error("read the visitor statistics", "err", err)
+	}
 	statsDone := make(chan struct{})
 	go func() {
 		deps.VisitorStats.Run(ctx)

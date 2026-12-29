@@ -90,12 +90,24 @@ class WebsiteRemoval
      */
     public static function backupFinished(AgentJob $job): void
     {
-        if ($job->action !== AgentAction::Backup || ! ($job->payload[self::AFTER_BACKUP] ?? false) || ! ($website = Website::find($job->website_id))) {
+        if ($job->action !== AgentAction::Backup || ! ($job->payload[self::AFTER_BACKUP] ?? false) || ! ($website = Website::lockForUpdate()->find($job->website_id))) {
             return;
         }
-        $open = AgentJob::where(['website_id' => $website->id, 'action' => AgentAction::Backup])->whereIn('state', [JobState::Queued, JobState::Running])->exists();
-        if (! $open) {
+        $open = AgentJob::where(['website_id' => $website->id, 'action' => AgentAction::Backup])
+            ->whereIn('state', [JobState::Queued, JobState::Running])
+            ->lockForUpdate()
+            ->get();
+        if ($open->isEmpty()) {
             app(self::class)->removeDatabasesFirst($website);
+
+            return;
+        }
+        // Keep the removal chained onto any remaining concurrent backup so the last backup
+        // to complete still proceeds with website deletion.
+        foreach ($open as $other) {
+            if (! ($other->payload[self::AFTER_BACKUP] ?? false)) {
+                $other->update(['payload' => [...$other->payload, self::AFTER_BACKUP => true]]);
+            }
         }
     }
 

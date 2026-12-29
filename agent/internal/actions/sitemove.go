@@ -244,6 +244,7 @@ func (d *Deps) ReceiveWebsite(req *agentv1.ReceiveWebsiteRequest) (jobs.Job, err
 			if err := d.Edge.EnsureBase(ctx); err != nil {
 				return err
 			}
+			d.ensureAccessLog(w.GetId())
 			return d.Edge.Apply(ctx, d.edgeSite(&Site{ID: w.GetId(), Port: port, Stopped: stopped, BandwidthBlocked: req.GetBandwidthBlocked()}, w))
 		}},
 		{Name: "Set SFTP access and cron jobs", Do: func(ctx context.Context) error {

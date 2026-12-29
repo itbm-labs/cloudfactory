@@ -177,7 +177,7 @@ paths:
                     properties:
                       totpRequired: { type: boolean, description: The password is correct. Send the request again with `totp`. }
         '403': { description: The customer of the user is suspended. The panel gives this answer only to a user who also gave a correct TOTP code. A user with no TOTP gets the 422 answer with an error on `email`. }
-        '429': { description: Too many attempts from this address, or too many failed attempts for this account. The Retry-After header gives the number of seconds to wait. }
+        '429': { description: 'Too many attempts from this address, or too many failed attempts for this account. The Retry-After header gives the number of seconds to wait.' }
 
   /v1/auth/methods:
     get:
@@ -328,7 +328,7 @@ paths:
                 properties:
                   token: { type: string }
                   expiresAt: { type: string, format: date-time }
-        '403': { description: The account is suspended, or the user cannot sign in. }
+        '403': { description: 'The account is suspended, or the user cannot sign in.' }
         '422': { description: 'The challenge is too old or was used (error on `ceremony`), or the panel does not know the passkey or cannot verify it (error on `credential`).', content: { application/json: { schema: { $ref: '#/components/schemas/ValidationError' } } } }
         '429': { description: Too many requests from this address. }
 
@@ -787,7 +787,7 @@ paths:
                     required: [redirectUri, entityId, acsUrl]
                     properties:
                       redirectUri: { type: string, description: OpenID Connect. Register this address at the provider. }
-                      entityId: { type: string, description: SAML. The entity ID of the panel, and the address of its metadata. }
+                      entityId: { type: string, description: 'SAML. The entity ID of the panel, and the address of its metadata.' }
                       acsUrl: { type: string, description: SAML. The assertion consumer service of the panel. }
         '403': { $ref: '#/components/responses/Forbidden' }
     post:
@@ -947,7 +947,7 @@ paths:
                   token: { type: string }
                   scopes: { type: array, items: { $ref: '#/components/schemas/Scope' } }
                   expiresAt: { type: string, format: date-time }
-        '403': { description: The token does not have the tokens:write scope, or it does not have a scope that the new token asks for. }
+        '403': { description: 'The token does not have the tokens:write scope, or it does not have a scope that the new token asks for.' }
         '422': { $ref: '#/components/responses/Invalid' }
 
   /v1/tokens/{id}:
@@ -1141,7 +1141,7 @@ paths:
                 action: { type: string, enum: [start, stop, restart] }
       responses:
         '202': { $ref: '#/components/responses/JobOnly' }
-        '409': { description: The customer of the website is suspended, or the status of the website does not permit the action. }
+        '409': { description: 'The customer of the website is suspended, or the status of the website does not permit the action.' }
         '422': { $ref: '#/components/responses/Invalid' }
 
   /v1/websites/{id}/retry:
@@ -1203,7 +1203,7 @@ paths:
               type: object
               required: [name]
               properties:
-                name: { type: string, description: The domain of the clone. A domain that a website of a different customer uses needs a DNS TXT record first, as for a new website. }
+                name: { type: string, description: 'The domain of the clone. A domain that a website of a different customer uses needs a DNS TXT record first, as for a new website.' }
       responses:
         '202':
           description: The job makes the clone.
@@ -1233,7 +1233,7 @@ paths:
                       database: { type: string }
                       user: { type: string }
         '403': { $ref: '#/components/responses/Forbidden' }
-        '409': { description: The customer is suspended, or the website moves to a different server. }
+        '409': { description: 'The customer is suspended, or the website moves to a different server.' }
         '422': { $ref: '#/components/responses/Invalid' }
 
   /v1/websites/{id}/staging:
@@ -1430,7 +1430,7 @@ paths:
                     type: object
                     description: What went with the website.
                     properties:
-                      websites: { type: array, items: { type: string }, description: The names of the website, of its staging copies and of its previews. }
+                      websites: { type: array, items: { type: string }, description: 'The names of the website, of its staging copies and of its previews.' }
                       databaseServers:
                         type: array
                         items:
@@ -1665,7 +1665,7 @@ paths:
       responses:
         '202': { $ref: '#/components/responses/WebsiteJob' }
         '200': { description: Nothing changed. `job` is null. }
-        '409': { description: The customer of the website is suspended, or a deploy or a go back is in progress and the website or the job uses a built image. }
+        '409': { description: 'The customer of the website is suspended, or a deploy or a go back is in progress and the website or the job uses a built image.' }
         '422': { $ref: '#/components/responses/Invalid' }
 
   /v1/php-ini-settings:
@@ -1780,7 +1780,7 @@ paths:
         '202': { $ref: '#/components/responses/WebsiteJob' }
         '200': { description: The variables of the container did not change. The panel keeps a change of the variables of the website. `job` is null. }
         '403': { $ref: '#/components/responses/Forbidden' }
-        '409': { description: The customer of the website is suspended, or a deploy or a go back is in progress and the website or the job uses a built image. }
+        '409': { description: 'The customer of the website is suspended, or a deploy or a go back is in progress and the website or the job uses a built image.' }
         '422': { $ref: '#/components/responses/Invalid' }
 
   /v1/websites/{websiteId}/secret-references:
@@ -1849,7 +1849,7 @@ paths:
               schema: { $ref: '#/components/schemas/SecretReferencesJob' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
-        '409': { description: The website moves to a different server, or the customer is suspended. }
+        '409': { description: 'The website moves to a different server, or the customer is suspended.' }
         '422': { $ref: '#/components/responses/Invalid' }
 
   /v1/websites/{websiteId}/secret-references/apply:
@@ -1870,9 +1870,9 @@ paths:
       responses:
         '202': { $ref: '#/components/responses/JobOnly' }
         '404': { $ref: '#/components/responses/NotFound' }
-        '409': { description: The website moves to a different server, or the customer is suspended. }
+        '409': { description: 'The website moves to a different server, or the customer is suspended.' }
         '422': { $ref: '#/components/responses/Invalid' }
-        '429': { description: More than 20 additions, changes and checks of secret manager accounts and "Apply secrets" in one minute for the customer. An administrator has no such limit. }
+        '429': { description: 'More than 20 additions, changes and checks of secret manager accounts and "Apply secrets" in one minute for the customer. An administrator has no such limit.' }
 
   /v1/websites/{websiteId}/project:
     parameters:
@@ -1915,7 +1915,7 @@ paths:
         '200': { description: The variables of the website did not change. `job` is null. }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
-        '409': { description: The website or one of its previews moves to a different server, or the customer is suspended. }
+        '409': { description: 'The website or one of its previews moves to a different server, or the customer is suspended.' }
         '422': { $ref: '#/components/responses/Invalid' }
 
   /v1/websites/{websiteId}/storage:
@@ -1990,7 +1990,7 @@ paths:
                   jobs: { type: array, items: { $ref: '#/components/schemas/Job' } }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
-        '409': { description: The customer of the website is suspended, or the website moves to a different server. }
+        '409': { description: 'The customer of the website is suspended, or the website moves to a different server.' }
         '422': { $ref: '#/components/responses/Invalid' }
         '429': { description: More than 10 requests in one minute. }
     delete:
@@ -2016,7 +2016,7 @@ paths:
                   jobs: { type: array, items: { $ref: '#/components/schemas/Job' } }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
-        '409': { description: The customer of the website is suspended, or the website moves to a different server. }
+        '409': { description: 'The customer of the website is suspended, or the website moves to a different server.' }
         '422': { $ref: '#/components/responses/Invalid' }
 
   /v1/websites/{websiteId}/files:
@@ -2316,7 +2316,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/LogSearchResult' }
         '404': { $ref: '#/components/responses/NotFound' }
-        '409': { description: The website failed, or it has no server. }
+        '409': { description: 'The website failed, or it has no server.' }
         '422': { $ref: '#/components/responses/Invalid' }
         '503': { description: The panel cannot connect to the server of the website. }
 
@@ -2535,7 +2535,7 @@ paths:
                   job: { $ref: '#/components/schemas/Job' }
         '200': { description: Nothing changed. `job` is null. }
         '404': { $ref: '#/components/responses/NotFound' }
-        '409': { description: The customer of the website is suspended, the panel could not make the website, or the website has no domains (a private website or a worker). }
+        '409': { description: 'The customer of the website is suspended, the panel could not make the website, or the website has no domains (a private website or a worker).' }
         '422': { $ref: '#/components/responses/Invalid' }
 
   /v1/websites/{websiteId}/security/events:
@@ -2639,7 +2639,7 @@ paths:
                 properties:
                   job: { $ref: '#/components/schemas/Job' }
         '404': { $ref: '#/components/responses/NotFound' }
-        '409': { description: All visitors can open the website, the customer is suspended, the panel could not make the website, or the website has no domains. }
+        '409': { description: 'All visitors can open the website, the customer is suspended, the panel could not make the website, or the website has no domains.' }
 
   /v1/websites/{websiteId}/access/ticket:
     parameters:
@@ -2673,7 +2673,7 @@ paths:
                 properties:
                   url: { type: string, format: uri }
         '404': { $ref: '#/components/responses/NotFound' }
-        '409': { description: All visitors can open the website, the customer is suspended, the panel could not make the website, or the website has no domains. }
+        '409': { description: 'All visitors can open the website, the customer is suspended, the panel could not make the website, or the website has no domains.' }
         '422': { $ref: '#/components/responses/Invalid' }
         '429': { description: Too many tickets. Try again after one minute. }
 
@@ -2731,7 +2731,7 @@ paths:
                   job: { $ref: '#/components/schemas/Job' }
         '200': { description: Nothing changed. `job` is null. }
         '404': { $ref: '#/components/responses/NotFound' }
-        '409': { description: The customer of the website is suspended, the panel could not make the website, or the website has no domains (a private website or a worker). }
+        '409': { description: 'The customer of the website is suspended, the panel could not make the website, or the website has no domains (a private website or a worker).' }
         '422': { $ref: '#/components/responses/Invalid' }
 
   /v1/websites/{websiteId}/cache/purge:
@@ -2755,7 +2755,7 @@ paths:
                 properties:
                   job: { $ref: '#/components/schemas/Job' }
         '404': { $ref: '#/components/responses/NotFound' }
-        '409': { description: The page cache of the website is off, only panel users can open the website, the customer is suspended, the panel could not make the website, or the website has no domains. }
+        '409': { description: 'The page cache of the website is off, only panel users can open the website, the customer is suspended, the panel could not make the website, or the website has no domains.' }
         '429': { description: Too many purges. Try again after one minute. }
 
   /v1/websites/{websiteId}/maintenance:
@@ -2806,7 +2806,7 @@ paths:
                   job: { $ref: '#/components/schemas/Job' }
         '200': { description: Nothing changed. `job` is null. }
         '404': { $ref: '#/components/responses/NotFound' }
-        '409': { description: The customer of the website is suspended, the panel could not make the website, or the website has no domains (a private website or a worker). }
+        '409': { description: 'The customer of the website is suspended, the panel could not make the website, or the website has no domains (a private website or a worker).' }
         '422': { $ref: '#/components/responses/Invalid' }
 
   /v1/websites/{websiteId}/maintenance/page:
@@ -2819,7 +2819,7 @@ paths:
         The HTML of the maintenance page that the visitors see, with the brand of the customer and
         the message of the website. Show it in a sandboxed frame.
       parameters:
-        - { name: message, in: query, schema: { type: string, maxLength: 1000 }, description: A message to show in place of the saved message, for a preview. An empty value is the message of the brand. }
+        - { name: message, in: query, schema: { type: string, maxLength: 1000 }, description: 'A message to show in place of the saved message, for a preview. An empty value is the message of the brand.' }
       responses:
         '200':
           description: The page.
@@ -2969,7 +2969,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/MalwareScans' }
         '404': { $ref: '#/components/responses/NotFound' }
-        '409': { description: The customer of the website is suspended, or the panel could not make the website. }
+        '409': { description: 'The customer of the website is suspended, or the panel could not make the website.' }
         '422': { $ref: '#/components/responses/Invalid' }
 
   /v1/websites/{websiteId}/usage:
@@ -3809,7 +3809,7 @@ paths:
           content:
             application/x-asciicast:
               schema: { type: string }
-        '404': { description: The session does not exist, or it has no recording. }
+        '404': { description: 'The session does not exist, or it has no recording.' }
 
   /v1/uptime-checks:
     get:
@@ -4017,7 +4017,7 @@ paths:
                   uptimeCheck: { $ref: '#/components/schemas/UptimeCheck' }
                   result: { $ref: '#/components/schemas/UptimeResult' }
         '404': { $ref: '#/components/responses/NotFound' }
-        '409': { description: The check is off, the website does not run, or the customer is suspended. }
+        '409': { description: 'The check is off, the website does not run, or the customer is suspended.' }
         '429': { description: Too many requests. }
 
   /v1/websites/{websiteId}/deploy:
@@ -4100,7 +4100,7 @@ paths:
                 buildMode: { type: string, enum: [commands, dockerfile], default: commands, description: '"commands" runs the build commands. "dockerfile" builds the image of the website from a Dockerfile.' }
                 dockerfile: { type: string, maxLength: 200, default: Dockerfile, example: docker/web.Dockerfile, description: The path of the Dockerfile in the repository. }
                 buildContext: { type: string, maxLength: 200, default: '.', example: web, description: 'The directory of the repository that the build gets. "." is the top of the repository.' }
-                containerPort: { type: [integer, 'null'], minimum: 1, maximum: 65535, description: The HTTP port of the image that the build makes. null is the port of the image that the website has now, or 8080. The default keeps the port of the settings. }
+                containerPort: { type: [integer, 'null'], minimum: 1, maximum: 65535, description: 'The HTTP port of the image that the build makes. null is the port of the image that the website has now, or 8080. The default keeps the port of the settings.' }
       responses:
         '200':
           description: The repository and the releases.
@@ -4276,7 +4276,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ImageScan' }
-        '404': { description: The website or the release does not exist, or the image of the release has no scan. }
+        '404': { description: 'The website or the release does not exist, or the image of the release has no scan.' }
     post:
       tags: [Deploys]
       summary: Scan the image of a release for vulnerabilities now
@@ -4357,7 +4357,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Previews' }
         '404': { $ref: '#/components/responses/NotFound' }
-        '409': { description: The customer of the website is suspended, or a preview moves to a different server. }
+        '409': { description: 'The customer of the website is suspended, or a preview moves to a different server.' }
         '422': { $ref: '#/components/responses/Invalid' }
     post:
       tags: [Previews]
@@ -5033,10 +5033,10 @@ paths:
               schema:
                 type: object
                 properties:
-                  database: { type: object, description: The database, as in the list of the databases of the website. }
+                  database: { type: object, description: 'The database, as in the list of the databases of the website.' }
                   job: { $ref: '#/components/schemas/Job' }
         '404': { $ref: '#/components/responses/NotFound' }
-        '409': { description: A different change of the extensions of the database is not complete, or the customer of the website is suspended. }
+        '409': { description: 'A different change of the extensions of the database is not complete, or the customer of the website is suspended.' }
         '422': { $ref: '#/components/responses/Invalid' }
     delete:
       tags: [Databases]
@@ -5312,7 +5312,7 @@ paths:
                   dump: { $ref: '#/components/schemas/DatabaseDump' }
                   job: { $ref: '#/components/schemas/Job' }
         '404': { $ref: '#/components/responses/NotFound' }
-        '409': { description: The panel does not have all of the file, the import started already, or the customer is suspended. }
+        '409': { description: 'The panel does not have all of the file, the import started already, or the customer is suspended.' }
         '422': { $ref: '#/components/responses/Invalid' }
 
   /v1/websites/{websiteId}/databases/{databaseId}/adminer:
@@ -5994,7 +5994,7 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '422': { $ref: '#/components/responses/Invalid' }
         '429': { description: More than 120 requests in one minute. }
-        '502': { description: SeaweedFS refused the request, or the panel could not connect to the S3 endpoint. }
+        '502': { description: 'SeaweedFS refused the request, or the panel could not connect to the S3 endpoint.' }
     delete:
       tags: [Storage]
       summary: Remove an object of an S3 bucket
@@ -6017,7 +6017,7 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '422': { $ref: '#/components/responses/Invalid' }
         '429': { description: More than 300 requests in one minute. }
-        '502': { description: SeaweedFS refused the request, or the panel could not connect to the S3 endpoint. }
+        '502': { description: 'SeaweedFS refused the request, or the panel could not connect to the S3 endpoint.' }
 
   /v1/storage-buckets/{id}/retry:
     parameters:
@@ -6157,7 +6157,7 @@ paths:
                   job: { oneOf: [{ $ref: '#/components/schemas/Job' }, { type: 'null' }] }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
-        '409': { description: The storage instance has the status `failed`, and the customer is suspended. }
+        '409': { description: 'The storage instance has the status `failed`, and the customer is suspended.' }
         '422': { $ref: '#/components/responses/Invalid' }
     delete:
       tags: [Storage]
@@ -6590,7 +6590,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/ProjectRemoval' }
         '404': { $ref: '#/components/responses/NotFound' }
-        '409': { description: A website of the project moves to a different server, or the customer is suspended. }
+        '409': { description: 'A website of the project moves to a different server, or the customer is suspended.' }
 
   /v1/projects/{id}/environment:
     parameters:
@@ -6623,7 +6623,7 @@ paths:
         '202': { $ref: '#/components/responses/ProjectJobs' }
         '200': { $ref: '#/components/responses/ProjectJobs' }
         '404': { $ref: '#/components/responses/NotFound' }
-        '409': { description: A website moves to a different server, or the customer is suspended. }
+        '409': { description: 'A website moves to a different server, or the customer is suspended.' }
         '422': { $ref: '#/components/responses/Invalid' }
 
   /v1/projects/{id}/secret-references:
@@ -6654,7 +6654,7 @@ paths:
         '200': { $ref: '#/components/responses/ProjectJobs' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
-        '409': { description: A website moves to a different server, or the customer is suspended. }
+        '409': { description: 'A website moves to a different server, or the customer is suspended.' }
         '422': { $ref: '#/components/responses/Invalid' }
 
   /v1/projects/{id}/environments:
@@ -6688,7 +6688,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Project' }
         '404': { $ref: '#/components/responses/NotFound' }
-        '409': { description: A preview moves to a different server, or the customer is suspended. }
+        '409': { description: 'A preview moves to a different server, or the customer is suspended.' }
         '422': { $ref: '#/components/responses/Invalid' }
 
   /v1/project-environments/{id}:
@@ -6721,7 +6721,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Project' }
         '404': { $ref: '#/components/responses/NotFound' }
-        '409': { description: A preview moves to a different server, or the customer is suspended. }
+        '409': { description: 'A preview moves to a different server, or the customer is suspended.' }
         '422': { $ref: '#/components/responses/Invalid' }
     delete:
       tags: [Projects]
@@ -6739,7 +6739,7 @@ paths:
         '202': { $ref: '#/components/responses/ProjectJobs' }
         '200': { $ref: '#/components/responses/ProjectJobs' }
         '404': { $ref: '#/components/responses/NotFound' }
-        '409': { description: A website of the environment moves to a different server, or the customer is suspended. }
+        '409': { description: 'A website of the environment moves to a different server, or the customer is suspended.' }
         '422': { $ref: '#/components/responses/Invalid' }
 
   /v1/project-environments/{id}/environment:
@@ -6761,7 +6761,7 @@ paths:
         '202': { $ref: '#/components/responses/ProjectJobs' }
         '200': { $ref: '#/components/responses/ProjectJobs' }
         '404': { $ref: '#/components/responses/NotFound' }
-        '409': { description: A website moves to a different server, or the customer is suspended. }
+        '409': { description: 'A website moves to a different server, or the customer is suspended.' }
         '422': { $ref: '#/components/responses/Invalid' }
 
   /v1/projects/{id}/stack:
@@ -6887,7 +6887,7 @@ paths:
         '200': { $ref: '#/components/responses/ProjectJobs' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
-        '409': { description: A website moves to a different server, or the customer is suspended. }
+        '409': { description: 'A website moves to a different server, or the customer is suspended.' }
         '422': { $ref: '#/components/responses/Invalid' }
 
   /v1/secret-accounts:
@@ -6966,7 +6966,7 @@ paths:
               schema: { $ref: '#/components/schemas/SecretAccount' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '422': { $ref: '#/components/responses/Invalid' }
-        '429': { description: More than 20 additions, changes and checks of secret manager accounts and "Apply secrets" in one minute for the customer. An administrator has no such limit. }
+        '429': { description: 'More than 20 additions, changes and checks of secret manager accounts and "Apply secrets" in one minute for the customer. An administrator has no such limit.' }
 
   /v1/secret-accounts/{id}:
     parameters:
@@ -7005,7 +7005,7 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '422': { $ref: '#/components/responses/Invalid' }
-        '429': { description: More than 20 additions, changes and checks of secret manager accounts and "Apply secrets" in one minute for the customer. An administrator has no such limit. }
+        '429': { description: 'More than 20 additions, changes and checks of secret manager accounts and "Apply secrets" in one minute for the customer. An administrator has no such limit.' }
     delete:
       tags: [Secret managers]
       summary: Remove a secret manager account
@@ -7038,7 +7038,7 @@ paths:
               schema: { $ref: '#/components/schemas/SecretAccount' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
-        '429': { description: More than 20 additions, changes and checks of secret manager accounts and "Apply secrets" in one minute for the customer. An administrator has no such limit. }
+        '429': { description: 'More than 20 additions, changes and checks of secret manager accounts and "Apply secrets" in one minute for the customer. An administrator has no such limit.' }
 
   /v1/certificates:
     get:
@@ -7550,7 +7550,7 @@ paths:
                 nameServers: { type: array, maxItems: 4, items: { type: string } }
                 tsig: { type: boolean, default: true }
                 algorithm: { type: string, enum: [hmac-sha256, hmac-sha512], default: hmac-sha256 }
-                secret: { type: [string, 'null'], description: A TSIG secret in base64, with 16 to 64 bytes. Default: the current secret, or a new secret. }
+                secret: { type: [string, 'null'], description: 'A TSIG secret in base64, with 16 to 64 bytes. Default: the current secret, or a new secret.' }
                 newSecret: { type: boolean, default: false, description: Make a new secret. Then give the new secret to your secondaries. }
       responses:
         '202': { $ref: '#/components/responses/DnsZoneJobs' }
@@ -7579,7 +7579,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/TsigKey' }
-        '404': { description: The zone does not exist, or its transfers have no TSIG key. }
+        '404': { description: 'The zone does not exist, or its transfers have no TSIG key.' }
         '429': { description: Too many requests in one minute. }
 
   /v1/dns-secondaries:
@@ -7696,7 +7696,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/TsigKey' }
         '403': { $ref: '#/components/responses/Forbidden' }
-        '404': { description: The secondary does not exist, or it has no TSIG key. }
+        '404': { description: 'The secondary does not exist, or it has no TSIG key.' }
         '429': { description: Too many requests in one minute. }
 
   /v1/dns-accounts:
@@ -8298,7 +8298,7 @@ paths:
                   privateKey: { type: string, description: One or more OpenPGP private key blocks. }
                   publicKey: { type: [string, 'null'], description: The public key that the mail server uses now. }
                   passwordCurrent: { type: boolean, description: False when the private keys have an older password of the mailbox. }
-        '404': { description: The mailbox is not there, or the panel made no keys for it. }
+        '404': { description: 'The mailbox is not there, or the panel made no keys for it.' }
         '422': { $ref: '#/components/responses/Invalid' }
 
   /v1/mail/mailboxes/{id}/autoresponder:
@@ -8321,10 +8321,10 @@ paths:
                 required: [autoresponder]
                 properties:
                   autoresponder: { $ref: '#/components/schemas/Autoresponder' }
-        '404': { description: The mailbox is not there, or the mail server does not have it. }
+        '404': { description: 'The mailbox is not there, or the mail server does not have it.' }
         '409': { description: The server has no mail server. }
         '422': { $ref: '#/components/responses/Invalid' }
-        '503': { description: The panel cannot connect to the mail server, or the agent is from an earlier release. }
+        '503': { description: 'The panel cannot connect to the mail server, or the agent is from an earlier release.' }
     put:
       tags: [Email]
       summary: Set the autoresponder of a mailbox
@@ -8369,10 +8369,10 @@ paths:
                 properties:
                   autoresponder: { $ref: '#/components/schemas/Autoresponder' }
         '403': { description: The token does not have the mail:write scope. }
-        '404': { description: The mailbox is not there, or the mail server does not have it. }
-        '409': { description: The customer is suspended, or the server has no mail server. }
+        '404': { description: 'The mailbox is not there, or the mail server does not have it.' }
+        '409': { description: 'The customer is suspended, or the server has no mail server.' }
         '422': { $ref: '#/components/responses/Invalid' }
-        '503': { description: The panel cannot connect to the mail server, or the agent is from an earlier release. }
+        '503': { description: 'The panel cannot connect to the mail server, or the agent is from an earlier release.' }
 
   /v1/mail/aliases:
     get:
@@ -9102,7 +9102,7 @@ paths:
               type: object
               required: [version]
               properties:
-                version: { type: string, description: The available release, for example "0.5.0". }
+                version: { type: string, description: 'The available release, for example "0.5.0".' }
                 skipBackup: { type: boolean, default: false, description: True to update with no backup of the panel. }
       responses:
         '202':
@@ -9194,10 +9194,10 @@ paths:
               type: object
               required: [customerId, serverId]
               properties:
-                customerId: { type: string, description: The customer that gets the websites, the mail domains and the DNS zones. }
+                customerId: { type: string, description: 'The customer that gets the websites, the mail domains and the DNS zones.' }
                 serverId: { type: string, description: The web server of the new websites. Its agent must report the feature "imports". }
-                url: { type: string, format: uri, maxLength: 2048, description: An HTTPS URL with no user name and no password, for example a signed URL of object storage. Each server that needs the archive downloads it. The URL must resolve to a public address. }
-                fileName: { type: string, maxLength: 255, description: The name of the archive file, with no directory. Not with url. }
+                url: { type: string, format: uri, maxLength: 2048, description: 'An HTTPS URL with no user name and no password, for example a signed URL of object storage. Each server that needs the archive downloads it. The URL must resolve to a public address.' }
+                fileName: { type: string, maxLength: 255, description: 'The name of the archive file, with no directory. Not with url.' }
                 sizeBytes: { type: integer, minimum: 1, description: The size of the file. Necessary with fileName. The limit is 50 GiB by default (CF_IMPORT_MAX_BYTES). }
       responses:
         '201':
@@ -9324,7 +9324,7 @@ paths:
               schema: { $ref: '#/components/schemas/ImportDetail' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
-        '409': { description: The import is not ready, or it started already. }
+        '409': { description: 'The import is not ready, or it started already.' }
         '422': { $ref: '#/components/responses/Invalid' }
 
   /v1/jobs:
@@ -9482,7 +9482,7 @@ paths:
                 properties:
                   token: { type: string }
                   expiresAt: { type: string, format: date-time }
-                  command: { type: string, description: The install command. When the panel has a CA, the command has its fingerprint (--panel-ca-sha256). }
+                  command: { type: string, description: 'The install command. When the panel has a CA, the command has its fingerprint (--panel-ca-sha256).' }
                   installUrl: { type: string, description: 'The address of the installation script in the command: the script of the release of this panel, or the value of CF_INSTALL_URL.' }
                   panelCaSha256: { type: [string, 'null'], description: The SHA-256 fingerprint of the root certificate of the panel CA. }
         '403': { $ref: '#/components/responses/Forbidden' }
@@ -10048,8 +10048,8 @@ paths:
                 spamFilter: { type: boolean }
                 spamScore: { type: number, minimum: 1, maximum: 50, example: 5 }
                 rejectScore: { type: [number, 'null'], maximum: 100, description: More than spamScore. Null refuses no message for its score., example: 15 }
-                virusScan: { type: boolean, description: True to scan the mail from the internet for malware. The request replaces all the settings, so give the current value to keep it. }
-                sendsPerHour: { type: integer, minimum: 0, maximum: 1000000, example: 2000, description: The emails each hour from all the mailboxes of the server together. 0 is no limit. The request replaces all the settings, so give the current value to keep it. }
+                virusScan: { type: boolean, description: 'True to scan the mail from the internet for malware. The request replaces all the settings, so give the current value to keep it.' }
+                sendsPerHour: { type: integer, minimum: 0, maximum: 1000000, example: 2000, description: 'The emails each hour from all the mailboxes of the server together. 0 is no limit. The request replaces all the settings, so give the current value to keep it.' }
                 relay:
                   type: [object, 'null']
                   required: [host, port]
@@ -10261,7 +10261,7 @@ paths:
               properties:
                 name: { type: string, maxLength: 60 }
                 pluginId: { type: string }
-                provider: { type: string, description: The `id` of the provider in the manifest of the plugin, for example `hetzner`. }
+                provider: { type: string, description: 'The `id` of the provider in the manifest of the plugin, for example `hetzner`.' }
                 credentials: { type: object, additionalProperties: { type: string }, description: 'A value for each field of the provider, for example `{"apiToken": "…", "projectId": "1234567"}`.' }
       responses:
         '201':
@@ -10744,7 +10744,7 @@ paths:
       responses:
         '204': { description: The image is removed. }
         '404': { $ref: '#/components/responses/NotFound' }
-        '409': { description: A website uses the image, or an open job can go back to it. }
+        '409': { description: 'A website uses the image, or an open job can go back to it.' }
 
   /v1/container-images/{id}/scan:
     parameters:
@@ -11012,7 +11012,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Rollout' }
-        '409': { description: The rollout is complete, or it is rolled back already. }
+        '409': { description: 'The rollout is complete, or it is rolled back already.' }
 
   /v1/customers:
     get:
@@ -11077,7 +11077,7 @@ paths:
                 planId: { type: string }
                 suspended: { type: boolean }
                 branding: { $ref: '#/components/schemas/Branding' }
-                allowedPlanIds: { type: array, items: { type: string }, description: For a reseller. An administrator or the direct reseller sets it. The plans that the reseller can give to its customers, in addition to its own plan and the plans that it made. A reseller can allow only the plans that it can give itself, else 422 on allowedPlanIds.N. For a sub-reseller, an administrator can allow only the plans that the reseller above can give, else 422 on allowedPlanIds.N. A plan of a different reseller must be of a reseller above it. An empty list removes all. }
+                allowedPlanIds: { type: array, items: { type: string }, description: 'For a reseller. An administrator or the direct reseller sets it. The plans that the reseller can give to its customers, in addition to its own plan and the plans that it made. A reseller can allow only the plans that it can give itself, else 422 on allowedPlanIds.N. For a sub-reseller, an administrator can allow only the plans that the reseller above can give, else 422 on allowedPlanIds.N. A plan of a different reseller must be of a reseller above it. An empty list removes all.' }
       responses:
         '200':
           description: Changed.
@@ -11417,7 +11417,7 @@ paths:
               schema: { $ref: '#/components/schemas/NewUser' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '422': { $ref: '#/components/responses/Invalid' }
-        '429': { description: Too many requests, or too many wrong passwords or codes for a change to an administrator. The Retry-After header gives the number of seconds to wait. }
+        '429': { description: 'Too many requests, or too many wrong passwords or codes for a change to an administrator. The Retry-After header gives the number of seconds to wait.' }
 
   /v1/users/{id}:
     parameters:
@@ -11455,7 +11455,7 @@ paths:
             schema:
               type: object
               properties:
-                removeTotp: { type: boolean, default: false, description: Also turn off TOTP, for a user who lost the device. }
+                removeTotp: { type: boolean, default: false, description: 'Also turn off TOTP, for a user who lost the device.' }
                 password: { type: string, description: Your password. Necessary when the user is an administrator. }
                 totp: { type: string, pattern: '^[0-9]{6}$', description: Your TOTP code. Necessary when the user is an administrator and your TOTP is on. }
       responses:
@@ -11467,7 +11467,7 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '422': { $ref: '#/components/responses/Invalid' }
-        '429': { description: Too many requests, or too many wrong passwords or codes for a change to an administrator. The Retry-After header gives the number of seconds to wait. }
+        '429': { description: 'Too many requests, or too many wrong passwords or codes for a change to an administrator. The Retry-After header gives the number of seconds to wait.' }
 
   /v1/users/{id}/support-session:
     parameters:
@@ -11507,9 +11507,9 @@ paths:
                   expiresAt: { type: string, format: date-time }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
-        '409': { description: The account of the user is suspended, or the user has a temporary password. }
+        '409': { description: 'The account of the user is suspended, or the user has a temporary password.' }
         '422': { $ref: '#/components/responses/Invalid' }
-        '429': { description: Too many requests, or too many wrong passwords or codes. The Retry-After header gives the number of seconds to wait. }
+        '429': { description: 'Too many requests, or too many wrong passwords or codes. The Retry-After header gives the number of seconds to wait.' }
 
   /v1/team:
     get:
@@ -11560,7 +11560,7 @@ paths:
               schema: { $ref: '#/components/schemas/NewUser' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '422': { $ref: '#/components/responses/Invalid' }
-        '429': { description: Too many requests, or too many wrong passwords or codes. The Retry-After header gives the number of seconds to wait. }
+        '429': { description: 'Too many requests, or too many wrong passwords or codes. The Retry-After header gives the number of seconds to wait.' }
 
   /v1/team/{id}:
     parameters:
@@ -11590,7 +11590,7 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { description: The member is the last manager of the account. }
         '422': { $ref: '#/components/responses/Invalid' }
-        '429': { description: Too many requests, or too many wrong passwords or codes. The Retry-After header gives the number of seconds to wait. }
+        '429': { description: 'Too many requests, or too many wrong passwords or codes. The Retry-After header gives the number of seconds to wait.' }
     delete:
       tags: [Users]
       summary: Remove a team member
@@ -11669,7 +11669,7 @@ paths:
               schema: { $ref: '#/components/schemas/SecurityPolicy' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '422': { $ref: '#/components/responses/Invalid' }
-        '429': { description: Too many requests, or too many wrong passwords or codes. The Retry-After header gives the number of seconds to wait. }
+        '429': { description: 'Too many requests, or too many wrong passwords or codes. The Retry-After header gives the number of seconds to wait.' }
 
   /v1/setup:
     get:
@@ -11700,7 +11700,7 @@ paths:
                         title: { type: string }
                         state: { type: string, enum: [done, open, not_applicable], description: '"not_applicable": the item does not apply to this panel, for example a public certificate for panel.localhost.' }
                         effect: { type: string, description: What occurs while the item is open. }
-                        detail: { type: string, description: The current state, in words. }
+                        detail: { type: string, description: 'The current state, in words.' }
                         action:
                           type: object
                           required: [label, target]
@@ -11744,16 +11744,16 @@ paths:
                   usage:
                     type: [object, 'null']
                     properties:
-                      websites: { type: integer, description: The number of websites. For a reseller, the websites of all customers below it count too, at all depths. }
-                      databaseServers: { type: integer, description: The number of database servers. For a reseller, the database servers of all customers below it count too, at all depths. }
+                      websites: { type: integer, description: 'The number of websites. For a reseller, the websites of all customers below it count too, at all depths.' }
+                      databaseServers: { type: integer, description: 'The number of database servers. For a reseller, the database servers of all customers below it count too, at all depths.' }
                       databases: { type: integer, description: Of the websites of the customer itself. }
-                      dnsZones: { type: integer, description: The number of DNS zones. For a reseller, the zones of the customers below it count too, at all depths. }
-                      networks: { type: integer, description: The number of named networks. For a reseller, the named networks of the customers below it count too, at all depths. }
+                      dnsZones: { type: integer, description: 'The number of DNS zones. For a reseller, the zones of the customers below it count too, at all depths.' }
+                      networks: { type: integer, description: 'The number of named networks. For a reseller, the named networks of the customers below it count too, at all depths.' }
                       diskBytes: { type: integer, description: Of the websites of the customer itself. }
-                      mailboxes: { type: integer, description: The number of mailboxes. For a reseller, the mailboxes of the customers below it count too, at all depths. }
-                      mailStorageBytes: { type: integer, description: The total of the sizes of the mailboxes. For a reseller, the mailboxes of the customers below it count too, at all depths. }
+                      mailboxes: { type: integer, description: 'The number of mailboxes. For a reseller, the mailboxes of the customers below it count too, at all depths.' }
+                      mailStorageBytes: { type: integer, description: 'The total of the sizes of the mailboxes. For a reseller, the mailboxes of the customers below it count too, at all depths.' }
                       bandwidthBytes: { type: integer, description: The traffic of the websites in the current calendar month (UTC). }
-                      customers: { type: [integer, 'null'], description: Only for a reseller. The number of the customers below it, at all depths. }
+                      customers: { type: [integer, 'null'], description: 'Only for a reseller. The number of the customers below it, at all depths.' }
                   backups:
                     type: object
                     required: [available]
@@ -11839,7 +11839,7 @@ paths:
                               event: { $ref: '#/components/schemas/NotificationEvent' }
                               label: { type: string }
                               description: { type: string }
-                  limit: { type: integer, description: The largest number of channels of one user, one account or the panel. }
+                  limit: { type: integer, description: 'The largest number of channels of one user, one account or the panel.' }
         '403': { $ref: '#/components/responses/Forbidden' }
     post:
       tags: [Notifications]
@@ -11945,7 +11945,7 @@ paths:
       parameters:
         - { name: state, in: query, schema: { type: string, enum: [queued, sent, failed, skipped] } }
         - { name: event, in: query, schema: { $ref: '#/components/schemas/NotificationEvent' } }
-        - { name: via, in: query, description: Only the emails, or only the messages to channels., schema: { type: string, enum: [email, channel] } }
+        - { name: via, in: query, description: 'Only the emails, or only the messages to channels.', schema: { type: string, enum: [email, channel] } }
         - { name: perPage, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
         - { name: page, in: query, schema: { type: integer, minimum: 1 } }
       responses:
@@ -12745,7 +12745,7 @@ paths:
               type: object
               required: [targetId]
               properties:
-                targetId: { type: string, description: The ID of the website, the server or the customer. }
+                targetId: { type: string, description: 'The ID of the website, the server or the customer.' }
       responses:
         '200':
           description: The answer of the plugin.
@@ -12755,7 +12755,7 @@ paths:
                 type: object
                 properties:
                   message: { type: string }
-                  url: { type: [string, 'null'], description: A link on the address of the plugin, or null. }
+                  url: { type: [string, 'null'], description: 'A link on the address of the plugin, or null.' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '422': { $ref: '#/components/responses/Invalid' }
@@ -12858,7 +12858,7 @@ paths:
                 unixUser: { type: string }
                 mode: { type: string, enum: [shell, command, exec, sftp], description: '"shell" and "command" have a terminal. "exec" is a shell or a command with no terminal, for example rsync or Git.' }
                 command: { type: [string, 'null'], maxLength: 8000, description: 'The line for the command log. It is necessary for the modes "command" and "exec", and not permitted for the modes "shell" and "sftp".' }
-                term: { type: [string, 'null'], description: The terminal type, for example xterm-256color. }
+                term: { type: [string, 'null'], description: 'The terminal type, for example xterm-256color.' }
                 cols: { type: [integer, 'null'], minimum: 10, maximum: 1000, description: Only with a terminal. }
                 rows: { type: [integer, 'null'], minimum: 2, maximum: 500, description: Only with a terminal. }
                 clientAddress: { type: [string, 'null'], description: The address of the SSH client. }
@@ -12927,7 +12927,7 @@ paths:
                 reason: { type: string, maxLength: 2000 }
                 exitCode: { type: [integer, 'null'], description: The exit code of the shell or of the command. Null when it did not end by itself. }
                 commands: { type: array, maxItems: 1000, items: { $ref: '#/components/schemas/TerminalCommand' }, description: The commands that the panel did not get yet. }
-                recording: { type: string, description: The output in the asciicast v2 format, at most 1 MiB. Empty for a session with no terminal. }
+                recording: { type: string, description: 'The output in the asciicast v2 format, at most 1 MiB. Empty for a session with no terminal.' }
                 recordingCut: { type: boolean }
                 startedAt: { type: string, format: date-time }
                 endedAt: { type: string, format: date-time }
@@ -13383,7 +13383,7 @@ components:
         description: { type: string }
         scopes: { type: array, items: { $ref: '#/components/schemas/Scope' }, description: 'Not tokens:read, tokens:write, users:write, plugins:read, plugins:write, packs:read, packs:write, exports:read, exports:write, team:read or team:write.' }
         events: { type: array, items: { $ref: '#/components/schemas/PluginEvent' } }
-        webhook: { type: [string, 'null'], description: A path, for example /hooks/cloudfactory. }
+        webhook: { type: [string, 'null'], description: 'A path, for example /hooks/cloudfactory.' }
         pages:
           type: array
           items:
@@ -13445,7 +13445,7 @@ components:
                 serverName: { type: [string, 'null'] }
                 host: { type: string }
                 status: { type: string, enum: [starting, running, stopped, failed, removing] }
-        commands: { type: array, items: { type: object, properties: { name: { type: string }, description: { type: string } } } }
+        commands: { type: array, items: { type: object, properties: { name: { type: string }, description: '{ type: string }' } } }
         dnsProviders: { type: array, items: { $ref: '#/components/schemas/DnsProvider' }, description: 'The external DNS providers of the plugin. Each item has the fields of DnsProvider, and `path`, but no `pluginId`. An item also has `maxPriority` (the largest priority for some record types, for example `{"HTTPS": 32767}`) and `maxValueLength` when the manifest gives them. The panel refuses a record above them in a zone at the provider.' }
         serverProviders: { type: array, items: { $ref: '#/components/schemas/ServerProvider' }, description: 'The cloud providers for new servers of the plugin. Each item has the fields of ServerProvider, and `path`, but no `pluginId` and no `pluginName`.' }
         signedBy: { oneOf: [{ $ref: '#/components/schemas/TrustedKey' }, { type: 'null' }] }
@@ -13620,7 +13620,7 @@ components:
         minDisk: { type: [string, 'null'], description: The smallest disk limit of the website in MiB. }
         phpExtensions: { type: array, items: { type: string } }
         adminPath: { type: string, example: /administrator/ }
-        available: { type: boolean, description: False when the panel has no image of a runtime of the app, or no engine of the app. }
+        available: { type: boolean, description: 'False when the panel has no image of a runtime of the app, or no engine of the app.' }
     AppInstall:
       type: object
       required: [pack, engine]
@@ -13716,7 +13716,7 @@ components:
               id: { type: [string, 'null'], description: Null for an image of a database pack. }
               name: { type: string }
               version: { type: string }
-              reference: { type: string, description: The repository, with no tag. }
+              reference: { type: string, description: 'The repository, with no tag.' }
               tag: { type: string }
               digest: { type: string }
               availableDigest: { type: [string, 'null'], description: A new digest from a new version of the pack. It waits for a rollout. }
@@ -13848,7 +13848,7 @@ components:
       properties:
         administratorNetworks: { type: array, items: { type: string }, description: 'IP addresses and networks in CIDR form, for example 203.0.113.0/24. An administrator uses the panel only from these networks, with a session or an API token. An empty list allows all networks. The users of plugins and the 15-minute tokens of plugin pages and actions are not in the rule.' }
         blockedDomains: { type: array, items: { type: string }, description: 'Domain names that nobody, administrators included, can add as a website domain, a DNS zone or a mail domain. A name also blocks all of its sub-domains. The domains and the certificates that use a name now stay.' }
-        yourAddress: { type: string, description: The address of the request, as the panel sees it. }
+        yourAddress: { type: string, description: 'The address of the request, as the panel sees it.' }
     TeamRole:
       type: string
       description: The role of the user in the team of its account. The role gives the scopes of a sign-in session (docs/security.md#team-roles).
@@ -13879,7 +13879,7 @@ components:
                 type: object
                 properties:
                   action: { type: string, enum: [Changed role of administrator, Created administrator, Deleted administrator, Reset password and removed TOTP of administrator, Reset password of administrator] }
-                  target: { type: string, description: The email address of the administrator that changed. For a new administrator or a new team role, the team role follows in brackets, for example "jo@example.com (Support)". }
+                  target: { type: string, description: 'The email address of the administrator that changed. For a new administrator or a new team role, the team role follows in brackets, for example "jo@example.com (Support)".' }
                   actor: { type: string }
                   at: { type: string, format: date-time }
             brand: { $ref: '#/components/schemas/Brand', description: 'White label: the brand that the user sees. A customer of a reseller sees only the brand of the reseller.' }
@@ -13930,7 +13930,7 @@ components:
         id: { type: string }
         name: { type: string }
         domain: { type: string, description: The panel domain of the passkey. The browser uses a passkey only on its own domain. }
-        synced: { type: boolean, description: The passkey is in a password manager or a cloud account, so it is on more than one device. }
+        synced: { type: boolean, description: 'The passkey is in a password manager or a cloud account, so it is on more than one device.' }
         createdAt: { type: string, format: date-time }
         lastUsedAt: { type: [string, 'null'], format: date-time }
     UserIdentity:
@@ -13955,7 +13955,7 @@ components:
         hasClientSecret: { type: boolean, description: The panel does not show the secret. }
         entityId: { type: [string, 'null'], description: SAML only. The entity ID of the provider. }
         ssoUrl: { type: [string, 'null'], description: SAML only. The address of the provider for the sign-in (HTTP-Redirect binding). }
-        certificate: { type: [string, 'null'], description: SAML only. The certificate of the provider, in PEM format. }
+        certificate: { type: [string, 'null'], description: 'SAML only. The certificate of the provider, in PEM format.' }
         certificateExpiresAt: { type: [string, 'null'], format: date-time }
         linkByEmail: { type: boolean, description: 'The first sign-in connects the user with the same verified email, when the domain of the email is in emailDomains.' }
         emailDomains: { type: array, items: { type: string } }
@@ -13982,7 +13982,7 @@ components:
       type: object
       properties:
         ceremony: { type: string, description: Give this ID with the answer of the browser. }
-        publicKey: { type: object, additionalProperties: true, description: The options for the browser, in the JSON form of WebAuthn (base64url for the binary values). }
+        publicKey: { type: object, additionalProperties: true, description: 'The options for the browser, in the JSON form of WebAuthn (base64url for the binary values).' }
     Token:
       type: object
       properties:
@@ -14044,7 +14044,7 @@ components:
           properties:
             sent: { type: integer, description: The entries that the destination accepted. }
             dropped: { type: integer, description: 'The entries that the agent did not send: the queue was full, or the destination refused them.' }
-            lastError: { type: [string, 'null'], description: The last error of the destination, with no credentials. }
+            lastError: { type: [string, 'null'], description: 'The last error of the destination, with no credentials.' }
             lastSentAt: { type: [string, 'null'], format: date-time }
     LogForwarderInput:
       type: object
@@ -14074,7 +14074,7 @@ components:
           type: array
           description: The newest entry first.
           items: { $ref: '#/components/schemas/LogEntry' }
-        next: { type: [string, 'null'], description: The cursor of the next page of older entries, or null at the last page. }
+        next: { type: [string, 'null'], description: 'The cursor of the next page of older entries, or null at the last page.' }
         summary:
           description: Only when the search asked for it.
           oneOf: [{ $ref: '#/components/schemas/LogSummary' }, { type: 'null' }]
@@ -14145,7 +14145,7 @@ components:
               date: { type: string, format: date }
               requests: { type: integer }
               pageViews: { type: integer }
-              visitors: { type: integer, description: The unique visitors of the day (an estimate, about 1% error). }
+              visitors: { type: integer, description: 'The unique visitors of the day (an estimate, about 1% error).' }
               bytes: { type: integer }
               botRequests: { type: integer }
         totals:
@@ -14159,12 +14159,12 @@ components:
             botRequests: { type: integer }
             clientErrors: { type: integer, description: The requests with a status from 400 to 499. }
             serverErrors: { type: integer, description: The requests with a status from 500 to 599. }
-        pages: { type: array, items: { $ref: '#/components/schemas/VisitorStatsCount' }, description: The page views of each path, with no query string. At most 100, the largest first. }
-        referrers: { type: array, items: { $ref: '#/components/schemas/VisitorStatsCount' }, description: The page views of each referring host, with no other path. At most 100. }
-        countries: { type: array, items: { $ref: '#/components/schemas/VisitorStatsCount' }, description: The page views of each country (ISO 3166-1 alpha-2 code, or "unknown"). At most 100. }
+        pages: { type: array, items: { $ref: '#/components/schemas/VisitorStatsCount' }, description: 'The page views of each path, with no query string. At most 100, the largest first.' }
+        referrers: { type: array, items: { $ref: '#/components/schemas/VisitorStatsCount' }, description: 'The page views of each referring host, with no other path. At most 100.' }
+        countries: { type: array, items: { $ref: '#/components/schemas/VisitorStatsCount' }, description: 'The page views of each country (ISO 3166-1 alpha-2 code, or "unknown"). At most 100.' }
         browsers: { type: array, items: { $ref: '#/components/schemas/VisitorStatsCount' }, description: The page views of each browser family. }
         bots: { type: array, items: { $ref: '#/components/schemas/VisitorStatsCount' }, description: The requests of each robot. At most 100. }
-        statusCodes: { type: array, items: { $ref: '#/components/schemas/VisitorStatsCount' }, description: The requests of each status code, in the order of the codes. }
+        statusCodes: { type: array, items: { $ref: '#/components/schemas/VisitorStatsCount' }, description: 'The requests of each status code, in the order of the codes.' }
         countryAttribution:
           type: [object, 'null']
           description: The attribution that the license of the country database of the agent asks for. Null when the agent has no country database, or a database with no known license.
@@ -14172,7 +14172,7 @@ components:
             text: { type: string, example: IP geolocation by DB-IP }
             url: { type: string, example: 'https://db-ip.com' }
             license: { type: string, example: CC BY 4.0 }
-        countryDatabase: { type: boolean, description: True when the agent has a country database. Without one, each country is "unknown". }
+        countryDatabase: { type: boolean, description: 'True when the agent has a country database. Without one, each country is "unknown".' }
     VisitorStatsCount:
       type: object
       properties:
@@ -14292,7 +14292,7 @@ components:
         id: { type: string }
         name: { type: string }
         application: { type: string }
-        app: { oneOf: [{ $ref: '#/components/schemas/WebsiteApp' }, { type: 'null' }], description: The app of an app pack in the website, or null. }
+        app: { oneOf: [{ $ref: '#/components/schemas/WebsiteApp' }, { type: 'null' }], description: 'The app of an app pack in the website, or null.' }
         customerId: { type: string }
         serverId: { type: string }
         movingToServerId:
@@ -14352,7 +14352,7 @@ components:
             image: { type: string }
             digest: { type: [string, 'null'], description: The digest that the website runs. }
             ownImage: { type: boolean, description: True for a container image of the customer (docs/container-images.md). }
-            behind: { type: boolean, description: True when the website runs an older version of its own image. Its last update failed, or it moved to a different server during the update. }
+            behind: { type: boolean, description: 'True when the website runs an older version of its own image. Its last update failed, or it moved to a different server during the update.' }
             builtRelease: { type: [string, 'null'], description: The release whose image the website runs. A deploy built that image from a Dockerfile. Null when the website runs its own image. }
             signatureVerified: { type: boolean }
             phpVersion: { type: [string, 'null'] }
@@ -14380,7 +14380,7 @@ components:
             of the image. An empty list when the server applies all limits. Null when the agent of
             the server did not report the website yet.
         usage: { type: [object, 'null'] }
-        bandwidthBytes: { type: integer, description: The traffic of the website in the current calendar month (UTC), in and out. }
+        bandwidthBytes: { type: integer, description: 'The traffic of the website in the current calendar month (UTC), in and out.' }
         bandwidthBlocked:
           type: boolean
           description: >-
@@ -14395,7 +14395,7 @@ components:
         sftp: { $ref: '#/components/schemas/Sftp' }
         stagingOf: { type: [string, 'null'] }
         clonedFrom: { type: [string, 'null'], description: The website that this website is a clone of. The panel keeps the value after it removes that website. }
-        copyFailed: { type: boolean, description: True for a staging copy or a clone that the panel could not make. The panel cannot make it again (POST /v1/websites/{id}/retry answers 422). Delete it, and make the copy again. }
+        copyFailed: { type: boolean, description: 'True for a staging copy or a clone that the panel could not make. The panel cannot make it again (POST /v1/websites/{id}/retry answers 422). Delete it, and make the copy again.' }
         previewOf:
           type: [object, 'null']
           description: The pull request of a preview website. The panel removes the preview when the pull request closes.
@@ -14477,7 +14477,7 @@ components:
         enabled: { type: boolean }
         state: { $ref: '#/components/schemas/UptimeState' }
         pausedReason: { type: [string, 'null'] }
-        since: { type: [string, 'null'], format: date-time, description: The time of the last change of the state. For "down", the time of the first failed request. }
+        since: { type: [string, 'null'], format: date-time, description: 'The time of the last change of the state. For "down", the time of the first failed request.' }
         failures: { type: integer, description: The failed requests in a row. }
         lastCheckedAt: { type: [string, 'null'], format: date-time }
         lastResult: { oneOf: [{ $ref: '#/components/schemas/UptimeResult' }, { type: 'null' }] }
@@ -14543,8 +14543,8 @@ components:
       properties:
         status: { type: string, enum: [installing, checking, copying, ready, failed], description: 'copying: the panel makes the WordPress site of a new staging copy.' }
         version: { type: [string, 'null'] }
-        coreMinor: { type: [string, 'null'], description: The latest version with the same major version, when it is newer. }
-        coreLatest: { type: [string, 'null'], description: The latest version, when it is a newer major version. }
+        coreMinor: { type: [string, 'null'], description: 'The latest version with the same major version, when it is newer.' }
+        coreLatest: { type: [string, 'null'], description: 'The latest version, when it is a newer major version.' }
         siteUrl: { type: [string, 'null'] }
         adminUrl: { type: [string, 'null'] }
         adminUser: { type: [string, 'null'] }
@@ -14557,7 +14557,7 @@ components:
           description: The object cache (docs/wordpress.md#object-cache).
           properties:
             'on': { type: boolean, description: True when the last job turned the object cache on. }
-            databaseId: { type: [string, 'null'], description: The Valkey database of the object cache, from the request to turn it on until it is off. }
+            databaseId: { type: [string, 'null'], description: 'The Valkey database of the object cache, from the request to turn it on until it is off.' }
             database: { type: [string, 'null'], example: acme_x7k2_wpcache }
         checkedAt: { type: [string, 'null'], format: date-time }
         autoUpdates: { $ref: '#/components/schemas/WordPressAutoUpdates' }
@@ -14604,7 +14604,7 @@ components:
         command: { type: string, example: 'wp user update 1 --user_pass=***' }
         status: { type: string, enum: [running, done, failed], description: '"failed": the command did not start.' }
         exitCode: { type: [integer, 'null'] }
-        output: { type: [string, 'null'], description: The end of the output, at most 16 KB. }
+        output: { type: [string, 'null'], description: 'The end of the output, at most 16 KB.' }
         ranAt: { type: [string, 'null'], format: date-time }
         createdAt: { type: string, format: date-time }
         user: { type: [string, 'null'] }
@@ -14621,7 +14621,7 @@ components:
         exitCode: { type: [integer, 'null'] }
         timedOut: { type: boolean, description: True when the agent stopped the command at its time limit. }
         timeoutSeconds: { type: [integer, 'null'] }
-        actor: { type: string, description: The user who ran the command, as in the audit log. }
+        actor: { type: string, description: 'The user who ran the command, as in the audit log.' }
         ip: { type: [string, 'null'], description: The address of the client. Null when the user must not see it. }
         jobId: { type: [string, 'null'] }
         createdAt: { type: string, format: date-time }
@@ -14680,7 +14680,7 @@ components:
             secrets: { type: array, items: { type: string }, description: The names of the secrets with a value in the panel. No route gives a value. }
             secretReferences: { type: array, items: { $ref: '#/components/schemas/SecretReference' }, description: The secrets whose values are in a secret manager (docs/secret-managers.md). }
         releases: { type: array, items: { $ref: '#/components/schemas/Release' } }
-        canBuildImage: { type: boolean, description: True when the website can build its image from a Dockerfile. It runs a container image, and its plan includes own container images. }
+        canBuildImage: { type: boolean, description: 'True when the website can build its image from a Dockerfile. It runs a container image, and its plan includes own container images.' }
         imageScansEnabled: { type: boolean, description: True when the panel scans the images for vulnerabilities (docs/image-scans.md). }
     GitSourceGitHub:
       type: object
@@ -14705,7 +14705,7 @@ components:
         healthError: { type: [string, 'null'], description: 'The error of the health check after the switch, for a deploy with a migration. The website kept the release.' }
         durationSeconds: { type: integer }
         imageId: { type: [string, 'null'], description: The ID of the image that the deploy built from a Dockerfile. }
-        imageScan: { oneOf: [{ $ref: '#/components/schemas/ImageScanSummary' }, { type: 'null' }], description: The last vulnerability scan of the built image. Null for a release with no built image, or with no scan. }
+        imageScan: { oneOf: [{ $ref: '#/components/schemas/ImageScanSummary' }, { type: 'null' }], description: 'The last vulnerability scan of the built image. Null for a release with no built image, or with no scan.' }
         error: { type: [string, 'null'], description: 'The error of a deploy that failed, with the end of the output of Git, of a build command, of the image build or of the migration command.' }
         jobId: { type: [string, 'null'] }
         createdAt: { type: string, format: date-time }
@@ -14742,7 +14742,7 @@ components:
         name: { type: [string, 'null'], example: pr-12.preview.example.com }
         state: { type: string, enum: [creating, deploying, live, failed, removing] }
         release: { oneOf: [{ $ref: '#/components/schemas/Release' }, { type: 'null' }], description: The last deploy of the preview. }
-        error: { type: [string, 'null'], description: Why the panel could not make the preview, or could not start its deploy. }
+        error: { type: [string, 'null'], description: 'Why the panel could not make the preview, or could not start its deploy.' }
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
     GitHubApp:
@@ -14825,11 +14825,11 @@ components:
     ArchiveSummary:
       type: object
       properties:
-        files: { type: integer, description: The files in the new archive, or the files that the extract wrote. }
+        files: { type: integer, description: 'The files in the new archive, or the files that the extract wrote.' }
         directories: { type: integer }
         links: { type: integer }
-        sizeBytes: { type: integer, description: The size of the new archive, or the size of the files that the extract wrote. }
-        kept: { type: integer, description: The files that the extract did not replace, because they exist. }
+        sizeBytes: { type: integer, description: 'The size of the new archive, or the size of the files that the extract wrote.' }
+        kept: { type: integer, description: 'The files that the extract did not replace, because they exist.' }
         skipped: { type: integer, description: 'The entries that the agent did not use: names that go out of the destination, devices, FIFOs, and names that are a directory in one place and a file in the other.' }
         skippedNames: { type: array, items: { type: string }, description: The first 20 skipped entries. }
     WebsiteSecurity:
@@ -14908,7 +14908,7 @@ components:
           type: object
           required: [requestsPerMinute]
           properties:
-            requestsPerMinute: { type: integer, description: 0 for no limit, or 3 to 600. }
+            requestsPerMinute: { type: integer, description: '0 for no limit, or 3 to 600.' }
             paths: { type: array, maxItems: 20, items: { type: string, maxLength: 200 } }
         wordpressAdmin:
           type: object
@@ -15166,10 +15166,10 @@ components:
           enum: [issuing, failed, renewing, expired, valid]
           description: '"issuing": the first order runs. "failed": the first order failed. "renewing": an order for a new certificate runs, and the current certificate stays in use.'
         issuer: { type: [string, 'null'] }
-        fingerprint: { type: [string, 'null'], description: The SHA-256 fingerprint of the certificate, in lower-case hexadecimal. }
+        fingerprint: { type: [string, 'null'], description: 'The SHA-256 fingerprint of the certificate, in lower-case hexadecimal.' }
         notBefore: { type: [string, 'null'], format: date-time }
         expiresAt: { type: [string, 'null'], format: date-time }
-        trusted: { type: [boolean, 'null'], description: False when browsers do not trust the certificate, for example a self-signed certificate. }
+        trusted: { type: [boolean, 'null'], description: 'False when browsers do not trust the certificate, for example a self-signed certificate.' }
         renewAt: { type: [string, 'null'], format: date-time, description: 'Only for "acme": the time of the next renewal.' }
         order:
           description: The order that runs, or null.
@@ -15213,7 +15213,7 @@ components:
           description: >-
             `updating`: a DNS server does not have the last change yet. `failed`: a DNS server
             did not take the last change. Send the zone again (`/sync`).
-        serial: { type: integer, description: The serial of the zone. It is the time of the last change, in seconds. A signed zone has a serial that the DNS server makes. }
+        serial: { type: integer, description: 'The serial of the zone. It is the time of the last change, in seconds. A signed zone has a serial that the DNS server makes.' }
         recordCount: { type: integer }
         nameServers: { type: array, items: { type: string }, description: 'The host names of the name servers for the registrar of the domain: of the panel and of its secondary DNS servers, or of the external DNS provider of the zone. Empty until the provider gives them.' }
         provider:
@@ -15223,7 +15223,7 @@ components:
             accountId: { type: string }
             accountName: { type: string }
             name: { type: string, description: 'The name of the provider, for example Cloudflare.' }
-            types: { type: array, items: { $ref: '#/components/schemas/DnsRecordType' }, description: The record types that the provider takes. The panel refuses a record of a different type, and a move of a zone with such a record to the provider. }
+            types: { type: array, items: { $ref: '#/components/schemas/DnsRecordType' }, description: 'The record types that the provider takes. The panel refuses a record of a different type, and a move of a zone with such a record to the provider.' }
             proxy: { type: boolean, description: 'True when the provider has a proxy for A, AAAA and CNAME records, for example Cloudflare. The records then have `proxied`.' }
             state: { type: string, enum: [ok, pending, failed], description: The state of the last change at the provider. }
             error: { type: [string, 'null'], description: The error of the last try. }
@@ -15365,7 +15365,7 @@ components:
         tsig: { type: boolean, description: 'Default: true for a new secondary.' }
         keyName: { type: [string, 'null'], description: 'Default: the current name, or a new name such as `cf-01jd…`.' }
         algorithm: { type: string, enum: [hmac-sha256, hmac-sha512] }
-        secret: { type: [string, 'null'], description: A TSIG secret in base64, with 16 to 64 bytes. }
+        secret: { type: [string, 'null'], description: 'A TSIG secret in base64, with 16 to 64 bytes.' }
         newSecret: { type: boolean }
         notify: { type: boolean, description: 'Default: true for a new secondary.' }
         catalog: { type: boolean, description: 'Default: false for a new secondary.' }
@@ -15508,11 +15508,11 @@ components:
         pluginId: { type: string }
         provider: { type: string }
         providerName: { type: string }
-        available: { type: boolean, description: False when the plugin is off, or does not offer the provider now. }
-        account: { type: [string, 'null'], description: The name of the account at the provider, as the plugin gives it. }
+        available: { type: boolean, description: 'False when the plugin is off, or does not offer the provider now.' }
+        account: { type: [string, 'null'], description: 'The name of the account at the provider, as the plugin gives it.' }
         dnssec: { type: boolean, description: True when the provider can sign the zones. }
         types: { type: array, items: { type: string }, description: The record types that the provider takes. }
-        proxy: { type: boolean, description: True when the provider has a proxy for A, AAAA and CNAME records. }
+        proxy: { type: boolean, description: 'True when the provider has a proxy for A, AAAA and CNAME records.' }
         credentials: { type: object, additionalProperties: { type: [string, 'null'] }, description: The values of the fields that are not secret. A secret field is null. Empty for a customer and an account of the panel. }
         zones: { type: integer, description: The zones that use the account. A customer counts only its own zones. }
         checkedAt: { type: [string, 'null'], format: date-time }
@@ -15527,7 +15527,7 @@ components:
         name: { type: string }
         dnssec: { type: boolean }
         types: { type: array, items: { type: string } }
-        proxy: { type: boolean, description: True when the provider has a proxy for A, AAAA and CNAME records. }
+        proxy: { type: boolean, description: 'True when the provider has a proxy for A, AAAA and CNAME records.' }
         credentials:
           type: array
           items:
@@ -15563,7 +15563,7 @@ components:
             type: object
             properties:
               line: { type: integer }
-              text: { type: string, description: The text of the line, up to 200 characters. }
+              text: { type: string, description: 'The text of the line, up to 200 characters.' }
               code:
                 type: string
                 enum: [syntax, directive, class, outside, soa, type, panel, invalid, duplicate, website]
@@ -15620,7 +15620,7 @@ components:
           items:
             type: object
             properties:
-              line: { type: integer, description: The number of the record in the template, from 1. }
+              line: { type: integer, description: 'The number of the record in the template, from 1.' }
               name: { type: string }
               type: { $ref: '#/components/schemas/DnsRecordType' }
               value: { type: string }
@@ -15633,7 +15633,7 @@ components:
           items:
             type: object
             properties:
-              line: { type: integer, description: The number of the record in the template, from 1. }
+              line: { type: integer, description: 'The number of the record in the template, from 1.' }
               text: { type: string, description: The record in the form of a zone file. }
               code:
                 type: string
@@ -15667,11 +15667,11 @@ components:
         customerId: { type: string }
         customerName: { type: [string, 'null'] }
         quotaBytes: { type: integer }
-        encrypted: { type: boolean, description: The mailbox had encryption. After a restore, its private key keeps the password from before the removal. }
+        encrypted: { type: boolean, description: 'The mailbox had encryption. After a restore, its private key keeps the password from before the removal.' }
         backupAt: { type: [string, 'null'], format: date-time, description: The time of the newest backup. A restore has its messages. }
         messages: { type: [integer, 'null'], description: The number of messages in the newest backup. }
         deletedAt: { type: string, format: date-time }
-        removeAfter: { type: string, format: date-time, description: After this time, the panel removes the backups, and the mailbox cannot come back. }
+        removeAfter: { type: string, format: date-time, description: 'After this time, the panel removes the backups, and the mailbox cannot come back.' }
         canRestore: { type: boolean, description: False for an owner when the plan does not have the switch self_restore. }
     DeletedWebsite:
       type: object
@@ -15687,7 +15687,7 @@ components:
         databases: { type: array, items: { type: string } }
         backupAt: { type: [string, 'null'], format: date-time, description: The time of the newest backup of the files. }
         deletedAt: { type: string, format: date-time }
-        removeAfter: { type: string, format: date-time, description: After this time, the panel removes the backups, and the website cannot come back. }
+        removeAfter: { type: string, format: date-time, description: 'After this time, the panel removes the backups, and the website cannot come back.' }
         restore:
           description: The restore that is in progress or that failed. Null when no restore started.
           oneOf:
@@ -15732,7 +15732,7 @@ components:
       type: object
       required: [version, outdated, rollout, blocked]
       properties:
-        version: { type: string, description: The agent version of the panel, for example "0.5.0". Each agent gets this version. }
+        version: { type: string, description: 'The agent version of the panel, for example "0.5.0". Each agent gets this version.' }
         outdated:
           type: array
           description: The servers apart from the panel server with an older agent. The first server updates first.
@@ -15765,7 +15765,7 @@ components:
             required: [name, servers, state]
             properties:
               name: { type: string, description: 'For example "Canary" or "10%".' }
-              servers: { type: integer, description: The number of servers that have the new agent, or failed, at the end of the stage. }
+              servers: { type: integer, description: 'The number of servers that have the new agent, or failed, at the end of the stage.' }
               state: { type: string, enum: [done, in_progress, waiting] }
         servers:
           type: array
@@ -15782,7 +15782,7 @@ components:
                 enum: [pending, updating, waiting, done, failed, skipped]
                 description: '`updating`: the job runs. `waiting`: the panel waits for the report of the new agent (10 minutes at most). `skipped`: the server is not in the panel now, or is lost. A skipped server does not pause the update.'
               jobId: { type: [string, 'null'] }
-              error: { type: [string, 'null'], description: Why the update of the server failed, or why the update skipped it. }
+              error: { type: [string, 'null'], description: 'Why the update of the server failed, or why the update skipped it.' }
         updated: { type: integer }
         failed: { type: integer }
         startedAt: { type: string, format: date-time }
@@ -15791,7 +15791,7 @@ components:
       type: object
       required: [currentVersion, release, update, backupUnavailable, blocked]
       properties:
-        currentVersion: { type: string, description: The version of the panel that operates now, for example "0.4.0". }
+        currentVersion: { type: string, description: 'The version of the panel that operates now, for example "0.4.0".' }
         release:
           type: object
           required: [version, checkedAt, error]
@@ -15825,7 +15825,7 @@ components:
             `panel`: the new agent installs the panel of the release.
         jobId: { type: [string, 'null'], description: The job of the current stage. Null in the stage `wait_agent`. }
         skipBackup: { type: boolean, description: True when the update makes no backup. }
-        agentReplaced: { type: boolean, description: True when the update installed the agent of the release. If the panel update fails, the agent then also puts back the previous agent. }
+        agentReplaced: { type: boolean, description: 'True when the update installed the agent of the release. If the panel update fails, the agent then also puts back the previous agent.' }
         error: { type: [string, 'null'], description: Why the update failed. }
         startedAt: { type: string, format: date-time }
         finishedAt: { type: [string, 'null'], format: date-time }
@@ -15886,7 +15886,7 @@ components:
         weekly: { type: integer, minimum: 0, maximum: 520 }
         monthly: { type: integer, minimum: 0, maximum: 240 }
         hourly: { type: integer, minimum: 0, maximum: 168, description: 'The hours in which the panel keeps each scheduled backup of a website with more than one backup each day. An earlier backup follows the daily, weekly and monthly policy. Leave out to keep the value. The default is 24.' }
-        time: { type: string, pattern: '^[0-2][0-9]:[0-5][0-9]$', description: The time of the nightly backups, in UTC. A plan with more than one backup each day also has a backup at each interval after this time. }
+        time: { type: string, pattern: '^[0-2][0-9]:[0-5][0-9]$', description: 'The time of the nightly backups, in UTC. A plan with more than one backup each day also has a backup at each interval after this time.' }
         manual: { type: integer, readOnly: true, description: The number of manual backups that the panel keeps for each website and each mailbox. The operator sets it with CF_MANUAL_BACKUPS. }
         target:
           type: string
@@ -15963,7 +15963,7 @@ components:
             `up`: the two servers reach each other through the tunnel. `down`: one server reports
             that the other does not answer. `waiting`: a server did not report the tunnel in the
             last three minutes.
-        roundTripMs: { type: [number, 'null'], description: The larger of the two measured round-trip times, in milliseconds. }
+        roundTripMs: { type: [number, 'null'], description: 'The larger of the two measured round-trip times, in milliseconds.' }
         pinned: { type: boolean, description: True for a tunnel that an administrator made. False for a tunnel that the panel made because a website on one server uses a database server on the other. }
         inUse: { type: boolean, description: True when a website on one server uses a database server on the other. The panel keeps such a tunnel. }
         sides:
@@ -16091,7 +16091,7 @@ components:
               name: { type: string, description: 'For example cf-agent, ssh, cf-sftp, firewall or disk-quotas.' }
               state: { type: string, enum: [running, stopped, failed] }
               optional: { type: boolean, description: The server can operate without this part. An optional part that does not run does not make the server degraded. }
-              detail: { type: [string, 'null'], description: The reason when the service does not run, and the command that repairs it when there is one. }
+              detail: { type: [string, 'null'], description: 'The reason when the service does not run, and the command that repairs it when there is one.' }
         sftpPort:
           type: integer
           description: >-
@@ -16170,10 +16170,10 @@ components:
         pluginId: { type: string }
         provider: { type: string }
         providerName: { type: string }
-        available: { type: boolean, description: False when the plugin is off, or does not offer the provider now. }
-        account: { type: [string, 'null'], description: The name of the account at the provider, as the plugin gives it. }
+        available: { type: boolean, description: 'False when the plugin is off, or does not offer the provider now.' }
+        account: { type: [string, 'null'], description: 'The name of the account at the provider, as the plugin gives it.' }
         credentials: { type: object, additionalProperties: { type: [string, 'null'] }, description: The values of the fields that are not secret. A secret field is null. }
-        servers: { type: integer, description: The servers that the panel made with the account, in each state. }
+        servers: { type: integer, description: 'The servers that the panel made with the account, in each state.' }
         checkedAt: { type: [string, 'null'], format: date-time, description: The time when the plugin checked the credentials. }
         createdAt: { type: [string, 'null'], format: date-time }
     ServerCatalogue:
@@ -16240,7 +16240,7 @@ components:
         accountName: { type: string }
         provider: { type: string }
         providerName: { type: string }
-        available: { type: boolean, description: True when the plugin of the account is on and offers the provider, so that the panel can delete the server there. }
+        available: { type: boolean, description: 'True when the plugin of the account is on and offers the provider, so that the panel can delete the server there.' }
         location: { type: string }
         locationName: { type: string }
         serverType: { type: string }
@@ -16273,9 +16273,9 @@ components:
         providerState: { type: [string, 'null'], enum: [starting, running, 'off', removing, unknown, null] }
         addresses: { type: array, items: { type: string }, description: The public IPv4 and IPv6 addresses. }
         consoleUrl: { type: [string, 'null'], description: A link to the server in the console of the provider. }
-        error: { type: [string, 'null'], description: A warning while the server waits, or the reason of a failure. }
+        error: { type: [string, 'null'], description: 'A warning while the server waits, or the reason of a failure.' }
         serverId: { type: [string, 'null'], description: The server of the panel after the join. }
-        expiresAt: { type: string, format: date-time, description: The end of the time to join, and of the join token. }
+        expiresAt: { type: string, format: date-time, description: 'The end of the time to join, and of the join token.' }
         checkedAt: { type: [string, 'null'], format: date-time, description: The time of the last answer from the provider. }
         joinedAt: { type: [string, 'null'], format: date-time }
         createdAt: { type: string, format: date-time }
@@ -16372,7 +16372,7 @@ components:
         - type: object
           properties:
             trigger: { type: string, enum: [manual, scheduled] }
-            digest: { type: string, description: The digest of the image, or the ID of a built image. }
+            digest: { type: string, description: 'The digest of the image, or the ID of a built image.' }
             distro: { type: [string, 'null'], example: debian 12.8, description: The operating system of the image. }
             scanner: { type: [string, 'null'], example: grype 0.104.1 }
             databaseBuiltAt: { type: [string, 'null'], format: date-time, description: The build time of the vulnerability database of the scan. }
@@ -16429,7 +16429,7 @@ components:
         containerPort: { type: integer }
         command: { type: array, items: { type: string } }
         websites: { type: [integer, 'null'] }
-        imageScan: { oneOf: [{ $ref: '#/components/schemas/ImageScanSummary' }, { type: 'null' }], description: The last vulnerability scan of the current version of a custom image. Null for an official image, and for a version with no scan. }
+        imageScan: { oneOf: [{ $ref: '#/components/schemas/ImageScanSummary' }, { type: 'null' }], description: 'The last vulnerability scan of the current version of a custom image. Null for an official image, and for a version with no scan.' }
     ContainerImage:
       type: object
       description: A container image of a customer (docs/container-images.md). The API never gives the password of the registry.
@@ -16498,7 +16498,7 @@ components:
         supportEmail: { type: [string, 'null'], format: email }
         theme: { type: [string, 'null'], enum: [system, light, dark, null], description: The default theme of the reseller and its customers. Null gives system. }
         locale: { oneOf: [{ $ref: '#/components/schemas/Locale' }, { type: 'null' }], description: The default language of the reseller and its customers. Null gives the language of the browser. }
-        nameServers: { type: [array, 'null'], items: { type: string }, description: One host name for each name server of the panel, in the order of brandStatus.panelNameServers. The zones of the reseller and of its customers get these names. }
+        nameServers: { type: [array, 'null'], items: { type: string }, description: 'One host name for each name server of the panel, in the order of brandStatus.panelNameServers. The zones of the reseller and of its customers get these names.' }
         mailHost: { type: [string, 'null'], description: The mail host name that the customers of the reseller see. }
     BrandInput:
       type: object
@@ -16787,8 +16787,8 @@ components:
         id: { type: string }
         mailDomainId: { type: string }
         mailboxId: { type: [string, 'null'], description: Null for a rule of all addresses of the domain. }
-        address: { type: string, example: '@acme.example.com', description: The address of the mailbox, or an @ sign and the domain for a rule of the domain. }
-        sender: { type: string, example: '@spam.example', description: A mail address, or an @ sign and a domain for all addresses of that domain. }
+        address: { type: string, example: '@acme.example.com', description: 'The address of the mailbox, or an @ sign and the domain for a rule of the domain.' }
+        sender: { type: string, example: '@spam.example', description: 'A mail address, or an @ sign and a domain for all addresses of that domain.' }
         action: { type: string, enum: [block, allow], description: '`block`: the mail server refuses the mail of the sender. `allow`: the spam filter does not check the mail of the sender.' }
         createdAt: { type: string, format: date-time }
     MailStatus:
@@ -16814,7 +16814,7 @@ components:
         customerId: { type: string }
         status: { $ref: '#/components/schemas/MailStatus' }
         quotaBytes: { type: integer, description: The size of the mailbox. }
-        usedBytes: { type: integer, description: The size of the messages, from the last report of the agent. }
+        usedBytes: { type: integer, description: 'The size of the messages, from the last report of the agent.' }
         encryption:
           type: [object, 'null']
           description: >-
@@ -16875,7 +16875,7 @@ components:
       type: object
       properties:
         engine: { $ref: '#/components/schemas/Engine' }
-        name: { type: string, description: The name for people, for example "MySQL". }
+        name: { type: string, description: 'The name for people, for example "MySQL".' }
         port: { type: integer, description: The port of the engine in its container. A website connects to a database server on this port at its network name. }
         pack:
           type: [object, 'null']
@@ -16920,7 +16920,7 @@ components:
             "moving": the database server moves to a different server, and does not operate.
             "removing": the agent removes the database server.
         host: { type: string, description: 'The host name that a website container connects to: `mariadb.internal`, `postgres.internal` or `valkey.internal`. For a pack engine, the network name of the database server.' }
-        port: { type: integer, description: The port that a website container connects to. For a pack engine, the port of the engine. }
+        port: { type: integer, description: 'The port that a website container connects to. For a pack engine, the port of the engine.' }
         networkHost:
           type: [string, 'null']
           description: >-
@@ -17041,7 +17041,7 @@ components:
               type: object
               description: The public addresses of each name server of the panel. Each host name that the reseller gives to a name server needs the same A and AAAA records.
               additionalProperties: { type: array, items: { type: string } }
-        allowedPlanIds: { type: [array, 'null'], items: { type: string }, description: For a reseller, its own plan and the plans that its provider (an administrator or the reseller above it) lets it give. For a sub-reseller, only the plans that the resellers above can still give count. The reseller can also give the plans that it made (the Plan field resellerId), which are not in this list. }
+        allowedPlanIds: { type: [array, 'null'], items: { type: string }, description: 'For a reseller, its own plan and the plans that its provider (an administrator or the reseller above it) lets it give. For a sub-reseller, only the plans that the resellers above can still give count. The reseller can also give the plans that it made (the Plan field resellerId), which are not in this list.' }
         suspended: { type: boolean }
         suspendedBy: { type: [string, 'null'], enum: [administrator, reseller, null] }
         websites: { type: [integer, 'null'] }
@@ -17175,7 +17175,7 @@ components:
           description: The stack of the project (docs/stacks.md), or null when no stack made the project. GET /v1/projects/{id}/stack gives the stored file and the status of each member.
           properties:
             appliedAt: { type: string, format: date-time, description: The time of the last apply. }
-            members: { type: integer, description: The number of members that the stack made, with the network. }
+            members: { type: integer, description: 'The number of members that the stack made, with the network.' }
         createdAt: { type: [string, 'null'], format: date-time }
         updatedAt: { type: [string, 'null'], format: date-time }
     ProjectEnvironment:
@@ -17202,7 +17202,7 @@ components:
               name: { type: string }
               kind: { $ref: '#/components/schemas/WebsiteKind' }
               status: { $ref: '#/components/schemas/WebsiteStatus' }
-              stackMember: { type: [string, 'null'], description: The name of the website in the stack file of the project, or null when the stack did not make it. }
+              stackMember: { type: [string, 'null'], description: 'The name of the website in the stack file of the project, or null when the stack did not make it.' }
         databaseServers:
           type: array
           description: The database servers of the environment, by name.
@@ -17213,7 +17213,7 @@ components:
               name: { type: string }
               engine: { $ref: '#/components/schemas/Engine' }
               status: { type: string }
-              stackMember: { type: [string, 'null'], description: The name of the database server in the stack file of the project, or null when the stack did not make it. }
+              stackMember: { type: [string, 'null'], description: 'The name of the database server in the stack file of the project, or null when the stack did not make it.' }
     ProjectEnvironmentName:
       type: string
       pattern: '^[a-z]([a-z0-9-]{0,38}[a-z0-9])?$'
@@ -17305,7 +17305,7 @@ components:
       required: [type, name, action, reason, changes, environment, restart, resource]
       properties:
         type: { type: string, enum: [website, databaseServer, network] }
-        name: { type: string, description: The name of the member in the file, or the name of the network. }
+        name: { type: string, description: 'The name of the member in the file, or the name of the network.' }
         action:
           type: string
           enum: [add, change, unchanged, retry, remove, keep]
@@ -17402,9 +17402,9 @@ components:
       required: [type, name, id, resourceName, status, job]
       properties:
         type: { type: string, enum: [website, databaseServer, network] }
-        name: { type: string, description: The name of the member in the file, or the name of the network. }
-        id: { type: [string, 'null'], description: The ID of the website, the database server or the network. }
-        resourceName: { type: [string, 'null'], description: The name of the website, the database server or the network in the panel. }
+        name: { type: string, description: 'The name of the member in the file, or the name of the network.' }
+        id: { type: [string, 'null'], description: 'The ID of the website, the database server or the network.' }
+        resourceName: { type: [string, 'null'], description: 'The name of the website, the database server or the network in the panel.' }
         status: { type: [string, 'null'], description: The status of the website or of the database server. Null for a network. }
         job:
           type: [object, 'null']
@@ -17423,7 +17423,7 @@ components:
       required: [id, customerId, kind, name, address, privateAddress, settings, credentials, variables, checkedAt, checkError]
       properties:
         id: { type: string }
-        customerId: { type: string, description: Only the websites, the projects and the environments of this customer can use the account. }
+        customerId: { type: string, description: 'Only the websites, the projects and the environments of this customer can use the account.' }
         kind: { $ref: '#/components/schemas/SecretManagerKindId' }
         name: { type: string, maxLength: 60 }
         address: { type: string, example: 'https://vault.example.com:8200' }
@@ -17484,7 +17484,7 @@ components:
         accountName: { type: string }
         kind: { $ref: '#/components/schemas/SecretManagerKindId' }
         path: { type: string, description: 'The KV path under the mount in Vault, the folder in Infisical, or PROJECT/CONFIG in Doppler.' }
-        key: { type: string, description: The key in the secret in Vault, or the name of the secret in Infisical and Doppler. }
+        key: { type: string, description: 'The key in the secret in Vault, or the name of the secret in Infisical and Doppler.' }
     SecretReferenceChanges:
       type: object
       required: [references]
@@ -17518,11 +17518,11 @@ components:
     SecretReferences:
       type: object
       properties:
-        data: { type: array, items: { $ref: '#/components/schemas/SecretReference' }, description: The references, by name. }
+        data: { type: array, items: { $ref: '#/components/schemas/SecretReference' }, description: 'The references, by name.' }
     SecretReferencesJob:
       type: object
       properties:
-        data: { type: array, items: { $ref: '#/components/schemas/SecretReference' }, description: The references of the website, by name. }
+        data: { type: array, items: { $ref: '#/components/schemas/SecretReference' }, description: 'The references of the website, by name.' }
         job: { oneOf: [{ $ref: '#/components/schemas/Job' }, { type: 'null' }] }
     Plan:
       allOf:
@@ -17530,7 +17530,7 @@ components:
         - type: object
           properties:
             id: { type: string }
-            resellerId: { type: [string, 'null'], description: The reseller that made the plan. Only the customers below that reseller can have it. Null for a plan of the provider, and for a plan of a reseller that the user must not know (a reseller above its own provider). }
+            resellerId: { type: [string, 'null'], description: 'The reseller that made the plan. Only the customers below that reseller can have it. Null for a plan of the provider, and for a plan of a reseller that the user must not know (a reseller above its own provider).' }
             resellerName: { type: [string, 'null'], description: The name of that reseller. }
     NotificationEvent:
       type: string
@@ -17586,7 +17586,7 @@ components:
         lastError: { type: [string, 'null'], description: 'The error of the last message that failed. It has no address, no token and no IP address. After 5 failed messages in a row, the panel stops the messages to the channel and the error says so. A test message that succeeds, or a new address or token, starts them again.' }
         lastSentAt: { type: [string, 'null'], format: date-time }
         createdAt: { type: string, format: date-time }
-        canEdit: { type: boolean, description: True when the user can change, test and remove the channel. }
+        canEdit: { type: boolean, description: 'True when the user can change, test and remove the channel.' }
     NotificationChannelInput:
       type: object
       properties:
@@ -17654,7 +17654,7 @@ components:
         caCertificate: { type: [string, 'null'], description: The root certificate of the panel CA in PEM format. Add it to the trust store of your browser or system. }
         caSha256: { type: [string, 'null'], description: The SHA-256 fingerprint of caCertificate. }
         reportedAt: { type: [string, 'null'], format: date-time }
-        letsEncryptAvailable: { type: boolean, description: False when the panel domain is not public, for example panel.localhost. }
+        letsEncryptAvailable: { type: boolean, description: 'False when the panel domain is not public, for example panel.localhost.' }
         serversWithoutCa: { type: array, items: { type: string }, description: The names of the other servers that do not trust the panel CA yet. }
         job: { oneOf: [{ $ref: '#/components/schemas/Job' }, { type: 'null' }], description: The current or the last change of the method. }
 

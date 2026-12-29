@@ -111,8 +111,9 @@ function BrandForm({ saved, fallback, onSave, description }: {
               {(p) => (
                 <div className="logo-input">
                   {logo ? <img src={logo} alt="The current logo" /> : <span className="muted">No logo. The menu shows the first letter of the name.</span>}
-                  <input {...p} type="file" accept={LOGO_TYPES.join(",")} onChange={(e) => readLogo(e.target.files?.[0])} />
-                  {logo && <button type="button" className="btn" onClick={() => setLogo(null)}>Remove logo</button>}
+                  <input {...p} type="file" accept={LOGO_TYPES.join(",")} onChange={(e) => { readLogo(e.target.files?.[0]); e.target.value = ""; }} />
+                  {logo && <button type="button" className="btn" onClick={() => { setLogo(null); setLogoError(null); }}>Remove logo</button>}
+                  {!logo && logoError && <button type="button" className="btn" onClick={() => setLogoError(null)}>Clear</button>}
                 </div>
               )}
             </Field>

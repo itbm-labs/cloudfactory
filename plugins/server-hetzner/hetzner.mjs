@@ -78,7 +78,10 @@ export class Hetzner {
         body: body === undefined ? undefined : JSON.stringify(body),
         signal: AbortSignal.timeout(this.timeout),
       });
-      if (missing && r.status === 404) return null;
+      if (missing && r.status === 404) {
+        await r.body?.cancel().catch(() => {});
+        return null;
+      }
       text = await r.text();
     } catch (error) {
       throw new ProviderError(`Hetzner did not answer: ${error.message}`);
@@ -184,15 +187,15 @@ export function toServer(s, projectId = "") {
     id,
     state: STATES[s.status] ?? "unknown",
     addresses,
-    consoleUrl: /^[0-9]{1,12}$/.test(project) ? `https://console.hetzner.com/projects/${project}/servers/${id}/overview` : "https://console.hetzner.com/projects",
+    consoleUrl: /^[0-9]{1,12}$/.test(project) && NUMERIC_ID.test(id) ? `https://console.hetzner.com/projects/${project}/servers/${id}/overview` : "https://console.hetzner.com/projects",
   };
 }
 
 /** The servers that have the reference of the panel in their label. */
 async function byReference(api, reference) {
   const selector = encodeURIComponent(`${REFERENCE}==${reference}`);
-  const data = await api.call("GET", `/servers?label_selector=${selector}`);
-  return (Array.isArray(data.servers) ? data.servers : []).filter((s) => s?.labels?.[REFERENCE] === reference);
+  const list = await api.all(`/servers?label_selector=${selector}`, "servers");
+  return list.filter((s) => s?.labels?.[REFERENCE] === reference);
 }
 
 /** The server with the ID, or null when Hetzner does not have it. */
@@ -239,13 +242,23 @@ function checkCreate(server) {
     if (typeof server[key] !== "string" || !server[key]) throw new ProviderError(`The request has no ${key}.`, 422);
   }
   if (typeof server.userData !== "string") throw new ProviderError("The request has no user data.", 422);
-  if (server.userData.length > MAX_USER_DATA) throw new ProviderError(`The user data has more than ${MAX_USER_DATA} characters. Hetzner accepts no more.`, 422);
+  if (Buffer.byteLength(server.userData, "utf8") > MAX_USER_DATA) throw new ProviderError(`The user data has more than ${MAX_USER_DATA} bytes. Hetzner accepts no more.`, 422);
   const keys = server.sshKeys ?? [];
   if (!Array.isArray(keys)) throw new ProviderError("The SSH keys are not a list.", 422);
   for (const key of keys) {
     if (!NUMERIC_ID.test(String(key))) throw new ProviderError(`Hetzner has no SSH key "${String(key).slice(0, 100)}".`, 422);
   }
   return keys.map(Number);
+}
+
+/** Trims oversized catalogue lists so the JSON response stays within the panel's 256 KiB limit. */
+function fitCatalogue(out, maxBytes = 240 * 1024) {
+  for (const field of ["sshKeys", "images", "serverTypes", "locations"]) {
+    while (out[field].length > 0 && Buffer.byteLength(JSON.stringify(out), "utf8") > maxBytes) {
+      out[field] = out[field].slice(0, Math.floor(out[field].length * 0.75));
+    }
+  }
+  return out;
 }
 
 /** Runs one operation with the client of the account. Errors of Hetzner leave it as they are: "handle" explains them. */
@@ -265,13 +278,13 @@ async function run(api, operation, server, projectId) {
       api.all("/images?type=system&status=available", "images"),
       api.all("/ssh_keys", "ssh_keys"),
     ]);
-    return {
+    return fitCatalogue({
       currency: typeof pricing.pricing?.currency === "string" ? pricing.pricing.currency : null,
       locations: locations.filter((l) => typeof l?.name === "string").map((l) => ({ id: l.name, name: l.city || l.description || l.name, country: l.country ?? null })),
       serverTypes: types.map(toServerType).filter(Boolean),
       images: toImages(images),
       sshKeys: keys.filter((k) => k?.id !== undefined).map((k) => ({ id: String(k.id), name: String(k.name ?? k.id), fingerprint: k.fingerprint ?? null })),
-    };
+    });
   }
 
   if (!["create", "status", "remove"].includes(operation)) throw new ProviderError(`The operation "${String(operation).slice(0, 40)}" is not known.`, 400);

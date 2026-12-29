@@ -155,9 +155,9 @@ func (c *Client) StreamEnv(ctx context.Context, env []string, stdin io.Reader, s
 					return
 				}
 				if err != nil {
-					// The helper sees the end of the connection, and stops the command.
-					conn.Close()
+					// Record the read error before closing the connection so finish() sees it.
 					sent <- err
+					conn.Close()
 					return
 				}
 			}

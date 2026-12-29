@@ -138,6 +138,9 @@ const (
 const maxMessage = 256 << 20
 
 func writeMessage(w io.Writer, kind byte, content []byte) error {
+	if len(content) > maxMessage {
+		return fmt.Errorf("gate: message exceeds %d bytes", maxMessage)
+	}
 	head := make([]byte, 5, 5+len(content))
 	head[0] = kind
 	binary.BigEndian.PutUint32(head[1:], uint32(len(content)))

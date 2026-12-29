@@ -155,13 +155,18 @@ export class Route53 {
     } catch (error) {
       throw new ProviderError(`Route 53 did not answer: ${error.message}`);
     }
-    if (missing && r.status === 404) return null;
+    if (missing && r.status === 404) {
+      await r.body?.cancel().catch(() => {});
+      return null;
+    }
     const raw = await r.text();
     let xml = null;
+    let parsed = true;
     try {
       xml = raw ? parseXml(raw) : null;
     } catch {
       // An answer that is not XML: the status gives the error.
+      parsed = false;
     }
     if (!r.ok) {
       const code = text(find(xml, "Error"), "Code") || (xml?.name === "InvalidChangeBatch" ? "InvalidChangeBatch" : "");
@@ -172,8 +177,11 @@ export class Route53 {
       if (code === "AccessDenied" || code === "AccessDeniedException") {
         throw new ProviderError(`Route 53 refused the request: the IAM user does not have the permission. ${message.slice(0, 200)}`, 422, "AccessDenied");
       }
-      const retry = r.status >= 500 || ["Throttling", "ThrottlingException", "PriorRequestNotComplete"].includes(code);
+      const retry = r.status >= 500 || r.status === 429 || ["Throttling", "ThrottlingException", "PriorRequestNotComplete"].includes(code);
       throw new ProviderError(`Route 53 refused the request: ${message.slice(0, 240)}${code ? ` (${code})` : ""}`, retry ? 502 : 422, code);
+    }
+    if (raw.trim() && (!parsed || xml === null)) {
+      throw new ProviderError(`Route 53 did not answer correctly (HTTP status ${r.status}).`, 502);
     }
     return xml;
   }
@@ -182,7 +190,7 @@ export class Route53 {
 // --- Records -----------------------------------------------------------------------------------
 
 /** Route 53 writes some characters of a name as \ddd (octal), for example \052 for "*". */
-export const decodeName = (s) => String(s).replace(/\\(\d{3})/g, (_, o) => String.fromCharCode(parseInt(o, 8))).toLowerCase();
+export const decodeName = (s) => String(s).replace(/\\([0-7]{3})/g, (_, o) => String.fromCharCode(parseInt(o, 8))).toLowerCase();
 
 /** The text of a TXT record in quotation marks, in parts of 255 characters. */
 export function quoteTxt(t) {
@@ -200,7 +208,7 @@ export function unquoteTxt(content) {
   for (let i = 0; i < s.length; i++) {
     if (s[i] !== '"') continue;
     for (i++; i < s.length && s[i] !== '"'; i++) {
-      if (s[i] === "\\" && /^\d{3}$/.test(s.slice(i + 1, i + 4))) {
+      if (s[i] === "\\" && /^[0-7]{3}$/.test(s.slice(i + 1, i + 4))) {
         bytes.push(parseInt(s.slice(i + 1, i + 4), 8) & 255);
         i += 3;
         continue;
@@ -406,7 +414,13 @@ export function plan(zone, desired, existing) {
     const keys = new Set(s.values.map((v) => valueKey(toPanel(s.name, s.type, s.ttl, v))));
     const same = keys.size === target.keys.size && [...keys].every((k) => target.keys.has(k));
     if (!same || s.ttl !== target.ttl) {
-      upserts.push(change("UPSERT", setXml(target), target.records));
+      const upsert = change("UPSERT", setXml(target), target.records);
+      if (upsert.count * 2 > MAX_RECORDS || upsert.chars * 2 > MAX_CHARS) {
+        deletes.push(change("DELETE", toXml(s.node), s.values));
+        creates.push(change("CREATE", setXml(target), target.records));
+      } else {
+        upserts.push(upsert);
+      }
       counts.changed++;
     }
   }
@@ -447,23 +461,39 @@ async function send(api, zoneId, changes, comment) {
   }
 }
 
+/** The maximum number of pages read from Route 53 for one list. */
+const MAX_PAGES = 100;
+
 /** All the record sets of the hosted zone, from all pages. */
 async function listSets(api, zone, zoneId) {
   const out = [];
   let next = [];
-  for (;;) {
+  for (let page = 1; page <= MAX_PAGES; page++) {
     const xml = await api.call("GET", `/hostedzone/${zoneId}/rrset`, { query: [["maxitems", "300"], ...next] });
     out.push(...kids(kid(xml, "ResourceRecordSets"), "ResourceRecordSet").map((n) => readSet(zone, n)));
     if (text(xml, "IsTruncated") !== "true") return out;
     next = [["name", text(xml, "NextRecordName")], ["type", text(xml, "NextRecordType")]];
     if (text(xml, "NextRecordIdentifier")) next.push(["identifier", text(xml, "NextRecordIdentifier")]);
   }
+  throw new ProviderError("Route 53 returned too many pages of DNS records.", 502);
 }
 
 /** The public hosted zone of the name, or null. */
 async function findZone(api, name) {
-  const xml = await api.call("GET", "/hostedzonesbyname", { query: [["dnsname", `${name}.`], ["maxitems", "10"]] });
-  const zones = kids(kid(xml, "HostedZones"), "HostedZone").filter((z) => decodeName(text(z, "Name")) === `${name}.` && text(z, "Config", "PrivateZone") !== "true");
+  const target = `${name}.`;
+  const zones = [];
+  let query = [["dnsname", target], ["maxitems", "100"]];
+  for (let page = 1; page <= MAX_PAGES; page++) {
+    const xml = await api.call("GET", "/hostedzonesbyname", { query });
+    for (const z of kids(kid(xml, "HostedZones"), "HostedZone")) {
+      if (decodeName(text(z, "Name")) === target && text(z, "Config", "PrivateZone") !== "true") zones.push(z);
+    }
+    const nextName = text(xml, "NextDNSName");
+    const nextId = text(xml, "NextHostedZoneId");
+    if (text(xml, "IsTruncated") !== "true" || !nextName || decodeName(nextName) !== target) break;
+    query = [["dnsname", nextName], ["maxitems", "100"]];
+    if (nextId) query.push(["hostedzoneid", nextId]);
+  }
   if (zones.length > 1) throw new ProviderError(`Route 53 has ${zones.length} public hosted zones for ${name}. Remove the hosted zones that you do not use.`, 422);
   return zones.length ? text(zones[0], "Id").replace(/^\/hostedzone\//, "") : null;
 }
@@ -517,7 +547,7 @@ async function signZone(api, zoneId, kmsKeyArn, reference) {
     if (own && own.status === "INACTIVE") await api.call("POST", `/keysigningkey/${zoneId}/${KSK}/activate`);
     else if (!own) {
       await api.call("POST", "/keysigningkey", {
-        body: `<CreateKeySigningKeyRequest xmlns="${NS}"><CallerReference>${escapeXml(reference)}</CallerReference><HostedZoneId>${zoneId}</HostedZoneId><KeyManagementServiceArn>${escapeXml(kmsKeyArn)}</KeyManagementServiceArn><Name>${KSK}</Name><Status>ACTIVE</Status></CreateKeySigningKeyRequest>`,
+        body: `<CreateKeySigningKeyRequest xmlns="${NS}"><CallerReference>${escapeXml(reference)}</CallerReference><HostedZoneId>${escapeXml(zoneId)}</HostedZoneId><KeyManagementServiceArn>${escapeXml(kmsKeyArn)}</KeyManagementServiceArn><Name>${KSK}</Name><Status>ACTIVE</Status></CreateKeySigningKeyRequest>`,
       });
     }
   }
@@ -542,7 +572,7 @@ async function unsignZone(api, zoneId, strict) {
     if (!strict && error.code === "AccessDenied") return { state: "off", ds: [] };
     throw error;
   }
-  if (d.serve === "SIGNING") await api.call("POST", `/hostedzone/${zoneId}/disable-dnssec`);
+  if (d.serve && d.serve !== "NOT_SIGNING") await api.call("POST", `/hostedzone/${zoneId}/disable-dnssec`);
   for (const k of d.keys.filter((key) => strict || key.name === KSK)) {
     try {
       if (k.status === "ACTIVE") await api.call("POST", `/keysigningkey/${zoneId}/${encodeURIComponent(k.name)}/deactivate`);

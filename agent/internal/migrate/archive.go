@@ -104,15 +104,44 @@ func (e *nestedFormatError) Error() string { return e.name + ": " + ErrFormat.Er
 func (e *nestedFormatError) Unwrap() error { return ErrFormat }
 
 // maxDepth is the largest number of archives in archives.
-const maxDepth = 3
+const (
+	maxDepth          = 3
+	maxArchiveEntries = 500_000
+	maxArchiveBytes   = 256 << 30
+)
+
+type walkLimits struct {
+	entries int
+	bytes   int64
+}
+
+type countingReader struct {
+	r      io.Reader
+	limits *walkLimits
+}
+
+func (c *countingReader) Read(p []byte) (int, error) {
+	n, err := c.r.Read(p)
+	if n > 0 {
+		c.limits.bytes += int64(n)
+		if c.limits.bytes > maxArchiveBytes {
+			return n, errors.New("the archive expands past the maximum permitted size")
+		}
+	}
+	return n, err
+}
 
 func walkStream(ctx context.Context, r io.Reader, prefix string, expand func(string) bool, lenient bool, fn func(Entry, io.Reader) error, depth int) error {
+	return walkStreamLimited(ctx, r, prefix, expand, lenient, fn, depth, &walkLimits{})
+}
+
+func walkStreamLimited(ctx context.Context, r io.Reader, prefix string, expand func(string) bool, lenient bool, fn func(Entry, io.Reader) error, depth int, limits *walkLimits) error {
 	plain, done, err := Decompress(r)
 	if err != nil {
 		return err
 	}
 	defer done()
-	tr := tar.NewReader(plain)
+	tr := tar.NewReader(&countingReader{r: plain, limits: limits})
 	first := true
 	for {
 		if err := ctx.Err(); err != nil {
@@ -129,6 +158,10 @@ func walkStream(ctx context.Context, r io.Reader, prefix string, expand func(str
 			return fmt.Errorf("read the archive: %w", err)
 		}
 		first = false
+		limits.entries++
+		if limits.entries > maxArchiveEntries {
+			return fmt.Errorf("the archive has more than %d entries", maxArchiveEntries)
+		}
 		name, ok := CleanName(h.Name)
 		if !ok {
 			continue
@@ -156,7 +189,7 @@ func walkStream(ctx context.Context, r io.Reader, prefix string, expand func(str
 			e.Type, e.Size = TypeOther, 0
 		}
 		if e.Type == TypeFile && depth < maxDepth && expand != nil && IsTarName(name) && expand(name) {
-			err := walkStream(ctx, tr, name, expand, lenient, fn, depth+1)
+			err := walkStreamLimited(ctx, tr, name, expand, lenient, fn, depth+1, limits)
 			var nested *nestedFormatError
 			if errors.Is(err, ErrFormat) && !errors.As(err, &nested) {
 				// The member itself is not a tar archive.

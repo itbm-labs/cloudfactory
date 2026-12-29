@@ -73,7 +73,7 @@ export function PreviewsCard({ website, source }: { website: Website; source: Gi
         : <button type="button" className="btn btn-primary" onClick={() => edit(true)}>Turn on previews</button>)}
     >
       <div className="card-body">
-        <FormError error={remove.error ?? (save.error && !Object.keys(save.error.fields).some((k) => ["domain", "limit"].includes(k)) ? save.error : null)} />
+        <FormError error={remove.error ?? save.error} shown={["domain", "limit"]} />
         {editing ? (
           <form noValidate onSubmit={(e) => { e.preventDefault(); void save.run(editing); }}>
             <p className="muted" style={{ marginBottom: 14 }}>

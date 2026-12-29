@@ -52,12 +52,13 @@ type Host struct {
 const Dir = "/"
 
 // command makes a command that starts in Dir, with the extra environment of the host.
-func (h Host) command(ctx context.Context, env []string, name string, args ...string) *exec.Cmd {
+// The returned done function cancels any pending SIGKILL timer once the command is reaped.
+func (h Host) command(ctx context.Context, env []string, name string, args ...string) (*exec.Cmd, func()) {
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Dir = Dir
 	cmd.Env = append(append(serviceEnviron(cmd.Environ()), h.Env...), env...)
-	stopWithGroup(cmd)
-	return cmd
+	done := stopWithGroup(cmd)
+	return cmd, done
 }
 
 // stopDelay is the time between the two signals of a command that the agent stops, and
@@ -72,25 +73,45 @@ const stopDelay = 5 * time.Second
 // The command gets a process group of its own. When the context ends, the group gets SIGTERM
 // and, after stopDelay, SIGKILL. After one more stopDelay, the agent closes the output of the
 // command and does not wait for a program that left the group.
-func stopWithGroup(cmd *exec.Cmd) {
+// The returned function cancels any scheduled SIGKILL timer once the process has been reaped,
+// preventing a delayed SIGKILL from hitting a reused PGID.
+func stopWithGroup(cmd *exec.Cmd) func() {
 	if cmd.SysProcAttr == nil {
 		cmd.SysProcAttr = &syscall.SysProcAttr{}
 	}
 	cmd.SysProcAttr.Setpgid = true
+	var mu sync.Mutex
+	var reaped bool
+	var killTimer *time.Timer
 	cmd.Cancel = func() error {
 		pid := cmd.Process.Pid
 		err := syscall.Kill(-pid, syscall.SIGTERM)
 		if errors.Is(err, syscall.ESRCH) {
 			return os.ErrProcessDone
 		}
-		time.AfterFunc(stopDelay, func() {
-			// The group has the ID of the first program. The ID stays reserved while a
-			// program of the group runs, so this signal cannot go to a new command.
-			_ = syscall.Kill(-pid, syscall.SIGKILL)
-		})
+		mu.Lock()
+		if !reaped {
+			killTimer = time.AfterFunc(stopDelay, func() {
+				mu.Lock()
+				done := reaped
+				mu.Unlock()
+				if !done {
+					_ = syscall.Kill(-pid, syscall.SIGKILL)
+				}
+			})
+		}
+		mu.Unlock()
 		return err
 	}
 	cmd.WaitDelay = 2 * stopDelay
+	return func() {
+		mu.Lock()
+		reaped = true
+		if killTimer != nil {
+			killTimer.Stop()
+		}
+		mu.Unlock()
+	}
 }
 
 // serviceEnviron removes the variables of a login session from environ. An administrator who
@@ -119,7 +140,8 @@ func (h Host) RunInput(ctx context.Context, stdin, name string, args ...string) 
 }
 
 func (h Host) RunEnv(ctx context.Context, env []string, stdin, name string, args ...string) (string, error) {
-	cmd := h.command(ctx, env, name, args...)
+	cmd, done := h.command(ctx, env, name, args...)
+	defer done()
 	if stdin != "" {
 		cmd.Stdin = strings.NewReader(stdin)
 	}
@@ -204,7 +226,8 @@ func (h Host) Stream(ctx context.Context, stdin io.Reader, stdout io.Writer, nam
 }
 
 func (h Host) StreamEnv(ctx context.Context, env []string, stdin io.Reader, stdout io.Writer, name string, args ...string) error {
-	cmd := h.command(ctx, env, name, args...)
+	cmd, done := h.command(ctx, env, name, args...)
+	defer done()
 	if stdin != nil {
 		cmd.Stdin = &stopOnError{r: stdin, cmd: cmd}
 	}
@@ -240,24 +263,34 @@ func (h Host) Pipe(ctx context.Context, from, to []string) error {
 	if len(from) == 0 || len(to) == 0 {
 		return fmt.Errorf("execx: pipe needs two commands")
 	}
-	src := h.command(ctx, nil, from[0], from[1:]...)
-	dst := h.command(ctx, nil, to[0], to[1:]...)
-	out, err := src.StdoutPipe()
+	src, srcDone := h.command(ctx, nil, from[0], from[1:]...)
+	defer srcDone()
+	dst, dstDone := h.command(ctx, nil, to[0], to[1:]...)
+	defer dstDone()
+	// Use an explicit OS pipe and close parent descriptors right after starting
+	// each child so src receives SIGPIPE immediately if dst exits early.
+	pr, pw, err := os.Pipe()
 	if err != nil {
 		return err
 	}
 	srcErr, dstErr := newOutput(0), newOutput(0)
+	src.Stdout = pw
 	src.Stderr = srcErr
-	dst.Stdin = out
+	dst.Stdin = pr
 	dst.Stderr = dstErr
 	if err := src.Start(); err != nil {
+		_ = pr.Close()
+		_ = pw.Close()
 		return err
 	}
+	_ = pw.Close()
 	if err := dst.Start(); err != nil {
-		_ = src.Process.Kill()
+		_ = pr.Close()
+		_ = syscall.Kill(-src.Process.Pid, syscall.SIGKILL)
 		_ = src.Wait()
 		return err
 	}
+	_ = pr.Close()
 	errDst := dst.Wait()
 	errSrc := src.Wait()
 	if errSrc != nil {

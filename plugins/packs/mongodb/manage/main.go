@@ -19,7 +19,9 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/rand"
 	"encoding/binary"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -341,7 +343,7 @@ func checkName(name string) error {
 }
 
 func checkUser(user string) error {
-	if !namePattern.MatchString(user) || reserved[user] {
+	if !namePattern.MatchString(user) || reserved[user] || strings.HasPrefix(user, "cfrestore_") {
 		return fmt.Errorf("the user name %q is not valid", user)
 	}
 	return nil
@@ -608,6 +610,12 @@ func (m *manager) setUser(ctx context.Context, s session, stdout io.Writer, req 
 	if err := s.command(ctx, req.User, cmd, nil); err != nil {
 		return err
 	}
+	if exists && req.Password != "" {
+		// Invalidate active sessions of this user after password rotation.
+		_ = s.command(ctx, "admin", bson.D{{Key: "killAllSessionsByPattern", Value: bson.A{
+			bson.D{{Key: "users", Value: bson.A{bson.D{{Key: "user", Value: req.User}, {Key: "db", Value: req.User}}}}},
+		}}}, nil)
+	}
 	return write(stdout, struct{}{})
 }
 
@@ -620,6 +628,14 @@ func (m *manager) dropUser(ctx context.Context, s session, stdout io.Writer, use
 	return write(stdout, struct{}{})
 }
 
+func randomHex(nBytes int) (string, error) {
+	b := make([]byte, nBytes)
+	if _, err := rand.Read(b); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(b), nil
+}
+
 // withConfig writes a configuration file of the database tools with the address and the
 // password of the administrator, which only this process can read, for one program. The
 // password is not in the arguments of the program.
@@ -627,12 +643,16 @@ func (m *manager) withConfig(fn func(path string) error) error {
 	if err := m.checkPassword(); err != nil {
 		return err
 	}
+	return m.withUserConfig(superuser, m.password, "admin", fn)
+}
+
+func (m *manager) withUserConfig(user, password, authSource string, fn func(path string) error) error {
 	f, err := os.CreateTemp(m.tmp, "cf-manage-*.yaml")
 	if err != nil {
 		return err
 	}
 	defer os.Remove(f.Name())
-	if _, err := fmt.Fprintf(f, "uri: \"mongodb://%s:%s@127.0.0.1:%s/?authSource=admin&authMechanism=SCRAM-SHA-256\"\n", superuser, m.password, port); err != nil {
+	if _, err := fmt.Fprintf(f, "uri: \"mongodb://%s:%s@127.0.0.1:%s/?authSource=%s&authMechanism=SCRAM-SHA-256\"\n", user, password, port, authSource); err != nil {
 		f.Close()
 		return err
 	}
@@ -665,48 +685,74 @@ var archiveMagic = []byte{0x6d, 0xe2, 0x99, 0x81}
 // blockEnd ends a block of an archive: the prelude, or a part of the documents of a collection.
 var blockEnd = []byte{0xff, 0xff, 0xff, 0xff}
 
-// maxPrelude is the limit of the prelude of an archive.
-const maxPrelude = 64 << 20
+// maxPrelude is the limit of the prelude of an archive, and maxPreludeDoc caps any single BSON
+// header document to MongoDB's 16 MiB document limit before allocation.
+const (
+	maxPrelude    = 64 << 20
+	maxPreludeDoc = 16 << 20
+)
 
 var errNotArchive = errors.New("the dump is not an archive of mongodump")
 
+func allowedRestoreCollection(name string) bool {
+	if name == "" || strings.ContainsRune(name, '\x00') {
+		return false
+	}
+	if !strings.HasPrefix(name, "system.") {
+		return true
+	}
+	return name == "system.views" || strings.HasPrefix(name, "system.buckets.")
+}
+
 // prelude reads the prelude at the start of an archive of mongodump: the magic number, a header
-// document, and one document for each collection, with its name. It gives the bytes that it
-// read and the names of the collections.
-func prelude(r io.Reader) ([]byte, []string, error) {
+// document, and one document for each collection, with its database and collection name. It
+// verifies that all collections belong to a single source database and contain no privileged
+// system collections (such as system.users or system.roles).
+func prelude(r io.Reader) ([]byte, string, []string, error) {
 	var read bytes.Buffer
 	in := io.TeeReader(io.LimitReader(r, maxPrelude), &read)
 	magic := make([]byte, 4)
 	if _, err := io.ReadFull(in, magic); err != nil || !bytes.Equal(magic, archiveMagic) {
-		return nil, nil, errNotArchive
+		return nil, "", nil, errNotArchive
 	}
+	var sourceDB string
 	var names []string
 	for header := true; ; header = false {
 		size := make([]byte, 4)
 		if _, err := io.ReadFull(in, size); err != nil {
-			return nil, nil, errNotArchive
+			return nil, "", nil, errNotArchive
 		}
 		if bytes.Equal(size, blockEnd) {
-			return read.Bytes(), names, nil
+			return read.Bytes(), sourceDB, names, nil
 		}
 		n := binary.LittleEndian.Uint32(size)
-		if n < 5 || n > maxPrelude {
-			return nil, nil, errNotArchive
+		remaining := maxPrelude - read.Len() + 4
+		if n < 5 || int(n) > maxPreludeDoc || int(n) > remaining {
+			return nil, "", nil, errNotArchive
 		}
 		doc := make([]byte, n)
 		copy(doc, size)
 		if _, err := io.ReadFull(in, doc[4:]); err != nil {
-			return nil, nil, errNotArchive
+			return nil, "", nil, errNotArchive
 		}
 		if err := bson.Raw(doc).Validate(); err != nil {
-			return nil, nil, errNotArchive
+			return nil, "", nil, errNotArchive
 		}
 		if header {
 			continue
 		}
+		db, ok := bson.Raw(doc).Lookup("db").StringValueOK()
+		if !ok || db == "" || strings.ContainsAny(db, "*.\x00") {
+			return nil, "", nil, errNotArchive
+		}
+		if sourceDB == "" {
+			sourceDB = db
+		} else if db != sourceDB {
+			return nil, "", nil, errors.New("the archive contains more than one database")
+		}
 		name, ok := bson.Raw(doc).Lookup("collection").StringValueOK()
-		if !ok {
-			return nil, nil, errNotArchive
+		if !ok || !allowedRestoreCollection(name) {
+			return nil, "", nil, errNotArchive
 		}
 		names = append(names, name)
 	}
@@ -726,7 +772,7 @@ func prelude(r io.Reader) ([]byte, []string, error) {
 // its options from the archive.
 func (m *manager) restore(ctx context.Context, s session, stdout io.Writer, name string, archive io.Reader) error {
 	// An input that is not an archive stops before the database changes.
-	head, collections, err := prelude(archive)
+	head, sourceDB, collections, err := prelude(archive)
 	if err != nil {
 		return err
 	}
@@ -749,9 +795,37 @@ func (m *manager) restore(ctx context.Context, s session, stdout io.Writer, name
 			return err
 		}
 	}
-	err = m.withConfig(func(config string) error {
+	if sourceDB == "" {
+		return write(stdout, struct{}{})
+	}
+	suffix, err := randomHex(8)
+	if err != nil {
+		return err
+	}
+	restorePW, err := randomHex(24)
+	if err != nil {
+		return err
+	}
+	restoreUser := "cfrestore_" + suffix
+	createCmd := bson.D{
+		{Key: "createUser", Value: restoreUser},
+		{Key: "pwd", Value: restorePW},
+		{Key: "roles", Value: []role{{Role: "readWrite", DB: name}, {Role: "dbAdmin", DB: name}}},
+		{Key: "mechanisms", Value: mechanisms},
+		{Key: "authenticationRestrictions", Value: bson.A{bson.D{
+			{Key: "clientSource", Value: bson.A{"127.0.0.1", "::1"}},
+			{Key: "serverAddress", Value: bson.A{"127.0.0.1", "::1"}},
+		}}},
+	}
+	if err := s.command(ctx, name, createCmd, nil); err != nil {
+		return err
+	}
+	defer func() {
+		_ = s.command(context.WithoutCancel(ctx), name, bson.D{{Key: "dropUser", Value: restoreUser}}, nil)
+	}()
+	err = m.withUserConfig(restoreUser, restorePW, name, func(config string) error {
 		return m.run.run(ctx, io.MultiReader(bytes.NewReader(head), archive), io.Discard, "mongorestore", "--config="+config, "--archive", "--drop", "--stopOnError",
-			"--bypassDocumentValidation", "--numParallelCollections=1", "--nsFrom=$db$.$collection$", "--nsTo="+name+".$collection$")
+			"--bypassDocumentValidation", "--numParallelCollections=1", "--nsInclude="+sourceDB+".*", "--nsFrom="+sourceDB+".$collection$", "--nsTo="+name+".$collection$")
 	})
 	if err != nil {
 		return err

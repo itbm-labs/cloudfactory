@@ -272,9 +272,12 @@ func (d *Deps) shrinkSiteDisk(ctx context.Context, site *Site, bytes int64) erro
 		}
 	}
 	err := d.resizeSiteDisk(ctx, user, bytes)
-	// Also after a failure, the website operates again with the disk that it has.
+	// Also after a failure, the website operates again with the disk that it has. Use a
+	// non-cancelled context so cancellation does not leave the website stopped.
 	if !site.Stopped {
-		if _, startErr := d.Host.Systemctl(ctx, user, "start", service); startErr != nil {
+		startCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Minute)
+		defer cancel()
+		if _, startErr := d.Host.Systemctl(startCtx, user, "start", service); startErr != nil {
 			err = errors.Join(err, startErr)
 		}
 	}

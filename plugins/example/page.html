@@ -46,6 +46,7 @@
 // The page reads the websites from the panel API with this token. Refer to docs/plugins.md.
 (function () {
   let session = null;
+  let panelOrigin = null;
   const hash = (s) => { let h = 2166136261; for (const c of s) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return h >>> 0; };
   const el = (id) => document.getElementById(id);
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -56,7 +57,15 @@
     // The session comes from the panel. When the browser gives the address of the page that
     // opened the frame, the origin of the message must be the same.
     if (document.referrer && e.origin !== new URL(document.referrer).origin) return;
+    let apiUrl;
+    try {
+      apiUrl = new URL(String(e.data.apiBase ?? ""));
+    } catch {
+      return;
+    }
+    if (!["http:", "https:"].includes(apiUrl.protocol) || apiUrl.origin !== e.origin) return;
     const first = session === null;
+    panelOrigin = e.origin;
     session = e.data;
     el("who").textContent = `Signed in as ${session.user.name} (${session.user.role}). The page token expires at ${new Date(session.expiresAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}.`;
     el("note").innerHTML = `This page runs on the host of the plugin, not on the panel. It reads the panel API with a page token that has the scopes ${session.scopes.map((s) => `<code>${esc(s)}</code>`).join(" ")} and the rights of ${esc(session.user.name)}.`;
@@ -86,7 +95,7 @@
     el("checked").textContent = "Checked 40 seconds ago from Frankfurt, London and Paris";
     resize();
   }
-  function resize() { window.parent.postMessage({ type: "cloudfactory:resize", height: document.documentElement.scrollHeight }, "*"); }
+  function resize() { window.parent.postMessage({ type: "cloudfactory:resize", height: document.documentElement.scrollHeight }, panelOrigin ?? "*"); }
   window.addEventListener("resize", resize);
 })();
 </script>

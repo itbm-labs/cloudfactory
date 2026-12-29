@@ -355,7 +355,7 @@ func (d *Deps) sendServer(ctx context.Context, in transferIn) error {
 	}
 	if tcp, ok := conn.(*net.TCPConn); ok {
 		if err := tcp.CloseWrite(); err != nil {
-			return err
+			return fmt.Errorf("this server %s of %s: %v", sentNoAnswer, s, err)
 		}
 	}
 	_ = conn.SetReadDeadline(time.Now().Add(transferAnswer))
@@ -524,13 +524,19 @@ func (d *Deps) receiveServer(ctx context.Context, in transferIn) error {
 // server. what names the data in an error, for example the database server.
 func (d *Deps) acceptTransfer(ctx context.Context, own, peer netip.Addr, timeout int64, what, marker, token string, receive func(conn net.Conn) (ok bool, err error)) error {
 	deadline := time.Now().Add(time.Duration(timeout) * time.Second)
-	element := fmt.Sprintf("{ %s . %s . %d timeout %ds }", peer, own, mesh.TransferPort, timeout)
-	if _, err := d.Run.Run(ctx, "nft", "add", "element", "inet", "cloudfactory", mesh.SetTransfers, element); err != nil {
-		return fmt.Errorf("open the firewall for the move: %w", err)
+	managed, err := d.installerFirewall()
+	if err != nil {
+		return err
 	}
-	defer func() {
-		_, _ = d.Run.Run(context.WithoutCancel(ctx), "nft", "delete", "element", "inet", "cloudfactory", mesh.SetTransfers, fmt.Sprintf("{ %s . %s . %d }", peer, own, mesh.TransferPort))
-	}()
+	if managed {
+		element := fmt.Sprintf("{ %s . %s . %d timeout %ds }", peer, own, mesh.TransferPort, timeout)
+		if _, err := d.Run.Run(ctx, "nft", "add", "element", "inet", "cloudfactory", mesh.SetTransfers, element); err != nil {
+			return fmt.Errorf("open the firewall for the move: %w", err)
+		}
+		defer func() {
+			_, _ = d.Run.Run(context.WithoutCancel(ctx), "nft", "delete", "element", "inet", "cloudfactory", mesh.SetTransfers, fmt.Sprintf("{ %s . %s . %d }", peer, own, mesh.TransferPort))
+		}()
+	}
 
 	var lc net.ListenConfig
 	l, err := lc.Listen(ctx, "tcp", netip.AddrPortFrom(own, mesh.TransferPort).String())
@@ -668,10 +674,14 @@ func receiveTree(disk *safefs.Dir, tr *tar.Reader, uid, gid int, limit int64) (s
 		}
 		// Each entry counts: a directory, a link and an empty file use an inode and a block.
 		entries++
-		total += 4096
 		if entries > maxReceiveEntries {
 			return nil, fmt.Errorf("the data has more than %d files", maxReceiveEntries)
 		}
+		entryBytes := int64(4096)
+		if h.Typeflag == tar.TypeReg && h.Size > entryBytes {
+			entryBytes = h.Size
+		}
+		total += entryBytes
 		if limit > 0 && total > limit {
 			return nil, fmt.Errorf("the data is larger than the space of %d bytes for this database server", limit)
 		}
@@ -699,10 +709,6 @@ func receiveTree(disk *safefs.Dir, tr *tar.Reader, uid, gid int, limit int64) (s
 				return nil, err
 			}
 		case tar.TypeReg:
-			total += h.Size
-			if limit > 0 && total > limit {
-				return nil, fmt.Errorf("the data is larger than the disk limit of %d bytes", limit)
-			}
 			if err := receiveFile(disk, tr, rel, h.Size, mode, uid, gid); err != nil {
 				return nil, err
 			}

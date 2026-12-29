@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\Customer;
 use App\Models\Domain;
+use App\Models\MailCluster;
 use App\Models\Plugin;
 use App\Models\Server;
 use App\Models\User;
@@ -31,7 +32,11 @@ class DomainPolicy
     /** The domains that nobody can attach to a website, with all of their sub-domains. */
     public function reserved(): array
     {
-        $domains = [config('cloudfactory.panel_domain')];
+        $domains = [
+            config('cloudfactory.panel_domain'),
+            config('cloudfactory.adminer.domain'),
+            config('cloudfactory.plugins.domain'),
+        ];
         foreach (Server::pluck('agent_url') as $url) {
             $host = parse_url((string) $url, PHP_URL_HOST);
             if (is_string($host) && str_contains($host, '.') && ! filter_var($host, FILTER_VALIDATE_IP)) {
@@ -42,6 +47,15 @@ class DomainPolicy
         // Adversarial review, finding A7-11: the panel sends tokens of users to the pages of a
         // plugin that it runs. A website must not get the host name of such a plugin.
         foreach (Plugin::whereNotNull('host')->pluck('host') as $host) {
+            $domains[] = $host;
+        }
+        foreach (Plugin::whereNotNull('base_url')->pluck('base_url') as $url) {
+            $host = parse_url((string) $url, PHP_URL_HOST);
+            if (is_string($host) && str_contains($host, '.') && ! filter_var(trim($host, '[]'), FILTER_VALIDATE_IP)) {
+                $domains[] = $host;
+            }
+        }
+        foreach (MailCluster::whereNotNull('hostname')->pluck('hostname') as $host) {
             $domains[] = $host;
         }
         // The S3 endpoints of the storage servers (docs/storage.md).
@@ -57,6 +71,7 @@ class DomainPolicy
      */
     public function isBlocked(string $name): bool
     {
+        $name = strtolower(trim($name, '.'));
         foreach (self::normalise(SecurityPolicy::blockedDomains()) as $domain) {
             if (self::within($name, $domain)) {
                 return true;
@@ -83,6 +98,7 @@ class DomainPolicy
     /** True when the name is reserved for the panel, a server or a different reseller, or is blocked. */
     public function isReserved(string $name, ?string $exceptCustomerId = null): bool
     {
+        $name = strtolower(trim($name, '.'));
         if ($this->isBlocked($name)) {
             return true;
         }
@@ -170,6 +186,9 @@ class DomainPolicy
     /** True when $name is $domain or a sub-domain of $domain. */
     public static function within(string $name, string $domain): bool
     {
-        return $name === $domain || str_ends_with($name, '.'.$domain);
+        $name = strtolower(trim($name, '.'));
+        $domain = strtolower(trim($domain, '.'));
+
+        return $name !== '' && $domain !== '' && ($name === $domain || str_ends_with($name, '.'.$domain));
     }
 }

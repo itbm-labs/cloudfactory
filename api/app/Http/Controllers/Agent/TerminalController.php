@@ -59,24 +59,25 @@ class TerminalController extends Controller
             'startedAt' => ['nullable', 'date'],
             'endedAt' => ['nullable', 'date'],
         ]);
-        if ($session->state === TerminalSession::ENDED) {
-            return response()->json(['ok' => true]);
-        }
         DB::transaction(function () use ($session, $data) {
-            self::addCommands($session, $data['commands']);
+            $locked = TerminalSession::whereKey($session->id)->lockForUpdate()->first();
+            if (! $locked || $locked->state === TerminalSession::ENDED) {
+                return;
+            }
+            self::addCommands($locked, $data['commands']);
             $recording = (string) ($data['recording'] ?? '');
-            $session->update([
+            $locked->update([
                 'state' => TerminalSession::ENDED,
-                'end_reason' => mb_strimwidth($data['reason'], 0, 500, '…'),
+                'end_reason' => Str::limit($data['reason'], 500, '…'),
                 'exit_code' => $data['exitCode'] ?? null,
                 'recording' => $recording === '' ? null : $recording,
                 'recording_cut' => (bool) ($data['recordingCut'] ?? false),
-                'started_at' => $session->started_at ?? self::time($data['startedAt'] ?? null),
+                'started_at' => $locked->started_at ?? self::time($data['startedAt'] ?? null),
                 'ended_at' => self::time($data['endedAt'] ?? null) ?? now(),
             ]);
             // The command of an SSH session with no shell gets the exit code of the session.
-            if ($session->website_command_id !== null) {
-                $session->commands()->whereKey($session->website_command_id)->update(['exit_code' => $session->exit_code, 'finished_at' => $session->ended_at]);
+            if ($locked->website_command_id !== null) {
+                $locked->commands()->whereKey($locked->website_command_id)->update(['exit_code' => $locked->exit_code, 'finished_at' => $locked->ended_at]);
             }
         });
 

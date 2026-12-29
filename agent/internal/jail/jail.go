@@ -131,10 +131,48 @@ var systemLinks = []string{"bin", "sbin", "lib", "lib32", "lib64", "libx32"}
 // Unix user. Every Unix user of the host can read them.
 var etcFiles = []string{"resolv.conf", "hosts", "nsswitch.conf", "host.conf", "gai.conf", "passwd", "group", "localtime"}
 
-// etcDirs are the directories of /etc with the CA certificates.
-var etcDirs = []string{"ssl", "ca-certificates"}
+// etcDirs are the directories of /etc with the CA certificates. Only ssl/certs is mounted
+// (never /etc/ssl/private).
+var etcDirs = []string{"ssl/certs", "ca-certificates"}
 
 var devices = []string{"null", "zero", "random", "urandom"}
+
+// hoistResticPasswordFile reads a restic --password-file argument into RESTIC_PASSWORD before
+// entering the jail and drops the key file from the jail's read-only mounts so no symlink race
+// inside the backed-up website can read the repository key file.
+func hoistResticPasswordFile(o *Options) error {
+	if len(o.Argv) < 3 || o.Argv[0] != "restic" {
+		return nil
+	}
+	for i := 1; i+1 < len(o.Argv); i++ {
+		if o.Argv[i] == "--" {
+			break
+		}
+		if o.Argv[i] != "--password-file" {
+			continue
+		}
+		keyPath := o.Argv[i+1]
+		if os.Getenv("RESTIC_PASSWORD") == "" {
+			b, err := os.ReadFile(keyPath)
+			if err != nil {
+				return fmt.Errorf("jail: read password file: %w", err)
+			}
+			if err := os.Setenv("RESTIC_PASSWORD", strings.TrimRight(string(b), "\r\n")); err != nil {
+				return fmt.Errorf("jail: set RESTIC_PASSWORD: %w", err)
+			}
+		}
+		o.Argv = append(append([]string{}, o.Argv[:i]...), o.Argv[i+2:]...)
+		filtered := make([]string, 0, len(o.ReadOnly))
+		for _, p := range o.ReadOnly {
+			if p != keyPath {
+				filtered = append(filtered, p)
+			}
+		}
+		o.ReadOnly = filtered
+		return nil
+	}
+	return nil
+}
 
 // Main makes the jail and replaces this process with the program. It returns only with an
 // error. The caller is root.
@@ -147,6 +185,9 @@ func Main(args []string) error {
 		if err := checkPlace(p); err != nil {
 			return err
 		}
+	}
+	if err := hoistResticPasswordFile(&o); err != nil {
+		return err
 	}
 	// The namespace is of this thread until the program starts.
 	runtime.LockOSThread()
@@ -196,7 +237,7 @@ func enter(o Options) error {
 	}
 	in := func(p string) string { return filepath.Join(base, p) }
 
-	if err := bindPath("/usr", in("/usr"), true); err != nil {
+	if err := bindPath("/usr", in("/usr"), true, 0o755); err != nil {
 		return err
 	}
 	for _, name := range systemLinks {
@@ -213,7 +254,7 @@ func enter(o Options) error {
 				return err
 			}
 		} else if info.IsDir() {
-			if err := bindPath("/"+name, in(name), true); err != nil {
+			if err := bindPath("/"+name, in(name), true, 0o755); err != nil {
 				return err
 			}
 		}
@@ -228,7 +269,7 @@ func enter(o Options) error {
 	}
 	for _, name := range etcDirs {
 		if info, err := os.Stat(filepath.Join("/etc", name)); err == nil && info.IsDir() {
-			if err := bindPath(filepath.Join("/etc", name), in(filepath.Join("/etc", name)), true); err != nil {
+			if err := bindPath(filepath.Join("/etc", name), in(filepath.Join("/etc", name)), true, 0o755); err != nil {
 				return err
 			}
 		}
@@ -237,7 +278,7 @@ func enter(o Options) error {
 		return err
 	}
 	for _, name := range devices {
-		if err := bindPath("/dev/"+name, in("/dev/"+name), false); err != nil {
+		if err := bindPath("/dev/"+name, in("/dev/"+name), false, 0o755); err != nil {
 			return err
 		}
 	}
@@ -248,12 +289,12 @@ func enter(o Options) error {
 		if err := os.MkdirAll(o.Tmp, 0o700); err != nil {
 			return err
 		}
-		if err := bindPath(o.Tmp, in("/tmp"), false); err != nil {
+		if err := bindPath(o.Tmp, in("/tmp"), false, 0o700); err != nil {
 			return err
 		}
 	}
 	for _, p := range o.ReadOnly {
-		if err := bindPath(p, in(p), true); err != nil {
+		if err := bindPath(p, in(p), true, 0o700); err != nil {
 			return err
 		}
 	}
@@ -285,7 +326,7 @@ func enter(o Options) error {
 // bindPath shows the path source of the host at target in the jail. No part of source can be
 // a symbolic link: the owner of a website must not select what the jail shows. The mount is
 // from the open file, so a change of the path after the check has no effect.
-func bindPath(source, target string, ro bool) error {
+func bindPath(source, target string, ro bool, parentMode os.FileMode) error {
 	fd, err := unix.Openat2(unix.AT_FDCWD, source, &unix.OpenHow{
 		Flags:   unix.O_PATH | unix.O_CLOEXEC,
 		Resolve: unix.RESOLVE_NO_SYMLINKS | unix.RESOLVE_NO_MAGICLINKS,
@@ -299,11 +340,11 @@ func bindPath(source, target string, ro bool) error {
 		return err
 	}
 	if st.Mode&unix.S_IFMT == unix.S_IFDIR {
-		if err := os.MkdirAll(target, 0o755); err != nil {
+		if err := os.MkdirAll(target, parentMode); err != nil {
 			return err
 		}
 	} else {
-		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+		if err := os.MkdirAll(filepath.Dir(target), parentMode); err != nil {
 			return err
 		}
 		f, err := os.OpenFile(target, os.O_CREATE|os.O_WRONLY, 0o600)

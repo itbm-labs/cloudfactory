@@ -13,6 +13,7 @@ use App\Models\Release;
 use App\Models\Rollout;
 use App\Models\Website;
 use App\Services\Deploys\ImageBuilds;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -62,6 +63,7 @@ class RolloutEngine
                 'image_id' => $image->id,
                 'from_tag' => $image->tag,
                 'to_tag' => $image->available_tag,
+                'to_digest' => $image->available_digest,
                 'state' => RolloutState::Running,
                 'stage' => 0,
                 'website_ids' => $ids,
@@ -121,8 +123,22 @@ class RolloutEngine
             // that it has: the panel changes the website only when its job succeeds (updated). A
             // job that ended at this moment keeps its result: jobFinished then puts its website
             // back.
-            AgentJob::where('rollout_id', $locked->id)->where('state', JobState::Queued->value)->get()
-                ->each(fn (AgentJob $job) => $job->moveTo(JobState::Failed, ['error' => 'Stopped by the roll back.', 'finished_at' => now()]));
+            AgentJob::where('rollout_id', $locked->id)
+                ->where('state', JobState::Queued->value)
+                ->whereNull('resent_at')
+                ->lockForUpdate()
+                ->get()
+                ->each(function (AgentJob $job) {
+                    $sendLock = Cache::lock("job-send:{$job->id}", 30);
+                    if (! $sendLock->get()) {
+                        return;
+                    }
+                    try {
+                        $job->moveTo(JobState::Failed, ['error' => 'Stopped by the roll back.', 'finished_at' => now()]);
+                    } finally {
+                        $sendLock->release();
+                    }
+                });
 
             // A website that changed to a different image after its update keeps that image.
             foreach (Website::whereIn('id', $locked->updated_ids)->where('image_id', $locked->image_id)->get() as $website) {
@@ -353,13 +369,14 @@ class RolloutEngine
             // administrator apply to all its websites when the administrator changes them.
             $before = ['digest' => (string) $rollout->image->digest];
             // A new tag with no known digest does not keep the digest of the old tag.
-            $digest = $rollout->image->available_digest ?? ($rollout->to_tag === $rollout->image->tag ? $rollout->image->digest : null);
+            $digest = $rollout->to_digest ?? $rollout->image->available_digest ?? ($rollout->to_tag === $rollout->image->tag ? $rollout->image->digest : null);
             $after = ['digest' => (string) $digest];
+            $clearAvailable = $rollout->image->available_tag === $rollout->to_tag
+                && ($rollout->to_digest === null || $rollout->image->available_digest === $rollout->to_digest);
             $rollout->image->update([
                 'tag' => $rollout->to_tag,
                 'digest' => $digest,
-                'available_tag' => null,
-                'available_digest' => null,
+                ...($clearAvailable ? ['available_tag' => null, 'available_digest' => null] : []),
             ]);
             // The updated websites that still run the new version follow the image now. An
             // updated website can run the old version again, for example after a change of its
@@ -436,7 +453,7 @@ class RolloutEngine
             // "revert").
             $payload = JobDispatcher::websitePayload($website);
             $payload['website']['image'] = $image->reference.':'.$rollout->to_tag;
-            $payload['website']['imageDigest'] = $image->available_digest;
+            $payload['website']['imageDigest'] = $rollout->to_digest ?? $image->available_digest;
             $payload['previousImageId'] = $image->id;
             $payload['previousTag'] = $website->currentTag();
             $payload['revert'] = [];

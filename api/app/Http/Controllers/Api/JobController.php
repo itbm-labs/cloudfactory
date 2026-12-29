@@ -48,7 +48,7 @@ class JobController extends Controller
 
     public function index(Request $request): AnonymousResourceCollection
     {
-        $request->validate(['websiteId' => ['nullable', 'string'], 'databaseServerId' => ['nullable', 'string'], 'dnsZoneId' => ['nullable', 'string'], 'state' => ['nullable', 'in:queued,running,succeeded,failed']]);
+        $request->validate(['websiteId' => ['nullable', 'string'], 'databaseServerId' => ['nullable', 'string'], 'dnsZoneId' => ['nullable', 'string'], 'serverId' => ['nullable', 'string'], 'state' => ['nullable', 'in:queued,running,succeeded,failed']]);
 
         return JobResource::collection($this->query($request)
             ->when($request->query('websiteId'), fn ($q, $id) => $q->where('website_id', $id))

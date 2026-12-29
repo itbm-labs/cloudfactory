@@ -240,7 +240,7 @@ test("create makes the server with the user data and the reference label, and gi
     },
   });
   assert.deepEqual(api.requests.map((r) => `${r.method} ${r.path}`), [
-    `GET /servers?label_selector=${encodeURIComponent(`${REFERENCE}==${REF}`)}`,
+    `GET /servers?label_selector=${encodeURIComponent(`${REFERENCE}==${REF}`)}&page=1&per_page=50`,
     "POST /servers",
   ]);
   assert.deepEqual(api.requests[1].body, {
@@ -336,7 +336,8 @@ test("create gives 502 when Hetzner does not answer in time", async () => {
 
 test("create refuses values that are not valid before it calls Hetzner", async () => {
   const api = new FakeHetzner();
-  await assert.rejects(call(api, "create", newServer({ userData: "x".repeat(MAX_USER_DATA + 1) })), refused(422, /user data has more than 32768 characters/));
+  await assert.rejects(call(api, "create", newServer({ userData: "x".repeat(MAX_USER_DATA + 1) })), refused(422, /user data has more than 32768 bytes/));
+  await assert.rejects(call(api, "create", newServer({ userData: "é".repeat(MAX_USER_DATA / 2 + 1) })), refused(422, /user data has more than 32768 bytes/));
   await assert.rejects(call(api, "create", newServer({ sshKeys: ["admin key"] })), refused(422, /^Hetzner has no SSH key "admin key"\.$/));
   await assert.rejects(call(api, "create", newServer({ serverType: 22 })), refused(422, /no serverType/));
   await assert.rejects(call(api, "create", newServer({ userData: null })), refused(422, /no user data/));

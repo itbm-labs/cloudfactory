@@ -251,13 +251,17 @@ func TestSetUser(t *testing.T) {
 	if got := f.calls[1]; got != `27017 admin shop_a1b2_ro: {"updateUser":"shop_a1b2_ro","roles":[]}` {
 		t.Errorf("call = %q", got)
 	}
-	// A new password gives only SCRAM-SHA-256 credentials, as createUser does.
+	// A new password gives only SCRAM-SHA-256 credentials, as createUser does, and ends
+	// existing sessions of the user so the old password cannot keep live sessions open.
 	f.calls = nil
 	if _, err := manage("set-user", `{"user":"shop_a1b2_ro","password":"Zyxwvutsrq9876543210","databases":[{"name":"shop_a1b2_app","access":"readonly"}]}`+"\n"); err != nil {
 		t.Fatal(err)
 	}
 	if got := f.calls[1]; got != `27017 admin shop_a1b2_ro: {"updateUser":"shop_a1b2_ro","pwd":"Zyxwvutsrq9876543210","roles":[{"role":"read","db":"shop_a1b2_app"}],"mechanisms":["SCRAM-SHA-256"]}` {
 		t.Errorf("call = %q", got)
+	}
+	if len(f.calls) != 3 || f.calls[2] != `27017 admin admin: {"killAllSessionsByPattern":[{"users":[{"user":"shop_a1b2_ro","db":"shop_a1b2_ro"}]}]}` {
+		t.Errorf("kill sessions call = %q", f.calls)
 	}
 
 	// A new user needs a password.
@@ -298,6 +302,7 @@ func TestRefusesInputThatIsNotValid(t *testing.T) {
 		{"dump", `{"name":"admin"}`},
 		{"restore", `{"name":"local"}`},
 		{"set-user", `{"user":"root","password":"Abcdefghij0123456789","databases":[]}`},
+		{"set-user", `{"user":"cfrestore_0123456789abcdef","password":"Abcdefghij0123456789","databases":[]}`},
 		{"set-user", `{"user":"admin","password":"Abcdefghij0123456789","databases":[]}`},
 		{"set-user", `{"user":"shop_a1b2_app","password":"short","databases":[]}`},
 		{"set-user", `{"user":"shop_a1b2_app","password":"Abcdefghij0123456789'","databases":[]}`},
@@ -327,10 +332,15 @@ func TestRefusesInputThatIsNotValid(t *testing.T) {
 // testArchive is an archive of mongodump: the prelude with the collections, then some data.
 func testArchive(t *testing.T, collections ...string) string {
 	t.Helper()
+	return testArchiveForDB(t, "shop_a1b2_app", collections...)
+}
+
+func testArchiveForDB(t *testing.T, db string, collections ...string) string {
+	t.Helper()
 	b := append([]byte{}, archiveMagic...)
 	docs := []bson.D{{{Key: "concurrent_collections", Value: int32(1)}, {Key: "version", Value: "0.1"}}}
 	for _, c := range collections {
-		docs = append(docs, bson.D{{Key: "db", Value: "shop_a1b2_app"}, {Key: "collection", Value: c}, {Key: "metadata", Value: "{}"},
+		docs = append(docs, bson.D{{Key: "db", Value: db}, {Key: "collection", Value: c}, {Key: "metadata", Value: "{}"},
 			{Key: "size", Value: int32(0)}, {Key: "type", Value: "collection"}})
 	}
 	for _, d := range docs {
@@ -372,29 +382,36 @@ func TestDumpAndRestoreStreamTheData(t *testing.T) {
 	if err != nil || out != "{}\n" {
 		t.Fatalf("restore = %q, %v", out, err)
 	}
-	// The restore removes all collections first, and adds the name to the registry. Then it
-	// makes each collection of the prelude of the archive, but not a collection of the server.
-	// mongorestore drops each one again immediately before it loads it, because the website can
-	// write during the restore. The archive after the first line goes to mongorestore, with no
-	// change, into the database of the restore.
-	want := []string{
+	// The restore removes all collections first, adds the name to the registry, creates the
+	// collections, creates an ephemeral per-database restore user (never root), runs
+	// mongorestore scoped with --nsInclude, and drops the ephemeral user.
+	wantPrefix := []string{
 		`27017 admin shop_c3d4_copy: {"dropDatabase":1}`,
 		`27017 admin admin: {"update":"cf_databases","updates":[{"q":{"_id":"shop_c3d4_copy"},"u":{"_id":"shop_c3d4_copy"},"upsert":true}]}`,
 		`27017 admin shop_c3d4_copy: {"create":"notes"}`,
 		`27017 admin shop_c3d4_copy: {"create":"audit.log"}`,
 	}
-	if len(f.calls) != 5 || strings.Join(f.calls[:4], "\n") != strings.Join(want, "\n") {
+	if len(f.calls) != 7 || strings.Join(f.calls[:4], "\n") != strings.Join(wantPrefix, "\n") {
 		t.Fatalf("calls = %q", f.calls)
 	}
-	args := " --archive --drop --stopOnError --bypassDocumentValidation --numParallelCollections=1 --nsFrom=$db$.$collection$ --nsTo=shop_c3d4_copy.$collection$\n" + archive
-	if got := f.calls[4]; !strings.HasPrefix(got, "mongorestore --config=") || !strings.HasSuffix(got, args) {
+	if !strings.Contains(f.calls[4], `"createUser":"cfrestore_`) || !strings.Contains(f.calls[4], `"role":"readWrite","db":"shop_c3d4_copy"`) || !strings.Contains(f.calls[4], `"role":"dbAdmin","db":"shop_c3d4_copy"`) {
+		t.Errorf("ephemeral user call = %q", f.calls[4])
+	}
+	args := " --archive --drop --stopOnError --bypassDocumentValidation --numParallelCollections=1 --nsInclude=shop_a1b2_app.* --nsFrom=shop_a1b2_app.$collection$ --nsTo=shop_c3d4_copy.$collection$\n" + archive
+	if got := f.calls[5]; !strings.HasPrefix(got, "mongorestore --config=") || !strings.HasSuffix(got, args) {
 		t.Errorf("call = %q", got)
+	}
+	if !strings.Contains(f.config, "mongodb://cfrestore_") || !strings.Contains(f.config, "authSource=shop_c3d4_copy") {
+		t.Errorf("mongorestore must not use root config: %q", f.config)
+	}
+	if !strings.Contains(f.calls[6], `"dropUser":"cfrestore_`) {
+		t.Errorf("ephemeral user drop call = %q", f.calls[6])
 	}
 
 	// The website made a collection first: the restore continues.
 	f.calls = nil
 	f.fail = map[string]error{`{"create":"notes"}`: serverError(codeNamespaceExists, "Collection shop_c3d4_copy.notes already exists.")}
-	if out, err := manage("restore", `{"name":"shop_c3d4_copy"}`+"\n"+archive); err != nil || out != "{}\n" || len(f.calls) != 5 {
+	if out, err := manage("restore", `{"name":"shop_c3d4_copy"}`+"\n"+archive); err != nil || out != "{}\n" || len(f.calls) != 7 {
 		t.Errorf("restore = %q, %v, calls = %q", out, err, f.calls)
 	}
 	f.fail = map[string]error{`{"create":"notes"}`: serverError(73, "Invalid collection name")}
@@ -406,11 +423,20 @@ func TestDumpAndRestoreStreamTheData(t *testing.T) {
 		t.Error("a failed mongorestore must be an error")
 	}
 
-	// An input that is not an archive, or a prelude with no end, does not change the database.
+	// An input that is not an archive, a prelude with no end, empty collection names,
+	// privileged system.* collections, or empty db names must be refused before modifying DB.
 	f.calls, f.fail = nil, nil
-	for _, in := range []string{"", "binary\ndata\n", archive[:4], archive[:len(archive)-30], string(archiveMagic) + "\x03\x00\x00\x00"} {
-		if _, err := manage("restore", `{"name":"shop_c3d4_copy"}`+"\n"+in); err == nil || !strings.Contains(err.Error(), "not an archive") {
-			t.Errorf("restore %q: err = %v", in, err)
+	badArchives := []string{
+		"", "binary\ndata\n", archive[:4], archive[:len(archive)-30], string(archiveMagic) + "\x03\x00\x00\x00",
+		testArchive(t, ""),
+		testArchive(t, "system.users"),
+		testArchive(t, "system.roles"),
+		testArchive(t, "system.version"),
+		testArchiveForDB(t, "", "notes"),
+	}
+	for _, in := range badArchives {
+		if _, err := manage("restore", `{"name":"shop_c3d4_copy"}`+"\n"+in); err == nil {
+			t.Errorf("restore %q: expected error", in)
 		}
 	}
 	if len(f.calls) != 0 {

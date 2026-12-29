@@ -39,7 +39,7 @@ var ClosedPaths = []string{"/admin", "/admin/*", "/api/admin", "/api/admin/*", "
 
 // NoAdminSignIn is the pattern of an Authorization header with the user "admin", the recovery
 // administrator of the mail server. A mailbox user signs in with an email address.
-const NoAdminSignIn = `^\s*(?i:basic)\s+YWRtaW46`
+const NoAdminSignIn = `^\s*(?i:basic)\s+[QY][WU]R[tN][aS][WU]46`
 
 // Routes gives the routes of the edge proxy for the host name of the mail server: the paths of
 // the mail server go to mailPort, and all other paths to webmailPort.

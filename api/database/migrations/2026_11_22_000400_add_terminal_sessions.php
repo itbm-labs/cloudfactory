@@ -24,7 +24,7 @@ return new class extends Migration
             $table->ulid('customer_id')->nullable()->index();
             // Who opened the terminal, as in the audit log.
             $table->unsignedBigInteger('user_id')->nullable();
-            $table->string('actor');
+            $table->text('actor');
             $table->string('ip', 45)->nullable();
             // "opening" (the agent connects), "open", "ended" or "failed" (it did not open).
             $table->string('state', 16);
@@ -35,7 +35,7 @@ return new class extends Migration
             // the session writes the exit code to it. Null for a shell, SFTP and the web.
             $table->ulid('website_command_id')->nullable();
             // The text that the browser showed at the end, and the exit code of the shell.
-            $table->string('end_reason', 500)->nullable();
+            $table->text('end_reason')->nullable();
             $table->integer('exit_code')->nullable();
             $table->unsignedInteger('command_count')->default(0);
             // The output of the terminal in the asciicast v2 format, at most 1 MiB.

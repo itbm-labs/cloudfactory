@@ -19,15 +19,21 @@ const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 export async function uploadParts(route: string, file: Blob, from: number, onProgress: (received: number) => void, stopped: () => boolean = () => false): Promise<void> {
   let offset = from;
   let tries = 0;
+  let conflicts = 0;
   while (offset < file.size && !stopped()) {
     try {
       const r = await live.sendBytes<{ receivedBytes: number }>("PUT", `${route}?offset=${offset}`, file.slice(offset, offset + CHUNK_BYTES));
       offset = r.receivedBytes;
       tries = 0;
+      conflicts = 0;
     } catch (e) {
       const received = e instanceof live.LiveError ? (e.body as { receivedBytes?: unknown } | undefined)?.receivedBytes : undefined;
-      if (e instanceof live.LiveError && e.status === 409 && typeof received === "number") {
+      if (e instanceof live.LiveError && e.status === 409 && typeof received === "number" && Number.isFinite(received) && received >= 0 && received <= file.size) {
+        if (received === offset || ++conflicts > 5) {
+          throw new ApiError(e.message, e.fields, e.status);
+        }
         offset = received;
+        await pause(250 * conflicts);
       } else if (e instanceof live.LiveError && e.status !== 0 && e.status < 500) {
         throw new ApiError(e.message, e.fields, e.status);
       } else if (++tries > 3) {

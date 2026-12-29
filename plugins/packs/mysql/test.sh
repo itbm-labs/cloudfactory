@@ -12,6 +12,7 @@ set -eu
 image=${1:?give the image, for example cf-mysql:test}
 engine=${CONTAINER:-docker}
 name=cf-mysql-test-$$
+net=$name-net
 volume=$name-data
 port=${PORT:-20000}
 superuser=$(od -An -N24 -tx1 /dev/urandom | tr -d ' \n')
@@ -20,6 +21,7 @@ password=Website$(od -An -N12 -tx1 /dev/urandom | tr -d ' \n')
 cleanup() {
 	"$engine" rm -f "$name" >/dev/null 2>&1 || true
 	"$engine" volume rm -f "$volume" >/dev/null 2>&1 || true
+	"$engine" network rm "$net" >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
 
@@ -55,10 +57,18 @@ client() {
 		--user="$1" --password="$2" --batch --skip-column-names --database="$3" --execute="$4" 2>/dev/null
 }
 
+# remote_client connects over an isolated container network so rootless Podman pasta does not
+# rewrite the client source address to 127.0.0.1.
+remote_client() {
+	"$engine" run --rm --network "$net" --entrypoint mysql "$image" --no-defaults --protocol=tcp --host="$name" --port=3306 \
+		--user="$1" --password="$2" --batch --skip-column-names --database="$3" --execute="$4" 2>/dev/null
+}
+
 # The settings of quadlet.DatabaseUnit: the user 999, a read-only root file system, no
 # capabilities, a tmpfs on /tmp and the data directory of the pack.
 start() {
-	"$engine" run -d --name "$name" --user 999:999 --read-only --tmpfs /tmp --cap-drop=all --security-opt no-new-privileges \
+	"$engine" network create "$net" >/dev/null
+	"$engine" run -d --name "$name" --network "$net" --user 999:999 --read-only --tmpfs /tmp --cap-drop=all --security-opt no-new-privileges \
 		-v "$volume:/var/lib/mysql" -p "127.0.0.1:$port:3306" -e "CF_SUPERUSER_PASSWORD=$superuser" "$image" >/dev/null
 }
 
@@ -96,7 +106,7 @@ client shop_a1b2_app "$password" shop_a1b2_app "CREATE TABLE notes (id INT PRIMA
 if client shop_a1b2_app "$password" shopxa1b2xapp 'SELECT 1' >/dev/null; then
 	fail "the grant for shop_a1b2_app gives access to shopxa1b2xapp"
 fi
-if client root "$superuser" shop_a1b2_app 'SELECT 1' >/dev/null; then
+if remote_client root "$superuser" shop_a1b2_app 'SELECT 1' >/dev/null; then
 	fail "root can connect on TCP"
 fi
 echo "ok: set-user readwrite"
@@ -149,6 +159,8 @@ expect drop-database '{"name":"shop_c3d4_app"}' '{}'
 manage sizes | grep -q '"name":"shop_c3d4_app"' && fail "drop-database did not remove the database"
 echo "ok: drop-database"
 
+expect set-user '{"user":"shop_c3d4_app","databases":[{"name":"shop_a1b2_app","access":"readonly"}]}' '{}'
+[ "$(client shop_c3d4_app "$password" shop_a1b2_app 'SELECT COUNT(*) FROM notes')" = 1 ] || fail "the user cannot read before drop-user"
 expect drop-user '{"user":"shop_c3d4_app"}' '{}'
 expect drop-user '{"user":"shop_c3d4_app"}' '{}'
 if client shop_c3d4_app "$password" shop_a1b2_app 'SELECT 1' >/dev/null; then

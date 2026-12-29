@@ -192,7 +192,13 @@ func (a *app) mailServer(ctx context.Context, sub string, args []string) error {
 			return err
 		}
 		if a.json {
-			return a.printJSON(r)
+			if err := a.printJSON(r); err != nil {
+				return err
+			}
+			if r["sent"] != true {
+				return fmt.Errorf("the SMTP server did not accept the email: %v", r["error"])
+			}
+			return nil
 		}
 		if r["sent"] != true {
 			return fmt.Errorf("the SMTP server did not accept the email: %v", r["error"])

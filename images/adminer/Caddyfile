@@ -2,7 +2,9 @@
 # of one path on the Adminer domain here. Each path is Adminer: Adminer makes its links from the
 # address of the request, so it works with each path prefix.
 {
-	frankenphp
+	frankenphp {
+		num_threads 4
+	}
 	admin off
 	auto_https off
 	persist_config off

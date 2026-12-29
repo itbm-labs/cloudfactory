@@ -62,11 +62,11 @@ return new class extends Migration
         $now = now();
         $customers = DB::table('websites')->select('customer_id')->union(DB::table('database_servers')->select('customer_id'))->pluck('customer_id')->unique();
         foreach ($customers as $customerId) {
-            $networkId = (string) Str::ulid();
+            $networkId = strtolower((string) Str::ulid());
             DB::table('networks')->insert(['id' => $networkId, 'customer_id' => $customerId, 'name' => 'default', 'is_default' => true, 'created_at' => $now, 'updated_at' => $now]);
             foreach (['websites' => 'website_id', 'database_servers' => 'database_server_id'] as $table => $column) {
                 foreach (DB::table($table)->where('customer_id', $customerId)->pluck('id') as $id) {
-                    DB::table('network_members')->insert(['id' => (string) Str::ulid(), 'network_id' => $networkId, $column => $id, 'created_at' => $now, 'updated_at' => $now]);
+                    DB::table('network_members')->insert(['id' => strtolower((string) Str::ulid()), 'network_id' => $networkId, $column => $id, 'created_at' => $now, 'updated_at' => $now]);
                 }
             }
         }

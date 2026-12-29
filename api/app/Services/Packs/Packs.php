@@ -263,6 +263,7 @@ class Packs
             throw ValidationException::withMessages(['pack' => "{$used} ".($used === 1 ? 'website uses' : 'websites use')." the runtime {$pack->name}. Change the runtime of these websites or remove them first."]);
         }
         DB::transaction(function () use ($pack, $ids) {
+            Website::whereIn('previous_image_id', $ids)->update(['previous_image_id' => null, 'previous_image_tag' => null]);
             Rollout::whereIn('image_id', $ids)->delete();
             Image::whereIn('id', $ids)->delete();
             $pack->delete();
@@ -325,6 +326,7 @@ class Packs
             }
         }
         $pack->images()->whereNotIn('runtime_version', $keep)->get()->each(function (Image $image) {
+            Website::where('previous_image_id', $image->id)->update(['previous_image_id' => null, 'previous_image_tag' => null]);
             Rollout::where('image_id', $image->id)->delete();
             $image->delete();
         });

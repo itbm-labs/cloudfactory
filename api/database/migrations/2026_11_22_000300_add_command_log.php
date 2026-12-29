@@ -21,7 +21,7 @@ return new class extends Migration
             // Who ran the command, as in the audit log: the user, the name in the log and the
             // address of the client.
             $table->unsignedBigInteger('user_id')->nullable();
-            $table->string('actor');
+            $table->text('actor');
             $table->string('ip', 45)->nullable();
             // Where the command came from: "run" is the action "Run a command" of the panel.
             $table->string('source', 16);

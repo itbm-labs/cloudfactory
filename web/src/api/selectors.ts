@@ -106,12 +106,14 @@ export function attention(s: State): AttentionItem[] {
   for (const w of visibleWebsites(s)) {
     const end = supportEnds(s, w);
     if (end) {
-      items.push({ id: `php-${w.id}`, tone: "warning", subject: w.name, text: `uses PHP ${w.runtime.phpVersion}. Security support ends on ${longDate(end)}.`, action: "Plan upgrade", href: `/websites/${w.id}/runtime` });
+      const rt = w.runtime.phpVersion ? `PHP ${w.runtime.phpVersion}` : runtimeLabel(s, w);
+      items.push({ id: `php-${w.id}`, tone: "warning", subject: w.name, text: `uses ${rt}. Security support ends on ${longDate(end)}.`, action: "Plan upgrade", href: `/websites/${w.id}/runtime` });
     }
   }
   for (const w of visibleWebsites(s)) {
     if (updateReady(s, w)) {
-      items.push({ id: `upd-${w.id}`, tone: "info", subject: w.name, text: `has an image update ready for PHP ${w.runtime.phpVersion}.`, action: "Review update", href: `/websites/${w.id}` });
+      const rt = w.runtime.phpVersion ? `PHP ${w.runtime.phpVersion}` : runtimeLabel(s, w);
+      items.push({ id: `upd-${w.id}`, tone: "info", subject: w.name, text: `has an image update ready for ${rt}.`, action: "Review update", href: `/websites/${w.id}` });
     }
   }
   for (const w of visibleWebsites(s)) {
@@ -197,7 +199,10 @@ export function platformAttention(s: State): AttentionItem[] {
     if (i.checkError) items.push({ id: `chk-${i.id}`, tone: "warning", subject: i.name, text: "could not be checked for updates. The panel does not know if a newer image exists.", action: "Open images", href: "/updates" });
     else if (i.available && i.availableNote !== "rolling_out") items.push({ id: `img-${i.id}`, tone: "info", subject: i.name, text: `has the update ${i.available} ready to roll out.`, action: "Review update", href: "/updates" });
     // An image that no website uses needs no action, for example PHP 8.2 from a pack.
-    if (i.supportEndsAt && daysUntil(i.supportEndsAt) <= 90 && Number(i.websites) > 0) items.push({ id: `eol-${i.id}`, tone: "warning", subject: i.name, text: `loses security support on ${longDate(i.supportEndsAt)}. Move its websites to a newer PHP version.`, action: "Open images", href: "/updates" });
+    if (i.supportEndsAt && daysUntil(i.supportEndsAt) <= 90 && Number(i.websites) > 0) {
+      const isPhp = i.family === "frankenphp" || i.family === "apache-php-fpm";
+      items.push({ id: `eol-${i.id}`, tone: "warning", subject: i.name, text: `loses security support on ${longDate(i.supportEndsAt)}. Move its websites to a newer ${isPhp ? "PHP " : ""}version.`, action: "Open images", href: "/updates" });
+    }
   }
   return items;
 }

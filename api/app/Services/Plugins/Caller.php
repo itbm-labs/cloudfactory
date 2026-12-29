@@ -56,7 +56,9 @@ class Caller
                         throw new RuntimeException('the answer is larger than '.intdiv(self::MAX_ANSWER_BYTES, 1024).' KB');
                     }
                 },
-                'curl' => [CURLOPT_RESOLVE => ["{$host}:{$port}:".(str_contains($ip, ':') ? "[{$ip}]" : $ip)]],
+                ...(! filter_var($host, FILTER_VALIDATE_IP)
+                    ? ['curl' => [CURLOPT_RESOLVE => ["{$host}:{$port}:".(str_contains($ip, ':') ? "[{$ip}]" : $ip)]]]
+                    : []),
             ])->timeout($timeout)->connectTimeout(min(5, $timeout))
                 ->withHeaders([
                     'User-Agent' => 'Cloudfactory-Plugins/1',

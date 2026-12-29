@@ -270,6 +270,9 @@ class UptimeController extends Controller
         if (! $domain) {
             throw ValidationException::withMessages(['domain' => "The website has no domain \"{$name}\". Use a domain of the website."]);
         }
+        if (! $domain->verified()) {
+            throw ValidationException::withMessages(['domain' => "Verify the domain \"{$domain->name}\" before you add an uptime check for it."]);
+        }
 
         return $domain;
     }

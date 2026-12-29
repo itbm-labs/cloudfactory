@@ -307,6 +307,7 @@ class NetworkTest extends TestCase
         $empty = Customer::create(['name' => 'Empty', 'email' => 'it@empty.example', 'role' => 'owner', 'plan_id' => $customer->plan_id]);
 
         $migration = require database_path('migrations/2026_11_14_000700_add_networks.php');
+        Schema::dropIfExists('stack_members');
         Schema::dropIfExists('network_members');
         Schema::dropIfExists('networks');
         Schema::table('database_servers', fn ($table) => $table->dropUnique(['mesh_address']));

@@ -181,7 +181,8 @@ func (a *app) serverGroups(ctx context.Context, sub string, args []string) error
 		var out struct {
 			Policy string `json:"policy"`
 		}
-		method, body := http.MethodGet, map[string]any(nil)
+		method := http.MethodGet
+		var body any
 		if len(args) > 0 {
 			if err := checkPolicy(args[0]); err != nil {
 				return err

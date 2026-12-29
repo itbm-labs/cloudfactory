@@ -45,7 +45,7 @@ return new class extends Migration
             $table->string('certificate_fingerprint')->nullable();
             // The self-signed certificate of the agent port. The panel trusts only this certificate.
             $table->text('certificate_pem')->nullable();
-            $table->string('agent_token_hash')->nullable();
+            $table->string('agent_token_hash')->nullable()->unique();
             $table->string('os')->nullable();
             $table->string('kernel')->nullable();
             $table->string('arch')->nullable();
@@ -181,6 +181,7 @@ return new class extends Migration
             $table->foreignUlid('image_id')->constrained();
             $table->string('from_tag');
             $table->string('to_tag');
+            $table->string('to_digest')->nullable();
             $table->string('severity')->default('security');
             $table->string('state')->default('running');
             $table->unsignedTinyInteger('stage')->default(0);

@@ -296,10 +296,13 @@ func (d *Deps) resizeImage(ctx context.Context, k loopDisk, bytes int64) error {
 				return err
 			}
 		}
-		// After a failure, the owner operates again with the disk that it had.
+		// After a failure, the owner operates again with the disk that it had. Use a fresh
+		// timeout context so cancellation during shrink does not leave the disk unmounted or stopped.
 		again := func(err error) error {
 			if err != nil && start != nil {
-				err = errors.Join(err, start(ctx))
+				recCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Minute)
+				defer cancel()
+				err = errors.Join(err, start(recCtx))
 			}
 			return err
 		}
@@ -329,7 +332,9 @@ func (d *Deps) resizeImage(ctx context.Context, k loopDisk, bytes int64) error {
 				err = refuse(err)
 			}
 		}
-		if _, mountErr := d.Run.Run(ctx, "systemctl", "start", unit); mountErr != nil {
+		mountCtx, mountCancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Minute)
+		defer mountCancel()
+		if _, mountErr := d.Run.Run(mountCtx, "systemctl", "start", unit); mountErr != nil {
 			return errors.Join(err, mountErr)
 		}
 		return again(err)

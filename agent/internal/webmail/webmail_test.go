@@ -15,7 +15,8 @@ func TestRoutesRefuseTheAdministratorOfTheMailServer(t *testing.T) {
 	}
 	for header, want := range map[string]bool{
 		basic("admin"): true, "basic  " + basic("admin")[6:]: true,
-		basic("ann@example.net"): false, basic("administrator"): false, basic("Admin"): false, "Bearer YWRtaW46": false, "": false,
+		basic("Admin"): true, basic("ADMIN"): true, basic("aDmIn"): true,
+		basic("ann@example.net"): false, basic("administrator"): false, "Bearer YWRtaW46": false, "": false,
 	} {
 		if got := re.MatchString(header); got != want {
 			t.Errorf("%q: %v, want %v", header, got, want)

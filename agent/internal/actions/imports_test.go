@@ -189,10 +189,10 @@ func TestImportFilesWritesAsTheWebsiteUser(t *testing.T) {
 	if !f.Called("runuser -u acme_x7k2 -- find " + app + " -mindepth 1 -delete") {
 		t.Errorf("the old files stay: %v", f.Calls)
 	}
-	extract := "runuser -u acme_x7k2 -- tar --extract --file=- --directory=" + app + " --no-same-owner --preserve-permissions"
+	extract := "runuser -u acme_x7k2 -- " + d.agentBinary() + " migrate-extract " + app
 	i := slices.Index(f.Calls, extract)
 	if i < 0 {
-		t.Fatalf("no tar process of the website user: %v", f.Calls)
+		t.Fatalf("no migrate-extract process of the website user: %v", f.Calls)
 	}
 	tr := tar.NewReader(strings.NewReader(f.Inputs[i]))
 	files := map[string]string{}
@@ -207,14 +207,20 @@ func TestImportFilesWritesAsTheWebsiteUser(t *testing.T) {
 		b, _ := io.ReadAll(tr)
 		files[h.Name] = string(b)
 	}
-	if _, ok := files["up/etc/passwd"]; ok || len(files) != 3 {
+	if _, ok := files["up/etc/passwd"]; ok {
+		t.Errorf("files = %v", files)
+	}
+	if _, ok := files["up"]; ok {
+		t.Errorf("escaping symlink was not skipped: files = %v", files)
+	}
+	if len(files) != 2 {
 		t.Errorf("files = %v", files)
 	}
 	if !strings.Contains(files["wp-config.php"], "define( 'DB_PASSWORD', 'Secret123' )") {
 		t.Errorf("wp-config.php = %s", files["wp-config.php"])
 	}
 	result := job.Result()
-	if result["files"] != 2 || result["skipped"] != 1 || !slices.Equal(result["rewritten"].([]string), []string{"wp-config.php"}) {
+	if result["files"] != 2 || result["skipped"] != 2 || !slices.Equal(result["rewritten"].([]string), []string{"wp-config.php"}) {
 		t.Errorf("result = %v", result)
 	}
 }

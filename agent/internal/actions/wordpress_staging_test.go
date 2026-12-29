@@ -77,6 +77,9 @@ func TestStagingCopyConnectsWordPressToItsDatabaseCopy(t *testing.T) {
 	if err := d.useDatabases(customerKey, "01JBQ3Z5K8N6T4W2X9Y7R5P3M9"); err != nil {
 		t.Fatal(err)
 	}
+	if err := d.State.Put(&Site{ID: "01JBQ3Z5K8N6T4W2X9Y7R5P3M9", UnixUser: "acme_x7k2", Port: 20001, Website: &agentv1.Website{Id: "01JBQ3Z5K8N6T4W2X9Y7R5P3M9", UnixUser: "acme_x7k2", DatabaseInstance: customerKey}}); err != nil {
+		t.Fatal(err)
+	}
 	w := website("ghcr.io/cloudfactory/frankenphp-php8.4:8.4.0-1")
 	w.UnixUser = "staging_ab12"
 	path := d.Host.AppDir("staging_ab12") + "/public/wp-config.php"
@@ -102,6 +105,9 @@ func TestStagingCopyConnectsWordPressToItsDatabaseCopy(t *testing.T) {
 	// would not use its database copy.
 	d, f, _ = deps(t)
 	if err := d.useDatabases(customerKey, "01JBQ3Z5K8N6T4W2X9Y7R5P3M9"); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.State.Put(&Site{ID: "01JBQ3Z5K8N6T4W2X9Y7R5P3M9", UnixUser: "acme_x7k2", Port: 20001, Website: &agentv1.Website{Id: "01JBQ3Z5K8N6T4W2X9Y7R5P3M9", UnixUser: "acme_x7k2", DatabaseInstance: customerKey}}); err != nil {
 		t.Fatal(err)
 	}
 	f.Rules = append([]execx.Rule{{Prefix: asCopy + "sh -c for f do", Err: errors.New("exit status 3")}}, f.Rules...)

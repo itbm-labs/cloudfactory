@@ -300,6 +300,18 @@ func (a *app) serverProviders(ctx context.Context, sub string, args []string) er
 			return err
 		}
 		if a.json {
+			if *location != "" {
+				if _, err := cat.location(cell(acc["providerName"]), *location); err != nil {
+					return err
+				}
+				filtered := make([]serverType, 0, len(cat.ServerTypes))
+				for _, t := range cat.ServerTypes {
+					if slices.Contains(t.Locations, *location) {
+						filtered = append(filtered, t)
+					}
+				}
+				cat.ServerTypes = filtered
+			}
 			return a.printJSON(cat)
 		}
 		return a.printCatalogue(cat, cell(acc["providerName"]), *location)

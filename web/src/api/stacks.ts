@@ -93,8 +93,8 @@ export interface StackApplied {
 
 /** An error of a stack request, with all messages of each path. */
 export class StackError extends ApiError {
-  constructor(message: string, fields: Record<string, string>, readonly errors: StackErrors) {
-    super(message, fields);
+  constructor(message: string, fields: Record<string, string>, readonly errors: StackErrors, status = 0) {
+    super(message, fields, status);
     this.name = "StackError";
   }
 }
@@ -109,7 +109,7 @@ async function call<T>(fn: () => Promise<T>): Promise<T> {
   } catch (e) {
     if (e instanceof live.LiveError) {
       const errors = stackErrors((e.body as { errors?: StackErrors } | undefined)?.errors);
-      throw new StackError(e.message, e.fields, errors);
+      throw new StackError(e.message, e.fields, errors, e.status);
     }
     throw e;
   }

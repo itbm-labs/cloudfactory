@@ -133,12 +133,12 @@ export function UsageChart({ title, history, series, format, kind = "line", limi
   });
 
   const ticks = [0, scaleTop / 2, scaleTop];
-  const labels = n > 1 ? [0, Math.floor((n - 1) / 2), n - 1] : [0];
+  const labels = n > 1 ? [0, Math.floor((n - 1) / 2), n - 1] : n === 1 ? [0] : [];
   const pointAt = (clientX: number) => {
     const rect = box.current?.querySelector("svg")?.getBoundingClientRect();
     if (!rect || n === 0) return null;
     const px = ((clientX - rect.left) / rect.width) * width;
-    const i = kind === "bars" ? Math.floor((px - PAD.left) / slot) : Math.round(((px - PAD.left) / plotW) * (n - 1));
+    const i = kind === "bars" ? Math.floor((px - PAD.left) / slot) : n > 1 ? Math.round(((px - PAD.left) / plotW) * (n - 1)) : 0;
     return Math.max(0, Math.min(n - 1, i));
   };
   const tip = hover !== null ? points[hover] : null;
@@ -163,7 +163,7 @@ export function UsageChart({ title, history, series, format, kind = "line", limi
         onPointerLeave={() => setHover(null)}
         onBlur={() => setHover(null)}
         onKeyDown={(e) => {
-          if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+          if (n === 0 || (e.key !== "ArrowLeft" && e.key !== "ArrowRight")) return;
           e.preventDefault();
           setHover((h) => Math.max(0, Math.min(n - 1, (h ?? n - 1) + (e.key === "ArrowLeft" ? -1 : 1))));
         }}

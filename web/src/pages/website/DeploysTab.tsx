@@ -273,7 +273,16 @@ export function DeploysTab({ website }: { website: Website }) {
                 <p className="muted" role="status">Loading…</p>
               ) : (
                 <form noValidate onSubmit={(e) => { e.preventDefault(); void save.run(inputOf(editing!)); }}>
-                  <FormError error={save.error && !Object.keys(save.error.fields).length ? save.error : null} />
+                  <FormError
+                    error={save.error}
+                    shown={[
+                      ...(choice ? ["githubInstallationId", "repository"] : ["repository"]),
+                      "branch", "webDirectory", "buildMode", "plan",
+                      ...(editing!.trigger === "schedule" ? ["checkMinutes"] : []),
+                      ...(editing!.buildMode === "dockerfile" ? ["dockerfile", "buildContext", "containerPort"] : ["buildCommands"]),
+                      "migrationCommand",
+                    ]}
+                  />
                   {!source && <p className="muted" style={{ marginBottom: 14 }}>Connect a Git repository, and the panel gets the code, builds it, and puts it live with no downtime.</p>}
                   <LoadError what="the GitHub accounts" error={installations.error} />
                   {githubOn && !limited && (
@@ -539,7 +548,7 @@ export function DeploysTab({ website }: { website: Website }) {
                               scan={website.status === "failed" || !deploy.data?.imageScansEnabled ? null : async () => {
                                 const started = await scanRelease(id, r.id);
                                 deploy.reload();
-                                void track(started.job).then(deploy.reload);
+                                void track(started.job).then(deploy.reload).catch(() => undefined);
                               }}
                             />
                           </div>

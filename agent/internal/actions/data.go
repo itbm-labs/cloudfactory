@@ -431,6 +431,9 @@ func (d *Deps) SetDatabaseUser(req *agentv1.SetDatabaseUserRequest) (jobs.Job, e
 	if err := errors.Join(errs...); err != nil {
 		return jobs.Job{}, err
 	}
+	if err := d.checkOwner(req.GetWebsiteId(), unixUser); err != nil {
+		return jobs.Job{}, err
+	}
 	// server gives the container of the user, and the host part of the user.
 	server := func(ctx context.Context) (dbServer, string, error) {
 		srv, err := d.websiteServer(ctx, req.GetWebsiteId(), req.GetDatabaseServer(), engine)
@@ -448,16 +451,21 @@ func (d *Deps) SetDatabaseUser(req *agentv1.SetDatabaseUserRequest) (jobs.Job, e
 		for _, g := range req.GetGrants() {
 			databases = append(databases, packAccess{Name: g.GetDatabase(), Access: g.GetPrivileges()})
 		}
+		var created bool
 		return jobs.Job{ID: req.GetJobId(), Key: req.GetWebsiteId(), Steps: []jobs.Step{
 			{Name: "Set user, password and access to databases", Do: func(ctx context.Context) error {
 				srv, _, err := server(ctx)
 				if err != nil {
 					return err
 				}
-				return packDriver{}.setUser(ctx, d, srv, user, pass, databases)
+				if err := (packDriver{}).setUser(ctx, d, srv, user, pass, databases); err != nil {
+					return err
+				}
+				created = req.GetCreate()
+				return nil
 			}},
 		}, OnFailure: func(ctx context.Context) {
-			if !req.GetCreate() {
+			if !created {
 				return
 			}
 			if srv, _, err := server(ctx); err == nil {
@@ -494,6 +502,7 @@ func (d *Deps) SetDatabaseUser(req *agentv1.SetDatabaseUserRequest) (jobs.Job, e
 	for _, g := range req.GetGrants() {
 		grants = append(grants, grant{database: g.GetDatabase(), privileges: g.GetPrivileges()})
 	}
+	var created bool
 	return jobs.Job{ID: req.GetJobId(), Key: req.GetWebsiteId(), Steps: []jobs.Step{
 		{Name: "Set user and password", Do: func(ctx context.Context) error {
 			srv, host, err := server(ctx)
@@ -501,7 +510,10 @@ func (d *Deps) SetDatabaseUser(req *agentv1.SetDatabaseUserRequest) (jobs.Job, e
 				return err
 			}
 			if req.GetCreate() {
-				err = d.createUser(ctx, srv, user, pass, host, req.GetAccess())
+				if err = d.createUser(ctx, srv, user, pass, host, req.GetAccess()); err != nil {
+					return err
+				}
+				created = true
 			} else {
 				err = drv.setUser(ctx, d, srv, user, pass, host, req.GetAccess())
 			}
@@ -525,8 +537,9 @@ func (d *Deps) SetDatabaseUser(req *agentv1.SetDatabaseUserRequest) (jobs.Job, e
 		}},
 	}, OnFailure: func(ctx context.Context) {
 		// A new user with no access does not stay when the second step fails: the panel
-		// then has no record of it (adversarial review, finding G3-09).
-		if !req.GetCreate() {
+		// then has no record of it (adversarial review, finding G3-09). Never drop a user
+		// if step 1 did not create it (e.g. a pre-existing user).
+		if !created {
 			return
 		}
 		if srv, _, err := server(ctx); err == nil {
@@ -542,6 +555,9 @@ func (d *Deps) DeleteDatabaseUser(req *agentv1.DeleteDatabaseUserRequest) (jobs.
 	unixUser, user, engine := req.GetUnixUser(), req.GetName(), req.GetEngine()
 	_, serverErr := serverKey(req.GetDatabaseServer())
 	if err := errors.Join(validate.ID(req.GetWebsiteId()), validate.TenantDatabaseName(unixUser, user), serverErr); err != nil {
+		return jobs.Job{}, err
+	}
+	if err := d.checkOwner(req.GetWebsiteId(), unixUser); err != nil {
 		return jobs.Job{}, err
 	}
 	if err := checkEngine(engine); err != nil {
@@ -581,6 +597,9 @@ func (d *Deps) DeleteDatabase(req *agentv1.DeleteDatabaseRequest) (jobs.Job, err
 		errs = append(errs, err)
 	}
 	if err := errors.Join(errs...); err != nil {
+		return jobs.Job{}, err
+	}
+	if err := d.checkOwner(req.GetWebsiteId(), unixUser); err != nil {
 		return jobs.Job{}, err
 	}
 	drv, ok := sqlDriverOf(engine)

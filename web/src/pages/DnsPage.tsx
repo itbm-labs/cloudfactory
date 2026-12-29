@@ -920,7 +920,7 @@ function RecordDialog({ zone, record, onClose }: { zone: DnsZone; record?: DnsRe
     >
       <form id="dns-record" noValidate onSubmit={async (e) => {
         e.preventDefault();
-        const r = await save.run(zone.id, { type, name, value, ttl, priority: withPriority ? Math.round(+priority) : undefined, proxied: proxy ? proxied : undefined }, record?.id);
+        const r = await save.run(zone.id, { type, name, value, ttl, priority: withPriority && priority.trim() !== "" ? Math.round(+priority) : undefined, proxied: proxy ? proxied : undefined }, record?.id);
         if (r.ok) onClose();
       }}>
         <FormError error={save.error} shown={["type", "name", "value", "ttl", "priority"]} />

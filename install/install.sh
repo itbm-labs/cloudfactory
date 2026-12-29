@@ -71,6 +71,7 @@ CHECK_ONLY=0
 UNSIGNED_REGISTRIES=""
 # The SFTP port of the websites. Port 22 stays for the SSH service of the host.
 SFTP_PORT=2200
+SFTP_PORT_SET=0
 # The private address of the container ports on "lo" (quadlet.ServiceAddress in the agent).
 SERVICE_ADDRESS=169.254.77.1
 # The private network of the database servers on "lo". Each customer has its own database
@@ -181,7 +182,7 @@ while [ $# -gt 0 ]; do
 	--roles) ROLES=$(value "$@"); shift ;;
 	--address) ADDRESS=$(value "$@"); shift ;;
 	--panel-ip) PANEL_IP=$(value "$@"); shift ;;
-	--sftp-port) SFTP_PORT=$(value "$@"); shift ;;
+	--sftp-port) SFTP_PORT=$(value "$@"); SFTP_PORT_SET=1; shift ;;
 	--registry) REGISTRY=$(value "$@"); shift ;;
 	--allow-unsigned) UNSIGNED_REGISTRIES="$UNSIGNED_REGISTRIES $(value "$@")"; shift ;;
 	--allow-website-smtp) WEBSITE_SMTP=1 ;;
@@ -291,6 +292,12 @@ check_arguments() {
 	case "$CF_VERSION" in
 	__*) problem "this script has no release version. Download it from a GitHub release." ;;
 	esac
+	case "$GVISOR_VERSION" in
+	__*) problem "this script has no gVisor version. Download it from a GitHub release." ;;
+	esac
+	case "$REGISTRY" in
+	__*) problem "this script has no image registry. Download it from a GitHub release." ;;
+	esac
 	case "$COSIGN_PUBLIC_KEY" in
 	__*) problem "this script has no signing key. Download it from a GitHub release." ;;
 	esac
@@ -302,12 +309,18 @@ check_arguments() {
 	case "${GVISOR_SHA512:-}" in
 	__*) problem "this script has no gVisor checksum. Download it from a GitHub release." ;;
 	esac
+	# When running the script again without --sftp-port, keep a custom SFTP port that is already
+	# in the Cloudfactory firewall file so existing SFTP clients are not locked out.
+	if [ "$SFTP_PORT_SET" -eq 0 ] && [ -r "$ROOT/etc/nftables.d-cloudfactory.nft" ]; then
+		existing_sftp=$(sed -n 's/^[[:space:]]*tcp dport \([0-9][0-9]*\) accept # cloudfactory-sftp$/\1/p' "$ROOT/etc/nftables.d-cloudfactory.nft" | head -n 1)
+		[ -n "$existing_sftp" ] && SFTP_PORT=$existing_sftp
+	fi
 	# The same check as validate.SftpPort in the agent.
 	case "$SFTP_PORT" in
-	*[!0-9]* | 0*) problem "--sftp-port $SFTP_PORT is not a port number." ;;
+	"" | *[!0-9]* | 0*) problem "--sftp-port $SFTP_PORT is not a port number." ;;
 	22 | 80 | 443 | 3306 | 5432 | 6379 | 7443 | 8080 | 8443 | 19025 | 19026 | 19027 | 19028 | 19080 | 19081 | 19432 | 19443 | 19514 | 19515) problem "--sftp-port $SFTP_PORT is in use by a different Cloudfactory service." ;;
 	*)
-		if [ "$SFTP_PORT" -gt 65535 ]; then
+		if [ "${#SFTP_PORT}" -gt 5 ] || [ "$SFTP_PORT" -gt 65535 ]; then
 			problem "--sftp-port $SFTP_PORT is not a port number."
 		elif [ "$SFTP_PORT" -ge 18000 ] && [ "$SFTP_PORT" -le 18999 ]; then
 			problem "--sftp-port $SFTP_PORT is in the range of the storage ports (18000 to 18999)."
@@ -336,10 +349,11 @@ check_arguments() {
 		SSH_PORTS=$(sshd -T 2>/dev/null | awk '$1 == "port" { print $2 }' | sort -un | tr '\n' ' ' || true)
 		[ -n "$(printf '%s' "$SSH_PORTS" | tr -d ' ')" ] || SSH_PORTS="22"
 	fi
+	set -f
 	for port in $SSH_PORTS; do
 		case "$port" in
-		"" | *[!0-9]*) problem "--ssh-port $port is not a port number." ;;
-		*) if [ "$port" -lt 1 ] || [ "$port" -gt 65535 ]; then problem "--ssh-port $port is not a port number."; fi ;;
+		"" | *[!0-9]* | 0*) problem "--ssh-port $port is not a port number." ;;
+		*) if [ "${#port}" -gt 5 ] || [ "$port" -gt 65535 ]; then problem "--ssh-port $port is not a port number."; fi ;;
 		esac
 	done
 	for registry in $UNSIGNED_REGISTRIES; do
@@ -355,6 +369,7 @@ check_arguments() {
 		*) problem "--allow-website-network $network is not an IP address or a network." ;;
 		esac
 	done
+	set +f
 }
 
 # firewall_rules prints the nftables rules of Cloudfactory.
@@ -374,6 +389,7 @@ firewall_rules() {
 	# The rule of port 22 stays as it is: the agent finds its place in the file by this line.
 	# Each other port of SSH gets its own line before it.
 	ssh_extra=""
+	set -f
 	for port in $SSH_PORTS; do
 		[ "$port" = "22" ] || ssh_extra="${ssh_extra}tcp dport $port accept # cloudfactory-ssh
     "
@@ -389,6 +405,7 @@ firewall_rules() {
 		website_networks="$website_networks    $family daddr $network accept
 "
 	done
+	set +f
 	# DNS hosting: on a server that has DNS zones, the agent adds two rules for the DNS server
 	# to the file of this script (setDnsRules in agent/internal/actions/dns.go). When the script
 	# runs again, it keeps them. A rootless container cannot open port 53, so the firewall
@@ -871,6 +888,11 @@ unset DBUS_SESSION_BUS_ADDRESS XDG_RUNTIME_DIR XDG_SESSION_ID XDG_SESSION_TYPE X
 STEP=0
 STEPS=15
 [ "$MODE" = panel ] && STEPS=17
+PANEL_UPDATE_BACKUP=0
+if [ "$MODE" = panel ] && [ "$PANEL_BACKUP" -eq 1 ] && systemctl --user --machine=cf-panel@ is-active --quiet cf-panel-api.service 2>/dev/null; then
+	PANEL_UPDATE_BACKUP=1
+	STEPS=$((STEPS + 1))
+fi
 CURRENT=""
 TMP=$(mktemp -d)
 on_exit() {
@@ -993,15 +1015,23 @@ download "$GVISOR_URL/$GVISOR_VERSION/$GVISOR_ARCH/gvisor.tar.bz2" "$TMP/gvisor.
 printf '%s  gvisor.tar.bz2\n' "$GVISOR_SHA512" >"$TMP/gvisor.tar.bz2.sha512"
 (cd "$TMP" && sha512sum -c gvisor.tar.bz2.sha512 >/dev/null) || fail "the SHA-512 checksum of gvisor.tar.bz2 is not correct."
 mkdir -p "$GVISOR_ROOT"
-rm -rf "$dir.new"
+rm -rf "$dir.new" "$dir.old"
 mkdir -p "$dir.new"
 tar -xjf "$TMP/gvisor.tar.bz2" -C "$dir.new" --no-same-owner --no-same-permissions
 if [ ! -f "$dir.new/runsc" ] || [ ! -f "$dir.new/containerd-shim-runsc-v1" ]; then
 	fail "gvisor.tar.bz2 has no runsc."
 fi
 chmod 0755 "$dir.new/runsc" "$dir.new/containerd-shim-runsc-v1"
-rm -rf "$dir"
-mv "$dir.new" "$dir"
+if [ -e "$dir" ]; then
+	mv "$dir" "$dir.old"
+	if ! mv "$dir.new" "$dir"; then
+		mv "$dir.old" "$dir" || true
+		fail "could not put gVisor $GVISOR_VERSION in place."
+	fi
+	rm -rf "$dir.old"
+else
+	mv "$dir.new" "$dir"
+fi
 # Keep the previous version for rollback.
 if [ -L /usr/local/bin/runsc ] && [ "$(readlink /usr/local/bin/runsc)" != "$dir/runsc" ]; then
 	ln -sfn "$(readlink /usr/local/bin/runsc)" /usr/local/bin/runsc.previous
@@ -1060,13 +1090,16 @@ umask 022
 printf '%s\n' "$COSIGN_PUBLIC_KEY" >"$CF_ETC/cosign.pub"
 # FR-1101, CF-11: Podman pulls a Cloudfactory image only when its signature is valid. Podman
 # refuses all other images, except from a registry that the administrator gave with
-# --allow-unsigned. Images that are already in the local storage stay usable.
+# --allow-unsigned. Images that are already in the local storage stay usable. Existing signed
+# pack scopes written by the agent under $CF_ETC/packs/ are preserved across re-runs.
 unsigned=""
+set -f
 for registry in $UNSIGNED_REGISTRIES; do
 	unsigned="$unsigned
       \"$registry\": [{ \"type\": \"insecureAcceptAnything\" }],"
 done
-cat >/etc/containers/policy.json <<POLICY
+set +f
+cat >/etc/containers/policy.json.new <<POLICY
 {
   "default": [{ "type": "reject" }],
   "transports": {
@@ -1077,6 +1110,29 @@ cat >/etc/containers/policy.json <<POLICY
   }
 }
 POLICY
+if [ -f /etc/containers/policy.json ] && command -v python3 >/dev/null 2>&1; then
+	python3 - "$CF_ETC/packs" "$REGISTRY" /etc/containers/policy.json /etc/containers/policy.json.new <<'PY' || true
+import json, os, sys
+packs_dir = os.path.normpath(sys.argv[1]) + os.sep
+registry, old_path, new_path = sys.argv[2], sys.argv[3], sys.argv[4]
+old = json.load(open(old_path))
+new = json.load(open(new_path))
+old_docker = (old.get("transports") or {}).get("docker") or {}
+new_docker = (new.get("transports") or {}).get("docker") or {}
+changed = False
+for scope, reqs in old_docker.items():
+    if scope in new_docker or scope.startswith(registry + "/") or not isinstance(reqs, list):
+        continue
+    if any(isinstance(r, dict) and isinstance(r.get("keyPath"), str) and os.path.normpath(r["keyPath"]).startswith(packs_dir) for r in reqs):
+        new_docker[scope] = reqs
+        changed = True
+if changed:
+    with open(new_path, "w") as f:
+        json.dump(new, f, indent=2)
+        f.write("\n")
+PY
+fi
+mv /etc/containers/policy.json.new /etc/containers/policy.json
 # The container images of the customers (docs/container-images.md) have no signature of the
 # release key. The agent pulls each one by its digest, as the Unix user of its website, with
 # this policy. It also loads with it the OCI archive of an image that it built from the
@@ -1194,7 +1250,7 @@ openssl dgst -sha256 -verify "$CF_ETC/cosign.pub" -signature "$TMP/cf-agent.mani
 	fail "the signature of the agent manifest is not valid."
 agent_sha256=$(sha256sum "$TMP/cf-agent" | cut -d' ' -f1)
 for line in "version=$CF_VERSION" "asset=$asset" "sha256=$agent_sha256"; do
-	grep -qx "$line" "$TMP/cf-agent.manifest" ||
+	grep -qxF -- "$line" "$TMP/cf-agent.manifest" ||
 		fail "the agent binary does not agree with the signed manifest of version $CF_VERSION."
 done
 # When you run the script of a new release again, the agent service must start again with the
@@ -1241,6 +1297,15 @@ UNIT
 systemctl daemon-reload
 
 if [ "$MODE" = panel ]; then
+	RECOVERY=""
+	# An update of a panel that operates: a backup of the panel first. The installer can then
+	# put back the panel when the update fails ("cf-agent panel restore").
+	if [ "$PANEL_UPDATE_BACKUP" -eq 1 ]; then
+		step "Back up the panel before the update"
+		RECOVERY=$(/usr/local/bin/cf-agent panel recovery-key) || fail "could not make the recovery key of the panel backups."
+		/usr/local/bin/cf-agent panel backup --kind update ||
+			fail "the backup of the panel failed. Correct the cause, or run the script again with --skip-panel-backup."
+	fi
 	step "Start the panel in gVisor"
 	install -d -o cf-panel -g cf-panel -m 0700 "$CF_DATA/panel" "$CF_DATA/panel/pki" "$CF_DATA/panel/pki/agents"
 	if [ ! -f "$CF_DATA/panel/pki/panel.crt" ]; then
@@ -1271,14 +1336,7 @@ ENV
 	[ -n "$CERTIFICATE" ] && set -- "$@" --certificate "$CERTIFICATE"
 	# G05: the recovery key of the panel backups. Only root can read it, and the panel does not
 	# have it. The script makes it once.
-	RECOVERY=$(/usr/local/bin/cf-agent panel recovery-key) || fail "could not make the recovery key of the panel backups."
-	# An update of a panel that operates: a backup of the panel first. The installer can then
-	# put back the panel when the update fails ("cf-agent panel restore").
-	if [ "$PANEL_BACKUP" -eq 1 ] && systemctl --user --machine=cf-panel@ is-active --quiet cf-panel-api.service 2>/dev/null; then
-		step "Back up the panel before the update"
-		/usr/local/bin/cf-agent panel backup --kind update ||
-			fail "the backup of the panel failed. Correct the cause, or run the script again with --skip-panel-backup."
-	fi
+	[ -n "$RECOVERY" ] || RECOVERY=$(/usr/local/bin/cf-agent panel recovery-key) || fail "could not make the recovery key of the panel backups."
 	/usr/local/bin/cf-agent panel install "$@"
 
 	step "Make the first administrator"

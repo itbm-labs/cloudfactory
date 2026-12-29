@@ -3,8 +3,9 @@ import { Link } from "react-router-dom";
 import { canExport } from "../api/database-dumps";
 import { extensionsError, hasExtensions } from "../api/database-extensions";
 import { useAction, useStore } from "../api/hooks";
+import { visibleWebsites } from "../api/selectors";
 import { createDatabase, createDatabaseUser, databaseServersFor, deleteDatabase, deleteDatabaseUser, openInAdminer, partialDetails, setDatabaseUser, type GrantInput } from "../api/store";
-import type { Database, DatabaseEngine, DatabasePrivileges, DatabaseServer, DatabaseUser } from "../api/types";
+import type { Database, DatabaseEngine, DatabasePrivileges, DatabaseServer, DatabaseUser, Website } from "../api/types";
 import { NoRows } from "../components/NotLoaded";
 import { Card, ConfirmButton, Field, FormError, Modal, RowMenu, TableWrap } from "../components/ui";
 import { bytes, count } from "../lib/format";
@@ -22,13 +23,15 @@ const PRIVILEGES: Record<DatabasePrivileges, string> = { readonly: "Read only", 
  */
 export function DatabasesPanel({ websiteId }: { websiteId?: string }) {
   const state = useStore();
-  const sites = state.websites;
-  const dbs = state.databases.filter((d) => !websiteId || d.websiteId === websiteId);
-  const users = state.databaseUsers.filter((u) => !websiteId || u.websiteId === websiteId);
+  const sites = websiteId ? state.websites : visibleWebsites(state);
+  const visibleIds = new Set(sites.map((w) => w.id));
+  const dbs = state.databases.filter((d) => (websiteId ? d.websiteId === websiteId : visibleIds.has(d.websiteId)));
+  const users = state.databaseUsers.filter((u) => (websiteId ? u.websiteId === websiteId : visibleIds.has(u.websiteId)));
   const [dialog, setDialog] = useState<null | "db" | "user" | DatabaseUser>(null);
   const [engine, setEngine] = useState<DatabaseEngine>("mariadb");
   const [name, setName] = useState("");
   const [site, setSite] = useState(websiteId ?? sites[0]?.id ?? "");
+  const activeSite = websiteId ?? (sites.some((w) => w.id === site) ? site : sites[0]?.id ?? "");
   const [withUser, setWithUser] = useState(true);
   // The database server of a new database or a new user. "" lets the panel select it.
   const [dbServer, setDbServer] = useState("");
@@ -51,12 +54,13 @@ export function DatabasesPanel({ websiteId }: { websiteId?: string }) {
   const createDb = useAction(createDatabase);
   const createUser = useAction(createDatabaseUser);
   const changeUser = useAction(setDatabaseUser);
-  const siteName = (id: string) => sites.find((w) => w.id === id)?.name ?? "Removed website";
+  const removeUser = useAction(deleteDatabaseUser);
+  const siteName = (id: string) => sites.find((w) => w.id === id)?.name ?? state.websites.find((w) => w.id === id)?.name ?? "Removed website";
   const serverName = (id?: string) => state.databaseServers.find((x) => x.id === id)?.name;
   const versionOf = (id?: string) => state.databaseServers.find((x) => x.id === id)?.engineVersion;
   // The database servers that the selected website can use: those of its customer on its server,
   // and those on a different server that are in a network with the website.
-  const website = sites.find((w) => w.id === site);
+  const website = sites.find((w) => w.id === activeSite);
   const usable = databaseServersFor(state, website, engine);
   // A database server on the server of the website shows its port. A database server on a
   // different server shows that server, when the user can see the servers.
@@ -77,7 +81,7 @@ export function DatabasesPanel({ websiteId }: { websiteId?: string }) {
       ? `The server ${server.name} did not load the pack of ${ENGINE(e)}. Update the agent of the server, or send the packs to the servers again.`
       : `The agent on the server ${server.name} cannot operate ${ENGINE(e)}. Update the agent of the server.`;
   };
-  const pending = state.jobs.filter((j) => jobActive(j) && j.title.startsWith("Create ") && j.title.includes("database") && (!websiteId || j.websiteId === websiteId));
+  const pending = state.jobs.filter((j) => jobActive(j) && j.title.startsWith("Create ") && j.title.includes("database") && (websiteId ? j.websiteId === websiteId : !j.websiteId || visibleIds.has(j.websiteId)));
 
   const close = () => {
     setDialog(null);
@@ -183,7 +187,7 @@ export function DatabasesPanel({ websiteId }: { websiteId?: string }) {
       </Card>
       <Card title="Database users" actions={<button type="button" className="btn" onClick={() => setDialog("user")}>New user</button>}>
         <div className="card-body" style={{ paddingBottom: 0 }}>
-          <FormError error={changeUser.error} />
+          <FormError error={changeUser.error ?? removeUser.error} />
         </div>
         <TableWrap>
           <table>
@@ -232,7 +236,7 @@ export function DatabasesPanel({ websiteId }: { websiteId?: string }) {
         <Modal
           title={`Make a new password for ${asking.user.name}?`}
           onClose={() => setAsking(null)}
-          footer={<><button type="button" className="btn" onClick={() => setAsking(null)}>Cancel</button><button type="button" className="btn btn-primary" onClick={async () => {
+          footer={<><button type="button" className="btn" onClick={() => setAsking(null)}>Cancel</button><button type="button" className="btn btn-primary" disabled={changeUser.busy} onClick={async () => {
             const u = asking.user;
             setAsking(null);
             const r = await changeUser.run(u.id, { resetPassword: true });
@@ -246,7 +250,7 @@ export function DatabasesPanel({ websiteId }: { websiteId?: string }) {
         <Modal
           title={`Remove user ${asking.user.name}?`}
           onClose={() => setAsking(null)}
-          footer={<><button type="button" className="btn" onClick={() => setAsking(null)}>Cancel</button><button type="button" className="btn btn-danger-solid" onClick={() => { void deleteDatabaseUser(asking.user.id); setAsking(null); }}>Remove user</button></>}
+          footer={<><button type="button" className="btn" onClick={() => setAsking(null)}>Cancel</button><button type="button" className="btn btn-danger-solid" disabled={removeUser.busy} onClick={() => { const u = asking.user; setAsking(null); void removeUser.run(u.id); }}>Remove user</button></>}
         >
           <p>Apps that use this user cannot connect.</p>
         </Modal>
@@ -255,19 +259,19 @@ export function DatabasesPanel({ websiteId }: { websiteId?: string }) {
         <Modal
           title="New database"
           onClose={close}
-          footer={<><button type="button" className="btn" onClick={close}>Cancel</button><button type="submit" form="new-db" className="btn btn-primary">Create database</button></>}
+          footer={<><button type="button" className="btn" onClick={close}>Cancel</button><button type="submit" form="new-db" className="btn btn-primary" disabled={createDb.busy}>Create database</button></>}
         >
           <form id="new-db" noValidate onSubmit={async (e) => {
             e.preventDefault();
-            const full = prefix(site) + name.trim();
-            const result = await createDb.run(site, engine, name, engine === "valkey" || withUser, dbServer || undefined, hasExtensions({ engine }) ? extensions : []);
+            const full = prefix(activeSite) + name.trim();
+            const result = await createDb.run(activeSite, engine, name, engine === "valkey" || withUser, dbServer || undefined, hasExtensions({ engine }) ? extensions : []);
             if (result.ok) {
               close();
               if (result.value) setPassword({ user: full, value: result.value, valkey: engine === "valkey" });
             }
           }}>
             <FormError error={createDb.error} />
-            <DbFields engines={allEngines} unavailable={unavailable(site)} engine={engine} setEngine={(e) => { setEngine(e); setDbServer(""); }} name={name} setName={setName} site={site} setSite={(s) => { setSite(s); setDbServer(""); if (unavailable(s)(engine)) setEngine("mariadb"); }} showSite={!websiteId} prefix={prefix(site)} error={createDb.error?.fields.name} engineError={createDb.error?.fields.engine}>
+            <DbFields sites={sites} engines={allEngines} unavailable={unavailable(activeSite)} engine={engine} setEngine={(e) => { setEngine(e); setDbServer(""); }} name={name} setName={setName} site={activeSite} setSite={(s) => { setSite(s); setDbServer(""); if (unavailable(s)(engine)) setEngine("mariadb"); }} showSite={!websiteId} prefix={prefix(activeSite)} error={createDb.error?.fields.name} engineError={createDb.error?.fields.engine}>
               <div style={{ marginTop: 14 }}>
                 <Field
                   label="Database server"
@@ -306,16 +310,16 @@ export function DatabasesPanel({ websiteId }: { websiteId?: string }) {
         <Modal
           title="New database user"
           onClose={close}
-          footer={<><button type="button" className="btn" onClick={close}>Cancel</button><button type="submit" form="new-user" className="btn btn-primary">Create user</button></>}
+          footer={<><button type="button" className="btn" onClick={close}>Cancel</button><button type="submit" form="new-user" className="btn btn-primary" disabled={createUser.busy}>Create user</button></>}
         >
           <form id="new-user" noValidate onSubmit={async (e) => {
             e.preventDefault();
-            const full = prefix(site) + name.trim();
-            const result = await createUser.run(site, engine, name, grants, usable.length > 1 ? dbServer || usable[0].id : undefined);
+            const full = prefix(activeSite) + name.trim();
+            const result = await createUser.run(activeSite, engine, name, grants, usable.length > 1 ? dbServer || usable[0].id : undefined);
             if (result.ok) { close(); setPassword({ user: full, value: result.value }); }
           }}>
             <FormError error={createUser.error} />
-            <DbFields engines={userEngines} unavailable={unavailable(site)} engine={engine} setEngine={(e) => { setEngine(e); setDbServer(""); setGrants([]); }} name={name} setName={setName} site={site} setSite={(s) => { setSite(s); setDbServer(""); setGrants([]); }} showSite={!websiteId} prefix={prefix(site)} error={createUser.error?.fields.name} engineError={createUser.error?.fields.engine}>
+            <DbFields sites={sites} engines={userEngines} unavailable={unavailable(activeSite)} engine={engine} setEngine={(e) => { setEngine(e); setDbServer(""); setGrants([]); }} name={name} setName={setName} site={activeSite} setSite={(s) => { setSite(s); setDbServer(""); setGrants([]); }} showSite={!websiteId} prefix={prefix(activeSite)} error={createUser.error?.fields.name} engineError={createUser.error?.fields.engine}>
               {usable.length > 1 && (
                 <div style={{ marginTop: 14 }}>
                   <Field label="Database server" hint="A user is in one database server. It can have access only to the databases in it." error={createUser.error?.fields.databaseServerId}>
@@ -328,7 +332,7 @@ export function DatabasesPanel({ websiteId }: { websiteId?: string }) {
                 </div>
               )}
             </DbFields>
-            <GrantEditor websiteId={site} engine={engine} databaseServerId={usable.length > 1 ? dbServer || usable[0].id : undefined} grants={grants} setGrants={setGrants} />
+            <GrantEditor websiteId={activeSite} engine={engine} databaseServerId={usable.length > 1 ? dbServer || usable[0].id : undefined} grants={grants} setGrants={setGrants} />
           </form>
         </Modal>
       )}
@@ -336,7 +340,7 @@ export function DatabasesPanel({ websiteId }: { websiteId?: string }) {
         <Modal
           title={`Permissions of ${dialog.name}`}
           onClose={close}
-          footer={<><button type="button" className="btn" onClick={close}>Cancel</button><button type="submit" form="edit-user" className="btn btn-primary">Save permissions</button></>}
+          footer={<><button type="button" className="btn" onClick={close}>Cancel</button><button type="submit" form="edit-user" className="btn btn-primary" disabled={changeUser.busy}>Save permissions</button></>}
         >
           <form id="edit-user" noValidate onSubmit={async (e) => {
             e.preventDefault();
@@ -400,7 +404,7 @@ function GrantEditor({ websiteId, engine, databaseServerId, grants, setGrants }:
 }
 
 /** The fields of a new database or a new user. The children come after the engine, before the name. */
-function DbFields(props: { engines: DatabaseEngine[]; unavailable: (e: DatabaseEngine) => string | undefined; engine: DatabaseEngine; setEngine: (e: DatabaseEngine) => void; name: string; setName: (n: string) => void; site: string; setSite: (s: string) => void; showSite: boolean; prefix: string; error?: string; engineError?: string; children?: ReactNode }) {
+function DbFields(props: { sites: Website[]; engines: DatabaseEngine[]; unavailable: (e: DatabaseEngine) => string | undefined; engine: DatabaseEngine; setEngine: (e: DatabaseEngine) => void; name: string; setName: (n: string) => void; site: string; setSite: (s: string) => void; showSite: boolean; prefix: string; error?: string; engineError?: string; children?: ReactNode }) {
   const state = useStore();
   return (
     <>
@@ -408,7 +412,7 @@ function DbFields(props: { engines: DatabaseEngine[]; unavailable: (e: DatabaseE
         <Field label="Website">
           {(p) => (
             <select {...p} className="select" value={props.site} onChange={(e) => props.setSite(e.target.value)}>
-              {state.websites.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
+              {props.sites.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
             </select>
           )}
         </Field>

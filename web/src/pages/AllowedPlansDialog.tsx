@@ -5,6 +5,7 @@ import { givablePlans, plansOfReseller, setAllowedPlans } from "../api/customerT
 import { useAction, useStore } from "../api/hooks";
 import { plansUnder } from "../api/resellerPlans";
 import type { Customer } from "../api/types";
+import { notLoaded, NotLoaded } from "../components/NotLoaded";
 import { FormError, Modal } from "../components/ui";
 
 /**
@@ -16,6 +17,7 @@ import { FormError, Modal } from "../components/ui";
  */
 export function AllowedPlansDialog({ customer, onClose }: { customer: Customer; onClose: () => void }) {
   const state = useStore();
+  const missing = notLoaded(state, "plans");
   const admin = state.session.user.role === "administrator";
   const own = state.plans.find((p) => p.id === customer.planId);
   const offered = !admin ? givablePlans(state) : customer.resellerId ? plansOfReseller(state, customer.resellerId) : plansUnder(state, null);
@@ -32,15 +34,16 @@ export function AllowedPlansDialog({ customer, onClose }: { customer: Customer; 
     <Modal
       title={`Allowed plans of ${customer.name}`}
       onClose={onClose}
-      footer={<><button type="button" className="btn" onClick={onClose}>Cancel</button><button type="submit" form="allowed-plans" className="btn btn-primary" disabled={save.busy}>Save</button></>}
+      footer={<><button type="button" className="btn" onClick={onClose}>Cancel</button><button type="submit" form="allowed-plans" className="btn btn-primary" disabled={save.busy || missing}>Save</button></>}
     >
       <form id="allowed-plans" noValidate onSubmit={async (e) => {
         e.preventDefault();
+        if (missing) return;
         // Only the plans of the list: the API always adds the own plan of the reseller.
         if ((await save.run(customer.id, plans.filter((p) => selected.has(p.id)).map((p) => p.id))).ok) onClose();
       }}>
         <FormError error={save.error} />
-        {plans.length > 0 ? (
+        {missing ? <p><NotLoaded /></p> : plans.length > 0 ? (
           <fieldset className="checkbox-list">
             <legend>Plans that {customer.name} can give to its customers</legend>
             {plans.map((p) => <label key={p.id} className="check"><input type="checkbox" checked={selected.has(p.id)} onChange={(e) => toggle(p.id, e.target.checked)} />{p.name}</label>)}

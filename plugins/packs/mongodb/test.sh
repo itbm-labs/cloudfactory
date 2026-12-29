@@ -12,6 +12,7 @@ set -eu
 image=${1:?give the image, for example cf-mongodb:test}
 engine=${CONTAINER:-docker}
 name=cf-mongodb-test-$$
+net=$name-net
 volume=$name-data
 port=${PORT:-20000}
 superuser=$(od -An -N24 -tx1 /dev/urandom | tr -d ' \n')
@@ -25,6 +26,7 @@ cleanup() {
 	# -v: the base image has the volume /data/configdb too.
 	"$engine" rm -f -v "$name" >/dev/null 2>&1 || true
 	"$engine" volume rm -f "$volume" >/dev/null 2>&1 || true
+	"$engine" network rm "$net" >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
 
@@ -75,12 +77,20 @@ notes() {
 		--quiet --uri="$(uri "$1" "$2" "$3" "${4:-}")" --collection=notes --sort='{"_id":1}' 2>/dev/null
 }
 
+# remote_notes connects over an isolated container network so rootless Podman pasta does not
+# rewrite the client source address to 127.0.0.1.
+remote_notes() {
+	"$engine" run --rm --network "$net" --entrypoint mongoexport "$image" \
+		--quiet --uri="mongodb://$1:$2@$name:27017/$3?authSource=${4:-$1}" --collection=notes --sort='{"_id":1}' 2>/dev/null
+}
+
 # The settings of quadlet.DatabaseUnit: the user 999, a read-only root file system, no
 # capabilities, a tmpfs on /tmp and the data directory of the pack. The agent sets the memory
 # limit of the plan on the systemd service, outside the gVisor sandbox, so mongod sees the
 # memory of the host. Thus the container has no memory limit either.
 start() {
-	"$engine" run -d --name "$name" --user 999:999 --read-only --tmpfs /tmp --cap-drop=all --security-opt no-new-privileges \
+	"$engine" network create "$net" >/dev/null
+	"$engine" run -d --name "$name" --network "$net" --user 999:999 --read-only --tmpfs /tmp --cap-drop=all --security-opt no-new-privileges \
 		-v "$volume:/data/db" -p "127.0.0.1:$port:27017" -e "CF_SUPERUSER_PASSWORD=$superuser" "$image" >/dev/null
 }
 
@@ -133,7 +143,7 @@ insert shop_a1b2_app "$password" shop_a1b2_app '{"_id":1,"body":"first"}' || fai
 if notes shop_a1b2_app "$password" shop_a1b2_logs >/dev/null; then
 	fail "the website user can read a database that it has no access to"
 fi
-if notes root "$superuser" shop_a1b2_app admin >/dev/null; then
+if remote_notes root "$superuser" shop_a1b2_app admin >/dev/null; then
 	fail "the administrator can connect on the published port"
 fi
 echo "ok: set-user readwrite"
@@ -266,7 +276,8 @@ fi
 expect drop-database '{"name":"shop_c3d4_app"}' '{}'
 expect drop-database '{"name":"shop_c3d4_app"}' '{}'
 manage sizes | grep -q '"name":"shop_c3d4_app"' && fail "drop-database did not remove the database"
-expect set-user '{"user":"shop_c3d4_app","databases":[]}' '{}'
+expect set-user '{"user":"shop_c3d4_app","databases":[{"name":"shop_a1b2_app","access":"readonly"}]}' '{}'
+[ "$(notes shop_c3d4_app "$password" shop_a1b2_app | wc -l)" -eq 1 ] || fail "the user cannot read before drop-user"
 echo "ok: drop-database"
 
 expect drop-user '{"user":"shop_c3d4_app"}' '{}'

@@ -153,7 +153,8 @@ class Notifier
     {
         $customer = $website?->customer
             ?? ($job->database_server_id ? DatabaseServer::find($job->database_server_id)?->customer : null)
-            ?? ($job->dns_zone_id ? DnsZone::find($job->dns_zone_id)?->customer : null);
+            ?? ($job->dns_zone_id ? DnsZone::find($job->dns_zone_id)?->customer : null)
+            ?? ($job->customer_id ? Customer::find($job->customer_id) : null);
         $server = $job->server?->name ?? '';
         $time = ($job->finished_at ?? now())->format('j M Y H:i T');
         // Adversarial review, finding A3-05: the error text comes from the agent. A customer

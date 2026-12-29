@@ -150,7 +150,27 @@ func (c *Client) EnsureBase(ctx context.Context) error {
 	if err := c.ensureLogging(ctx); err != nil {
 		return err
 	}
+	if err := c.ensureMetrics(ctx); err != nil {
+		return err
+	}
 	return c.ensureCache(ctx)
+}
+
+// ensureMetrics enables per-host HTTP metrics when the edge proxy was started from a base
+// configuration that omits apps.http.metrics.per_host.
+func (c *Client) ensureMetrics(ctx context.Context) error {
+	status, body, err := c.do(ctx, http.MethodGet, "/config/apps/http/metrics", nil)
+	if err != nil {
+		return err
+	}
+	want, err := json.Marshal(MetricsConfig())
+	if err != nil {
+		return err
+	}
+	if status == http.StatusOK && sameJSON(body, want) {
+		return nil
+	}
+	return c.expect(ctx, http.MethodPost, "/config/apps/http/metrics", MetricsConfig())
 }
 
 // ensureLogging sets the logging configuration of this agent version (LoggingConfig) when the
@@ -407,7 +427,7 @@ func SiteRoute(s Site, upstream string) map[string]any {
 			"handler":     "static_response",
 			"status_code": 200,
 			"headers":     map[string]any{"Content-Type": []string{"text/plain; charset=utf-8"}},
-			"body":        s.Page,
+			"body":        noPlaceholders(s.Page),
 		}
 	}
 	match := hostMatch(s.Hosts)

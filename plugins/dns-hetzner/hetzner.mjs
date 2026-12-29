@@ -14,6 +14,8 @@ export const TYPES = ["A", "AAAA", "CNAME", "HTTPS", "SVCB", "MX", "TXT", "SRV",
 
 /** The longest time of a sync, in milliseconds. The panel waits 60 seconds for the answer. */
 const BUDGET = 45000;
+/** The maximum number of pages read from Hetzner for one list. */
+const MAX_PAGES = 100;
 
 /** An error that the panel shows to the user. "status" is the HTTP status of the answer to the panel. */
 export class ProviderError extends Error {
@@ -49,14 +51,26 @@ export class Hetzner {
     } catch (error) {
       throw new ProviderError(`Hetzner did not answer: ${error.message}`);
     }
-    if (missing && r.status === 404) return null;
+    if (missing && r.status === 404) {
+      await r.body?.cancel().catch(() => {});
+      return null;
+    }
     const text = await r.text();
-    const data = text ? JSON.parse(text) : {};
+    let data = {};
+    let parsed = true;
+    try {
+      data = text ? JSON.parse(text) : {};
+    } catch {
+      parsed = false;
+    }
     if (!r.ok) {
-      const e = data.error ?? {};
+      const e = data?.error ?? {};
       // A 4xx answer is a problem of the token or of the request: the panel shows it.
       const retry = r.status >= 500 || r.status === 429 || e.code === "locked";
       throw new ProviderError(`Hetzner refused the request: ${e.message ?? `HTTP status ${r.status}`}${e.code ? ` (${e.code})` : ""}`, retry ? 502 : 422, e.code ?? "");
+    }
+    if (!parsed || data === null || typeof data !== "object") {
+      throw new ProviderError(`Hetzner did not answer correctly (HTTP status ${r.status}).`, 502);
     }
     return data;
   }
@@ -64,12 +78,13 @@ export class Hetzner {
   /** All the entries of a list, from all pages. */
   async all(path, field) {
     const out = [];
-    for (let page = 1; ; page++) {
+    for (let page = 1; page <= MAX_PAGES; page++) {
       const sep = path.includes("?") ? "&" : "?";
       const data = await this.call("GET", `${path}${sep}page=${page}&per_page=50`);
       out.push(...(data[field] ?? []));
       if (!data.meta?.pagination?.next_page) return out;
     }
+    throw new ProviderError("Hetzner returned too many pages of DNS records.", 502);
   }
 
   /** Waits until an action is complete. An action with an error is an error. */
@@ -83,11 +98,29 @@ export class Hetzner {
     if (a?.status === "error") throw new ProviderError(`Hetzner could not complete the action ${a.command}: ${a.error?.message ?? "no reason"}`, 422);
   }
 
-  /** Waits for all the actions that "change" started. */
+  /** Waits for all the actions that "change" started, polling all running actions once per pause round. */
   async settle() {
-    const list = this.pending;
+    let active = this.pending.filter(Boolean);
     this.pending = [];
-    for (const a of list) await this.wait(a);
+    while (active.length > 0) {
+      const running = [];
+      for (const a of active) {
+        if (a.status === "error") throw new ProviderError(`Hetzner could not complete the action ${a.command}: ${a.error?.message ?? "no reason"}`, 422);
+        if (a.status === "running") running.push(a);
+      }
+      if (running.length === 0) return;
+      this.inTime();
+      await new Promise((resolve) => setTimeout(resolve, this.pause));
+      const next = [];
+      for (let i = 0; i < running.length; i += 4) {
+        const batch = running.slice(i, i + 4);
+        const results = await Promise.all(batch.map((a) => this.call("GET", `/actions/${a.id}`).then((d) => d.action)));
+        for (const a of results) {
+          if (a) next.push(a);
+        }
+      }
+      active = next;
+    }
   }
 
   /**
@@ -181,7 +214,7 @@ const hexData = (parts, upper) => {
 
 /** One value of a record set of Hetzner in the form of the panel. */
 export function toPanel(zone, set, value) {
-  const name = set.name || "@";
+  const name = String(set.name || "@").toLowerCase();
   const base = { name, type: set.type, ttl: set.ttl, priority: null };
   const parts = String(value).trim().split(/\s+/);
   switch (set.type) {
@@ -257,8 +290,9 @@ const reserved = (set) => set.type === "SOA" || (set.type === "NS" && (set.name 
 export function plan(zone, desired, existing, defaultTtl = 3600) {
   const want = new Map();
   for (const r of desired) {
-    const id = `${r.name}/${r.type}`;
-    const set = want.get(id) ?? { name: r.name, type: r.type, ttl: r.ttl, records: [], keys: new Set() };
+    const rname = String(r.name || "@").toLowerCase();
+    const id = `${rname}/${r.type}`;
+    const set = want.get(id) ?? { name: rname, type: r.type, ttl: r.ttl, records: [], keys: new Set() };
     set.ttl = Math.min(set.ttl, r.ttl);
     if (!set.keys.has(valueKey(r))) {
       set.keys.add(valueKey(r));
@@ -270,11 +304,12 @@ export function plan(zone, desired, existing, defaultTtl = 3600) {
   const updates = [];
   const deletes = [];
   for (const set of existing.filter((s) => TYPES.includes(s.type) && !reserved(s))) {
-    const id = `${set.name}/${set.type}`;
+    const sname = String(set.name || "@").toLowerCase();
+    const id = `${sname}/${set.type}`;
     const target = want.get(id);
     if (set.records.some((v) => otherParams(toPanel(zone, set, v.value)))) {
       if (target) {
-        throw new ProviderError(`The ${set.type} record set ${set.name} at Hetzner has a parameter that the panel does not take, for example dohpath, and the panel does not change it. Remove it at Hetzner, or remove the ${set.type} records of ${set.name} in the panel.`, 422);
+        throw new ProviderError(`The ${set.type} record set ${sname} at Hetzner has a parameter that the panel does not take, for example dohpath, and the panel does not change it. Remove it at Hetzner, or remove the ${set.type} records of ${sname} in the panel.`, 422);
       }
       continue;
     }
@@ -311,7 +346,7 @@ export async function handle(request, { base, fetch: fetcher, pause, budget } = 
 
   const name = String(zone?.name ?? "").toLowerCase();
   if (!name) throw new ProviderError("The request has no zone.", 422);
-  const found = (await api.call("GET", `/zones?name=${encodeURIComponent(name)}`)).zones?.find((z) => z.name === name) ?? null;
+  const found = (await api.call("GET", `/zones?name=${encodeURIComponent(name)}`)).zones?.find((z) => String(z.name ?? "").toLowerCase() === name) ?? null;
   if (found && found.mode !== "primary") throw new ProviderError(`The zone ${name} at Hetzner is a secondary zone. Remove it at Hetzner, or use a different provider.`, 422);
   const zonePath = (z) => `/zones/${z.id}`;
 

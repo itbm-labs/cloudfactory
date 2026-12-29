@@ -157,7 +157,13 @@ final class EdgePages
         $panel = Branding::panelUrl($customer);
         $email = is_string($brand['supportEmail'] ?? null) && filter_var($brand['supportEmail'], FILTER_VALIDATE_EMAIL) ? $brand['supportEmail'] : null;
 
-        $e = fn (string $s) => htmlspecialchars($s, ENT_QUOTES | ENT_SUBSTITUTE | ENT_HTML5, 'UTF-8');
+        // Encode curly braces too so user-supplied text cannot introduce Caddy placeholders
+        // ({file.*}, {env.*}, {http.request.*}) when served via Caddy's static_response handler.
+        $e = fn (string $s) => str_replace(
+            ['{', '}'],
+            ['&#123;', '&#125;'],
+            htmlspecialchars($s, ENT_QUOTES | ENT_SUBSTITUTE | ENT_HTML5, 'UTF-8')
+        );
         $paragraphs = '';
         foreach (preg_split('/\R\s*\R/u', trim($body)) ?: [] as $p) {
             $paragraphs .= '<p>'.implode('<br>', array_map($e, preg_split('/\R/u', trim($p)) ?: [])).'</p>';

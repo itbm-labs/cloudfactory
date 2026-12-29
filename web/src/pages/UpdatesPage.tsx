@@ -108,6 +108,7 @@ export function UpdatesPage() {
   const state = useStore();
   const start = useAction(startRollout);
   const check = useAction(checkImage);
+  const policy = useAction(setImagePolicy);
   const [editing, setEditing] = useState<string | null>(null);
   // The vulnerability scans of the custom images (docs/image-scans.md).
   const scans = useLoad(readImageScanSettings, []);
@@ -142,7 +143,7 @@ export function UpdatesPage() {
         {platform && <PanelUpdateCard canUpdate={scopes.includes("platform:write")} />}
         {serverScope && <AgentRolloutCard canUpdate={scopes.includes("servers:write")} />}
         <Card title="Runtime images" className="mt" actions={<Link className="btn" to="/apps">Add your own image</Link>}>
-          <FormError error={start.error ?? check.error} />
+          <FormError error={start.error ?? check.error ?? policy.error} />
           <TableWrap>
             <table>
               <thead><tr><th scope="col">Image</th><th scope="col">Running</th><th scope="col">Available</th><th scope="col">Websites</th><th scope="col">Vulnerabilities</th><th scope="col">Update policy</th><th scope="col"><span className="visually-hidden">Actions</span></th></tr></thead>
@@ -177,7 +178,7 @@ export function UpdatesPage() {
                           summary={i.imageScan}
                           load={readImageScan}
                           // A scan needs a website that runs the current version of the image.
-                          scan={scansOn && i.digest && i.websites !== "0" ? async () => { void track((await scanImage(i.id)).job); } : null}
+                          scan={scansOn && i.digest && i.websites !== "0" ? async () => { void track((await scanImage(i.id)).job).catch(() => undefined); } : null}
                         />
                       ) : <span className="muted small">Not scanned</span>}
                     </td>
@@ -185,7 +186,7 @@ export function UpdatesPage() {
                       {editing === i.id ? (
                         <>
                           <label className="visually-hidden" htmlFor={`pol-${i.id}`}>Update policy for {i.name}</label>
-                          <select id={`pol-${i.id}`} className="select" autoFocus value={i.policy} onBlur={() => setEditing(null)} onChange={(e) => { setImagePolicy(i.id, e.target.value as UpdatePolicy); setEditing(null); }}>
+                          <select id={`pol-${i.id}`} className="select" autoFocus disabled={policy.busy} value={i.policy} onBlur={() => setEditing(null)} onChange={(e) => { void policy.run(i.id, e.target.value as UpdatePolicy); setEditing(null); }}>
                             {Object.entries(POLICY_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
                           </select>
                         </>
@@ -200,7 +201,7 @@ export function UpdatesPage() {
                     </td>
                     <td className="cell-actions" style={{ width: 140 }}>
                       {i.available && i.availableNote !== "rolling_out" && (
-                        <button type="button" className="btn btn-sm" disabled={!!active} onClick={() => void start.run(i.id)}>Start rollout</button>
+                        <button type="button" className="btn btn-sm" disabled={!!active || start.busy} onClick={() => void start.run(i.id)}>Start rollout</button>
                       )}
                       {!i.available && <button type="button" className="btn btn-sm" disabled={check.busy} onClick={() => void check.run(i.id)}>Check now</button>}
                     </td>

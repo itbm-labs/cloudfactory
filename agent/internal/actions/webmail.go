@@ -190,17 +190,17 @@ func (d *Deps) EnsureWebmail(ctx context.Context, hostname string) error {
 	if err != nil {
 		return err
 	}
-	if _, err := d.Host.Podman(ctx, host.WebmailUser, "image", "exists", d.WebmailImage); err != nil {
-		if _, err := d.Host.Podman(ctx, host.WebmailUser, "pull", "--quiet", d.WebmailImage); err != nil {
-			return err
-		}
-	}
 	verb := "start"
 	if prepared.Changed {
 		if _, err := d.Host.Systemctl(ctx, host.WebmailUser, "daemon-reload"); err != nil {
 			return err
 		}
 		verb = "restart"
+	}
+	if _, err := d.Host.Podman(ctx, host.WebmailUser, "image", "exists", d.WebmailImage); err != nil {
+		if _, err := d.Host.Podman(ctx, host.WebmailUser, "pull", "--quiet", d.WebmailImage); err != nil {
+			return err
+		}
 	}
 	_, err = d.Host.Systemctl(ctx, host.WebmailUser, verb, webmailService)
 	return err

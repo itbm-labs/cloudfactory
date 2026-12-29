@@ -48,6 +48,7 @@ function Customers() {
   // A new customer of an administrator has no reseller. A reseller adds a customer directly below itself, with a plan that it can give.
   const plans = admin ? plansUnder(state, null) : givablePlans(state);
   const [form, setForm] = useState<Pick<Customer, "name" | "email" | "planId" | "role">>({ name: "", email: "", planId: plans[0]?.id ?? "", role: "owner" });
+  const selectedPlanId = plans.some((p) => p.id === form.planId) ? form.planId : plans[0]?.id ?? "";
   // Audit finding B5: the panel sends no email, so it makes the first user and shows a temporary password.
   const [createUser, setCreateUser] = useState(true);
   const [access, setAccess] = useState<NewAccess | null>(null);
@@ -112,13 +113,13 @@ function Customers() {
         </table>
       </TableWrap>
       {open && (
-        <Modal title="Add customer" onClose={() => { setOpen(false); add.clear(); }} footer={<><button type="button" className="btn" onClick={() => setOpen(false)}>Cancel</button><button type="submit" form="cus" className="btn btn-primary">Add customer</button></>}>
+        <Modal title="Add customer" onClose={() => { setOpen(false); add.clear(); }} footer={<><button type="button" className="btn" onClick={() => setOpen(false)}>Cancel</button><button type="submit" form="cus" className="btn btn-primary" disabled={add.busy}>Add customer</button></>}>
           <form id="cus" noValidate onSubmit={async (e) => {
             e.preventDefault();
-            const r = await add.run(form, createUser);
+            const r = await add.run({ ...form, planId: selectedPlanId }, createUser);
             if (!r.ok) return;
             setOpen(false);
-            setForm({ ...form, name: "", email: "" });
+            setForm({ ...form, name: "", email: "", planId: selectedPlanId });
             setAccess(r.value);
           }}>
             <FormError error={add.error} />
@@ -126,7 +127,7 @@ function Customers() {
             <Field label="Email" hint={createUser ? "The first user signs in with this address." : "The contact address of the customer."} error={add.error?.fields.email}>{(p) => <input {...p} className="input" type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />}</Field>
             <div className="form-row" style={{ marginTop: 14 }}>
               <Field label="Role" hint={admin ? undefined : "A reseller can add its own customers. It can give only the plans that you allow."}>{(p) => <select {...p} className="select" value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value as Customer["role"] })}><option value="owner">Website owner</option><option value="reseller">Reseller</option></select>}</Field>
-              <Field label="Plan">{(p) => <select {...p} className="select" value={form.planId} onChange={(e) => setForm({ ...form, planId: e.target.value })}>{plans.map((pl) => <option key={pl.id} value={pl.id}>{pl.name}</option>)}</select>}</Field>
+              <Field label="Plan">{(p) => <select {...p} className="select" value={selectedPlanId} onChange={(e) => setForm({ ...form, planId: e.target.value })}>{plans.map((pl) => <option key={pl.id} value={pl.id}>{pl.name}</option>)}</select>}</Field>
             </div>
             <label className="check" style={{ marginTop: 14 }}><input type="checkbox" checked={createUser} onChange={(e) => setCreateUser(e.target.checked)} />Make a user who can sign in</label>
             <p className="muted small">{createUser ? "The panel sends no email. It shows a temporary password one time, and you give it to the customer." : "The customer cannot sign in until you add a user in the Users section."}</p>
@@ -233,8 +234,9 @@ function Users() {
   const [deleting, setDeleting] = useState<ManagedUser | null>(null);
   const [supporting, setSupporting] = useState<ManagedUser | null>(null);
   // An administrator has no customer. The value "" in the form is an administrator.
+  // null means the user has not explicitly picked a customer yet, so it tracks the first loaded customer.
   const customers = admin ? state.customers : state.customers.filter((c) => c.resellerId === state.session.contextId);
-  const [form, setForm] = useState({ name: "", email: "", customerId: customers[0]?.id ?? "" });
+  const [form, setForm] = useState<{ name: string; email: string; customerId: string | null }>({ name: "", email: "", customerId: null });
   // Second audit, finding F09: the password and the code for a new administrator.
   const [confirm, setConfirm] = useState(NO_CONFIRMATION);
   const add = useAction(addUser);
@@ -244,6 +246,12 @@ function Users() {
   const self = (u: ManagedUser) => u.id === state.session.user.id;
   // Only a manager (the scope team:write) changes administrators (UserController::refuse).
   const manager = state.session.user.scopes.includes("team:write");
+  const defaultCustomerId = customers[0]?.id ?? "";
+  const selectedCustomerId = form.customerId === null
+    ? defaultCustomerId
+    : form.customerId === ""
+      ? (admin && manager ? "" : defaultCustomerId)
+      : customers.some((c) => c.id === form.customerId) ? form.customerId : defaultCustomerId;
   const canChange = (u: ManagedUser) => !self(u) && (admin ? (!!u.customerId || manager) : role === "reseller" && customer(u.customerId)?.resellerId === state.session.contextId);
   // Sign in as a customer: not for an administrator, and not for a user with a temporary password. A reseller signs in at all depths.
   const canSupport = (u: ManagedUser) => !self(u) && !!u.customerId && !u.mustChangePassword && (admin || (role === "reseller" && isBelow(state, u.customerId, state.session.contextId)));
@@ -286,10 +294,10 @@ function Users() {
         </table>
       </TableWrap>
       {open && (
-        <Modal title="Add user" onClose={closeAdd} footer={<><button type="button" className="btn" onClick={closeAdd}>Cancel</button><button type="submit" form="usr" className="btn btn-primary" disabled={add.busy}>{form.customerId ? "Add user" : "Add administrator"}</button></>}>
+        <Modal title="Add user" onClose={closeAdd} footer={<><button type="button" className="btn" onClick={closeAdd}>Cancel</button><button type="submit" form="usr" className="btn btn-primary" disabled={add.busy}>{selectedCustomerId ? "Add user" : "Add administrator"}</button></>}>
           <form id="usr" noValidate onSubmit={async (e) => {
             e.preventDefault();
-            const r = await add.run({ name: form.name, email: form.email, customerId: form.customerId || null }, form.customerId ? undefined : confirm);
+            const r = await add.run({ name: form.name, email: form.email, customerId: selectedCustomerId || null }, selectedCustomerId ? undefined : confirm);
             if (!r.ok) return;
             closeAdd();
             setForm({ ...form, name: "", email: "" });
@@ -298,15 +306,15 @@ function Users() {
             <FormError error={add.error} shown={["name", "email", "customerId", "password", "totp"]} />
             <Field label="Name" error={add.error?.fields.name}>{(p) => <input {...p} className="input" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />}</Field>
             <Field label="Email" hint="The user signs in with this address." error={add.error?.fields.email}>{(p) => <input {...p} className="input" type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />}</Field>
-            <Field label="Customer" hint={form.customerId ? "The user gets the role of the customer and sees only the websites of the customer." : "An administrator sees and changes all customers, servers and settings."} error={add.error?.fields.customerId}>
+            <Field label="Customer" hint={selectedCustomerId ? "The user gets the role of the customer and sees only the websites of the customer." : "An administrator sees and changes all customers, servers and settings."} error={add.error?.fields.customerId}>
               {(p) => (
-                <select {...p} className="select" value={form.customerId} onChange={(e) => setForm({ ...form, customerId: e.target.value })}>
+                <select {...p} className="select" value={selectedCustomerId} onChange={(e) => setForm({ ...form, customerId: e.target.value })}>
                   {customers.map((c) => <option key={c.id} value={c.id}>{c.name} ({c.role === "reseller" ? "reseller" : "website owner"})</option>)}
                   {admin && manager && <option value="">No customer: administrator</option>}
                 </select>
               )}
             </Field>
-            {!form.customerId && <ConfirmIdentityFields value={confirm} onChange={setConfirm} error={add.error} />}
+            {!selectedCustomerId && <ConfirmIdentityFields value={confirm} onChange={setConfirm} error={add.error} />}
           </form>
         </Modal>
       )}

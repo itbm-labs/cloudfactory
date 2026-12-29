@@ -616,7 +616,7 @@ Usage:
                                            The delivery log of the mail server: all its mail domains, or only the
                                            domain of --domain. The oldest entry comes first.
   cf servers reboot SERVER
-  cf servers update-agent SERVER [--version VERSION] [--allow-downgrade]
+  cf servers update-agent SERVER [--allow-downgrade]
   cf servers update-agents                 Update the agents of all servers to the agent version of the panel in
                                            stages, and wait until the update is complete. A failure pauses the
                                            update. The panel server is not in the update: "cf panel update"
@@ -888,6 +888,7 @@ func (a *app) dispatch(ctx context.Context, args []string) error {
 		a.raw, a.rawErr = a.out, a.err
 		a.out, a.err = &cleanWriter{a.out}, &cleanWriter{a.err}
 	}
+	origArgs := args
 	args = a.globalFlags(args)
 	if len(args) == 0 || args[0] == "help" || args[0] == "--help" || args[0] == "-h" {
 		fmt.Fprint(a.out, usage)
@@ -910,7 +911,12 @@ func (a *app) dispatch(ctx context.Context, args []string) error {
 		return a.logout(ctx)
 	}
 	// "cf NAME" runs "cf-NAME" from the PATH when cf has no command NAME (plugins).
-	if found, err := a.runExternal(ctx, args); found {
+	// Preserve --json and --no-wait when the plugin command comes first so the plugin sees its own flags.
+	extArgs := args
+	if len(origArgs) > 0 && origArgs[0] == args[0] {
+		extArgs = origArgs
+	}
+	if found, err := a.runExternal(ctx, extArgs); found {
 		return err
 	}
 	if a.api == nil {
@@ -1272,22 +1278,38 @@ func (a *app) change(ctx context.Context, method, path string, body any) error {
 }
 
 func (a *app) wait(ctx context.Context, id string) error {
+	progressOut := a.out
+	if a.json {
+		progressOut = a.err
+	}
 	job, err := a.api.WaitJob(ctx, id, a.poll, func(j client.Job) {
 		if j.Step < len(j.Steps) && !j.Finished() {
-			fmt.Fprintf(a.out, "[%d/%d] %s\n", j.Step+1, len(j.Steps), j.Steps[j.Step])
+			fmt.Fprintf(progressOut, "[%d/%d] %s\n", j.Step+1, len(j.Steps), j.Steps[j.Step])
 		}
 	})
 	if err != nil {
 		return fmt.Errorf("%s: %w", job.Title, err)
 	}
-	fmt.Fprintf(a.out, "%s: complete.\n", job.Title)
+	fmt.Fprintf(progressOut, "%s: complete.\n", job.Title)
 	return nil
 }
 
+// jsonOut returns the raw stdout writer so valid JSON is never corrupted by cleanWriter's \xNN escapes.
+func (a *app) jsonOut() io.Writer {
+	if a.raw != nil {
+		return a.raw
+	}
+	return a.out
+}
+
 func (a *app) printJSON(v any) error {
-	enc := json.NewEncoder(a.out)
-	enc.SetIndent("", "  ")
-	return enc.Encode(v)
+	b, err := json.MarshalIndent(v, "", "  ")
+	if err != nil {
+		return err
+	}
+	b = append(cleanJSON(b), '\n')
+	_, err = a.jsonOut().Write(b)
+	return err
 }
 
 // table prints rows of a JSON list. Each column is a field name.
@@ -1393,12 +1415,16 @@ func (a *app) websites(ctx context.Context, sub string, args []string) error {
 		if err := need(args, 1, "a website"); err != nil {
 			return err
 		}
+		if a.json {
+			raw, err := a.api.FindWebsiteRaw(ctx, args[0])
+			if err != nil {
+				return err
+			}
+			return a.printRawJSON(raw)
+		}
 		w, err := a.api.FindWebsite(ctx, args[0])
 		if err != nil {
 			return err
-		}
-		if a.json {
-			return a.printJSON(w)
 		}
 		fmt.Fprintf(a.out, "Name:     %s\nID:       %s\nStatus:   %s\nRuntime:  %s\nUser:     %s\n", w.Name, w.ID, w.Status, w.Runtime.Image, w.UnixUser)
 		if w.MovingToServerID != "" {

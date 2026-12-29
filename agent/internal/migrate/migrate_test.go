@@ -471,7 +471,7 @@ func TestWriteFiles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if st.Files != 3 || st.Skipped != 2 || !slices.Equal(st.Rewritten, []string{"wp-config.php"}) {
+	if st.Files != 3 || st.Skipped != 3 || !slices.Equal(st.Rewritten, []string{"wp-config.php"}) {
 		t.Errorf("stats = %+v", st)
 	}
 	tr := tar.NewReader(&out)
@@ -494,14 +494,14 @@ func TestWriteFiles(t *testing.T) {
 		names = append(names, n)
 	}
 	slices.Sort(names)
-	if !slices.Equal(names, []string{"index.php", "link", "setuid", "wp-config.php"}) {
+	if !slices.Equal(names, []string{"index.php", "setuid", "wp-config.php"}) {
 		t.Fatalf("names = %v", names)
 	}
 	if got["setuid"].Mode != 0o755 {
 		t.Errorf("mode of setuid = %o", got["setuid"].Mode)
 	}
-	if got["link"].Typeflag != tar.TypeSymlink || got["link"].Linkname != "/etc" {
-		t.Errorf("link = %+v", got["link"])
+	if _, ok := got["link"]; ok {
+		t.Errorf("escaping symlink link -> /etc was not skipped: %+v", got["link"])
 	}
 	cfg := contents["wp-config.php"]
 	if !strings.Contains(cfg, `define( 'DB_PASSWORD', 'new\'pass' )`) || !strings.Contains(cfg, `define( 'DB_HOST', 'mariadb.internal' )`) || !strings.Contains(cfg, "$table_prefix = 'wp_';") || strings.Contains(cfg, "old") {

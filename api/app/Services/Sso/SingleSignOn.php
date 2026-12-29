@@ -124,7 +124,8 @@ class SingleSignOn
      */
     public function finish(string $protocol, Request $request, string $state, array $answer): string
     {
-        $data = $state !== '' ? Cache::pull(self::key('state', $state)) : null;
+        $stateKey = $state !== '' ? self::key('state', $state) : null;
+        $data = $stateKey !== null ? Cache::lock("{$stateKey}:lock", 5)->block(3, fn () => Cache::pull($stateKey)) : null;
         $connecting = is_array($data) && $data['connect'] !== null;
         $provider = is_array($data) ? IdentityProvider::find($data['provider']) : null;
         try {
@@ -143,7 +144,12 @@ class SingleSignOn
             $identity = $this->identity($provider, $account, $request);
             $identity->forceFill(['email' => $account->email, 'last_used_at' => now()])->save();
             $ticket = Str::random(43);
-            Cache::put(self::key('ticket', $ticket), ['user' => $identity->user_id, 'provider' => $provider->id, 'attempts' => 0], now()->addMinutes(self::TICKET_MINUTES));
+            $expiresAt = now()->addMinutes(self::TICKET_MINUTES);
+            Cache::put(
+                self::key('ticket', $ticket),
+                ['user' => $identity->user_id, 'provider' => $provider->id, 'attempts' => 0, 'expiresAt' => $expiresAt->getTimestamp()],
+                $expiresAt
+            );
 
             return "{$data['base']}/sso#ticket={$ticket}";
         } catch (SsoException $e) {
@@ -157,29 +163,61 @@ class SingleSignOn
     /**
      * The ticket of a sign-in, or null when it is not known or too old.
      *
-     * @return array{user: int, provider: string, attempts: int}|null
+     * @return array{user: int, provider: string, attempts: int, expiresAt?: int}|null
      */
     public function ticket(string $ticket): ?array
     {
         $data = Cache::get(self::key('ticket', $ticket));
+        if (! is_array($data)) {
+            return null;
+        }
+        if (isset($data['expiresAt']) && now()->getTimestamp() >= (int) $data['expiresAt']) {
+            $this->forgetTicket($ticket);
 
-        return is_array($data) ? $data : null;
+            return null;
+        }
+
+        return $data;
     }
 
-    /** Counts a wrong TOTP code. After 5 wrong codes, the ticket stops. */
+    /** Atomically consumes a sign-in ticket so concurrent completions cannot mint two sessions. */
+    public function takeTicket(string $ticket): ?array
+    {
+        $key = self::key('ticket', $ticket);
+        $data = Cache::lock("{$key}:lock", 5)->block(3, fn () => Cache::pull($key));
+        if (! is_array($data)) {
+            return null;
+        }
+        if (isset($data['expiresAt']) && now()->getTimestamp() >= (int) $data['expiresAt']) {
+            return null;
+        }
+
+        return $data;
+    }
+
+    /** Counts a wrong TOTP code atomically without extending the original ticket expiry. */
     public function failedCode(string $ticket): void
     {
-        $data = $this->ticket($ticket);
-        if ($data && ++$data['attempts'] < self::TICKET_ATTEMPTS) {
-            Cache::put(self::key('ticket', $ticket), $data, now()->addMinutes(self::TICKET_MINUTES));
-        } else {
-            $this->forgetTicket($ticket);
-        }
+        $key = self::key('ticket', $ticket);
+        Cache::lock("{$key}:lock", 5)->block(3, function () use ($key) {
+            $data = Cache::get($key);
+            if (! is_array($data)) {
+                return;
+            }
+            $expiresAt = isset($data['expiresAt']) ? (int) $data['expiresAt'] : now()->addMinutes(self::TICKET_MINUTES)->getTimestamp();
+            $remaining = $expiresAt - now()->getTimestamp();
+            if ($remaining > 0 && ++$data['attempts'] < self::TICKET_ATTEMPTS) {
+                Cache::put($key, $data, $remaining);
+            } else {
+                Cache::forget($key);
+            }
+        });
     }
 
     public function forgetTicket(string $ticket): void
     {
-        Cache::forget(self::key('ticket', $ticket));
+        $key = self::key('ticket', $ticket);
+        Cache::lock("{$key}:lock", 5)->block(3, fn () => Cache::forget($key));
     }
 
     /**
@@ -197,7 +235,8 @@ class SingleSignOn
     /** The user of a ticket to connect an account, or null. */
     public function takeConnectTicket(string $ticket, IdentityProvider $provider): ?User
     {
-        $data = Cache::pull(self::key('connect', $ticket));
+        $key = self::key('connect', $ticket);
+        $data = Cache::lock("{$key}:lock", 5)->block(3, fn () => Cache::pull($key));
 
         return is_array($data) && $data['provider'] === $provider->id ? User::find($data['user']) : null;
     }

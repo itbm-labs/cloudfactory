@@ -244,13 +244,28 @@ func (d *Deps) panelSnapshot(ctx context.Context, r repo, want string) (string, 
 }
 
 // putBack replaces path with the restored copy src. A Unix user of the new server can have a
-// different ID, so the files get the owner again.
+// different ID, so the files get the owner again. Any newly created intermediate parent
+// directories are also chowned to owner so non-root services (e.g. cf-edge) can traverse them.
 func (d *Deps) putBack(ctx context.Context, src, path, owner string) error {
 	if _, err := d.Run.Run(ctx, "rm", "-rf", "--", path); err != nil {
 		return err
 	}
+	var created []string
+	for cur := filepath.Dir(path); cur != "/" && cur != "."; cur = filepath.Dir(cur) {
+		if _, err := os.Lstat(cur); err == nil {
+			break
+		}
+		created = append(created, cur)
+	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
+	}
+	if len(created) > 0 && owner != "" && owner != "root" {
+		if uid, gid, err := d.Host.FileOwner(owner); err == nil {
+			for _, dir := range created {
+				_ = os.Chown(dir, uid, gid)
+			}
+		}
 	}
 	if _, err := d.Run.Run(ctx, "cp", "-a", "--no-target-directory", "--", src, path); err != nil {
 		return err

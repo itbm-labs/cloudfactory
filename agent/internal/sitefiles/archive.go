@@ -667,11 +667,12 @@ func (x *extractor) zip(src *os.File, size int64) error {
 		return tooManyEntries()
 	}
 	var total uint64
+	limit := uint64(extractLimits.bytes)
 	for _, f := range zr.File {
+		if f.UncompressedSize64 > limit || total > limit-f.UncompressedSize64 {
+			return tooLarge()
+		}
 		total += f.UncompressedSize64
-	}
-	if total > uint64(extractLimits.bytes) {
-		return tooLarge()
 	}
 	for _, f := range zr.File {
 		if err := x.next(); err != nil {
@@ -691,7 +692,7 @@ func (x *extractor) zip(src *os.File, size int64) error {
 		}
 		mode := f.Mode()
 		switch {
-		case mode.IsDir() || strings.HasSuffix(f.Name, "/"):
+		case mode.IsDir() || strings.HasSuffix(f.Name, "/") || strings.HasSuffix(f.Name, `\`):
 			err = x.directory(name, mode)
 		case mode&fs.ModeSymlink != 0:
 			var target []byte

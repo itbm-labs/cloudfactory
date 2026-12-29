@@ -1,6 +1,9 @@
 package caddy
 
-import "net/http"
+import (
+	"net/http"
+	"strings"
+)
 
 // The pages that the edge proxy gives in place of a website (docs/edge.md). The panel makes the
 // page of a stopped website, the page of the maintenance mode and the page of a bandwidth block
@@ -51,6 +54,58 @@ const BandwidthPage = `<!doctype html>
 </html>
 `
 
+// escapeHTMLPlaceholders prevents Caddy's static_response handler from expanding placeholders
+// ({file.*}, {env.*}, {http.request.*}) in HTML pages. Inside <style> blocks, inserting a space
+// after '{' keeps CSS valid while stopping Caddy's replacer (which ignores braces containing
+// whitespace). Outside <style> blocks, braces are HTML-encoded.
+func escapeHTMLPlaceholders(page string) string {
+	if !strings.ContainsAny(page, "{}") {
+		return page
+	}
+	var out strings.Builder
+	out.Grow(len(page) + 32)
+	lower := strings.ToLower(page)
+	pos := 0
+	for pos < len(page) {
+		start := strings.Index(lower[pos:], "<style")
+		if start < 0 {
+			out.WriteString(escapeBracesHTML(page[pos:]))
+			break
+		}
+		start += pos
+		out.WriteString(escapeBracesHTML(page[pos:start]))
+		openEnd := strings.IndexByte(page[start:], '>')
+		if openEnd < 0 {
+			out.WriteString(escapeBracesHTML(page[start:]))
+			break
+		}
+		openEnd += start + 1
+		out.WriteString(escapeBracesHTML(page[start:openEnd]))
+		closeIdx := strings.Index(lower[openEnd:], "</style")
+		if closeIdx < 0 {
+			out.WriteString(strings.ReplaceAll(page[openEnd:], "{", "{ "))
+			break
+		}
+		closeIdx += openEnd
+		out.WriteString(strings.ReplaceAll(page[openEnd:closeIdx], "{", "{ "))
+		pos = closeIdx
+	}
+	return out.String()
+}
+
+func escapeBracesHTML(s string) string {
+	return strings.NewReplacer("{", "&#123;", "}", "&#125;").Replace(s)
+}
+
+// noPlaceholders prevents Caddy's static_response handler from expanding placeholders in
+// plain-text responses by inserting a space after '{' when not already followed by whitespace.
+func noPlaceholders(s string) string {
+	if !strings.ContainsRune(s, '{') {
+		return s
+	}
+	return strings.ReplaceAll(s, "{", "{ ")
+}
+
 // pageResponse is a static answer "503 Service Unavailable" with an HTML page that no cache
 // keeps.
 func pageResponse(page string, headers map[string]any) map[string]any {
@@ -61,7 +116,7 @@ func pageResponse(page string, headers map[string]any) map[string]any {
 	for k, v := range headers {
 		h[k] = v
 	}
-	return map[string]any{"handler": "static_response", "status_code": http.StatusServiceUnavailable, "headers": h, "body": page}
+	return map[string]any{"handler": "static_response", "status_code": http.StatusServiceUnavailable, "headers": h, "body": escapeHTMLPlaceholders(page)}
 }
 
 // stoppedResponse is the answer for each request to a stopped website: the page from the panel,

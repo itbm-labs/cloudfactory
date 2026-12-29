@@ -10,6 +10,7 @@ on:
       # The test of the Valkey image uses the access rules and the server options of the agent.
       - agent/internal/actions/valkey*.go
       - agent/internal/quadlet/quadlet.go
+      - agent/internal/quadlet/storage.go
       # The panel API image has the terminal relay.
       - agent/cmd/cf-terminal-relay/**
       - agent/internal/relay/**
@@ -54,6 +55,7 @@ jobs:
               { "image": "frankenphp-php8.4", "context": "images/frankenphp", "file": "images/frankenphp/Containerfile", "args": "PHP_VERSION=8.4", "paths": ["images/frankenphp/"] },
               { "image": "frankenphp-php8.5", "context": "images/frankenphp", "file": "images/frankenphp/Containerfile", "args": "PHP_VERSION=8.5", "paths": ["images/frankenphp/"] },
               { "image": "apache-php8.4", "context": "images/apache-php-fpm", "file": "images/apache-php-fpm/Containerfile", "args": "PHP_VERSION=8.4", "paths": ["images/apache-php-fpm/"] },
+              { "image": "apache-php8.5", "context": "images/apache-php-fpm", "file": "images/apache-php-fpm/Containerfile", "args": "PHP_VERSION=8.5", "paths": ["images/apache-php-fpm/"] },
               { "image": "node22", "context": "images/node", "file": "images/node/Containerfile", "args": "NODE_VERSION=22", "paths": ["images/node/"] },
               { "image": "node24", "context": "images/node", "file": "images/node/Containerfile", "args": "NODE_VERSION=24", "paths": ["images/node/"] },
               { "image": "node26", "context": "images/node", "file": "images/node/Containerfile", "args": "NODE_VERSION=26", "paths": ["images/node/"] },
@@ -73,7 +75,8 @@ jobs:
               { "image": "mail-keep", "context": "images/mail-keep", "file": "images/mail-keep/Containerfile", "args": "", "paths": ["images/mail-keep/"] },
               { "image": "webmail", "context": "images/webmail", "file": "images/webmail/Containerfile", "args": "", "paths": ["images/webmail/"] },
               { "image": "vulnscan", "context": "images/vulnscan", "file": "images/vulnscan/Containerfile", "args": "", "paths": ["images/vulnscan/"] },
-              { "image": "scan", "context": "images/scan", "file": "images/scan/Containerfile", "args": "", "paths": ["images/scan/"] }
+              { "image": "scan", "context": "images/scan", "file": "images/scan/Containerfile", "args": "", "paths": ["images/scan/"] },
+              { "image": "seaweedfs", "context": "images/seaweedfs", "file": "images/seaweedfs/Containerfile", "args": "", "paths": ["images/seaweedfs/", "agent/internal/quadlet/storage.go"] }
             ]
         run: |
           set -eu
@@ -557,6 +560,35 @@ jobs:
             get
             echo "body: $body"
             [ "$body" = "smoke ok" ]
+            exit 0
+          fi
+          if [ "$IMAGE" = seaweedfs ]; then
+            # The settings of quadlet.StorageUnit: user 999, no capabilities, read-only root file
+            # system, and the S3 API with -s3.config requiring a key.
+            data="$RUNNER_TEMP/seaweedfs/data" cfg="$RUNNER_TEMP/seaweedfs/cfg"
+            sudo install -d -o 999 -g 999 -m 0700 "$data"
+            sudo install -d -o 999 -g 999 -m 0755 "$cfg"
+            printf '%s\n' '{"identities":[{"name":"smoke","credentials":[{"accessKey":"smoke","secretKey":"smoke-secret"}],"actions":["Read","Write","List","Tagging","Admin"]}]}' \
+              | sudo tee "$cfg/s3.json" >/dev/null
+            sudo chown 999:999 "$cfg/s3.json"
+            sudo chmod 0600 "$cfg/s3.json"
+            docker run --rm --cap-drop=all --user 999:999 --security-opt no-new-privileges --read-only seaweedfs:test version
+            docker run -d --name smoke --cap-drop=all --user 999:999 --security-opt no-new-privileges --read-only --tmpfs /tmp \
+              -v "$data:/data" -v "$cfg:/etc/cloudfactory-s3:ro" -p 127.0.0.1:18333:8333 seaweedfs:test \
+              server -dir=/data -ip=127.0.0.1 -ip.bind=127.0.0.1 -master.telemetry=false -master.volumeSizeLimitMB=64 \
+              -volume.max=8 -volume.index=leveldb -filer -s3 -s3.ip.bind=0.0.0.0 -s3.port=8333 \
+              -s3.config=/etc/cloudfactory-s3/s3.json -s3.autoCreateBucket=false -s3.allowedOrigins= \
+              -s3.port.iceberg=0 -s3.port.lance=0 -s3.iam=false -iam=false -webdav=false -sftp=false
+            code=000
+            for _ in $(seq 1 30); do
+              code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18333/ || true)
+              [ "$code" != 000 ] && break
+              sleep 2
+            done
+            docker logs smoke
+            docker inspect -f '{{.State.Running}}' smoke | grep -q true
+            echo "seaweedfs S3 status without credentials: $code"
+            [ "$code" = 403 ]
             exit 0
           fi
           case "$IMAGE" in

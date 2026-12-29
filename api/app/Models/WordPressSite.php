@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Concerns\HasUlids;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -11,6 +12,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * FR-206: WordPress in the document root of a website. The agent reports the versions of
  * WordPress, of the plugins and of the themes, and the available updates.
  */
+#[Hidden(['pending_install'])]
 #[Fillable(['website_id', 'database_id', 'status', 'version', 'core_minor', 'core_latest', 'plugins', 'themes', 'users', 'debug', 'object_cache', 'object_cache_database_id', 'site_url', 'admin_user',
     'checked_at', 'auto_checked_at', 'auto_update_core', 'auto_update_plugins', 'auto_update_themes', 'last_update', 'restore_point', 'error', 'pending_install'])]
 class WordPressSite extends Model

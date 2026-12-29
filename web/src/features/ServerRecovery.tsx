@@ -48,11 +48,19 @@ export function ServerRecoveryCard({ server }: { server: Server }) {
   // The dialog keeps the plan: it shows the passwords after the start.
   const [open, setOpen] = useState<RecoveryPlan | null>(null);
   const retry = useAction(async () => set({ plan: null, recovery: await retryServerRecovery(server.id) }));
-  if (!load.data) return load.error ? <FormError error={load.error} /> : null;
+  const dialog = open && <RecoverDialog server={server} plan={open} onClose={() => setOpen(null)} onStarted={(r) => set({ plan: null, recovery: r })} />;
+  if (!load.data) {
+    return (
+      <>
+        {load.error ? <FormError error={load.error} /> : null}
+        {dialog}
+      </>
+    );
+  }
   return (
     <Card title="Recover this server">
       <div className="card-body stack-tight">
-        <FormError error={retry.error} />
+        <FormError error={retry.error ?? load.error} />
         {recovery ? <RecoveryState recovery={recovery} busy={retry.busy} onRetry={() => void retry.run()} /> : plan && (
           <>
             <p>
@@ -64,7 +72,7 @@ export function ServerRecoveryCard({ server }: { server: Server }) {
           </>
         )}
       </div>
-      {open && <RecoverDialog server={server} plan={open} onClose={() => setOpen(null)} onStarted={(r) => set({ plan: null, recovery: r })} />}
+      {dialog}
     </Card>
   );
 }

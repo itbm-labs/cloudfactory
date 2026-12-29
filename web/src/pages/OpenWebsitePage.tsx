@@ -20,13 +20,20 @@ export function OpenWebsitePage() {
   const to = search.get("to");
   const website = useStore().websites.find((w) => w.id === id);
   const [error, setError] = useState<ApiError | null>(null);
-  // Each ticket is for one time only: a second render does not ask for a second ticket.
-  const asked = useRef(false);
+  // Each ticket is for one time only: a second render of the same target does not ask for a second ticket.
+  const asked = useRef<string | null>(null);
 
   useEffect(() => {
-    if (asked.current) return;
-    asked.current = true;
-    openTicket(id, to).then((url) => leave.to(url), (e: ApiError) => setError(e));
+    const key = `${id}\0${to ?? ""}`;
+    if (asked.current === key) return;
+    asked.current = key;
+    setError(null);
+    let gone = false;
+    openTicket(id, to).then(
+      (url) => { if (!gone) leave.to(url); },
+      (e: ApiError) => { if (!gone) setError(e); },
+    );
+    return () => { gone = true; };
   }, [id, to]);
 
   const name = website?.name ?? "the website";

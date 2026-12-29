@@ -21,10 +21,12 @@ RUN apt-get update \
       case "$name" in sodium) ;; *) mv "$f" /usr/local/etc/php/available/ ;; esac; \
     done \
  && cp "$PHP_INI_DIR/php.ini-production" "$PHP_INI_DIR/php.ini" \
+ && printf '\nexpose_php = Off\n' >> "$PHP_INI_DIR/php.ini" \
  && ls -d /etc/ImageMagick-* >/dev/null \
  && for d in /etc/ImageMagick-*; do cp /usr/local/share/cloudfactory/imagemagick-policy.xml "$d/policy.xml"; done \
  && a2enmod proxy_fcgi rewrite headers remoteip setenvif \
  && a2dissite 000-default \
+ && a2disconf other-vhosts-access-log \
  && : > /etc/apache2/ports.conf
 
 # Deploys from Git: the agent gets the code and runs the build commands in a container of this

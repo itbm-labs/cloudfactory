@@ -1,8 +1,9 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useAction, useStore } from "../api/hooks";
 import { ApiError, setBackupPolicy, setServerStorageKey } from "../api/store";
 import type { ServerStorageKey } from "../api/types";
 import { Topbar } from "../components/Layout";
+import { notLoaded } from "../components/NotLoaded";
 import { Card, ConfirmButton, Field, FormError, Modal, PageHeader, Status, TableWrap } from "../components/ui";
 import { BackupsPanel } from "../features/BackupsPanel";
 import { PanelBackupsCard } from "../features/PanelBackupsCard";
@@ -105,7 +106,16 @@ export function parseTarget(target: string): { type: StorageType; location: stri
 function PolicyCard() {
   const state = useStore();
   const p = state.backupPolicy;
-  const [form, setForm] = useState({ daily: String(p.daily), weekly: String(p.weekly), monthly: String(p.monthly), hourly: String(p.hourly ?? 24), time: p.time, ...parseTarget(p.target) });
+  const missing = notLoaded(state, "backupPolicy");
+  const toForm = () => ({ daily: String(p.daily), weekly: String(p.weekly), monthly: String(p.monthly), hourly: String(p.hourly ?? 24), time: p.time, ...parseTarget(p.target) });
+  const [form, setForm] = useState(toForm);
+  const synced = useRef(!missing);
+  useEffect(() => {
+    if (!missing && !synced.current) {
+      synced.current = true;
+      setForm({ daily: String(p.daily), weekly: String(p.weekly), monthly: String(p.monthly), hourly: String(p.hourly ?? 24), time: p.time, ...parseTarget(p.target) });
+    }
+  }, [missing, p]);
   const [secrets, setSecrets] = useState<Record<string, string>>({});
   const [saved, setSaved] = useState(false);
   const storage = STORAGE[form.type];
@@ -115,11 +125,12 @@ function PolicyCard() {
   // The credentials in the panel are for a different type of storage: the user must type new ones.
   const otherType = set.size > 0 && !fields.some((f) => set.has(f.name));
   const save = useAction(async (remove?: boolean) => {
+    if (missing) return;
     const typed = Object.fromEntries(fields.filter((f) => secrets[f.name]?.trim()).map((f) => [f.name, secrets[f.name].trim()]));
     // The API replaces all credentials, so the user types each one again to change them.
-    const missing = fields.filter((f) => !f.optional && !typed[f.name]);
-    if (!remove && Object.keys(typed).length && missing.length) {
-      throw new ApiError("Type each credential of the backup storage.", Object.fromEntries(missing.map((f) => [`credentials.${f.name}`, `Type the ${f.label.charAt(0).toLowerCase()}${f.label.slice(1)}.`])));
+    const missingCreds = fields.filter((f) => !f.optional && !typed[f.name]);
+    if (!remove && Object.keys(typed).length && missingCreds.length) {
+      throw new ApiError("Type each credential of the backup storage.", Object.fromEntries(missingCreds.map((f) => [`credentials.${f.name}`, `Type the ${f.label.charAt(0).toLowerCase()}${f.label.slice(1)}.`])));
     }
     // Batch 2, finding 10: wait for the API, so that an error shows and "Saved" does not.
     await setBackupPolicy({
@@ -137,23 +148,24 @@ function PolicyCard() {
   };
   return (
     <Card title="Backup policy">
-      <form className="card-body" noValidate onSubmit={(e) => { e.preventDefault(); setSaved(false); void save.run(); }}>
+      <form className="card-body" noValidate onSubmit={(e) => { e.preventDefault(); if (missing) return; setSaved(false); void save.run(); }}>
         <FormError error={save.error} />
-        {!p.target && <div className="alert alert-warning" role="note"><p>No backup storage is set, so the panel makes no backups. Select the storage, type its location and its credentials, and save the policy.</p></div>}
-        <div className="form-row" style={{ marginTop: p.target ? 0 : 14, alignItems: "end" }}>
-          <Field label="Daily snapshots" error={err.daily}>{(f) => <input {...f} className="input" type="number" min={0} value={form.daily} onChange={(e) => setForm({ ...form, daily: e.target.value })} />}</Field>
-          <Field label="Weekly snapshots" error={err.weekly}>{(f) => <input {...f} className="input" type="number" min={0} value={form.weekly} onChange={(e) => setForm({ ...form, weekly: e.target.value })} />}</Field>
-          <Field label="Monthly snapshots" error={err.monthly}>{(f) => <input {...f} className="input" type="number" min={0} value={form.monthly} onChange={(e) => setForm({ ...form, monthly: e.target.value })} />}</Field>
+        {missing && <div className="alert alert-danger" role="alert"><p>The panel could not load the backup policy. Try again before changing it.</p></div>}
+        {!missing && !p.target && <div className="alert alert-warning" role="note"><p>No backup storage is set, so the panel makes no backups. Select the storage, type its location and its credentials, and save the policy.</p></div>}
+        <div className="form-row" style={{ marginTop: missing || !p.target ? 14 : 0, alignItems: "end" }}>
+          <Field label="Daily snapshots" error={err.daily}>{(f) => <input {...f} className="input" type="number" min={0} disabled={missing} value={form.daily} onChange={(e) => setForm({ ...form, daily: e.target.value })} />}</Field>
+          <Field label="Weekly snapshots" error={err.weekly}>{(f) => <input {...f} className="input" type="number" min={0} disabled={missing} value={form.weekly} onChange={(e) => setForm({ ...form, weekly: e.target.value })} />}</Field>
+          <Field label="Monthly snapshots" error={err.monthly}>{(f) => <input {...f} className="input" type="number" min={0} disabled={missing} value={form.monthly} onChange={(e) => setForm({ ...form, monthly: e.target.value })} />}</Field>
           {/* G18: a plan can have more than one backup of each website each day. */}
           <Field label="Keep hourly backups (hours)" error={err.hourly}>
-            {(f) => <input {...f} className="input" type="number" min={0} max={168} value={form.hourly} onChange={(e) => setForm({ ...form, hourly: e.target.value })} />}
+            {(f) => <input {...f} className="input" type="number" min={0} max={168} disabled={missing} value={form.hourly} onChange={(e) => setForm({ ...form, hourly: e.target.value })} />}
           </Field>
-          <Field label="Start time (UTC)" error={err.time}>{(f) => <input {...f} className="input" type="time" value={form.time} onChange={(e) => setForm({ ...form, time: e.target.value })} />}</Field>
+          <Field label="Start time (UTC)" error={err.time}>{(f) => <input {...f} className="input" type="time" disabled={missing} value={form.time} onChange={(e) => setForm({ ...form, time: e.target.value })} />}</Field>
         </div>
         <p className="muted small" style={{ margin: "8px 0 0" }}>
           A plan can have more than one backup of each website each day. The panel keeps all these backups for the hours that you set, and then the daily, weekly and monthly snapshots. 0 keeps only the daily, weekly and monthly snapshots.
         </p>
-        <fieldset className="form-section">
+        <fieldset className="form-section" disabled={missing}>
           <legend>Backup storage</legend>
           <p className="hint">The backups go to storage on a different server from the websites. restic encrypts each snapshot before it leaves the server.</p>
           <div className="form-row">
@@ -170,7 +182,7 @@ function PolicyCard() {
           </div>
           {target && <p className="hint">restic repository: <code>{target}</code></p>}
         </fieldset>
-        <fieldset className="form-section">
+        <fieldset className="form-section" disabled={missing}>
           <legend>Credentials of the backup storage</legend>
           <p className="hint">
             {otherType ? "The credentials in the panel are for a different type of storage. Type the credentials of this storage."
@@ -186,8 +198,19 @@ function PolicyCard() {
           </div>
         </fieldset>
         <div className="btn-group" style={{ marginTop: 14, alignItems: "center" }}>
-          <button type="submit" className="btn btn-primary" disabled={save.busy}>Save policy</button>
-          {set.size > 0 && <button type="button" className="btn" disabled={save.busy} onClick={() => { setSaved(false); void save.run(true); }}>Remove credentials</button>}
+          <button type="submit" className="btn btn-primary" disabled={save.busy || missing}>Save policy</button>
+          {set.size > 0 && (
+            <ConfirmButton
+              className="btn"
+              disabled={save.busy || missing}
+              title="Remove backup storage credentials?"
+              confirm="Remove credentials"
+              message={<p>The panel removes the stored backup storage credentials. Backups fail until you save credentials again.</p>}
+              onConfirm={() => { setSaved(false); void save.run(true); }}
+            >
+              Remove credentials
+            </ConfirmButton>
+          )}
           {saved && !save.error && <span className="text-success" role="status">Saved.</span>}
         </div>
       </form>

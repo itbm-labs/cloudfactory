@@ -101,15 +101,21 @@ final class Webhook
 
     /**
      * The body as JSON. GitHub and Gitea can also send a form with the JSON in "payload".
+     * Reads only the signed raw body ($request->getContent()), never unsigned query parameters.
      *
      * @return array<string, mixed>
      */
-    private static function payload(Request $request): array
+    public static function payload(Request $request): array
     {
-        $data = json_decode($request->getContent(), true);
+        $raw = $request->getContent();
+        $data = json_decode($raw, true);
         if (! is_array($data)) {
-            $form = $request->input('payload');
-            $data = is_string($form) ? json_decode($form, true) : null;
+            $type = strtolower((string) $request->header('Content-Type', ''));
+            if (str_contains($type, 'application/x-www-form-urlencoded')) {
+                parse_str($raw, $form);
+                $encoded = $form['payload'] ?? null;
+                $data = is_string($encoded) ? json_decode($encoded, true) : null;
+            }
         }
 
         return is_array($data) ? $data : [];

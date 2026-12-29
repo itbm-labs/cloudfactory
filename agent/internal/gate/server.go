@@ -142,6 +142,7 @@ func (s *Server) handle(conn net.Conn) {
 	// The newest size of a terminal. An older size that the command did not read yet is not
 	// necessary.
 	resize := make(chan execx.TerminalSize, 1)
+	acceptsInput := req.Kind == kindStream || req.Kind == kindTerminal || req.Kind == kindExec
 	go func() {
 		defer cancel()
 		for {
@@ -150,14 +151,14 @@ func (s *Server) handle(conn net.Conn) {
 			case err != nil:
 				inputWriter.CloseWithError(io.ErrUnexpectedEOF)
 				return
-			case kind == msgInput:
+			case kind == msgInput && acceptsInput:
 				if _, err := inputWriter.Write(content); err != nil {
 					return
 				}
-			case kind == msgInputEnd:
+			case kind == msgInputEnd && acceptsInput:
 				inputWriter.Close()
 				// Continue to read: the end of the connection stops the command.
-			case kind == msgResize:
+			case kind == msgResize && req.Kind == kindTerminal:
 				var size execx.TerminalSize
 				if json.Unmarshal(content, &size) != nil || !size.Valid() {
 					continue
@@ -416,6 +417,7 @@ func (l local) Terminal(ctx context.Context, size execx.TerminalSize, output io.
 	req := request{Kind: kindTerminal, Argv: append([]string{name}, args...), Size: size, resize: t.resize}
 	go func() {
 		defer close(t.done)
+		defer cancel()
 		defer in.Close()
 		resp := l.s.do(ctx, req, in, output)
 		t.code, t.err = resp.Exit, resp.err()

@@ -481,7 +481,7 @@ class AgentRollouts
                 // The agent refuses a second update while one runs.
                 self::fail($r, $i, "The server has an update of its agent to version {$openVersion} that is not complete. Wait until it is complete, then select Resume.");
 
-                continue;
+                break;
             }
             $job = $open ?? $dispatcher->dispatch($server, AgentAction::UpdateAgent, ['version' => $r->to_version, 'allowDowngrade' => false],
                 "Update agent on {$server->name} to {$r->to_version}", ref: $r->to_version);

@@ -245,9 +245,9 @@ function ReadySite({ website, site, disabled, reload }: { website: Website; site
                   {count ? <span className="badge badge-warning">{count === 1 ? "1 update" : `${count} updates`}</span> : <span className="badge badge-success">Up to date</span>}
                 </td>
               </tr>
-              {site.siteUrl && <tr><th scope="row">Site address</th><td><a href={site.siteUrl} target="_blank" rel="noreferrer">{site.siteUrl}</a></td></tr>}
+              {site.siteUrl && <tr><th scope="row">Site address</th><td>{/^https?:\/\//i.test(site.siteUrl.trim()) ? <a href={site.siteUrl} target="_blank" rel="noreferrer">{site.siteUrl}</a> : <code>{site.siteUrl}</code>}</td></tr>}
               {site.adminUser && <tr><th scope="row">Administrator</th><td><code>{site.adminUser}</code></td></tr>}
-              {site.adminUrl && <tr><th scope="row">Admin page</th><td><a href={site.adminUrl} target="_blank" rel="noreferrer">{site.adminUrl}<span className="visually-hidden"> (opens in a new tab)</span></a></td></tr>}
+              {site.adminUrl && <tr><th scope="row">Admin page</th><td>{/^https?:\/\//i.test(site.adminUrl.trim()) ? <a href={site.adminUrl} target="_blank" rel="noreferrer">{site.adminUrl}<span className="visually-hidden"> (opens in a new tab)</span></a> : <code>{site.adminUrl}</code>}</td></tr>}
               <tr><th scope="row">Last check</th><td>{site.checkedAt ? relativeTime(site.checkedAt) : "Not checked yet"}</td></tr>
             </tbody>
           </table>

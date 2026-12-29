@@ -101,12 +101,17 @@ out=$(CF_TEST_ROOT="$(fake debian 13)" PATH="$WORK/root-debian-13/bin:$PATH" sh 
 if printf '%s' "$out" | grep -qF "this script has no gVisor checksum"; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); printf 'FAIL: no gVisor checksum\n%s\n' "$out"; fi
 if grep -q 'gvisor.tar.bz2.sha512"' "$HERE/install.sh" && ! grep -q '^download .*\.sha512' "$HERE/install.sh"; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); echo 'FAIL: the checksum is downloaded'; fi
 
-# CF-11: the signature policy refuses unknown images and is valid JSON.
+# CF-11: the signature policy refuses unknown images, is valid JSON, and keeps third-party pack
+# signing rules under $CF_ETC/packs/ across re-runs.
 policy() {
+	rm -f "$WORK/policy.json" "$WORK/policy.json.new"
+	if [ -n "${2:-}" ]; then
+		printf '%s\n' "$2" >"$WORK/policy.json"
+	fi
 	{
 		# shellcheck disable=SC2016 # $1 expands in policy.sh.
 		echo 'set -eu; CF_ETC=/etc/cloudfactory; REGISTRY=ghcr.io/itbm-labs; UNSIGNED_REGISTRIES="$1"'
-		sed -n '/^unsigned=""/,/^POLICY$/p' "$HERE/install.sh" | sed "s#/etc/containers/policy.json#$WORK/policy.json#"
+		sed -n '/^unsigned=""/,/^mv \/etc\/containers\/policy\.json\.new \/etc\/containers\/policy\.json$/p' "$HERE/install.sh" | sed "s#/etc/containers/policy.json#$WORK/policy.json#g"
 	} >"$WORK/policy.sh"
 	sh "$WORK/policy.sh" "$1" && python3 -c 'import json,sys; p=json.load(open(sys.argv[1])); print(p["default"][0]["type"], sorted(p["transports"]["docker"]))' "$WORK/policy.json"
 }
@@ -114,6 +119,9 @@ for case in "|reject ['ghcr.io/itbm-labs']" "docker.io|reject ['docker.io', 'ghc
 	got=$(policy "${case%%|*}" 2>&1)
 	if [ "$got" = "${case#*|}" ]; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); printf 'FAIL: policy %s: %s\n' "${case%%|*}" "$got"; fi
 done
+existing_policy='{"default":[{"type":"reject"}],"transports":{"docker":{"docker.io":[{"type":"insecureAcceptAnything"}],"ghcr.io/vendor/cf-mysql":[{"type":"sigstoreSigned","keyPath":"/etc/cloudfactory/packs/mysql/cosign.pub","signedIdentity":{"type":"matchRepository"}}]}}}'
+got=$(policy "" "$existing_policy" 2>&1)
+if [ "$got" = "reject ['ghcr.io/itbm-labs', 'ghcr.io/vendor/cf-mysql']" ]; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); printf 'FAIL: policy preserves pack scope: %s\n' "$got"; fi
 
 # The policy of the images of the customers accepts only images from a registry and the OCI
 # archives of the image builds, and the agent uses the same file.
@@ -130,8 +138,11 @@ if grep -q 'DefaultRoot = "/var/lib/cloudfactory-images"' "$HERE/../agent/intern
 # Spec section 10: SFTP for the websites is the container cf-sftp on its own port. The script
 # does not change the SSH service of the host, and the agent finds the firewall rule by its comment.
 expect "a different SFTP port" 0 "All checks passed." "$(fake debian 13)" $panel --sftp-port 2222
-for bad in 22 7443 8443 18500 19025 19026 19027 19028 19432 19443 19514 19515 25000 65536 abc 0; do
+for bad in 22 7443 8443 18500 19025 19026 19027 19028 19432 19443 19514 19515 25000 65536 99999999999999999999 abc 0; do
 	expect "SFTP port $bad stops" 1 "--sftp-port $bad" "$(fake debian 13)" $panel --sftp-port "$bad"
+done
+for bad in 0 022 65536 99999999999999999999 '*'; do
+	expect "SSH port $bad stops" 1 "--ssh-port $bad is not a port number." "$(fake debian 13)" $panel --ssh-port "$bad"
 done
 # Audit B2: "cf-agent join" accepts http only for a loopback address. The agent on the panel
 # server gets the HTTPS port of the API and the fingerprint of the panel certificate.
@@ -220,6 +231,16 @@ firewall_dns() {
 firewall_dns >"$WORK/dns.nft"
 rule "the script keeps the open DNS port" yes 'meta l4proto { tcp, udp } th dport { 53, 8053 } accept # cloudfactory-dns' "$WORK/dns.nft"
 rule "the script keeps the redirect of the DNS port" yes 'meta l4proto { tcp, udp } th dport 53 redirect to :8053 # cloudfactory-dns' "$WORK/dns.nft"
+firewall_sftp() {
+	root=$(fake debian 13)
+	# shellcheck disable=SC2016 # $* expands in the fake command.
+	printf '#!/bin/sh\ncase "$*" in *cf-edge*) echo 991 ;; *cf-panel*) echo 992 ;; *) echo 0 ;; esac\n' >"$root/bin/id"
+	mkdir -p "$root/etc"
+	printf '    tcp dport 2222 accept # cloudfactory-sftp\n' >"$root/etc/nftables.d-cloudfactory.nft"
+	CF_TEST_ROOT="$root" CF_TEST_PRINT=firewall PATH="$root/bin:$PATH" sh "$WORK/install.sh" --check $panel 2>&1 | sed '1,/^All checks passed\.$/d'
+}
+firewall_sftp >"$WORK/sftp.nft"
+rule "the script keeps a custom SFTP port on re-run" yes 'tcp dport 2222 accept # cloudfactory-sftp' "$WORK/sftp.nft"
 if grep -q 'dnsRuleMarker = "# cloudfactory-dns"' "$HERE/../agent/internal/actions/dns.go"; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); echo 'FAIL: the marker of the DNS firewall rules'; fi
 rule "the website users go to the website chain" yes 'ct state new meta skuid 20000-59999 jump websites' "$WORK/default.nft"
 rule "a website reaches the database servers of its customer" yes 'meta skuid . ip daddr . tcp dport @database_access accept' "$WORK/default.nft"

@@ -78,6 +78,8 @@ func (d *Deps) valkeyDumpToFile(ctx context.Context, s dbServer, unixUser, name 
 		err = d.Gate.Call(ctx, opValkeyDump, valkeyBackupIn{User: unixUser, Name: name, Server: s}, &sum)
 		return sum, err
 	}
+	d.valkeyMu.Lock()
+	defer d.valkeyMu.Unlock()
 	v, err := d.valkeyService(ctx, s)
 	if err != nil {
 		return "", err
@@ -225,6 +227,9 @@ func readValkeyDump(r io.Reader, each func(valkeyRecord) error) error {
 			}
 			if rec.expireAt, err = binary.ReadVarint(br); err != nil {
 				return fmt.Errorf("read the Valkey dump: %w", err)
+			}
+			if rec.expireAt < 0 {
+				return errors.New("the Valkey dump has a negative expiration time")
 			}
 			if err := each(rec); err != nil {
 				return err

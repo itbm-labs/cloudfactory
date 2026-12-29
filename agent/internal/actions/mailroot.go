@@ -355,7 +355,9 @@ func (d *Deps) loadMailFirewall(ctx context.Context, scan bool) error {
 			return err
 		}
 	}
-	changed, err := host.WriteFile(filepath.Join(d.firewallDir(), mailFirewallFile), MailFirewall(uid, webmailUID, scanUID, cluster), 0o644)
+	file := filepath.Join(d.firewallDir(), mailFirewallFile)
+	previous, prevErr := os.ReadFile(file)
+	changed, err := host.WriteFile(file, MailFirewall(uid, webmailUID, scanUID, cluster), 0o644)
 	if err != nil {
 		return err
 	}
@@ -365,14 +367,28 @@ func (d *Deps) loadMailFirewall(ctx context.Context, scan bool) error {
 			return nil
 		}
 	}
+	restore := func() {
+		if !changed {
+			return
+		}
+		if prevErr == nil {
+			_, _ = host.WriteFile(file, string(previous), 0o644)
+		} else if os.IsNotExist(prevErr) {
+			_ = os.Remove(file)
+		}
+	}
 	// The file of the installer removes its table and makes it again with all included
 	// files, in one transaction. A load of only the new file would add its rules a second time.
 	if _, err := d.Run.Run(ctx, "nft", "-c", "-f", main); err != nil {
+		restore()
 		return err
 	}
-	_, err = d.Run.Run(ctx, "nft", "-f", main)
+	if _, err := d.Run.Run(ctx, "nft", "-f", main); err != nil {
+		restore()
+		return err
+	}
 	d.accessLoaded = ""
-	return err
+	return nil
 }
 
 // MailFirewall gives the firewall rules of the mail server. uid is the UID of its Unix user:
@@ -613,12 +629,25 @@ func selfSigned(hostname string) (certificate, key []byte, err error) {
 
 // serviceDir makes a directory for a service user in the home directory of that user, with
 // mode 0700. The service user can write its home directory, so it can put a symbolic link
-// there. Root refuses a path that is not a directory: "install -d" would follow the link and
-// give its target to the service user (adversarial review, finding G8-05).
-func (d *Deps) serviceDir(ctx context.Context, user, dir string) error {
-	if info, err := os.Lstat(dir); err == nil && !info.IsDir() {
-		return fmt.Errorf("%s is not a directory; remove it", dir)
+// there. Root uses safefs so the kernel refuses symbolic links without a TOCTOU window
+// (adversarial review, finding G8-05).
+func (d *Deps) serviceDir(_ context.Context, user, dir string) error {
+	parent := filepath.Dir(dir)
+	if err := os.MkdirAll(parent, 0o700); err != nil {
+		return err
 	}
-	_, err := d.Run.Run(ctx, "install", "-d", "-o", user, "-g", user, "-m", "0700", dir)
-	return err
+	uid, gid, err := d.Host.FileOwner(user)
+	if err != nil {
+		return err
+	}
+	base, err := safefs.Open(parent)
+	if err != nil {
+		return err
+	}
+	defer base.Close()
+	name := filepath.Base(dir)
+	if err := base.MkdirAll(name, 0o700, uid, gid); err != nil {
+		return err
+	}
+	return base.SetDir(name, 0o700, uid, gid)
 }

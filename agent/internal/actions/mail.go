@@ -60,9 +60,12 @@ func (d *Deps) mailURL() string {
 func (d *Deps) mailClientFor(password string) *stalwart.Client {
 	c := &stalwart.Client{URL: d.mailURL(), Password: password, HTTP: &http.Client{Timeout: time.Minute}}
 	if d.MailURL == "" {
-		c.HTTP.Transport = &http.Transport{DialContext: func(ctx context.Context, _, address string) (net.Conn, error) {
-			return d.DialLocal(ctx, address)
-		}}
+		c.HTTP.Transport = &http.Transport{
+			DisableKeepAlives: true,
+			DialContext: func(ctx context.Context, _, address string) (net.Conn, error) {
+				return d.DialLocal(ctx, address)
+			},
+		}
 	}
 	return c
 }
@@ -126,6 +129,13 @@ func (d *Deps) EnsureMail(ctx context.Context, hostname string) error {
 	if err != nil {
 		return err
 	}
+	verb := "start"
+	if prepared.Changed {
+		if _, err := d.Host.Systemctl(ctx, host.MailUser, "daemon-reload"); err != nil {
+			return err
+		}
+		verb = "restart"
+	}
 	if _, err := d.Host.Podman(ctx, host.MailUser, "image", "exists", d.MailImage); err != nil {
 		if _, err := d.Host.Podman(ctx, host.MailUser, "pull", "--quiet", d.MailImage); err != nil {
 			return err
@@ -141,13 +151,6 @@ func (d *Deps) EnsureMail(ctx context.Context, hostname string) error {
 			return err
 		}
 		return d.mailReady(ctx, client)
-	}
-	verb := "start"
-	if prepared.Changed {
-		if _, err := d.Host.Systemctl(ctx, host.MailUser, "daemon-reload"); err != nil {
-			return err
-		}
-		verb = "restart"
 	}
 	if err := start(verb); err != nil {
 		return err

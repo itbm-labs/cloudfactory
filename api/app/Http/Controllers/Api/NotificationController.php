@@ -12,6 +12,7 @@ use App\Models\User;
 use App\Services\Audit;
 use App\Services\Notifications\Preferences;
 use App\Services\Notifications\Senders;
+use App\Services\SupportSession;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -32,6 +33,7 @@ class NotificationController extends Controller
 
     public function updatePreferences(Request $request): JsonResponse
     {
+        abort_if(SupportSession::staff($request) !== null, 403, 'A support session cannot change email notification preferences.');
         /** @var User $user */
         $user = $request->user();
         $data = $request->validate([
@@ -136,7 +138,8 @@ class NotificationController extends Controller
         return NotificationDelivery::query()
             ->when($ids !== null, fn ($q) => $q
                 ->whereIn('customer_id', $ids)
-                ->where(fn ($q) => $q->where('event', '!=', NotificationEvent::NewDeviceSignIn->value)->orWhere('user_id', $user->id)
+                ->where(fn ($q) => $q->whereNotIn('event', [NotificationEvent::NewDeviceSignIn->value, NotificationEvent::SupportSignIn->value])
+                    ->orWhere('user_id', $user->id)
                     ->orWhereIn('channel_id', NotificationChannel::where('user_id', $user->id)->select('id'))));
     }
 

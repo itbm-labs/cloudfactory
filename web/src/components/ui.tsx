@@ -322,14 +322,15 @@ export function JobError({ job, resolved = false }: { job: Job; resolved?: boole
 export function JobRow({ job }: { job: Job }) {
   const jobs = useStore().jobs;
   if (job.state === "running" || job.state === "queued") {
+    const total = job.steps.length;
     return (
       <li className="job-row">
         <div className="row">
           <span>{job.title}{job.ref && <> <code>{job.ref}</code></>}</span>
-          <span className="muted">Step {Math.min(job.step + 1, job.steps.length)} of {job.steps.length}</span>
+          <span className="muted">{total > 0 ? `Step ${Math.min(job.step + 1, total)} of ${total}` : "Running"}</span>
         </div>
-        <Meter value={job.step / job.steps.length} label={`${job.title}: step ${job.step + 1} of ${job.steps.length}`} />
-        <p className="detail">{job.steps[Math.min(job.step, job.steps.length - 1)]}</p>
+        <Meter value={total > 0 ? job.step / total : 0} label={total > 0 ? `${job.title}: step ${job.step + 1} of ${total}` : job.title} />
+        {total > 0 && <p className="detail">{job.steps[Math.min(job.step, total - 1)]}</p>}
       </li>
     );
   }

@@ -27,21 +27,26 @@ export function JobsPage() {
               <table>
                 <thead><tr><th scope="col">Job</th><th scope="col">For</th><th scope="col">Progress</th><th scope="col">Started</th></tr></thead>
                 <tbody>
-                  {state.jobs.map((j) => (
-                    <tr key={j.id}>
-                      <td>{j.title}{j.ref && <> <code>{j.ref}</code></>}<JobError job={j} resolved={resolved.has(j.id)} /></td>
-                      <td>{j.websiteId ? <Link to={`/websites/${j.websiteId}`}>{name(j.websiteId)}</Link> : j.serverId && role === "administrator" ? <Link to={`/servers/${j.serverId}`}>{name(j.serverId)}</Link> : "Panel"}</td>
-                      <td style={{ minWidth: 180 }}>
-                        {j.state === "running" ? (
-                          <>
-                            <Meter value={j.step / j.steps.length} label={`${j.title}: step ${j.step + 1} of ${j.steps.length}`} />
-                            <span className="cell-sub">{j.steps[Math.min(j.step, j.steps.length - 1)]} · step {j.step + 1} of {j.steps.length}</span>
-                          </>
-                        ) : <JobState job={j} resolved={resolved.has(j.id)} />}
-                      </td>
-                      <td className="nowrap">{shortAgo(j.createdAt)}</td>
-                    </tr>
-                  ))}
+                  {state.jobs.map((j) => {
+                    const site = j.websiteId ? name(j.websiteId) : undefined;
+                    const srv = j.serverId ? name(j.serverId) : undefined;
+                    const total = j.steps.length;
+                    return (
+                      <tr key={j.id}>
+                        <td>{j.title}{j.ref && <> <code>{j.ref}</code></>}<JobError job={j} resolved={resolved.has(j.id)} /></td>
+                        <td>{j.websiteId ? (site ? <Link to={`/websites/${j.websiteId}`}>{site}</Link> : <span className="muted">Removed website</span>) : j.serverId && role === "administrator" ? (srv ? <Link to={`/servers/${j.serverId}`}>{srv}</Link> : <span className="muted">Removed server</span>) : "Panel"}</td>
+                        <td style={{ minWidth: 180 }}>
+                          {j.state === "running" ? (
+                            <>
+                              <Meter value={total > 0 ? j.step / total : 0} label={total > 0 ? `${j.title}: step ${j.step + 1} of ${total}` : j.title} />
+                              {total > 0 && <span className="cell-sub">{j.steps[Math.min(j.step, total - 1)]} · step {j.step + 1} of {total}</span>}
+                            </>
+                          ) : <JobState job={j} resolved={resolved.has(j.id)} />}
+                        </td>
+                        <td className="nowrap">{shortAgo(j.createdAt)}</td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </TableWrap>

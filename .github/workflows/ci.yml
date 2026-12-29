@@ -54,7 +54,7 @@ jobs:
               echo "$job: skipped"
             fi
           }
-          want web 'web/' 'plugins/'
+          want web 'web/' 'plugins/' 'schema/'
           # The API tests read the OpenAPI document, the schema, the plugins and the web fixtures.
           want api 'api/' 'openapi/' 'schema/' 'plugins/' 'web/src/test/fixtures/'
           # The agent tests read the schema, the input rules of the API, install.sh and the packs.
@@ -278,6 +278,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: shellcheck -s sh install/install.sh install/test.sh images/apache-php-fpm/start.sh images/panel-api/start.sh images/scan/mail-scan.sh images/sftp/start.sh images/mariadb/cf-manage plugins/packs/golang/cf-app plugins/packs/mysql/cf-start plugins/packs/mysql/test.sh
+      - run: shellcheck -s sh install/install.sh install/test.sh images/apache-php-fpm/start.sh images/node/cf-app images/panel-api/start.sh images/python/cf-app images/scan/mail-scan.sh images/sftp/start.sh images/mariadb/cf-manage images/vulnscan/update.sh plugins/packs/golang/cf-app plugins/packs/mongodb/cf-start plugins/packs/mongodb/test.sh plugins/packs/mysql/cf-start plugins/packs/mysql/test.sh
       - run: sh install/test.sh
       - run: dash install/test.sh

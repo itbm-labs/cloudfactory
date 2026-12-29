@@ -136,8 +136,13 @@ func (fl *follower) step() error {
 		// Podman truncated the file: the new lines start at its start.
 		fl.offset, fl.pending, fl.skip, fl.parts = 0, fl.pending[:0], false, map[string][]byte{}
 	}
-	if err := fl.read(); err != nil {
+	eof, err := fl.read()
+	if err != nil {
 		return err
+	}
+	// Only switch to a rotated file once the old file has been drained to EOF.
+	if !eof {
+		return nil
 	}
 	// A new file at the path: read the end of the old file (done above), then follow the new one.
 	if pfi, err := os.Stat(fl.path); err == nil && inodeOf(pfi) != fl.inode {
@@ -149,25 +154,25 @@ func (fl *follower) step() error {
 	return nil
 }
 
-// read reads up to followRead bytes after the offset.
-func (fl *follower) read() error {
+// read reads up to followRead bytes after the offset, and reports whether EOF was reached.
+func (fl *follower) read() (bool, error) {
 	for total := 0; total < followRead; {
 		n, err := fl.f.ReadAt(fl.buf, fl.offset)
 		if n > 0 {
 			fl.offset += int64(n)
 			total += n
 			if werr := fl.lines(fl.buf[:n]); werr != nil {
-				return werr
+				return false, werr
 			}
 		}
 		if errors.Is(err, io.EOF) || n == 0 {
-			return nil
+			return true, nil
 		}
 		if err != nil {
-			return err
+			return false, err
 		}
 	}
-	return nil
+	return false, nil
 }
 
 // lines gives each complete line of b, with the incomplete line of the last read.

@@ -285,15 +285,11 @@ func (a *app) server(ctx context.Context, sub string, args []string) error {
 	case "reboot":
 		return a.change(ctx, http.MethodPost, path+"/reboot", nil)
 	case "update-agent":
-		version := fs.String("version", "", "the agent version. The default is the newest release.")
 		downgrade := fs.Bool("allow-downgrade", false, "allow an older version")
 		if err := fs.Parse(args[1:]); err != nil {
 			return err
 		}
 		body := map[string]any{}
-		if *version != "" {
-			body["version"] = *version
-		}
 		if *downgrade {
 			body["allowDowngrade"] = true
 		}
@@ -304,10 +300,17 @@ func (a *app) server(ctx context.Context, sub string, args []string) error {
 		if err := a.api.Do(ctx, http.MethodPost, path+"/check-connection", nil, nil, &out); err != nil {
 			return err
 		}
+		reason, _ := out["connectionError"].(string)
 		if a.json {
-			return a.printJSON(out)
+			if err := a.printJSON(out); err != nil {
+				return err
+			}
+			if reason != "" {
+				return fmt.Errorf("the panel cannot connect to %s", cell(out["name"]))
+			}
+			return nil
 		}
-		if reason, _ := out["connectionError"].(string); reason != "" {
+		if reason != "" {
 			a.connection(out)
 			return fmt.Errorf("the panel cannot connect to %s", cell(out["name"]))
 		}

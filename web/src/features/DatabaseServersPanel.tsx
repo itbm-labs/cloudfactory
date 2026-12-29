@@ -227,7 +227,7 @@ function CreateDialog({ onClose }: { onClose: () => void }) {
   const state = useStore();
   const admin = state.session.user.role === "administrator";
   const customers = contextCustomers(state);
-  const [customerId, setCustomerId] = useState(() => customers.find((c) => c.id === state.session.contextId)?.id ?? customers[0]?.id ?? "");
+  const [customerId, setCustomerId] = useState(() => customers.find((c) => c.id === state.session.contextId)?.id ?? customers[0]?.id ?? state.session.user.customerId ?? "");
   const customer = customers.find((c) => c.id === customerId);
   const [engine, setEngine] = useState<DatabaseEngine>("mariadb");
   const info = engineInfo(state.databaseEngines, engine);

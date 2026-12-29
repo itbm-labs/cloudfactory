@@ -40,6 +40,7 @@ use App\Services\Plugins\Hosting;
 use App\Services\Storage\StorageOutcome;
 use App\Services\Storage\StorageWebsites;
 use App\Validation\PhpIni;
+use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
@@ -109,15 +110,20 @@ class JobOutcome
         // report of the agent applies the result again. Before, the result was lost.
         $website = null;
         $applied = DB::transaction(function () use ($job, $state, $error, $result, $step, &$website) {
-            $changed = self::changeOpen($job, fn (AgentJob $j) => [
-                'state' => $state,
-                // The agent has the passwords now. The panel does not keep them.
-                'payload' => self::withoutPasswords($j->payload),
-                'step' => $state === JobState::Succeeded ? count($j->steps) : min($step ?? $j->step, count($j->steps)),
-                'error' => $error,
-                'result' => $state === JobState::Succeeded ? self::keptResult($j, $result) : null,
-                'finished_at' => now(),
-            ]);
+            $rawPayload = [];
+            $changed = self::changeOpen($job, function (AgentJob $j) use ($state, $error, $result, $step, &$rawPayload) {
+                $rawPayload = $j->payload;
+
+                return [
+                    'state' => $state,
+                    // The agent has the passwords now. The panel does not keep them.
+                    'payload' => self::withoutPasswords($j->payload),
+                    'step' => $state === JobState::Succeeded ? count($j->steps) : min($step ?? $j->step, count($j->steps)),
+                    'error' => $error,
+                    'result' => $state === JobState::Succeeded ? self::keptResult($j, $result) : null,
+                    'finished_at' => now(),
+                ];
+            });
             if (! $changed) {
                 return false;
             }
@@ -125,7 +131,7 @@ class JobOutcome
             $website = $job->website_id ? Website::find($job->website_id) : null;
             $state === JobState::Succeeded
                 ? $this->applySuccess($job, $website, $result)
-                : $this->applyFailure($job, $website);
+                : $this->applyFailure($job, $website, $rawPayload);
             $this->databaseServersOf($job, $state === JobState::Succeeded);
             // A job of the setup of a mail cluster: the next step starts when the step is complete.
             if (isset($job->payload['mailClusterId']) && in_array($job->action, [AgentAction::PrepareMailNode, AgentAction::SetMailNode, AgentAction::SetMailServer], true)) {
@@ -472,7 +478,8 @@ class JobOutcome
         }
     }
 
-    private function applyFailure(AgentJob $job, ?Website $website): void
+    /** @param  array<string, mixed>  $rawPayload */
+    private function applyFailure(AgentJob $job, ?Website $website, array $rawPayload = []): void
     {
         $p = $job->payload;
         match ($job->action) {
@@ -499,7 +506,7 @@ class JobOutcome
             AgentAction::RunCommand => self::commandRan($job, null),
             // The terminal did not open. The error with no details of the server.
             AgentAction::OpenTerminal => TerminalSession::whereKey($p['sessionId'] ?? '')->where('website_id', $job->website_id)->where('state', TerminalSession::OPENING)
-                ->update(['state' => TerminalSession::FAILED, 'end_reason' => mb_strimwidth((string) JobResource::publicError($job), 0, 500), 'ended_at' => now()]),
+                ->update(['state' => TerminalSession::FAILED, 'end_reason' => Str::limit((string) JobResource::publicError($job), 500, '…'), 'ended_at' => now()]),
             // The website continues from the release that it had (FR-1008). The release records
             // a migration command that ran: the database can have changes.
             AgentAction::Deploy => Release::whereKey($p['releaseId'] ?? '')->where('website_id', $job->website_id)->where('state', Release::BUILDING)
@@ -521,10 +528,8 @@ class JobOutcome
             AgentAction::SetMailDomain => MailDomain::whereKey($p['mailDomainId'] ?? '')->where('status', MailDomain::PENDING)->update(['status' => MailDomain::FAILED]),
             // The catch-all address and the sender rules from before the change.
             AgentAction::SetMailDomainPolicy => MailPolicy::failed($p, $job->step),
-            // A new mailbox is possibly not on the mail server. A change that failed keeps the old size.
-            AgentAction::SetMailbox => ($p['create'] ?? false)
-                ? Mailbox::whereKey($p['mailboxId'] ?? '')->where('status', MailDomain::PENDING)->update(['status' => MailDomain::FAILED])
-                : (is_int($p['previousQuotaBytes'] ?? null) ? Mailbox::whereKey($p['mailboxId'] ?? '')->update(['quota_bytes' => $p['previousQuotaBytes']]) : null),
+            // A new mailbox is possibly not on the mail server. A change that failed keeps the old size and OpenPGP key state.
+            AgentAction::SetMailbox => self::mailboxFailed($p, $rawPayload),
             AgentAction::SetMailAlias => MailAlias::whereKey($p['mailAliasId'] ?? '')->where('status', MailDomain::PENDING)->update(['status' => MailDomain::FAILED]),
             AgentAction::DeleteMailDomain => self::mailRemovalFailed(MailDomain::class, $p['mailDomainId'] ?? '', $p),
             AgentAction::DeleteMailbox => self::mailRemovalFailed(Mailbox::class, $p['mailboxId'] ?? '', $p),
@@ -1045,9 +1050,42 @@ class JobOutcome
         }
     }
 
+    /**
+     * A new mailbox is possibly not on the mail server. A change that failed keeps its old size
+     * and, when keys were re-encrypted or generated for the change, restores the previous OpenPGP
+     * private key state so the user is not locked out of existing encrypted messages.
+     *
+     * @param  array<string, mixed>  $p
+     * @param  array<string, mixed>  $rawPayload
+     */
+    private static function mailboxFailed(array $p, array $rawPayload): void
+    {
+        if ($p['create'] ?? false) {
+            Mailbox::whereKey($p['mailboxId'] ?? '')->where('status', MailDomain::PENDING)->update(['status' => MailDomain::FAILED]);
+
+            return;
+        }
+        $mailbox = Mailbox::find($p['mailboxId'] ?? '');
+        if (! $mailbox) {
+            return;
+        }
+        $revert = [];
+        if (is_int($p['previousQuotaBytes'] ?? null)) {
+            $revert['quota_bytes'] = $p['previousQuotaBytes'];
+        }
+        if ($rawPayload['restorePrivateKey'] ?? false) {
+            $enc = $rawPayload['previousPrivateKey'] ?? null;
+            $revert['private_key'] = is_string($enc) ? Crypt::decryptString($enc) : null;
+            $revert['key_password_current'] = (bool) ($rawPayload['previousKeyPasswordCurrent'] ?? false);
+        }
+        if ($revert !== []) {
+            $mailbox->update($revert);
+        }
+    }
+
     private static function withoutPasswords(array $payload): array
     {
-        unset($payload['password'], $payload['passwordHash'], $payload['token'], $payload['wordpressValues']);
+        unset($payload['password'], $payload['passwordHash'], $payload['token'], $payload['wordpressValues'], $payload['previousPrivateKey']);
         // WordPress: the passwords of an install, and the arguments of a WP-CLI command, which
         // can have a password. The panel keeps the command with no passwords (WordPress::redact).
         unset($payload['adminPassword'], $payload['databasePassword'], $payload['args']);

@@ -120,7 +120,7 @@ func (d *Deps) SetWebsiteEdge(req *agentv1.SetWebsiteEdgeRequest) (jobs.Job, err
 			// addresses change the website in maintenance mode. So do the start and the end of
 			// the static copy: the cache has the pages of the copy or of the website.
 			if !proto.Equal(before.GetCache(), w.GetEdge().GetCache()) || (before.GetMaintenance() == nil) != (w.GetEdge().GetMaintenance() == nil) ||
-				before.GetAccess().GetStaticCopy() != w.GetEdge().GetAccess().GetStaticCopy() {
+				!proto.Equal(before.GetAccess(), w.GetEdge().GetAccess()) {
 				if err := d.purgeSite(ctx, site); err != nil {
 					slog.Warn("purge the page cache of a website", "website", site.ID, "err", err)
 				}

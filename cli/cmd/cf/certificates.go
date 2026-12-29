@@ -100,12 +100,19 @@ func (a *app) printCertificate(c map[string]any) {
 // waitForOrder reads the certificate again until its order ends. It shows each stage.
 func (a *app) waitForOrder(ctx context.Context, c map[string]any) error {
 	if a.noWait {
+		if a.json {
+			return a.printJSON(c)
+		}
 		fmt.Fprintf(a.out, "The order of the certificate %s runs. Run: cf certificates get %s\n", cell(c["id"]), cell(c["id"]))
 		return nil
 	}
 	poll := a.poll
 	if poll == 0 {
 		poll = 3 * time.Second
+	}
+	progressOut := a.out
+	if a.json {
+		progressOut = a.err
 	}
 	last := ""
 	for {
@@ -114,7 +121,7 @@ func (a *app) waitForOrder(ctx context.Context, c map[string]any) error {
 			break
 		}
 		if stage := fmt.Sprint(order["stage"]); stage != last {
-			fmt.Fprintf(a.out, "[%s] %s\n", stage, certificateStages[stage])
+			fmt.Fprintf(progressOut, "[%s] %s\n", stage, certificateStages[stage])
 			last = stage
 		}
 		select {
@@ -127,7 +134,13 @@ func (a *app) waitForOrder(ctx context.Context, c map[string]any) error {
 		}
 	}
 	if a.json {
-		return a.printJSON(c)
+		if err := a.printJSON(c); err != nil {
+			return err
+		}
+		if c["error"] != nil {
+			return fmt.Errorf("the order failed: %v", c["error"])
+		}
+		return nil
 	}
 	if c["error"] != nil {
 		return fmt.Errorf("the order failed: %v", c["error"])
